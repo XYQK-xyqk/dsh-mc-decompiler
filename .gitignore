@@ -1,0 +1,6 @@
+node_modules/
+lib/
+test/.build/
+test/fixtures/*.jar
+*.log
+.tmp-out/

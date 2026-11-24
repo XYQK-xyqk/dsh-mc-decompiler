@@ -1,0 +1,838 @@
+# Changelog
+
+所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.0.1] — 2026-11-24
+
+### 维护轮：**无新增功能、无新增模式、无破坏性接口变更**
+
+第二次全量维护巡检（`docs/maintenance/checklist.md` §1–§17）。工具数 7、模式数 102、配置项 37、system prompt section order 115–121 全部不变；错误码只沿用不新增（`E_CANCELLED` 早已存在，本轮只是让更多路径用它），参数名不变。**升级无需改调用方式**。这一轮的主要价值来自「拿真实开源模组跑」，四个真实 jar（AppleSkin 47KB / Mod Menu 721KB / JEI 6.6MB / Create 19.2MB）把三个测试固件测不出的假象全部暴露了出来。
+
+### 修复（按严重度）
+
+| 级别 | 缺陷 | 影响 | 修复 |
+| --- | --- | --- | --- |
+| 高 | 8 个深度模式（`interpret` / `semantic-rules` / `taint-flow` / `flatten-recover` / `reachability` / `bytecode-rules` / `encrypted-constants` / `dataflow`）在真实 jar 上**全部崩溃** | 报 `Cannot read properties of undefined (reading 'replace')`，任何真实模组的深挖都不可用；自造固件（无空洞常量池）永远测不出来 | `src/core/code-reader.ts` 的 `readPool` 用 `new Array(count)` 建数组，`resolvePool` 的 `.map()` **跳过空洞**，于是 `pool.utf8[i]` 是 `undefined`。改为 `new Array(count).fill(undefined)`；`src/core/bytecode.ts` 的 `constantComment` 补越界保护与逐槽 `undefined` 判断 |
+| 高 | `strings` 模式把**普通代码**判成加密 | AppleSkin / Mod Menu 报 `STRINGS_ENCRYPTED`（0 个解密器却有 11 / 4 个「加密字面量」），JEI 报 8 个 `STRING_DECRYPTOR`（`unquote`、`sanitizePath`、`bytesRefToString`）。任何带长驼峰标识符或文档字符串的正常 jar 都会被误判 | 判定从「16 位字母数字就当 base64」换成 `looksEncodedBlob()`（≥20 字符、无空白、`%4==0`、大小写与数字配比、熵 ≥4）；解密器判定从「static + String→String + 类里碰过 String」换成「名字命中 `decrypt`/`decode`/`deobf`/`unxor`… 或类里真的 import 了 `javax/crypto`、`MessageDigest`、`Base64`、`BigInteger` 且方法名 ≤3 字符」；SHA/MD5 摘要单独归 `kind: "hash"`，不计入加密证据 |
+| 中 | `reachability` 把**长度守卫**报成不透明谓词 | 任何 `value.length() >= 2` 这类守卫都会得到 `OPAQUE_PREDICATE`，混淆判定噪声化 | 新增 `isOpaqueBranch()`：`if_icmp*` 要求**两个**操作数都是常量（旧逻辑只看前一个），`if_acmp*` / `ifnull` / `ifnonnull` 一律不算 |
+| 中 | 取消（AbortSignal）语义不一致 | 6 个深模式与 `semantic-rules` / `mixin-trace` 被取消时**返回一份看起来干净的报告**（部分类集），把「没扫完」伪装成「没发现问题」 | `src/core/errors.ts` 新增 `throwIfAborted()`，`runAudit` 入口、`withScan`、全部深模式与两个顶层模式统一抛 `E_CANCELLED`；11 个模式实测 0ms 抛错 |
+| 中 | 缓存键漏掉挂载的 classpath | 自动挂载 vanilla jar 或改 `extraLibs`、`exclude` 后仍命中旧条目，拿到按另一套 classpath 反编译的结果 | `CacheKeyParts` 增 `extraLibs`，`taskCacheKey` 把它排序后进 canonical JSON |
+| 中 | 只有嵌套 jar 的打包 jar（JiJ）报告 0 类且无解释 | 用户以为工具坏了（Fabric API 这类 jar 的类全在 `META-INF/jars/` 里） | `buildInspectNextSteps` 增一条：`No top-level classes: N nested jar(s) hold them (…). Extract one and run the tool on that file.` |
+| 低 | `src/audit/run.ts` 的 `withScan` 里 `return noteTruncation(...)` 后还有一行 `return report` | 死代码，读起来像两条不同路径 | 合并成一行 |
+
+### 测试
+
+- 全量：`npm test` → **637 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + **47** + 24 + 25；上一轮 614，`regressions-v100` 由 24 增至 47）。
+- 新增 23 项回归（`test/regressions-v100.mjs` §8、§9）：
+  - 常量池：数组必须稠密、class 槽必须是空串、Integer 常量按索引渲染、列表里不出现 `// undefined`；
+  - 字符串启发式：可读配置文本与 SHA-1 摘要不算加密证据、普通 String 工具方法不算解密器、真实编码 blob 仍被报出来并归类为 `base64`；
+  - 谓词：长度守卫不算不透明谓词、`reachability` 仍能给出 `REACHABILITY_CLEAN`，外加 `isOpaqueBranch` 四条真值表；
+  - JiJ：只有嵌套 jar 的 jar 在 `nextSteps` 里得到解释；
+  - 缓存与钳制：挂载的 classpath 进缓存键、`exclude` 仍在键内、`extraLibs` 为空与默认键一致、`threads`/`timeout`/`logLines`/缓存上限的钳制。
+- 新增固件：`test/fixtures/demo-encoded.jar`（真实 base64 blob + `decode()`）、`test/fixtures/demo-nested.jar`（只含 `inner.jar`）、`demo-deep.jar` 增 `LiteralShapes`（Integer 常量 / 长驼峰标识符 / SHA-1 摘要 / 长度守卫 / lambda）。
+- 真实 jar 复测（不进 CI）：AppleSkin / Mod Menu / JEI / Create 的**全部 audit 模式 0 崩溃**；`strings` 三个模组全判 `plaintext`，Create 的唯一命中是 `CreateBuildInfo` 的 40 位 hex（熵 3.57，归 `kind:"hash"`）。
+- 性能（JEI 6.6MB / 3669 类，threads 4，maxHeapMb 3072）：冷启动写 2042 个文件 **10.7s**，同 key 命中缓存 **1.8s**（约 5.9×，剩余耗时是拷贝缓存产物而非反编译）。
+
+### 文档与工程
+
+- `docs/FULL-SOURCE.md` 重新生成（`179 files / 53355 行`），并新增 `scripts/gen-full-source.mjs`：上一版文件头还写着 v0.11.0，两轮没更；现在 `node scripts/gen-full-source.mjs --check` 可判过期（生成器同时排除了二进制固件）。
+- `docs/maintenance/2026-11-24.md`：本轮五段式记录；`docs/maintenance/checklist.md` 的测试计数由 614 校正为 637，并新增 §18 抽检项（本轮每条修复的一句话验法）与「插件代码热重载」的正确姿势。
+
+### 已知边界（新增两条）
+
+- **插件代码改动不经热重载**：DSH 的 HMR 只覆盖 client 插件 bundle；服务端工具模块在会话开始时就已实例化。改完 `src/` 后必须 `plugin_manager set_plugin` 把 `include:dsh-mc-decompiler` 置 false 再置 true（或重启桌面端），否则工具仍跑旧代码——本轮实测：重新 build 后活体工具的 `nextSteps` 仍是旧文案，toggle 一次后才出现新文案。
+- **`strings` 宁可少报**：熵与字符配比都达标的「看起来像密钥」的可读英文（如打包进去的许可证片段）现在不再计入加密证据；反过来，真正由 AES/RC4 逐类加密的 jar 本来就不在静态恢复范围内（见 `E_JAR_PROTECTED` 与 `strong-encryption`）。
+
+## [1.0.0] — 2026-11-20
+
+### 维护轮：**无新增功能、无新增模式、无破坏性接口变更**
+
+v1.0.0 是对 0.12.0 的一次**全量维护巡检**（7 类任务：依赖与 SDK 兼容、全模块回归、稳定性与资源运维、版本适配、架构与配置、规则库/模板/文档、UX）。工具数 7、模式数 102（audit 25 / forward 23 / workspace 5 / toolkit 15 / authoring 4 / bridge 6 / decompile 24）、配置项 37、system prompt section order 115–121 全部不变；错误码只沿用不新增，参数名不变。**升级无需改调用方式**，但下列行为变化请留意。
+
+### 修复（按严重度）
+
+| 级别 | 缺陷 | 影响 | 修复 |
+| --- | --- | --- | --- |
+| 高 | Vineflower + `outputFormat: "jar"` 从未成功 | `ensureDir` 把 jar 路径建成**目录**，Vineflower 直接抛 `IllegalStateException: Trying to save … as a file but there's a directory there already`，任何"要一个 jar"的用法都失败 | 新增 `prepareJarTarget()`：只建父目录，目标为空目录则清掉、非空目录报 `E_BAD_ARGUMENT` |
+| 高 | CFR / Procyon + `outputFormat: "jar"` 从未成功，且报错误导 | 两个后端只写源码目录，旧逻辑先解压再 `rm` 掉暂存目录，最后 `measureOutput` 看不到文件，恒报 `E_DECOMPILE_FAILED "reported success but produced no files"` | 在启动后端**之前**拒绝：`E_BAD_ARGUMENT` + hint 指向 vineflower/fernflower（不新增 zip 打包功能） |
+| 高 | `bytecode-rules` 导出的规则文件无法导入 | 基线规则里的裸 `ldc` 步骤过不了 `parseStep` 校验，export→import 必报 `RULES_PROBLEM`；匹配器本身支持裸 `ldc`，是校验器比匹配器严 | 校验器只对裸 `invoke` 记 problem；`ldc` / `branch` / `new` 视为合法 |
+| 高 | `jei` / `emi` 模板在 1.20.1 / 1.20.4 生成不可编译代码 | 模板恒用 `ResourceLocation.fromNamespaceAndPath(...)`（1.20.5 才有），旧 target 生成的插件编译不过 | 新增 `resourceLocationExpr(mcVersion, ns, path)`，按 1.20.5 阈值在构造器与工厂之间切换 |
+| 中 | `ctx.tools.register(tool, {})` 与 `@deepseek-ai/dsh-tools` 0.1.0-rc.8 的签名不符 | rc.8 的 `register(definition)` 只接受一个参数，7 个工具都多传了一个 `{}` | `src/index.ts` 7 处改为 `register(tool)` |
+| 中 | 反编译暂存目录在失败路径泄漏 | `${outputDir}.work-<pid>` 只在成功末尾清理，超时 / 取消 / 后端非零退出都会留下目录 | 主体包进 `try/finally`，失败路径同样清理 |
+| 中 | 扫描被 `maxClasses` / `maxClassBytes` 截断却静默 | `truncated` 只置位不计数、不报告，"没发现问题"的结论可能只覆盖半个 jar | `classesSkipped` 累加 + 全模式统一 `SCAN_TRUNCATED` 告警 |
+| 中 | `build-matrix` 的 NeoForge 版本是三元链 | 未列出的 MC 版本静默套用最新 loader / 插件版本，产物不可用却无提示 | 改显式表 `NEOFORGE_PLUGIN` / `NEOFORGE_LOADER` + `isNeoForgePinned`，未 pin 的平台报 `MATRIX_UNPINNED_LOADER` |
+| 中 | 作者模式与 forward 的数据包目录阈值分叉 | 作者模式按 1.20.5 切单数（`recipe/`），forward 按 1.21；同一 target 两个模块给出不同路径 | 统一为 1.21（`usesSingularDataFolders` + `dataFolder`）；recipe JSON 形状变化的文案保留"1.20.5+" |
+| 中 | `src/core/mappings.ts` 两处裸 `JSON.parse` | 代理或门户页返回 HTML 时抛裸 `SyntaxError`，顶层降级成 `E_INTERNAL`，用户看不到"映射文件下坏了" | 统一走 `parseJsonFile()`，报 `E_MAPPINGS_INVALID` + 清缓存 hint |
+| 低 | jar 路径上是目录时文案误导 | 一律报 `Output jar already exists`，用户不知道那是个目录 | 区分空目录（清掉重写）/ 非空目录（`E_OUTPUT_EXISTS` + 条目数） |
+| 低 | 49 处未使用局部变量 / 参数 / 导入 | 死代码，掩盖真实信号 | `--noUnusedLocals --noUnusedParameters` 归零；共享位别名（`ACC_SUPER/ACC_BRIDGE/ACC_STRICT`）保留并加注释 |
+| 低 | `scripts` 缺 `features-v10` 单独入口 | 只能跑整条 `test` 链，无法单跑该套件 | 补 `features-v10` 与 `regressions-v100` 两个入口 |
+
+### 测试
+
+- 新增 `test/regressions-v100.mjs`（24 项）：bytecode 规则 round trip、semantic 规则 round trip、`SCAN_TRUNCATED` 告警与不告警两侧、`resourceLocationExpr` 四版本 + `mcVersionAtLeast`、数据包目录阈值（含 recipe 片段路径）、JEI 在 `forge 1.20.1` 落构造器、`build-matrix` 的 1.21.11 平台用 `21.11.30` 且不报 `MATRIX_UNPINNED_LOADER`。
+- 全量：**614 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 24 + 24 + 25）。
+- 手工探针（不进 CI）：`outputFormat:"jar"` 对 vineflower 成功、对 CFR 报 `E_BAD_ARGUMENT`；损坏 jar 无 `.work-*` 残留；1200 类大 jar（984669B）的 4 个模式 + 解压 + 无残留；空 jar / 非 zip / 缺失 / 目录四种异常输入均为结构化错误。
+
+### 依赖与工具链
+
+- 运行期依赖仍为零；peerDeps 不变（`@deepseek-ai/dsh-tools >=0.1.0-rc.7 <2`、`@deepseek-ai/schemastery ^3.18.1`、`cordis >=4.0.0-rc.8 <5`）。本机实测组合：dsh-tools 0.1.0-rc.8 / cordis 4.0.0-rc.12 / schemastery 3.19.0 / TS 5.7.3 / Node 26.10.0 / Java 25。
+- `vendor/` 四个反编译器 jar 无 MANIFEST 版本信息（运行期自报 CFR 0.152、Vineflower 1.12.0），**版本不可审计**——已记入下次维护重点。
+
+### 已知边界（详见 README §10 `v1.0.0 维护轮修正后的边界`）
+
+- `outputFormat: "jar"` 只由 Vineflower / Fernflower 提供。
+- 批处理队列重启后不会自己续跑（runner 在内存里）。
+- 合规日志只记反编译，且不轮转。
+
+## [0.12.0] — 2026-11-20
+
+### 新增：16 项（深度静态分析 6 + 大型工程化 6 + 双向联动 2 + 体验 2），模式 86 → 102
+
+16 项按「输入是什么」落到三个已有工具：**jar → `mc_mod_audit`**、**工程目录 → `mc_mod_forward`**、**分析状态 → `mc_mod_workspace`**。没有新增工具，工具数与 system prompt section（order 115–121）都不变；新增两个**分组开关** `enableDeepAnalysis`（管 audit 的 6 个深度模式）与 `enableEngineering`（管 forward 的 8 个工程化模式），两者都是二级闸门——关掉时只有对应分组抛错，其余模式不受影响。
+
+| # | 需求 | 工具 · 模式 | 输入 | 产出 |
+| --- | --- | --- | --- | --- |
+| 1 | 污点传播分析 | `mc_mod_audit` · `taint-flow` | jar（+ `checkpoint`/`resume`） | 污点 Mermaid 链路图、泄点表、`TAINT_GAPS` 与 `validated` 计数 |
+| 2 | 控制流平坦化静态还原 | `audit` · `flatten-recover` | jar（+ `className`） | dispatcher 状态表 + 还原出的 case 顺序；VM 只给 `FLATTEN_UNSUPPORTED` |
+| 3 | 分支可达性 & 死代码 | `audit` · `reachability` | jar | 不可达块、opaque predicate、无出口循环、未引用 private 方法 + 最差方法 CFG |
+| 4 | 跨库实现关系全图谱 | `audit` · `impl-graph` | jar | jar/外部两段 subgraph、`IMPL_MISSING_METHOD`、孤儿接口 |
+| 5 | 字节码序列 DSL 规则引擎 | `audit` · `bytecode-rules` | jar（+ `rulesPath` / `exportRules`） | 多步序列命中（带行号）、4 条基线规则、可导出模板 |
+| 6 | 统一加密常量识别 | `audit` · `encrypted-constants` | jar | 数组拆分/异或/Base64 字面量与分段拼接的还原结果；运行时键 → `ENC_UNRESOLVED` |
+| 7 | 多版本多加载器构建矩阵 | `mc_mod_forward` · `build-matrix` | 工程根 + `targets` | `settings.gradle.kts`、根/common/每平台 `build.gradle.kts`、平台依赖图 |
+| 8 | CI 流水线生成 | `forward` · `ci-pipeline` | 工程根 + `ci` / `targets` | `.github/workflows/build.yml` 或 `.gitlab-ci.yml`（矩阵 + 缓存 + 单测 + 产物） |
+| 9 | SemVer 辅助 | `forward` · `semver` | 工程根（+ `compareWith`） | 版本声明交叉校验、改动足迹、推荐 bump 与证据 |
+| 10 | 单体拆子模块 | `forward` · `split-modules` | 工程根 | 分组表、`settings.gradle.kts` + `modules/<name>/build.gradle.kts`、依赖图与搬迁顺序 |
+| 11 | 对外 API 兼容检查 | `forward` · `api-compat` | 工程根 + `compareWith` | 七类破坏清单 + `build/reports/api-compat.md` |
+| 12 | Javadoc → MkDocs 站点 | `forward` · `mkdocs` | 工程根 | `mkdocs.yml`（Material）+ 每类型一页 + 按包 nav + 缺注释清单 |
+| 13 | 审计发现 → 重构补丁 | `forward` · `refactor-patch` | 工程根 + `reportPath` | `docs/refactor-plan.md` + 只插注释的 `patches/refactor-suggestions.patch` |
+| 14 | 多版本跨平台静态预检 | `forward` · `cross-platform-precheck` | 工程根 + `targets` | 10 条规则的逐 target 风险矩阵 |
+| 15 | 长任务断点续跑 | `mc_mod_workspace` · `checkpoint` | 工作区存储 | `list` / `show`（含 resume 提示）/ `clear` |
+| 16 | 报告三层导出 | `mc_mod_workspace` · `reports` + 所有扩展工具的 `reportTier` | 报告 JSON / `outputDir` | `summary` / `detailed` / `raw`，`export` 落三份文件 |
+
+同时新增共享基建：`src/audit/deep/ir.ts`（六个深度模式共用的指令视图）、`src/forward/engineering/apisurface.ts`（api-compat / semver / mkdocs 共用的公开面解析器）、`src/common/tiers.ts`（三层导出）、`src/core/checkpoint.ts`（断点状态）。
+
+### 修复（本轮新写代码里自查出的三个真 BUG）
+
+- **`finishEngineering` 从不调用 `finishReport`**：8 个工程化模式的报告恒为 `ok: true`、errors/warnings/infos 恒 0，破坏清单永远"干净"。改为 `applyReportTier(finishReport(report), tier)`。
+- **`refactor-patch` 定位不到任何源文件**：路径按 `/[./]/` 切分时 `.java` 的点号也被当分隔符，最后一段变成 `"java"`，所有 finding 都算「需手工映射」，补丁为空。改为按路径分隔符切分后去掉扩展名。
+- **`reports export` 对任意 JSON 都"导出成功"**：加报告形状校验，非报告 JSON 报 `REPORT_NOT_A_REPORT` 并在 data 里给出顶层键。
+
+### 测试
+
+- 新增 `test/features-v12.mjs`（50 项）：模式面（25/23/5）、两个分组开关与错误码优先级、三层导出裁剪与全量计数、断点续跑 round-trip 与 `mode+target` 复用条件、6 个深度模式跑 `demo-deep.jar`、8 个工程化模式跑临时工程、workspace 两个新模式的 list/show/clear/export。
+- 既有套件因模式数变化更新计数（v9 / v10 / v11）：audit 19→25、forward 15→23、workspace 3→5。
+- 本机可跑部分：v6 28、v7 32、v8 29、v9 41、v10 31、v11 41、v12 50、load 25 全绿；依赖 `java` 子进程的套件（smoke / features / v4 / v5 / advanced / maintenance）在受限沙箱里因 `spawn java EPERM` 无法运行，属环境限制（`E_JAVA_MISSING` 是误报路径，非回归）。
+
+### 已知边界（详见 README §10 v0.12.0 段）
+
+- 深度六项全部静态：不脱壳、不做运行时调试、不执行被分析代码。
+- 工程化八项的 Gradle / 加载器插件版本是占位符（`// TODO: pin`），不下载也不执行 Gradle。
+- `api-compat` 的旧树必须是源码目录，重命名算「删除 + 新增」。
+
+## [0.11.0] — 2026-11-20
+
+### 新增：16 个深挖模式 + 第 7 个工具（模式 70 → 86）
+
+前 13 项按「输入是什么」落到已有的三个扩展工具里；第 14–16 项是**跨会话的项目记忆与失败归因**，塞进任何一个已有工具都会破坏「模块独立」，因此单独成第 7 个工具 `mc_mod_workspace`，并新增第 7 个开关 `enableWorkspace` 与 system prompt section（order **121**）。其余六个工具的开关与 order 不变。
+
+| # | 需求 | 工具 · 模式 | 输入 | 产出 |
+| --- | --- | --- | --- | --- |
+| 1 | 跨方法跨类过程间数据流（常量传递图） | `mc_mod_audit` · `dataflow` | jar + `value` 种子 | Mermaid `flowchart LR` 链路 + 边表 + `DATAFLOW_GAPS` |
+| 2 | 多层混淆流水线识别 + 加固评分 | `audit` · `obfuscation-pipeline` | jar | 逐层拆解（8 类层）、0–100 难度、`light/moderate/heavy/hardened`、水印、难点清单 |
+| 3 | Mixin 完整调用链路 | `audit` · `mixin-trace` | jar（+ `depth`） | 四泳道图：原版目标 → 注入 → mod 逻辑 → 出 jar 调用 |
+| 4 | 轻量字节码虚拟解释器 | `audit` · `interpret` | jar | 恢复出的明文字符串；建模不了就 `INTERPRET_UNSUPPORTED`；强保护只标记 |
+| 5 | 完整包类架构图 | `audit` · `arch-map` | jar | 多层级嵌套 `subgraph`、入口点、孤立包、最重边 |
+| 6 | 语义级漏洞模式匹配 | `audit` · `semantic-rules` | jar（+ `rulesPath` / `exportRules`） | 污点来源 / 调用序列 / 分支数 / 字面量参数级命中，规则可导出 |
+| 7 | 多加载器 Wrapper 层生成 | `mc_mod_forward` · `platform-wrapper` | 工程根 + `loaders` | `IPlatform` seam + 每 loader 实现 + `META-INF/services` + `docs/PLATFORM.md` |
+| 8 | 迁移语义修复（不止包名） | `forward` · `semantic-migrate` | 工程根 + `target` / `loader` | 10 条知识库命中的 before→after、原因、重构方案、工作量排序、可导出计划 |
+| 9 | 业务逻辑多分支边界 JUnit | `forward` · `branch-tests` | 工程根（+ `className`） | JUnit5 `@ParameterizedTest` + `@MethodSource` 边界用例 |
+| 10 | 开发期性能静态扫描 | `forward` · `perf-scan` | 工程根 | 8 条规则（主线程 IO / 冗余 tick / 循环内查询 / 分配 / 日志 / sleep / 同步加载 / 串拼接）+ 0–100 分与 A–F |
+| 11 | 资源打包优化 | `forward` · `pack-optimize` | 工程根（+ `apply` / `exportPath`） | PNG 无损重压缩、重复资源、超大贴图、缺失/孤立模型、体积计划 |
+| 12 | 授权源码提炼可复用模板 | `mc_mod_bridge` · `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成 `logic/` 模板（强版权头）+ `TEMPLATE.md` |
+| 13 | 语义级代码比对 | `bridge` · `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 + 兼容性判定 |
+| 14 | 多独立 Workspace 持久化 | `mc_mod_workspace` · `workspace` | `action` + `name` / `path` | `index.json` + 按 slug 的报告/草稿目录，9 个 action |
+| 15 | 上下文感知交互 | `workspace` · `context` | 无（或 `name`） | 记住的 loader / MC 版本 / 目标 + `arguments.{forward,audit,toolkit,bridge}` + `readyCalls` |
+| 16 | 错误根因推理链 | `workspace` · `explain` | `error` 或 `path` | 14 条知识库匹配 → 分步推理链（观察 / 假设 / 怎么验 / 怎么修）+ 符号定位 |
+
+模式数变化：`mc_mod_audit` 13 → 19，`mc_mod_forward` 10 → 15，`mc_mod_bridge` 4 → 6；新增 `mc_mod_workspace` 3 个模式。工具数 6 → 7。
+
+### 值得记下来的实现选择
+
+- **一个迷你解释器，两个模式共用**：`src/core/bytecode-sim.ts`（约 700 行）既是 `interpret` 的执行引擎，也是 `dataflow` 判断「这个参数是不是字面量」的依据。它只建模能确定的东西：long/double 按单栈槽、数组按值拷贝、`ldc` 的数字常量（反汇编里是 `constant #n`）一律 unknown；遇到 `athrow` / `monitorenter` / 任何未支持 opcode 立即返回 `unsupported`。**宁拒不猜**是解析强保护的正确姿势：`INTERPRET_STRONG_PROTECTION` 只说明「看起来是 AES/RC4 那一类」，不做脱壳。
+- **`StringBuilder.append` 必须原地改写 receiver**：真实字节码是 `aload_1; invokevirtual append; pop`，如果 shim 返回新对象，局部变量仍指向原 builder，每次 append 都丢失 —— 这是实测踩到的 bug（`interpret` 一直「成功但返回空串」）。同时 `(C)` 参数要按 `String.fromCharCode` 转，不能当数字拼。
+- **dataflow 的清栈策略**：未建模 opcode 或条件分支一律清栈并 `gaps += 1`。丢一条链好过给一条错链 —— 报告里 `DATAFLOW_GAPS` 就是在替用户记住「这里我放弃了」。
+- **加固评分是加权和**：`rename 12 / metadata-strip 6 / string-encryption 22–26 / control-flow 24 / synthetic-noise 8 / class-encryption 18 / native-payload 12 / watermark 6`，相加截到 100，再分四档。它用来横向比较「谁更难」，不是可复现的破解成本。
+- **语义规则不是特征库**：`semantic.ts` 先给每个方法算事实（引用清单、字面量、分支数、是否污点），再让规则匹配**事实**（`requires` / `any` / `forbids` / `sequence` / `minBranches` / `tainted` / `minLiterals`）。所以「forName → getDeclaredMethod → setAccessible → invoke」这种跨指令序列才算命中，而不是看见 `Class.forName` 就报。
+- **迁移命中不改写成 `ok:false`**：`semantic-migrate` 的产物是**待办清单**，不是缺陷，所以 finding 最高只到 warning，真实严重度留在「Changes by rule」表里；否则一次正常的迁移扫描会把报告标成「有问题」，用户就不看了。
+- **`platform-wrapper` 用 `ServiceLoader` 做 seam**：`common/` 定义 `IPlatform`，各 loader 目录给实现类和 `META-INF/services/<FQCN>` 一行注册。业务代码只 import `Platform.get()`，不需要 `DistExecutor` 之类的加载器胶水；seam 同时留了 `Platform.override()` 给单元测试。
+- **`branch-tests` 只写能证伪的用例**：条件从字节码/源码可见的比较边界（`bound-1` / `bound` / `bound+1`）、`switch` 各臂、null 检查、`equals` 反例来，断言用 `assertDoesNotThrow`，期望值留 TODO —— 猜期望值比不生成更糟。
+- **工作区只存路径与笔记**：`store.ts` 的索引里只有 root、loader、mcVersion、modId、报告/草稿的相对路径与 facts，**不复制源码**；`MC_WORKSPACE_HOME` 可以把整个仓库指到临时目录（测试就是这么隔离的，不会污染真实 `~/.dsh`）。
+
+### 修复
+
+- `src/core/bytecode-sim.ts`：`StringBuilder.<init>` / `append` / `toString` 三个 shim 的语义（见上），否则 `interpret` 永远恢复不出明文。
+- `src/forward/platform.ts` / `src/forward/branchtests.ts`：把 `writeGenerated` 的 `skipped`（= dry-run）误判成「文件已存在」，于是计划模式一路报 `PLATFORM_FILE_EXISTS` / `BRANCH_FILE_EXISTS` 且永远报不出「已生成」。改为写前 `pathExists` 判定，dry-run 的 `skipped` 计入「计划内文件」。
+- `src/forward/packing.ts` 三处路径不一致：`files` 是相对 `src/main/resources` 的（带 `assets/` 前缀），而命名空间循环假设已剥掉；`modelFiles` 的键带了 `models/` 而 `collectReferences` 给的键不带；`LOCAL_MODEL` 正则不认 `demo:block/ore` 里的冒号（只捕到 `demo`），导致 **模型缺失/孤立/贴图未引用三项全部静默失效**。
+- `src/forward/branchtests.ts`：测试文件路径错误地走了 `javaSourcePath`（它固定拼 `src/main/java`），结果写到 `src/test/java/src/main/java/...` 下。
+- `src/bridge/semanticdiff.ts`：`counts.identical` 用「总数 − 变更数 − 新增数」反算，而变更里包含删除项，于是出现 `identical: -1`。改为在比较时直接累加。
+- `src/core/mappings.ts`：`pruneCache` 在 `maxBytes` 小于单个文件时会清空整个缓存（下次调用只能重新下载）。改为**永远保留 mtime 最新的那一项**。
+- `src/forward/semantic-migrate.ts`：命中项的 finding severity 直接沿用 `change.severity`（多条是 error），把一次正常扫描标成 `ok:false`；改为最高 warning。
+- `src/forward/util.ts` 的 `detectFlavor`：只认 `META-INF/*.mods.toml` / `fabric.mod.json`，纯 Gradle 工程（还没生成元数据）被读成 `loader: null`。加 build 脚本回退（`net.neoforged`/`neoForge` → neoforge，`net.minecraftforge` → forge，`fabric-loom`/`fabric-loader` → fabric，`quilt-loom` → quilt）。
+- `src/workspace/explain.ts`：`MISSING_SYMBOL` 的类名捕获正则 `[\w/$]+\.[\w$<>]+` 在第一个点就满足，`net.minecraft.world.item.ItemStack.getOrCreateTag` 只捕到 `net.minecraft`。改为 `([\w/$]+(?:\.[\w$]+)+)`。
+
+### 边界（写进工具描述与 README §10）
+
+- `dataflow` / `interpret` 共用上面的解释器限制；`obfuscation-pipeline` 的分数是启发式；`mixin-trace` 的 vanilla 侧只做标签；`arch-map` 按包名分组而非声明模块；`semantic-rules` 只推理「值从哪来」。
+- `platform-wrapper` 只写 seam 不写注册表/网络，loader 插件版本是占位符；`semantic-migrate` 只报告不重写，知识库止于 1.21.1；`branch-tests` 的期望值是 TODO；`perf-scan` 是行级扫描（同名 POJO 方法也会算 hot）；`pack-optimize` 只做无损 re-deflate。
+- `extract-logic` 只整类复制、不 deobfuscate（先跑 `cleanup`），产物带强版权头、原 licence 仍管辖；`semantic-diff` 比形状不比语义。
+- `mc_mod_workspace` 只存路径/名称/笔记，不复制源码；`explain` 未命中时给通用三段排查，不编造原因。
+
+### 测试
+
+`test/features-v11.mjs`（41 项）+ `test/build-fixtures.mjs` 新增自研 fixture `demo-deep.jar`（`com.example.demo.deep.Secrets`：`decode` 用 `StringBuilder` 逐字符 +1，`bootstrap` 调用它，`runDangerous` 调 `Runtime.exec`）。全量 `npm test`：**540 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 24 + 25），`tsc -p tsconfig.json --noEmit` exit 0。
+
+`test/load.mjs` 与 `test/features-v7.mjs` 的计数断言已按 **7 工具 / 7 section / 14 effect** 更新，并新增 `enableWorkspace:false` → 6 工具；`features-v9` / `features-v10` 的模式数断言更新为 19 / 15 / 6。
+
+### 文档
+
+- README：开头 7 工具总表；§1 追加 12 行能力；§2 目录树补 `src/workspace/` 与 audit/forward/bridge 新文件、`test/features-v11.mjs`、`demo-deep.jar`；§4 计数 498 → 540；§5.2 配置补 `enableWorkspace` 与 order 121；§10 追加「v0.11.0 追加限制」14 条；新增 §15「深挖模式与工作区（0.11.0）」（模式总表 + 13 个示例 + 实现选择 + 版本边界），许可证顺延 §16。
+- `docs/maintenance/2026-11-20-v0110.md`：维护记录（含上面 10 条修复的定位与验证方式）。
+- `docs/maintenance/checklist.md`：计数 498 → 540，新增 §15「v0.11.0 新增能力」抽检项（18 条），开关清单改六个、order 改 115–121。
+- `docs/FULL-SOURCE.md` 重生成：约 160 files / 4.55 万行 / 1.94 MB。
+
+## [0.10.0] — 2026-11-19
+
+### 新增：8 个分析模式（工具仍是 6 个，模式 62 → 70）
+
+需求里的「功能」分别落在最贴合的那一个工具里：读字节码的进 `mc_mod_audit`，读工程源码的进 `mc_mod_forward`，读两棵源码树的进 `mc_mod_bridge`。没有新增工具，因此没有新增开关、没有新增 system prompt section，order 仍是 115–120。
+
+| 需求 | 工具 · 模式 | 输入 | 产出 | 一句话 |
+| --- | --- | --- | --- | --- |
+| 1 反编译 CFG 可视化 | `mc_mod_audit` · `cfg` | jar + `className`（+ `method`） | Mermaid `flowchart` + 基本块表 + 边表 | 把方法拆成基本块，标出分支 / goto / fall-through / catch 四类边与圈复杂度 |
+| 2 失败样本反向定位 | `audit` · `locate` | jar + 崩溃报告（`sample` 或 `samplePath`） | 候选类排行 + 命中原因 | 按栈帧、类名、`SourceFile` 行号与方法归属给候选类打分，指出最该先看的那一个 |
+| 3 常量追踪 | `audit` · `constants` | jar + `value`（+ `exact`） | 命中清单 + 上一层调用者 | 字符串或数字字面量出现在哪些类、哪个方法、哪个偏移，以及谁调用了它们 |
+| 4 跨模组调用链 | `audit` · `callchain` | jar + `fromClass`（+ `toClass` / `depth`） | Mermaid 调用图 + 出界清单 + 路径 | 类级调用图，并单列「调用目标不在本 jar 里」的边 —— 版本升级最先断的就是这些 |
+| 5 Mixin 冲突检测 | `audit` · `mixin-conflict` | jar（+ `compareJarPath`） | 冲突清单（按目标方法与注入点分组） | 同名 mixin 类、@Overwrite 吞掉其它钩子、同点双 @Redirect、可取消 @Inject 的先后风险、priority 离群 |
+| 6 注册表依赖图 | `mc_mod_forward` · `registry-graph` | 工程根 | Mermaid 图 + 注册表表 + 环 | 注册项之间的引用关系、静态初始化环、缺模型 / 缺文案 / 无人引用的孤立项 |
+| 7 配置漂移检测 | `forward` · `config-drift` | 工程根（+ `configPath` / `samplePath`） | 漂移表 + 声明键表 | 代码里的 `define*` 与随包示例 TOML / 文档表格比对：缺键、删不掉的旧键、默认值、范围、类型 |
+| 8 多版本源码对比 | `mc_mod_bridge` · `version-diff` | `sourceDir` 旧树 + `libraryDir` 新树 | 变更清单 + 兼容性判定 | 签名级对比（类 / 方法 / 字段 / 可见性 / static），不做文本 hunk —— 文本 diff 反编译产物全是噪声 |
+
+模式数变化：`mc_mod_audit` 8 → 13，`mc_mod_forward` 8 → 10，`mc_mod_bridge` 3 → 4。
+
+### 值得记下来的实现选择
+
+- **CFG 不猜语义**：`buildBlocks` 的 leader 集只取四类位置（首指令、分支目标、终结符后继、异常处理入口），边只从 `Instruction.comment` 里的**绝对偏移**（`-> 42`）与 `CodeAttribute.exceptionTable` 的 `startPc..endPc` 重叠推出。圈复杂度就是 `E − N + 2`，没有别的解释。
+- **Mermaid 的一图多法**：Mermaid 一个 `flowchart` 只能有一个图，所以同一类的多个方法用 `subgraph` 并列，而不是拼多张图。
+- **常量匹配只认真实 push**：字符串只认 `ldc` 的 `String "…"` 注释；数字只认 `const_*` / `bipush` / `sipush`。算出来的值不在覆盖范围内，`CONSTANT_NOT_FOUND` 的 suggestion 会直说这一点（拼串常量在 javac 下是 `makeConcatWithConstants` 的配方串，看不见就说明它没被单独 push）。
+- **locate 的分数是排序用的，不是判决**：帧命中 50、simple name 命中 35、声明了帧里的方法 8、共享字面量每次 2（上限 3 次）。它回答「先看哪个类」，不回答「崩溃原因是什么」。
+- **mixin-conflict 分两段分组**：先按「目标类#目标方法」判 @Overwrite（它会无视 @At 杀掉整方法），再按「目标方法 + @At + ordinal」判 @Redirect / @Inject 先后。**同 jar 内的冲突降级为 warning**——作者自己写下的两个钩子可能是有意的优先级安排；跨 jar 才是 error，因为两边互相看不见。
+- **registry-graph 的引用边来自字段声明体**：`DECLARATION` 正则先吃掉修饰符与类型，再抓 `[A-Z][A-Z0-9_]+` 与其初始化表达式，然后在同一文件的注册项字段名里找引用，因此 `Registration<Item> ORE_ITEM = ITEMS.register("ore_item", () -> new BlockItem(ORE_BLOCK.get()))` 能连出 `ore_item → ore_block`。环用迭代 Tarjan 找强连通分量。
+- **config-drift 的路径靠 push/pop 栈**：`builder.push("general")` 与 `builder.pop()` 之间的 `defineInRange("maxItems", …)` 得到全路径 `general.maxItems`；`.comment(…)` 挂到下一个键上，与示例 TOML 的 `# Range:` 注释对齐。
+- **version-diff 按签名配对，不按位置**：成员先归一成 `method:name:signature` 这类键再比，所以方法体全改但签名不变时**不报**（这是有意的：那属于行为变化，得靠 `bytecode-diff`）。
+
+### 修复
+
+- `src/bridge/versiondiff.ts` 的成员正则 `MEMBER` 允许 `\s*` 跨行，导致一条声明可以从前一行空行开始匹配、把 `public` 吃进返回类型，于是**所有 public 方法都被读成 package 可见**、方法签名变更也只报 `info`。改为所有间隙都是 `[ \t]`（不跨行）后，`resize(int)` → `resize(int,boolean)` 正确判为 `METHOD_SIGNATURE_CHANGED`（breaking）。
+- `src/forward/registry.ts` 的 `DECLARATION` 正则不能跳过泛型类型（`Registration<Block> ORE_BLOCK`），所以引用边与环完全扫不出来；同时 `DeferredRegister.create(…, "modid")` 里的字面量 modId 不被接受，导致整份注册表被当成空。两处都已修。
+
+### 加固
+
+- **注册表类型推断**：`DeferredRegister.create(BLOCKS_KEY, "demo")` 的键名不带可读类型，原来一律判成 `other`；现在回退读声明处的类型参数（`DeferredRegister<Block> BLOCKS`），把 `Block` / `Item` / `EntityType` / `Fluid` / `SoundEvent` 等映射到对应注册表类型。模型列在非 block/item 类型上显示 `—` 而不是 `yes`（不当「有模型」算）。
+- **早退也有 `data`**：`version-diff` 的三条错误出口（缺 `sourceDir`、某侧无源码、调用前已 abort）过去不带 `data`，调用方读 `data.compatibility` 会炸；现在统一填一份空的结构化结果。`registry-graph` / `config-drift` / `version-diff` 也都在入口检查 `signal.aborted`，直接返回「aborted before scanning」，不再把已中止的扫描误报成 `REGISTRY_NO_ENTRIES` / `CONFIG_NO_DEFINITIONS`。
+
+### 边界（明确不做的事）
+
+- `cfg` / `callchain` 只读字节码，没有源码语义：`invokedynamic` 里的 lambda 目标、反射调用、接口动态分派都不在图上。
+- `locate` 拿的是**符号**匹配，不是运行时状态；栈帧里若是混淆名，只能靠 simple name 与字面量去凑。
+- `mixin-conflict` 比的是**声明期**钩子：运行期才拼出来的目标、以及 refmap 重映射后的真实目标都不追。
+- `registry-graph` 与 `config-drift` 是源码级正则 + 栈，不是 Java 解析器：跨文件的 `DeferredRegister` 传递、`for` 循环里批量 `register`、以及 Kotlin 源码都不覆盖。
+- `version-diff` 是签名级：同签名的行为变化、注解变化、以及包私有类内部的重排都看不到。
+
+### 测试
+
+`test/features-v10.mjs` 新增 31 checks（audit 17 / forward 6 / bridge 4 / wiring 4），fixture 侧新增 `test/fixtures/demo-mixins.jar` 与 `demo-mixins-b.jar`（10 个 stub 注解 + 4 个 mixin 类，两 jar 类名相同以便测碰撞）。
+
+全量 `npm test`：**498 checks, 0 failed** —— 37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + **31** + 24 + 24（新增第 12 套件 `features-v10`）。`npx tsc -p tsconfig.json --noEmit` exit 0。
+
+`test/features-v9.mjs` 的硬编码模式数同步更新（audit 8→13、forward 8→10、bridge 3→4）。
+
+### 顺带解决
+
+- v0.9.1 维护记录里的遗留项⑤「三个扩展工具 AbortSignal 传递」：`runForward` 与 `runBridge` 现在把 `context.signal` 下传进每个模式函数，`registry-graph` / `config-drift` / `version-diff` 都逐文件检查 `signal.aborted`。
+
+### 文档
+
+- `README.md`：开头工具表加模式数列并指向 §14；新增 `## 14. 结构分析模式（0.10.0）`（14.1 模式表、14.2 十条示例、14.3 实现选择、14.4 版本边界），许可证顺延 `## 15.`；§2 目录树补 `features-v10.mjs` 与新 fixture；§4 计数 467 → 498；§10 追加「v0.10.0 追加限制」7 条；§6 / §7 / §8 / §12 的交叉引用补 §14。
+- `docs/maintenance/2026-11-19-v0100.md`：本轮变更记录（需求映射、6 条 bug、补丁摘录、实现选择、测试表、下次维护重点）。
+- `docs/maintenance/checklist.md`：计数 467 → 498，新增 `## 14. v0.10.0 新增能力（每轮抽检 2–3 项）` 11 条。
+- `docs/FULL-SOURCE.md` 重生成：**134 files / 38410 行 / 1.56 MB**。
+
+## [0.9.1] — 2026-11-18
+
+### 修复
+
+- `bridge mode="cleanup"` 的 `stripResidue` 三元表达式两个分支均返回空字符串，导致全行标记（`// $VF:` / `// $FF:` / `/* synthetic */` / `/* bridge */` / `/* package */` / `/* compiled code */` / `// line N`）替换后偏移一个空行。修复为非内联分支返回 `\n` 保留行号稳定性（[`src/bridge/cleanup.ts:53`](src/bridge/cleanup.ts#L53)）。
+
+### 维护巡检（2026-11-18）
+
+- 依赖：Vineflower 1.12.0 / CFR 0.152 / Fernflower 2.5.0.Final / Procyon 0.6.0 均为上游最新；Java 25 LTS；Node v26.10.0；4 个 Maven / Fabric 镜像均 200 OK。
+- 测试：467 checks, 0 failed；`tsc -p tsconfig.json` exit 0。
+- 文档：`docs/maintenance/2026-11-18-v091.md`（五段式维护记录）。
+
+## [0.9.0] — 2026-11-18
+
+### 新增：三个独立工具（3 → 6），19 项需求全部落地
+
+三个新工具与既有逆向 / 撰写 / 维护工具**完全解耦**：各自一份 schema、run、render，共享层只有 `src/common/`（报告结构与参数强制转换）。任何一个开关关掉，其余工具不受影响。
+
+插件现在共 6 个工具、62 个模式：
+
+| # | 工具 | 模式数 | 开关 | system prompt | 一句话 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `decompile_mc_mod_jar` | 24 | 始终注册 | `tool:decompile-mc-mod-jar`（order 115） | 反编译、审计、资源提取、批量与打包 |
+| 2 | `author_mc_mod_code` | 4 | `enableAuthoring` | order 116 | 脚手架、组件片段、静态检查、文档 |
+| 3 | `mc_mod_toolkit` | 15 | `enableToolkit` | order 117 | 迁移、拆分合并、JUnit、日志、资产、改名、架构… |
+| 4 | `mc_mod_audit` | 8 | `enableAudit` | order 118 | 混淆、字符串加密、native、反射、规则库、字节码 diff、风险报告、类加载 |
+| 5 | `mc_mod_forward` | 8 | `enableForward` | order 119 | 翻译、JEI/EMI、数据包、配置、依赖预检、更新检测、多加载器、发布预检 |
+| 6 | `mc_mod_bridge` | 3 | `enableBridge` | order 120 | 反编译清洗、跨库检索、审计规则同步为源码 lint |
+
+19 项需求与模式的对应：
+
+| 需求 | 工具 · 模式 | 实现 |
+| --- | --- | --- |
+| 1 混淆类型识别 | `mc_mod_audit` · `obfuscation` | 从常量池与字节码统计短类名比、缺 SourceFile 比、解密方法数、加密字面量比、异常处理器密度，算出 ProGuard / Allatori / 自定义控制流 / 无混淆四类得分（0–100 难度、置信度、命中的信号），并叠加归档里的加固标记（Allatori、Zelix、Stringer、Skidfuscator…） |
+| 2 静态字符串加密分析 | `strings` | 找「静态 + 描述符形如 `String→String` / `byte[]→String` / `String,int→String` + 触碰 `String.getBytes`/`StringBuilder`」的解密方法并列出调用点；抽取 base64/hex/高熵字面量样本与可读明文线索；AES/RC4 级强加密标 `strong-encryption` 并明说不支持静态还原 |
+| 3 JNI native 审计 | `native` | 列出全部 `native` 方法与签名、调用它们的类、`System.load/loadLibrary` 调用点、jar 内 `.dll/.so/.dylib/.jnilib`；原生库只报告不审计 |
+| 4 反射调用链 | `reflection` | `Class.forName`、`Method.invoke`、`getDeclaredMethod`、`Constructor.newInstance`、`Field.set/get`、`setAccessible`、`MethodHandles.Lookup.find*` 的调用点与按类的动态链；`forName` 目标不是常量时报 `REFLECTION_OPAQUE_TARGETS` |
+| 5 自定义审计规则库 | `rules` | JSON 规则（`code/severity/scope/pattern/message/flags`，scope 为 `string` / `member` / `class`）扫描常量池；`exportRules: true` 写出可再加载的模板；坏 JSON 直接 `E_BAD_ARGUMENT` |
+| 6 字节码级 diff | `bytecode-diff` | 比常量池常量、成员集合、方法体 sha1、类访问标志与 major version：`CLASS_ADDED/REMOVED/CHANGED`，能看出源码 diff 看不出的常量与合成成员变化 |
+| 7 分级风险报告 | `risk-report` | 汇总风险扫描（命令/文件/网络/反射/类加载/native）、加密判定与混淆结论，算 A–F 等级与 0–100 分，写出 `<jar>-audit.md`（`writeReport: false` 只返回不落盘） |
+| 8 自定义 ClassLoader | `classloader` | 直接或间接继承 `ClassLoader` 的类、`defineClass` 调用、动态注入链（`defineClass` + `forName` 同时出现） |
+| 9 lang 批量翻译 | `mc_mod_forward` · `translate` | 以源 locale 为基准补全目标 locale：已有值 > 翻译表 > 源语言回退，逐条统计回退数；支持导入/导出翻译表 |
+| 10 JEI / EMI 模板 | `jei` | `integration: "jei"` 生成 `@JeiPlugin` + `IModPlugin`；`"emi"` 生成 `@EmiEntrypoint` + `EmiPlugin` 与 `EmiRecipeCategory`；坐标按 1.21+ 用 `ResourceLocation.fromNamespaceAndPath` |
+| 11 datapack 生成 | `datapack` | 战利品表 / 进度 / 谓词 / 维度四类 JSON；1.21+ 自动用 `loot_table/advancement/predicate` 单数目录，1.20.x 用复数；进度的 `icon` 按 1.20.5 前后切 `id`/`item` |
+| 12 配置 + 配置界面 | `config` | 生成 `ForgeConfigSpec`/`ModConfigSpec` 规格类（`defineInRange` 范围校验 + 逐项注释 + 注册片段）与原版 widget 的 `Screen` 配置界面（布尔按钮、数值滑块） |
+| 13 依赖与 ID 冲突预检 | `dependency-check` | Gradle 坐标版本冲突、重复声明、Forge 与 NeoForge 混用、`gradle.properties` 与元数据 MC 版本不一致、`versionRange` 不覆盖目标、跨文件重复注册 id |
+| 14 更新检测模板 | `update-check` | 生成 opt-in 的 `HttpClient` 检查器（Modrinth 版本列表 / GitHub releases），含超时、User-Agent、版本号比较与「不阻塞主线程」的注释 |
+| 15 多加载器脚手架 | `multiloader` | Forge + NeoForge 共用 `common` 源码的三工程布局（settings/gradle.properties/两个 build.gradle/`IPlatformHelper`/README），版本号留占位 |
+| 16 发布预检 | `release-check` | 9 项清单（构建脚本、版本非 SNAPSHOT、许可证、README、CHANGELOG、元数据、URL、lang、打包预检），逐项给结论并生成 Markdown 发布清单 |
+| 17 反编译类清洗为模板 | `mc_mod_bridge` · `cleanup` | 复制到新目录并删掉 8 类反编译残留（`$VF:`/`$FF:` 指令行、`synthetic`/`bridge`/`package`/`compiled code` 标记、CFR `// line N`），可接 `mappingsSource` 按映射表重命名类/成员；输入树永不被改 |
+| 18 跨库检索 | `search` | 同一 query 同时搜反编译库与当前工程，判定「两处都有 / 只在库 / 只在工程」，各自给 `file:line` 命中 |
+| 19 审计特征同步到正向检查 | `guard` | 把审计规则库转成源码级规则（内置 exec/ProcessBuilder/exit/forName/setAccessible/URL/绝对路径/sleep 基线），逐行扫描并写出 `mc-mod-guard-rules.json`，让规则随工程走 |
+
+### 变更
+
+- 新增 `src/common/`（`ModuleReport` + `renderModuleReport` + `moduleReportSchema` + 参数强制转换），三个新工具只共用这一层，不 import `toolkit/*`。
+- 新增 `src/audit/`（`types/schema/scan/modes-core/modes-extra/run/index`）、`src/forward/`（`types/util/schema/translate/jei/datapack/configfile/checks/update/multiloader/run/index`）、`src/bridge/`（`types/schema/cleanup/search/guard/run/index`）。
+- `src/config.ts` 新增 `enableAudit` / `enableForward` / `enableBridge`（默认 `true`）；`src/index.ts` 按开关注册第四到第六个工具，system prompt 段 order 118/119/120（前三个仍是 115/116/117）。
+- 错误码新增 `E_AUDIT_DISABLED` / `E_FORWARD_DISABLED` / `E_BRIDGE_DISABLED`。
+- `package.json` 0.9.0，新增 `features-v9`；`npm test` 链路 11 个套件。
+- `test/load.mjs`、`test/features-v7.mjs` 的工具数与 section 数断言按 6 个工具更新（3 → 6 工具、3 → 6 section、6 → 12 effect）。
+- 文档：README 新增 §13（13.1 工具与模式表 / 13.2 十一条示例 / 13.3 与既有工具的关系 / 13.4 版本边界 / 13.5 扩展工具的报告结构），§1 能力表补 6 行（第二到第六个工具按序），§2 目录树加 `src/common/`、`src/audit/`、`src/forward/`、`src/bridge/` 与 `test/features-v9.mjs`，§4 测试清单与 `npm test` 计数更新为 467，§5.3 加载标志改为 6 个工具，§6 / §7 / §8 三节各加「本节只讲逆向工具」的跨节指引，§9.1 补 `E_AUDIT_DISABLED` / `E_FORWARD_DISABLED` / `E_BRIDGE_DISABLED` 并修掉 5 行两列错行，§10 加「v0.9.0 追加限制」，§12 导语加交叉引用，许可证节顺延为 §14；开头新增「6 个工具」一览表，§5.2 配置样例补齐 `enableAuthoring`/`enableToolkit`/`enableAudit`/`enableForward`/`enableBridge` 五项与 order 对照；`cordis.patch.yml` 的注册注释从「two tools」改为六个工具及各自开关。
+- 文档：维护记录 `docs/maintenance/2026-11-18-v090.md`、测试报告 `docs/reports/2026-11-18-v090-extension-test-report.md`、`docs/maintenance/checklist.md` 加 §13 十条抽检项；`docs/FULL-SOURCE.md` 重生成（98 → 130 files，28966 行 → 约 3.49 万行，含本节与 README 全文）。
+
+### 边界（有意为之）
+
+- 审计只读 class 文件，不反编译、不执行、不联网；结论是**带信号的启发式**，不是证明。
+- 原生库只报告不审计；强加密字符串只标记不支持，不模拟解密。
+- `mc_mod_forward` 默认 `dryRun: true`（一个文件都不写），且不跑 Gradle、不装依赖、不访问网络；multiloader 的加载器插件版本与 update-check 的仓库 slug 都是显式占位符。
+- `mc_mod_bridge` 的 `cleanup` 只写副本；`guard` 是逐行 lint，不能替代对成品的 `audit` 扫描。
+
+### 测试
+
+`features-v9.mjs` 41 项检查（审计 14 / 正向 14 / 联动 12 / 接线 1），全量：
+
+| 套件 | 检查数 |
+| --- | --- |
+| smoke | 37 |
+| features | 92 |
+| features-advanced | 70 |
+| features-v4 | 42 |
+| features-v5 | 48 |
+| features-v6 | 28 |
+| features-v7 | 32 |
+| features-v8 | 29 |
+| features-v9 | 41 |
+| maintenance | 24 |
+| load | 24 |
+| **合计** | **467 passed, 0 failed** |
+
+## [0.8.0] — 2026-11-18
+
+### 新增：`mc_mod_toolkit` 三个模式（12 → 15）
+
+| # | 需求 | 模式 | 实现 |
+| --- | --- | --- | --- |
+| 13 | 跨文件改名 | `rename` | 四类目标：`class` / `package` / `registryId` / `langKey`。默认 **dry run**，先出 `file:line` 补丁表与文件移动清单；`dryRun: false` 才落盘。目标已存在即 `RENAME_CONFLICT` 拒绝写入 |
+| 14 | 文案一致性审计 | `langcheck` | 代码里的 `translatable` / `translate` / `getTranslation` 键 vs `assets/*/lang/*.json`：缺键、缺 locale、占位符顺序不同、未使用键、坏 JSON |
+| 15 | 包架构图 | `arch` | import 推导包依赖 → Mermaid `graph LR`、包级循环（Tarjan 强连通）、类规模排行、外部依赖聚合 |
+
+**`rename` 细节**
+
+- `class`：改声明与所有引用，`Old.java` 移到 `New.java`；另一类文件名不动。
+- `package`：改 `package` / `import` 声明，并把 `src/main/java/<路径>/` 整棵树移到新包路径。
+- `registryId`：Java 字符串字面量、`modid:id` 与 `modid:item/id` 引用、`models|blockstates|textures|recipe|recipes|loot_tables|advancements` 下的文件名、lang 键一并改；已注册的 `to` id 视为冲突。
+- `langKey`：lang 文件键 + 含 `translatable`/`translate`/`getTranslation` 的调用行；同文件里其它键的调用保持不动。
+
+**`arch` 细节**
+
+- 依赖只从 `import` 推（源码级，不需要编译）；`import x.*` 与最长前缀包名匹配都支持。
+- 循环按强连通分量报告，每个包只出现一次；外部库（如 `net.minecraft`）按前两段聚合进 `external`，画图时刻意省略。
+- `godClassLines`（默认 600，`0` 关闭）超过即报 `GOD_CLASS`；`topClasses` 取前 15。
+
+### 变更
+
+- `src/toolkit/` 新增 `rename.ts` / `langcheck.ts` / `arch.ts`；`types.ts` 模式 15 个，`schema.ts` 新增 `renameKind` / `renameFrom` / `renameTo` / `defaultLocale` / `godClassLines`（`rename` 未显式传 `dryRun` 时默认 `true`）。
+- `render.ts` 报告 schema 的 mode enum 补三值；`data.patches` 已有的补丁表与 `data.mermaid` 的代码块直接复用于新报告。
+- `index.ts` 工具描述与 MODES 清单补三行。
+- `package.json` 0.8.0，新增 `features-v8`；`npm test` 链路 10 个套件。
+
+### 修复（测试期间发现）
+
+1. `rename` 的 `registryId` 只认 `modid:id`，模型里常见的 `modid:item/id`（id 前带目录）匹配不到 → 新增 `resourceRef` 规则，允许 id 前有任意目录段。
+2. 命名空间只从 loader 元数据读，元数据不在预期路径时静默不匹配任何引用 → 增加从 `assets/<namespace>/` 目录推断的兜底。
+
+### 测试
+
+| 套件 | 结果 |
+| --- | --- |
+| smoke | 37 |
+| features | 92 |
+| features-advanced | 70 |
+| features-v4 | 42 |
+| features-v5 | 48 |
+| features-v6 | 28 |
+| features-v7 | 32 |
+| features-v8 | 29 |
+| maintenance | 24 |
+| load | 24 |
+| **合计** | **426 passed, 0 failed** |
+
+`tsc -p tsconfig.json` exit 0。
+
+### 已知限制
+
+- `rename` 是文本级改写，不做类型解析：同名不同义的符号会被一起改；生成代码/注解处理器产物不在扫描范围内。
+- `langcheck` 只认三种组件键调用写法，自定义 `I18n` 封装会漏报为「未使用」。
+- `arch` 只看 `import`，同包内依赖、反射与 `Class.forName` 不产生边；循环按包粒度，不展开到类。
+- 其余承 0.7.0：迁移为规则改写、`assets` 配方占位、`textures` 不解析 `.mcmeta`、`api` 只吃源码目录、`gradledeps` 只解析文本。
+
+## [0.7.0] — 2026-11-17
+
+### 新增：第三个工具 `mc_mod_toolkit`（12 个模式）
+
+| # | 需求 | 模式 | 实现 |
+| --- | --- | --- | --- |
+| 1 | 版本迁移助手 | `migrate` | 11 条 Forge→NeoForge 规则 + 4 条版本规则，逐行补丁（file/line/before/after/理由）与变更清单；`apply` 开关 |
+| 2 | 代码拆分/合并 | `splitmerge` | `split` 复制指定包、`merge` 合并树；先查重复类、注册 id、modId、包重叠，冲突拒绝覆盖 |
+| 3 | JUnit / 游戏测试模板 | `junittest` | JUnit 5 单元测试 + `@GameTest` 骨架，mixin 类跳过 |
+| 4 | 日志解析诊断 | `logs` | 解析 crash report / latest.log；10 条规则（类版本、Mixin 注入失败、依赖范围、mod 重复、OOM、NoClassDefFound、native、注册 null、坏 jar、Gradle 运行）给证据与建议 |
+| 5 | 资产 JSON 生成 | `assets` | 从注册项生成 blockstate、方块/物品模型、`en_us`/`zh_cn`、占位配方与标签；1.21+ 自动单数目录 |
+| 6 | 材质扫描 | `textures` | 引用 vs 实际文件，报缺失贴图 / 缺失父模型 / 未引用贴图 |
+| 7 | API 提取器 | `api` | public/protected 类型与成员 → Markdown；需 `iOwnTheRights` |
+| 8 | 代码格式化 | `format` | 4 空格缩进、import 排序去重删未用、折叠空行；跳过字符串与文本块 |
+| 9 | toml 校验/补全 | `toml` | modLoader、loaderVersion、modId、versionRange、minecraft 依赖、license 等 18 条规则 + 补全建议（只追加注释） |
+| 10 | 源码 changelog | `changelog` | 两棵树按 Added/Changed/Removed 生成 Markdown，带行数增减 |
+| 11 | 打包预检 | `packcheck` | 重复注册、缺 lang/model/配方、未解析占位符、缺元数据、MC 范围不覆盖目标 |
+| 12 | Gradle 依赖图 | `gradledeps` | 解析 `gradle dependencies` 文本 → Mermaid `graph LR` + 分层清单，标注 `(*)`/`(c)`/`(n)`/被替换 |
+
+### 变更
+
+- `src/toolkit/` 新目录 14 个模块（types / javasource / migrate / splitmerge / junittest / logs / assets / textures / api / format / toml / changelogmd / packcheck / gradledeps + schema/run/render/index）。
+- `src/config.ts` 新增 `enableToolkit`（默认 `true`），字段 27 个；`src/core/errors.ts` 新增 `E_TOOLKIT_DISABLED`。
+- `src/index.ts` 注册第三工具与第三段 system prompt（`tool:mc_mod_toolkit`，order 117）；关闭开关即完全不注册，前两个工具不受影响。
+- `package.json` 0.7.0，新增 `features-v7`；`npm test` 链路 9 个套件。
+
+### 修复（测试期间发现）
+
+1. `findRegisterCalls` 只回 context → BlockItem 行同时含 block/item 被判成 block；新增 `receiver` 捕获，`registryKindFor` 以 `BLOCKS.`/`ITEMS.` 为准。
+2. `readModIds` 把 `[[dependencies.x]] modId="minecraft"` 当成项目 id（导致资产写进 `assets/minecraft/`）→ 改用 `parseLoaderToml().mods`。
+3. `LogDiagnosis` 缺 `code`，测试无法断言规则命中 → 补 `code`（fallback `UNKNOWN`）。
+4. `MOD_LINE` 要求 2 个以上空白，单 tab 的 mod 列表解析不到 → 改 `^\s+`。
+5. `migrateText` 的 `rules` 参数变可选默认；`assets` 加入需要 target 的模式列表。
+6. `packcheck` 只认 `data/<mod>/recipes`（复数），1.21 的单数 `recipe/` 被判成「没有配方」→ 两种拼写都接受。
+7. `packcheck` 把 `mods.toml` 里的 `${file.jarVersion}` 报成未解析占位符 → 该占位符由加载器的 processResources 填充，现已排除，只报真正残留的 `${...}`。
+8. `packcheck` 零问题时 next steps 仍提示「warnings 通常会指向缺失资源」→ 改为「没有需要修的项」，并提示跑 `./gradlew build`。
+
+### 测试
+
+| 套件 | 结果 |
+| --- | --- |
+| smoke | 37 |
+| features | 92 |
+| features-advanced | 70 |
+| features-v4 | 42 |
+| features-v5 | 48 |
+| features-v6 | 28 |
+| features-v7 | 32 |
+| maintenance | 24 |
+| load | 24 |
+| **合计** | **397 passed, 0 failed** |
+
+`tsc -p tsconfig.json` exit 0。
+
+### 已知限制
+
+- 迁移是正则级文本改写，不解析泛型/注解结构，改完必须编译。
+- `assets` 配方为占位、`zh_cn` 照抄英文。
+- `textures` 不解析 `.mcmeta` 动画帧与着色器贴图路径。
+- `api` 只吃源码目录；反编译源码丢注解与注释。
+- `gradledeps` 只解析文本，不执行 Gradle、不联网。
+
+## [0.6.1] — 2026-11-16
+
+版本矩阵更新（按用户给定的当前构建号）。工具名、参数、错误码与逆向模块均未变化。
+
+### 变更
+
+| 目标 | 原 | 现 |
+| --- | --- | --- |
+| forge 1.20.1 | 47.2.0 | **47.4.28** |
+| neoforge 1.21.1 | 21.1.80 | **21.1.217** |
+| neoforge 1.21.11 | — | **21.11.48**（新增，Java 21，`loaderVersion="[21.11,)"`） |
+
+- `src/author/targets.ts`：三条矩阵项更新；1.21.11 沿用 1.21.1 的 API 形态（`DeferredHolder`、`ResourceLocation.fromNamespaceAndPath`、单数标签目录 `tags/block`），Gradle 插件仍钉 `net.neoforged.gradle.userdev 7.0.171`（若你的 IDE 要求更新的 userdev，改 `gradle.properties` 旁的插件版本即可）。
+- `src/author/index.ts`：工具描述的支持矩阵补 `1.21.11`。
+- 测试：`features-v6` 新增「版本矩阵钉住当前构建号」（三组 loader/MC/Java 断言）与「neoforge 1.21.11 脚手架」两项 → 26 → **28 checks**；总套件 362 → **364 checks**。
+- 文档：README §11.1 矩阵表、第 11 章限制、维护清单第 10 组与收尾期望值同步。
+
+### 测试
+
+smoke 37 / features 92 / features-advanced 70 / features-v4 42 / features-v5 48 / **features-v6 28** / maintenance 24 / load 23 = **364 checks, 0 failed**；`tsc -p tsconfig.json` exit 0。
+
+## [0.6.0] — 2026-11-16
+
+新增**第二个工具** `author_mc_mod_code`：在同一个插件里写 Forge / NeoForge 模组代码，与逆向工具完全解耦（独立目录 `src/author/`、独立参数与报告；`enableAuthoring: false` 时不注册）。逆向工具的 24 个模式、参数、错误码均未变化。
+
+### 需求对照
+
+| # | 需求 | 落地 |
+| --- | --- | --- |
+| 1 | 脚手架生成（加载器 + MC 版本 → 主类 / mods.toml / gradle.properties / build.gradle） | `mode="scaffold"`：主类 + `ModRegistry` + toml + `build.gradle` / `settings.gradle` / `gradle.properties` / `.gitignore` |
+| 2 | 组件片段（方块/物品/实体/方块实体/配方/标签/事件/配置/网络/JEI，按版本区分 API） | `mode="snippet"`，10 个 `ComponentKind`，按目标切换 `RegistryObject`/`DeferredHolder`、`ForgeConfigSpec`/`ModConfigSpec`、`ResourceLocation` 工厂、事件总线包、1.21 单数标签目录 |
+| 3 | 双向联动（读反编译输出参考风格） | `referenceDir` → `detectStyle()` 推断缩进与版权头，`applyIndent()` 套到模板 |
+| 4 | 静态检查（过期 API / 缺失 import / 语法错误 + 建议） | `mode="check"`：`STALE_RESOURCELOCATION`、`LOADER_IMPORT_MISMATCH`、`HOLDER_API`、`MISSING_IMPORT`、`BRACE_BALANCE`、`FILE_CLASS_NAME`、`PACKAGE_PATH`、`MOD_ENTRY`、`TEMPLATE_PLACEHOLDER`、`MISSING_TOML` |
+| 5 | Javadoc / 注册清单 / 开发文档 | 每个模板带 `javadoc()`；scaffold 与 `mode="docs"` 写 `docs/REGISTRY.md` + `docs/DEVELOPMENT.md` |
+| 6 | Gradle 配置 + runClient/build 命令 | `build.gradle` 按加载器给插件与依赖坐标，报告与开发文档给出 `./gradlew build` / `runClient` / `runServer` |
+| — | 每次生成前版权提示 | `AUTHORING_NOTICE` 进报告的 `copyrightNotice`，工具描述与 systemPrompt 段各一段；`iUnderstandOriginality` 必填为 `true` |
+| — | 模块可开关、不影响逆向 | 配置 `enableAuthoring`（默认 true）；测试 `[2b]` 验证关闭后只剩一个工具 |
+| — | 标注版本限制、需 IDE 编译 | 版本矩阵只含 4 个目标，越界 `E_TARGET_UNSUPPORTED`；每个生成文件头部 Javadoc 写明目标与「skeleton only」 |
+| — | 不自动下载 Gradle/JDK | 只写文本文件，不联网、不调用构建工具 |
+
+### 新增
+
+- `src/author/targets.ts`：`ModTarget` 矩阵 + `resolveTarget()` / `supportedTargetsText()` / `tagFolder()`。
+- `src/author/style.ts`：`detectStyle()`、`defaultStyle()`、`applyIndent()`。
+- `src/author/snippets.ts`：`generateSnippet()` 与 10 个组件的模板生成器。
+- `src/author/scaffold.ts`：`scaffoldProject()`（7 基础文件 + 可选 2 份文档）。
+- `src/author/checker.ts`：`checkProject()` 启发式检查。
+- `src/author/{schema,run,render,index}.ts`：参数 Schema、四模式分派、Markdown 报告、`makeAuthoringTool()`。
+- 配置项 `enableAuthoring`（26 个字段）；错误码 `E_ORIGINALITY_NOT_CONFIRMED`、`E_AUTHORING_DISABLED`、`E_TARGET_UNSUPPORTED`。
+- `test/features-v6.mjs`（26 checks）与 `test/load.mjs` 的双工具契约（23 checks）。
+
+### 变更
+
+- `cordis.patch.yml` 的 `config` 从 `{}` 改为显式 `enableAuthoring: true`（附注释）；`package.json` → 0.6.0，`test` 链路加入 `features-v6`。
+- 工具描述、README（新增第 11 章 + v0.6.0 限制）、维护清单（第 10 组）同步。
+
+### 测试
+
+| 套件 | checks | 结果 |
+| --- | --- | --- |
+| smoke | 37 | passed |
+| features | 92 | passed |
+| features-advanced | 70 | passed |
+| features-v4 | 42 | passed |
+| features-v5 | 48 | passed |
+| features-v6（新） | 26 | passed |
+| maintenance | 24 | passed |
+| load | 23 | passed |
+| **合计** | **362** | **0 failed** |
+
+`tsc -p tsconfig.json` exit 0。活体验证：`scaffold` neoforge 1.21.1 写出 9 个文件、`check` 对同一工程 `0 error / 0 warning`、`snippet config` 写出 `config/LivedemoConfig.java`（未被主类名污染）；同时 `decompile_mc_mod_jar` 的 `inspect` 仍正常返回（两工具互不影响）。
+
+### 已知限制
+
+见 README 第 11 章与「v0.6.0 追加限制」：模板不保证一次编译通过、只支持 4 个目标组合、不生成 assets、不下载 JDK/Gradle、`check` 是启发式、`referenceDir` 只借鉴风格。
+
+## [0.5.1] — 2026-11-16
+
+维护轮次，主题：**坏输入不炸、缓存有上限**。工具名、24 个模式、参数与错误码均未变化，只修健壮性与资源边界。
+
+### 修复
+
+| 优先级 | 问题 | 修复 | 验证 |
+| --- | --- | --- | --- |
+| 高 | `fabric.mod.json` / `mods.toml` 被截断时整个 `inspect` 直接抛 `E_JAR_INVALID`，而加载器识别、Mixin 提取、反编译都不依赖它 | `readModMetadata` 增加降级包装：JSON/TOML 解析失败变成 `metadata.notes` + warning，继续用「无元数据」跑完 | `[7]` 截断元数据仍能 inspect，note 与 warning 都在 |
+| 高 | `pruneTaskCache()` 写好了但**从未被调用**，`taskCacheMaxAgeDays` / `taskCacheMaxMb` 形同虚设，任务缓存无限增长 | 反编译前按配置清理（默认 14 天 / 4096 MB），失败静默 | `[8]` 回拨到 2020 年的缓存目录会被删除 |
+| 中 | 批量任务注册表 `~/.dsh/cache/.../batches/*.json` 只增不减 | 新增 `pruneBatchRegistry()`（30 天 / 500 条），建批时调用 | `[8]` 过期指针被删除 |
+| 低 | `excludePatterns` 配成逗号分隔字符串时被静默丢弃，等于关闭黑名单 | `asStringArray()` 支持数组或逗号/换行字符串 | `[9]` 字符串拆成两项 |
+| 低 | `risks` 模式无命中时 next steps 文案自相矛盾 | 改为「No command / file-io / network / reflection / native call sites were found…」 | 活体 `mode="risks"` |
+
+### 巡检结论（外部依赖）
+
+- Vineflower `1.12.0`、CFR `0.152`、Fernflower `2.5.0.Final`、Procyon `0.6.0` 均为当前最新，无需升级；ASM 最新 `9.11.1` 但本项目零运行时依赖、自带反汇编器，故不引入。
+- `@deepseek-ai/schemastery` 宿主已升至 `3.19.0`，落在 peer 范围 `^3.18.1` 内，`Config({})` 与 `normalizeConfig` 实测正常；`cordis` / `@deepseek-ai/dsh-tools` 由 DSH 宿主内提供，插件仅用 `tools.register` / `effect` / `systemPrompt.section` 三个稳定接口。
+- `npm audit`：0 漏洞（dev 依赖仅 typescript 5.7.3 与 @types/node 22.20.5）。评估过 `@types/node@26`（Node 运行时为 26.10），编译同样 0 error，但 `engines.node >=22` 声明下保持 22 更诚实，故不动。
+- Java 25 环境下四个后端均可反编译 Java 21 class 文件（`javac --release 21` 实造样本）。
+
+### 测试
+
+`npm test`：**334 checks, 0 failed**（smoke 37 / features 92 / features-advanced 70 / features-v4 42 / features-v5 48 / maintenance 24 / load 21）。maintenance 套件从 16 增至 24，新增坏元数据、缓存预算、注册表清理、配置字符串四组断言。
+
+### 已知限制（不变）
+
+商业加固 / 加密 jar 仍按 `E_JAR_PROTECTED` 拒绝，不做破解；签名只做摘要校验；Gradle 只是脚手架；字节码预览是自写反汇编器而非 ASM。
+
+## [0.5.0] — 2026-11-16
+
+功能轮次，主题：**能读能审能出工程**。工具名、`iOwnTheRights` 闸门与 0.4.0 的 16 个模式全部保持兼容，只做增量：新增 8 个模式（`mixin`/`bytecode`/`strings`/`risks`/`signature`/`graph`/`changelog`/`gradle`）、10 个核心模块、4 个配置项、4 个参数；`decompile` 结束后自动补 Gradle 工程。
+
+### 需求对照（10 项）
+
+| # | 能力 | 入口 | 验证方式 |
+| --- | --- | --- | --- |
+| 1 | Mixin 专项解析（注入点/目标类/Hook 方法） | `mode="mixin"`（读 mixins.json + 类注解，写 `mixin-report.md`） | 自动化 6 条：config 计数、`@Inject` 的 `at` 目标、`@Redirect`、`@Overwrite`、目标类、markdown 生成 |
+| 2 | 字节码预览（反编译失败兜底） | `mode="bytecode"`（自写反汇编器，无 ASM 依赖） | 自动化 4 条：指令文本含 `aload_0`/`invokedynamic`、方法数、行号、`className` 过滤 |
+| 3 | 批量提取硬编码字符串 | `mode="strings"`（`minLength`、导出 `.json`+`.txt`） | 自动化 4 条：唯一字符串数、去重计数、短串过滤、文件写出 |
+| 4 | 风险代码扫描 | `mode="risks"`（命令/IO/网络/反射/类加载/native） | 自动化 6 条：`command`/`file-io`/`network`/`reflection`/`native` 各自命中、`highest` 分级 |
+| 5 | 数字签名校验与篡改检测 | `mode="signature"`（MANIFEST 分节摘要 + `keytool` 证书） | 自动化 4 条：无签名 jar = `unsigned`；伪造摘要失配 = `modified` 且列出条目；签名文件数；`entriesChecked` |
+| 6 | 反编译后自动生成 Gradle 工程 | `decompile` 自动写 5 个文件；也可 `mode="gradle"` | 自动化 4 条：`build.gradle`/`settings.gradle` 存在、含 `srcDirs`、`gradle:false` 跳过、缓存命中也补写 |
+| 7 | 类引用 Mermaid 图 | `mode="graph"`（继承/实现/调用/构造边） | 自动化 4 条：`graph LR`、节点/边计数、`.mmd` 写出、`graphFormat` 生效 |
+| 8 | 资源限制配置 | `maxEntryMb` / `maxConcurrentTasks` / `maxJarMb` / `maxHeapMb` | 自动化 2 条：配置归一化钳制、并发闸门（`withConcurrencyLimit`）不超限 |
+| 9 | 自定义过滤黑名单 | `exclude` 参数 + `excludePatterns` 配置（glob） | 自动化 4 条：`com/example/**` 命中、资源跳过、`only` 全被拦时返回 0 文件并警告、缓存 key 随黑名单变化 |
+| 10 | changelog 提取 / 无日志时用 diff 生成 | `mode="changelog"`（优先 jar 内文件，否则与 `compareWith` 旧 jar 做结构 diff） | 自动化 4 条：读 jar 内 CHANGELOG、fallback 到 diff、新增/删除类计数、markdown 写出 |
+
+### 新增
+
+- **class Code 读取** `core/code-reader.ts`：补 `classfile.ts` 不保留的 `Code` 属性（指令字节、异常表、行号表），解析出 `ClassCode{strings,classRefs,memberRefs,methods,pool}`，供反汇编/字符串/风险/图四个能力复用。
+- **零依赖反汇编器** `core/bytecode.ts`：opcode 表 0x00–0xc9，支持 `tableswitch`/`lookupswitch`/`wide`/`invokedynamic`，常量池与行号作注释，输出与 `javap -c` / ASM `TraceClassVisitor` 同形（不引入 ASM，见「已知限制」）。
+- **Mixin 深度解析** `core/mixin-analysis.ts`：读 mixins.json 拼 `package + class`，解析 `@Inject/@Redirect/@ModifyArg(s)/@ModifyVariable/@ModifyConstant/@Accessor/@Invoker/@Overwrite/@Shadow`，把被拍平的 `@At` 还原成 `{point, target, ordinal, shift}`。
+- **字符串清单** `core/strings.ts`：常量池字符串聚合（去重、出现次数、出现类数），过滤描述符/纯符号，写 `strings.json` + `strings.txt`。
+- **风险扫描** `core/risks.ts`：规则表（`Runtime.exec`/`ProcessBuilder`、文件流与 `Files`、`URL`/`Socket`/`HttpClient`、`Class.forName`/`Method.invoke`/`setAccessible`/`MethodHandles`、`ClassLoader.defineClass`、`System.load*`）+ 命令/URL 字面量启发式，按 severity 排序。
+- **签名校验** `core/signature.ts`：`META-INF/*.SF` 判定 signed，`MANIFEST.MF` 每节摘要（sha1/256/384/512）逐条校验，`*.SF` 的 `*-Digest-Manifest` 校验 manifest 本身；`keytool -printcert -jarfile` 解析签名者。
+- **Gradle 工程** `core/gradle.ts`：`settings.gradle` / `build.gradle`（java 插件、`srcDirs=['.']`、resources 映射、UTF-8、`-nowarn`、按加载器注释依赖坐标）/ `gradle.properties` / `.gitignore` / `README.md`；已存在且未 `overwrite` 时进 `skipped`。
+- **类引用图** `core/graph.ts`：继承/实现边来自 class 头，调用/构造边来自常量池 `Methodref`，输出 Mermaid `graph LR`（`.mmd` + `.md`）。
+- **黑名单** `core/filters.ts`：glob → 正则（`**` 跨段、`*` 单段、尾部 `/` 表示子树、点号按包分隔），类路径与资源路径共用。
+- **changelog** `core/changelog.ts`：优先读 jar 内 `CHANGELOG*/CHANGES*/HISTORY*/NEWS*`；没有则与旧 jar 做类集合 + 条目 diff，生成 Markdown 摘要。
+- **并发闸门** `util/limit.ts`：命名 lane + 队列 + finally 释放，`decompile` 走 `withConcurrencyLimit('decompile', maxConcurrentTasks, …)`。
+- **配置**：`excludePatterns`、`maxEntryMb`、`maxConcurrentTasks`、`generateGradleProject`。
+- **参数**：`exclude`、`minLength`、`graphFormat`、`gradle`。
+
+### 修复
+
+1. **缓存命中的 Gradle 与黑名单**：任务缓存 key 不含 `exclude`，且命中分支在 `onlyClasses` 过滤与 Gradle 生成之前就 return，导致「同一 jar 第二次调用时既没有黑名单警告、也没有 Gradle 工程」。修复：`CacheKeyParts` 增加 `exclude`（排序后参与 key）；把 Gradle 生成抽成 `generateGradleIfEnabled()`，在**新建**与**缓存命中**两条路径都调用。
+2. **`only` 全被黑名单命中时仍然反编译整包**：原实现把 `only: onlyClasses.length === 0 ? undefined : onlyClasses` 传给后端，等于放开过滤。修复：直接返回 0 文件报告（`cache.reason='blacklist-filtered'`），并给出「删掉 `exclude` 里对应规则」的 next steps。
+3. **`maxEntryMb` 未接进解析链路**：`strings`/`risks`/`graph`/`mixin` 统一用 `maxEntryBytes = maxEntryMb * 1MiB`，超过的 class 计入 `warnings` 而不是整次失败。
+
+### 测试
+
+| 套件 | 检查数 | 结果 |
+| --- | --- | --- |
+| `smoke.mjs` | 37 | 37 passed |
+| `features.mjs` | 92 | 92 passed |
+| `features-advanced.mjs` | 70 | 70 passed |
+| `features-v4.mjs` | 42 | 42 passed |
+| `features-v5.mjs` | 48 | 48 passed |
+| `maintenance.mjs` | 16 | 16 passed |
+| `load.mjs` | 21 | 21 passed |
+| **合计** | **326** | **326 passed, 0 failed** |
+
+`tsc -p tsconfig.json`：exit 0。测试用 5 个现造 fixture（deep mixin jar、risky jar、signed-tampered jar、changelog jar、复用 demo-fabric），全部由 `javac`/`jar` 在测试时生成，无二进制入库。
+
+### 维护清单抽检（第 8 组 + v0.5.0 新增）
+
+| 项 | 结果 |
+| --- | --- |
+| 四后端仍可解析（auto→vineflower；cfr/fernflower/procyon 版本非空） | ✅ 保持 |
+| 加密 jar 仍被拦（`E_JAR_PROTECTED`） | ✅ 保持（v4 套件） |
+| 缓存 key 稳定性（同参数同 key、不同 `exclude` 不同 key） | ✅ 新增断言 |
+| Gradle 工程在缓存命中时补写 | ✅ 新增断言 |
+| 黑名单命中 `only` 时返回 0 文件 | ✅ 新增断言 |
+| 签名伪 jar 判 `modified` | ✅ 新增断言 |
+| 历史记录不因分析模式刷屏（mode=history 不写） | ✅ 代码路径保留 |
+| 反汇编器对 Java 17 `invokedynamic` 正确 | ✅ 断言 `invokedynamic` 出现 |
+
+### 已知限制（v0.5.0）
+
+1. 不使用 ASM：自写反汇编器不输出 `StackMapTable`、不重排常量池、不还原局部变量名表（`javap -l` 那部分）。
+2. 签名只做摘要校验，不做完整 PKCS#7 验签；证书信息依赖本机 `keytool`。
+3. Gradle 脚手架不含 ForgeGradle/Archimedes Loom 的版本锁定，需按 README 中给出的坐标自行补全一次。
+4. `@At` 的嵌套注解（`@Constant(...)`）只保留外层注入点与字段名，不做逐参数还原。
+5. `exclude` 只影响本工具的行为，不改 jar，也不影响 `inspect` 的元数据读取。
+6. `maxConcurrentTasks` 是进程内闸门；批量队列的并发由 `batchConcurrency` 单独控制。
+
+### 兼容性
+
+- 新增模式全部是**追加**，原有 16 个模式的参数、返回字段、错误码不变。
+- `mode` 的 JSON Schema enum 从 16 值扩到 24 值；`required` 仍为 `["iOwnTheRights"]`。
+- 新增报告字段均为可选（`mixinAnalysis`/`bytecode`/`strings`/`risks`/`signature`/`graph`/`changelog`/`gradle`），旧调用方按需读取即可。
+- `decompile` 默认会多写 5 个 Gradle 文件到输出目录；如需保持 0.4.0 的产物形态，传 `"gradle": false` 或在配置里关 `generateGradleProject`。
+
+## [0.4.0] — 2026-11-15
+
+功能轮次，主题：**能判能不能编、能看依赖、能出图、能打包、能留痕**。工具名、`iOwnTheRights` 闸门与 0.3.0 的 11 个模式全部保持兼容，只做增量：新增 5 个模式（`dependencies`/`uml`/`metadata`/`package`/`history`）、1 个错误码、1 个配置项、4 个参数。
+
+### 需求对照（12 项）
+
+| # | 能力 | 入口 | 验证方式 |
+| --- | --- | --- | --- |
+| 1 | 加密/混淆/损坏预检，**拦截无效任务** | `mode="preflight"`（含 `encryption` + `[high] ENCRYPTED_CLASSES`）；`decompile` 默认拒绝并抛 `E_JAR_PROTECTED` | 活体：合成加密 jar 预检 `encrypted`、反编译被拒；自动化 3 条 |
+| 2 | 多 Jar 队列，暂停/继续 | `mode="batch"` + `batch-control`（`pause`/`resume`/`cancel`） | 自动化：建 2 job → pause → resume |
+| 3 | 识别模组依赖（Forge/Fabric） | `mode="dependencies"` | 活体：Fabric 出 `fabricloader`/`minecraft`；自动化：Forge 出 `minecraft` |
+| 4 | tiny / srg / mcp 映射还原名称 | `mappingsSource` + `mappingsPath`（TINY v1/v2、TSRG、ProGuard、MCP CSV） | 自动化：`f_10_ → thing` 套用、离线 `.tiny` 被接受 |
+| 5 | 双版本代码差异 | `mode="diff"`，`compareWith` 支持目录**或第二个 jar** | 自动化：改一行 → `changed≥1`；活体脚本：jar-vs-jar 比较 3 文件、HTML 已写 |
+| 6 | 类继承 UML（PlantUML/Markdown） | `mode="uml"` + `umlFormat` | 活体：3 类型 / 5 关系 / 2 包，`.puml` + `.md` |
+| 7 | 全源码关键词搜索 | `mode="search"` | 自动化：`DemoMod` 命中 > 0 |
+| 8 | 单独提取贴图/模型/语言/配置 | `mode="resources"` + `resourceTypes`/`listOnly` | 自动化：`lang`+`json` 命中 > 0 |
+| 9 | 元文件可视化解析 | `mode="metadata"` | 活体脚本：`loader=fabric`、9 个字段、写出 Markdown |
+| 10 | 分层 zip（源码/资源/元信息） | `mode="package"` + `packagePath` | 活体：11 entries（sources 3 / resources 5 / meta 3） |
+| 11 | 持久化任务日志 | 自动写 JSONL（每次调用），`mode="history"` 查询 | 活体：27 条记录、最近 6 条；自动化：total/entry 断言 |
+| 12 | 自动过滤冗余文件 | `slim: true` | 自动化：合成树删 3 个（`package-info`/空文件/重复）；活体：干净 fixture 删 0（无可删项，符合预期） |
+
+### 新增
+
+- **加密/加固判定** `core/encryption.ts`：类文件魔数不是 `CAFEBABE` 记为 `badClassMagic`；类 >2 KB 熵 >7.75、资源 >4 KB 熵 >7.6 记为高熵；命中 Allatori/Zelix/Stringer/Skidfuscator/qProtect/Branchlock/Binshield/DashO/Excelsior 标记记为 `packerSignals`；结果分 `clean`/`suspicious`/`encrypted`，`shouldBlockDecompile()` 决定是否拦截。
+- **依赖清单** `core/dependencies.ts`：Fabric `depends`/`recommends`/`suggests`/`breaks`/`conflicts`、Quilt `quilt_loader.*`、Forge/NeoForge `[[dependencies.<ownId>]]`、`mcmod.info` 的 `dependencies[]`，统一成 required/optional/incompatible，带版本范围、side、ordering、来源。
+- **UML 导出** `core/uml.ts`：`collectTypes`（跳过 `META-INF`、`module-info`、`package-info`）+ PlantUML（`@startuml`、按包分组、`A <|-- B` / `I <|.. C`）+ Markdown 清单。
+- **元数据可视化** `core/metadata-view.ts`：字段表、entrypoints、依赖、mixin 配置、accessWidener、未知顶层键、原文截断，写 `metadataView.markdownPath`。
+- **分层打包** `core/zipper.ts` + `core/packaging.ts`：自研 zip 写入（deflate，压缩不划算时 store，UTF-8 名）；布局固定 `sources/`、`resources/`、`meta/`，自带 `meta/metadata.md`。
+- **任务历史** `core/history.ts`：JSONL 追加、4 MB 轮转为 `.1`、`readHistory` 容忍坏行；写入包在 try/catch 里，失败不影响工具调用。
+- **冗余精简** `core/slim.ts`：删 `package-info.java`、`module-info.java`、空文件、只有包声明/import 的文件、内容相同的重复文件（保留路径较短者），报告 `removed`/`bytesFreed`/样本。
+- **diff 支持两个 jar**：`compareWith` 指向 jar 时先用当前后端反编译到临时树再比对，并在 warnings 里说明用了哪个后端、写了多少文件。
+- **配置**：`historyLogPath`（空 = `~/.dsh/cache/dsh-mc-decompiler/history.jsonl`）。
+- **参数**：`umlFormat`、`packagePath`、`slim`、`historyLimit`。
+- **错误码**：`E_JAR_PROTECTED`。
+
+### 修复
+
+- `packageMod` 用 `readModMetadata(archive, 'unknown')`，导致 `meta/metadata.md` 永远不生成；改为先 `detectLoader` 再按真实加载器解析。
+- `diff` 左树缺省时要求调用方手工准备目录；改为 `outputDir` 以 `.html` 结尾时视为 HTML 目标，否则左树缺失就先反编译 `jarPath`。
+- 预检报告的 `risks` 不含加密阻断项；现补 `ENCRYPTED_CLASSES`（high）并同步 `recommendation`，与 `encryption` 段一致。
+
+### 测试
+
+| 套件 | checks | 结果 |
+| --- | --- | --- |
+| `test/smoke.mjs` | 37 | 全绿 |
+| `test/features.mjs` | 92 | 全绿 |
+| `test/features-advanced.mjs` | 70 | 全绿 |
+| `test/features-v4.mjs`（新增） | 42 | 全绿 |
+| `test/maintenance.mjs` | 16 | 全绿 |
+| `test/load.mjs` | 21 | 全绿 |
+| **合计** | **278** | **0 failed** |
+
+- `tsc -p tsconfig.json`：exit 0，无告警。
+- 新增 `test/features-v4.mjs` 覆盖：加密 jar 拦截、batch 暂停/恢复、Fabric/Forge 依赖、MCP CSV 别名、离线 TINY、双树 diff + HTML、UML 双格式、搜索、资源、元数据 Markdown、分层 zip 四层断言、历史追加与 `history` 模式、slim 三类冗余。
+- 活体验证（插件重载后真实调用）：`preflight` 判 `encrypted`；`decompile` 被 `E_JAR_PROTECTED` 拦下且 `Hint:` 可见；`dependencies` 2 条 required；`uml` 3 类型/5 关系/2 包；`decompile` 命中缓存 3 files/1.4 KB；`package` 11 entries；`history` 27 条。
+- 详细记录：[docs/reports/2026-11-15-v040-feature-test-report.md](docs/reports/2026-11-15-v040-feature-test-report.md)。
+
+### 维护清单（`docs/maintenance/checklist.md` 第 8 组）结果
+
+| 抽检项 | 结果 |
+| --- | --- |
+| 加密 jar：`preflight` 出 `encrypted` + high 风险 | ✅ 活体 |
+| 加密 jar：`decompile` 抛 `E_JAR_PROTECTED` 且 `Hint:` 可见 | ✅ 活体 |
+| `dependencies`：Fabric 含 `minecraft`/`fabricloader`，Forge 含 `minecraft` | ✅ 活体 + 自动化 |
+| `uml`：`.puml` 含 `@startuml`/`@enduml`，另有 `.md` | ✅ 活体 |
+| `metadata`：`markdownPath` 存在且是表格 | ✅ 脚本（9 字段） |
+| `package`：zip 含 `sources/`、`resources/`、`meta/`、`meta/metadata.md` | ✅ 活体 + 自动化 |
+| `history`：返回最近记录，无需 `jarPath` | ✅ 活体（27 条） |
+| `slim`：删除冗余且 `bytesFreed > 0` | ✅ 自动化（合成树删 3）；干净 fixture 删 0 属预期 |
+| `compareWith` 指向第二个 jar 能自动反编译再 diff | ✅ 脚本（比较 3 文件） |
+
+收尾检查：`npm test` 278 全绿 ✅；`tsc` exit 0 ✅；包内 `node_modules` 已移出 ✅；工作区无 `.v4live`/`.probe` 等临时产物 ✅。
+
+### 已知限制
+
+1. 加密/加固**只识别不解密**；`force:true` 也只会得到残缺产物，商业保护不在支持范围。
+2. 混淆判定是类名形态启发式，可能把混淆严重的正常模组判成 `lightly-obfuscated`（只提示，不阻断）。
+3. `slim` 只处理明显冗余，不做跨文件引用分析。
+4. UML 只画继承/实现，不画字段关联；默认最多 4000 个类。
+5. `package` 的 `sources/` 取指定反编译目录；目录不存在时 zip 只有资源与元信息（带 warning）。
+6. 依赖只读元数据，不解析字节码引用；JiJ 内嵌依赖归到 `notes`。
+7. 历史日志是 best-effort，写盘失败不影响调用，偶尔会缺记录。
+8. `downloadVanillaJar` 仍为预留开关（默认关）。
+
+### 兼容性
+
+- 参数只增不改；`required` 仍是 `["iOwnTheRights"]`，除 `batch` 三模式与 `history` 外 `jarPath` 仍必填。
+- 0.3.0 的 11 个模式、四后端、缓存与审计行为未变；新增字段全部可选，旧报告消费方不受影响。
+
+## [0.3.0] — 2026-11-15
+
+功能轮次，主题：**从"能反编译"扩展到"能评估、能换刀、能批量、能留痕"**。原有工具名、`iOwnTheRights` 闸门与既有模式全部保持兼容。
+
+### 新增
+
+- **预检** `mode: "preflight"`：zip 健康度、条目/类/资源计数、加载器与置信度、字节码主版本 → 推断 Java 版本、MC 版本候选、混淆评估（`clean`/`lightly-obfuscated`/`heavily-obfuscated`/`protected`）、完整性风险（0 字节条目、重复条目、签名、路径穿越、嵌套 jar）与建议列表。不需要 Java。
+- **四后端**：`decompiler` = `auto`/`vineflower`/`fernflower`/`cfr`/`procyon`，`decompilerPath` 可覆盖单个后端；`vendor/` 内置四份 jar。Fernflower 的 jar 输出会自动解包；每家后端的限制写进 `DecompilerInfo.limitations`。
+- **原版依赖挂载**：`findVanillaJars` 扫描 `MC_JAR`/`MINECRAFT_JAR`、`.minecraft/versions`、`%APPDATA%\.minecraft`、`~/.minecraft`、macOS 路径与配置的 `minecraftJarsDir`，按 `mcVersion` 匹配后并入 `-e=`；缺失只 warning。`downloadVanillaJar` 预留（默认关）。
+- **资源提取** `mode: "resources"`：`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other` 分类，`listOnly` 只列不写，`safeJoin` 防路径穿越。
+- **源码 diff** `mode: "diff"`：行级 LCS（先裁公共前后缀，超 1M 格退回整段替换），输出 added/removed/changed/unchanged 与 hunk 数，可写 HTML。
+- **在线预览** `mode: "preview"`：单文件自包含 HTML，Java 词法高亮（关键字/字符串/注释/数字/注解），空输入报 `E_PREVIEW_EMPTY`。
+- **批量队列** `mode: "batch"` + `batch-status`/`batch-control`：状态 JSON 原子落盘并注册到 `~/.dsh/cache/dsh-mc-decompiler/batches/`，支持暂停、取消、按 id 查询；进程重启后未跑完的 job 会被如实标为 failed 并暂停。
+- **任务缓存**：key = sha256 + 模式 + 后端 + 输出格式 + 映射来源/摘要 + MC 版本 + `only` + 改名选项 + `includeResources`；命中直接复制产物并标记 `durationMs: 0`；按 `taskCacheMaxAgeDays`/`taskCacheMaxMb` 清理。
+- **合规审计**：每次调用追加 JSONL（时间、工具、模式、jar、sha256、反编译器、输出目录、allowed/denied）；`auditSummary()` 返回统计；报告内新增 `compliance` 段。
+- 配置新增 12 项：`decompiler`、`fernflowerPath`、`cfrPath`、`procyonPath`、`minecraftJarsDir`、`autoMountVanilla`、`downloadVanillaJar`、`taskCacheDir`、`taskCacheMaxAgeDays`、`taskCacheMaxMb`、`batchConcurrency`、`auditLogPath`。
+- 错误码新增：`E_DECOMPILER_MISSING`、`E_DECOMPILER_INVALID`、`E_BATCH_NOT_FOUND`、`E_BATCH_INVALID`、`E_PREVIEW_EMPTY`。
+
+### 变更
+
+- `required` 从 `["iOwnTheRights","jarPath"]` 改为 `["iOwnTheRights"]`：`batch` 三个模式用 `jobs`，其余模式仍要求 `jarPath`（解析器校验）。
+- 报告字段 `jar`/`loader`/`environment` 变为可选（批量报告没有单个 jar 的事实）；`mode` 扩到 11 值。
+- 默认任务缓存目录从会话工作目录改为 `~/.dsh/cache/dsh-mc-decompiler/tasks`，避免在用户工作区里生成 `.dsh-cache`。
+
+### 修复
+
+- 缓存命中时补齐 `mappings` 段（含 `renamedFiles`/`rewrittenFiles`/`samples`），此前命中会丢掉反混淆统计。
+- `resolveDecompiler` 接受部分配置对象（测试只传 `{}` 不再抛 `undefined.trim()`）。
+- 三个无 `Main-Class` 的 jar 一律用 `java -cp <jar> <mainClass>` 调用。
+- Procyon 的版本号在 manifest 与文件名都缺失时回退到 `0.6.0`（同理 CFR `0.152`、Fernflower `2.5.0.Final`）。
+- 报告里 `**Environment**` 不再在没有 Java/反编译器时输出一行 `*`；后端名与版本不重复显示（`CFR 0.152` 而不是 `CFR 0.152 0.152`）。
+
+### 测试
+
+- 新增 `test/features-advanced.mjs`（70 checks）：预检、资源、四后端解析与三种真反编译、任务缓存（miss/hit/force/prune）、diff+preview、vanilla 发现、批量队列、审计。
+- 全量：`smoke 37 + features 92 + features-advanced 70 + maintenance 16 + load 21 = 236 checks, 0 failed`；`tsc -p tsconfig.json` exit 0。
+
+## [0.2.0] — 2026-11-08
+
+维护巡检轮次，主题：**可诊断、有上限、跟随 MC 26.x 的映射现实**。
+
+### 新增
+
+- 配置项 `maxJarMb`（默认 2048，0 关闭）：超过上限的 jar 在 `stat` 之后、`hashFile` 之前直接拒绝，错误码 `E_JAR_TOO_LARGE`，避免超大文件把解析/哈希拖死。
+- 配置项 `cacheDir`、`cacheMaxAgeDays`（默认 30）、`cacheMaxMb`（默认 512）：映射缓存目录可自定义，并按 mtime LRU 自动清理。
+- `pruneCache(cacheDir, { maxAgeDays, maxBytes, now })`：公开 API，返回 `{ removed, bytesFreed }`。
+- `MappingTable.warning`：映射降级时的结构化提示，由 `execute` 升级为报告 `warnings`。
+- 空 jar / 截断 jar 的 `E_JAR_INVALID` 增加可操作 hint（重新下载、检查 `.part`/解包目录）。
+- 未在 `fabric.mod.json` 声明的 `.accesswidener` 从条目列表兜底识别，并在 `metadata.notes` 注明来源。
+- 只有嵌套 jar（JiJ）的包，warning 改为「N 个嵌套 jar，请单独解出反编译」。
+- 测试套件 `test/maintenance.mjs`（16 checks）与 npm script `maintenance`。
+
+### 修复
+
+- **Minecraft 26.1+ 停止发布官方 `client_mappings`**：`E_MAPPINGS_MISSING` 的 hint 由「pre-1.14 才没有」改为「26.1+ 已停发，改用 yarn 或本地 mappingsPath」，避免对 26.x 用户误导。
+- **SRG 静默降级**：`loadSrg` 在拿不到 Mojang 表时不再静默返回 obf→SRG，而是写入 `warning`：「成员名仍是 SRG（m_/f_），类名仍会映射」，并建议 `yarn` 或 `mappingsPath`。
+- **错误 hint 在宿主边界丢失**：宿主只渲染 `Error: <message>`，`DecompileError.hint` 之前到不了模型。现在 `makeTool` 的 execute 统一包装，message 追加 `Hint: …`，同时保留 `code`（活体复验：空 jar 报错后能看到「重新下载」提示）。
+
+### 变更
+
+- `ErrorCode` 新增 `E_JAR_TOO_LARGE`（稳定 API，测试断言依赖该字符串）。
+- `LoadMappingsOptions` 新增 `cacheMaxAgeDays`、`cacheMaxBytes`（均可选，缺省不清理）。
+- `test` 脚本链路：`build → fixtures → smoke → features → maintenance → load`。
+
+### 文档
+
+- README 补「映射与缓存的版本注意事项」矩阵（1.14–1.21.x vs 26.1+，Mojang/Forge/Fabric 三列可用性）。
+- README 配置块补 4 个新配置项；错误码表补 `E_JAR_TOO_LARGE`；已知限制补 5 条（缓存 TTL、`maxJarMb`、26.1+ 映射、空/截断/嵌套 jar、accesswidener 兜底）。
+- 新增 `docs/maintenance/2026-11-08.md`：合规声明 + 11 项风险清单 + 补丁表 + 164 checks 结果 + 下次重点。
+
+### 测试
+
+`tsc` exit 0；smoke 37 / features 92 / maintenance 16 / load 21 = **166 passed, 0 failed**。
+
+## [0.1.0] — 2026-11-06
+
+首个可用版本：`decompile_mc_mod_jar` 工具（inspect / decompile / structure / search 四模式）、Fabric/Quilt/Forge/NeoForge 识别、Mixin 与 refmap 解析、Vineflower 1.12.0 集成、映射下载与反混淆（ProGuard/TSRG/TINY，含 owner 限定成员改写与 mixin 注解字符串改写）。

@@ -1,0 +1,107 @@
+/** Forward mod-development modes (`mc_mod_forward`, fifth tool). */
+
+export const FORWARD_MODES = [
+  'translate',
+  'jei',
+  'datapack',
+  'config',
+  'dependency-check',
+  'update-check',
+  'multiloader',
+  'release-check',
+  'registry-graph',
+  'config-drift',
+  'platform-wrapper',
+  'semantic-migrate',
+  'branch-tests',
+  'perf-scan',
+  'pack-optimize',
+  'build-matrix',
+  'ci-pipeline',
+  'semver',
+  'split-modules',
+  'api-compat',
+  'mkdocs',
+  'refactor-patch',
+  'cross-platform-precheck',
+] as const
+
+export type ForwardMode = (typeof FORWARD_MODES)[number]
+
+export const FORWARD_MODE_SUMMARY: Record<ForwardMode, string> = {
+  translate: 'complete and sync lang files across locales; import/export a translation table',
+  jei: 'generate a JEI or EMI plugin class for the selected loader',
+  datapack: 'generate loot table, advancement, predicate or dimension JSON',
+  config: 'generate a ForgeConfigSpec / ModConfigSpec config plus a message-based screen',
+  'dependency-check': 'flag dependency, loader and registration-id collisions before they bite',
+  'update-check': 'generate a Modrinth or GitHub update-check service',
+  multiloader: 'scaffold a shared Forge + NeoForge source set',
+  'release-check': 'run the full release preflight and write a publish checklist',
+  'registry-graph': 'draw what each registered object depends on, and flag isolated entries, reference cycles and missing models',
+  'config-drift': 'compare the config keys the code declares with a sample TOML or docs table: missing, stale, default/range/type drift',
+  'platform-wrapper': 'generate a loader-agnostic IPlatform seam plus one implementation and service file per loader',
+  'semantic-migrate': 'flag behaviour changes a rename cannot see, each with why it breaks and the refactor plan',
+  'branch-tests': 'derive boundary JUnit cases from real branches and call the method with them',
+  'perf-scan': 'find main-thread IO, unguarded ticks, per-loop world queries and loop-time logging',
+  'pack-optimize': 'losslessly re-deflate textures, find duplicates and report jar-size decisions',
+  'build-matrix': 'generate a multi-version × multi-loader Gradle matrix and wire per-platform source sets',
+  'ci-pipeline': 'generate a GitHub Actions or GitLab CI pipeline: build matrix, tests, artifact upload and caches',
+  semver: 'recommend the next SemVer bump from the change footprint and flag version conflicts across files',
+  'split-modules': 'propose a submodule split for a monolith and generate settings.gradle plus per-module build scripts',
+  'api-compat': 'diff the public API of two source trees and list the breaking changes',
+  mkdocs: 'turn Javadoc into a MkDocs site skeleton with mkdocs.yml and per-package pages',
+  'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks',
+  'cross-platform-precheck': 'flag logic that is likely to break on some matrix targets: loader leaks, moved APIs, Java level',
+}
+
+/** Modes owned by the engineering module; `enableEngineering` gates them. */
+export const ENGINEERING_MODES = [
+  'build-matrix',
+  'ci-pipeline',
+  'semver',
+  'split-modules',
+  'api-compat',
+  'mkdocs',
+  'refactor-patch',
+  'cross-platform-precheck',
+] as const
+
+export function isEngineeringMode(mode: ForwardMode): boolean {
+  return (ENGINEERING_MODES as readonly string[]).includes(mode)
+}
+
+/** Supported generation targets; kept narrow on purpose. */
+export const FORWARD_TARGETS = ['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'] as const
+
+export type ForwardTarget = (typeof FORWARD_TARGETS)[number]
+
+export const FORWARD_LOADERS = ['forge', 'neoforge'] as const
+
+export type ForwardLoader = (typeof FORWARD_LOADERS)[number]
+
+export interface TargetProfile {
+  target: ForwardTarget
+  loader: ForwardLoader
+  mcVersion: string
+  javaVersion: 17 | 21
+  /** Package of the loader's event bus / mod entry interfaces. */
+  modAnnotation: 'Mod' | 'ModEventBus'
+}
+
+const PROFILES: Record<ForwardTarget, TargetProfile> = {
+  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod' },
+  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod' },
+  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod' },
+  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod' },
+  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod' },
+}
+
+export function profileFor(target: ForwardTarget): TargetProfile {
+  return PROFILES[target]
+}
+
+/** `1.21` and later moved to singular datapack folders (`recipe`, `tags/block`). */
+export function usesSingularFolders(mcVersion: string): boolean {
+  const minor = Number.parseInt(mcVersion.split('.')[1] ?? '0', 10)
+  return minor >= 21
+}

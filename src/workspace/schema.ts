@@ -1,0 +1,160 @@
+/** Argument parsing for `mc_mod_workspace` (seventh tool). */
+
+import { DecompileError } from '../core/errors.js'
+import { asBoolean, asNumber, asString, oneOf } from '../common/args.js'
+import { WORKSPACE_ACTIONS, WORKSPACE_MODES, type WorkspaceAction, type WorkspaceMode } from './types.js'
+
+export const WORKSPACE_TOOL_NAME = 'mc_mod_workspace'
+
+export interface WorkspaceToolArgs {
+  mode: WorkspaceMode
+  action: WorkspaceAction
+  cwd: string
+  /** Workspace name or slug; defaults to the active workspace. */
+  name?: string
+  /** Project root to bind on create. */
+  root?: string
+  kind: 'project' | 'library'
+  loader?: string
+  mcVersion?: string
+  modId?: string
+  /** add-report / add-draft: file to copy in. explain: a log file to read. */
+  path?: string
+  /** remember: fact key. add-draft: draft title. */
+  label?: string
+  /** remember: fact value. add-draft: inline draft text. */
+  note?: string
+  /** explain: the error text. */
+  error?: string
+  /** explain: what you were doing, to focus the chain. */
+  question?: string
+  /** checkpoint: which saved sweep to inspect or clear. */
+  key?: string
+  /** reports export: where the three tier files go (default: next to the source report). */
+  outputDir?: string
+  dryRun: boolean
+  maxFiles: number
+}
+
+export interface ParseWorkspaceOptions {
+  cwd: string
+  enabled: boolean
+}
+
+export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseWorkspaceOptions): WorkspaceToolArgs {
+  if (options.enabled !== true) {
+    throw new DecompileError('E_WORKSPACE_DISABLED', 'the workspace module is disabled', {
+      hint: 'Set `enableWorkspace: true` in the dsh-mc-decompiler plugin config and reload the plugin.',
+    })
+  }
+  const mode = oneOf(raw, 'mode', WORKSPACE_MODES, 'context') as WorkspaceMode
+  const action = oneOf(raw, 'action', WORKSPACE_ACTIONS, mode === 'workspace' ? 'show' : 'list') as WorkspaceAction
+
+  const args: WorkspaceToolArgs = {
+    mode,
+    action,
+    cwd: options.cwd,
+    name: asString(raw.name),
+    root: asString(raw.root),
+    kind: oneOf(raw, 'kind', ['project', 'library'] as const, 'project') === 'library' ? 'library' : 'project',
+    loader: asString(raw.loader),
+    mcVersion: asString(raw.mcVersion),
+    modId: asString(raw.modId),
+    path: asString(raw.path),
+    label: asString(raw.label),
+    note: asString(raw.note),
+    error: asString(raw.error) ?? asString(raw.sample),
+    question: asString(raw.question),
+    key: asString(raw.key),
+    outputDir: asString(raw.outputDir),
+    dryRun: asBoolean(raw.dryRun, false),
+    maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
+  }
+
+  if (mode === 'workspace') {
+    if ((action === 'create' || action === 'delete' || action === 'switch') && (args.name ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', `workspace ${action} needs \`name\``, {
+        hint: 'Pass a short name such as "my-mod" — it becomes the directory name under the store root.',
+      })
+    }
+    if (action === 'add-report' && (args.path ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'workspace add-report needs `path` (the report file to attach)', {
+        hint: 'Point path at a report the other tools wrote, e.g. docs/reports/2026-11-20-audit.md.',
+      })
+    }
+    if (action === 'add-draft' && (args.path ?? '').trim() === '' && (args.note ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'workspace add-draft needs `path` or `note`', {
+        hint: 'Either attach an existing file with path, or pass the text inline with note (label becomes the file name).',
+      })
+    }
+    if (action === 'remember' && ((args.label ?? '').trim() === '' || (args.note ?? '').trim() === '')) {
+      throw new DecompileError('E_BAD_ARGUMENT', 'workspace remember needs `label` (the key) and `note` (the value)', {
+        hint: 'e.g. label="goal", note="port the ore pipeline to 1.21.1".',
+      })
+    }
+    if (action === 'forget' && (args.label ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'workspace forget needs `label`', {
+        hint: 'Pass the fact key to drop, e.g. label="goal".',
+      })
+    }
+  }
+
+  if (mode === 'explain' && (args.error ?? '').trim() === '' && (args.path ?? '').trim() === '') {
+    throw new DecompileError('E_BAD_ARGUMENT', 'explain needs `error` (the message or stack trace) or `path` (a log file)', {
+      hint: 'Paste the crash line as error, or point path at logs/latest.log.',
+    })
+  }
+
+  if (mode === 'checkpoint') {
+    if (action !== 'list' && action !== 'show' && action !== 'clear') {
+      throw new DecompileError('E_BAD_ARGUMENT', `checkpoint does not support action "${action}"`, {
+        hint: 'checkpoint takes action="list", "show" (needs key) or "clear" (needs key).',
+      })
+    }
+    if (action !== 'list' && (args.key ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', `checkpoint ${action} needs \`key\``, {
+        hint: 'Run action="list" first: every saved checkpoint is printed with its key.',
+      })
+    }
+  }
+
+  if (mode === 'reports') {
+    if (action !== 'list' && action !== 'export') {
+      throw new DecompileError('E_BAD_ARGUMENT', `reports does not support action "${action}"`, {
+        hint: 'reports takes action="list" or action="export" (needs path to a report JSON).',
+      })
+    }
+    if (action === 'export' && (args.path ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'reports export needs `path` (the report JSON to split into tiers)', {
+        hint: 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON.',
+      })
+    }
+  }
+
+  return args
+}
+
+export const workspaceParameters = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['mode'],
+  properties: {
+    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers.' },
+    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export.' },
+    name: { type: 'string', description: 'Workspace name or slug. Defaults to the active workspace.' },
+    root: { type: 'string', description: 'create: the project (or jar library) directory this workspace points at.' },
+    kind: { type: 'string', enum: ['project', 'library'], description: 'create: is this a mod project or a directory of jars?' },
+    loader: { type: 'string', description: 'create: forge | neoforge | fabric. Detected from gradle.properties / build files when omitted.' },
+    mcVersion: { type: 'string', description: 'create: Minecraft version. Detected when omitted.' },
+    modId: { type: 'string', description: 'create: mod id. Detected when omitted.' },
+    path: { type: 'string', description: 'add-report / add-draft: file to attach. explain: a log file to read as the sample.' },
+    label: { type: 'string', description: 'remember: the fact key. add-draft: the draft file name. forget: the key to drop.' },
+    note: { type: 'string', description: 'remember: the fact value. add-draft: inline draft text (used when path is omitted).' },
+    error: { type: 'string', description: 'explain: the error text, stack trace or crash excerpt.' },
+    question: { type: 'string', description: 'explain: what you were trying to do, to focus the chain.' },
+    key: { type: 'string', description: 'checkpoint: the saved sweep key, as printed by action="list".' },
+    outputDir: { type: 'string', description: 'reports export: directory for the three tier files (default: next to the source report).' },
+    dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store.' },
+    maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
+  },
+} as const

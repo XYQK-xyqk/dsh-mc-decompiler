@@ -1,0 +1,58 @@
+# dsh-mc-decompiler bundle patch — inserts one Host-only plugin row into the
+# profile roster. The profile applies this layer through `dsh.bundle.patch`
+# (see package.json) or, when installed by `plugin_manager install_bundle`, as
+# the bundle's own patch.
+#
+# Per-profile configuration (javaPath / vineflowerPath / timeouts) belongs in
+# the profile patch layer (`~/.dsh/profiles/<name>/cordis.patch.yml`) so it
+# survives plugin upgrades:
+#
+#   - id: dsh-mc-decompiler
+#     config:
+#       vineflowerPath: "D:/tools/vineflower/vineflower-1.12.0.jar"
+#       enableAuthoring: true
+#
+# The bundle registers up to seven tools, each behind its own switch
+# (system prompt section order in brackets):
+#   decompile_mc_mod_jar  — reverse engineering            (115, always on)
+#   author_mc_mod_code    — MC mod authoring               (116, enableAuthoring)
+#   mc_mod_toolkit        — mod project maintenance        (117, enableToolkit)
+#   mc_mod_audit          — jar audit, 25 modes: obfuscation, strings, native,
+#                           reflection, rule library, bytecode diff, risk report,
+#                           classloader, CFG, locate, constants, callchain, mixin
+#                           conflict, dataflow, obfuscation pipeline, mixin trace,
+#                           bytecode interpreter, arch map, semantic rules, plus
+#                           the deep-analysis group — taint flow, flatten recover,
+#                           reachability, impl graph, bytecode rules, encrypted
+#                           constants                        (118, enableAudit;
+#                                                             deep group also
+#                                                             needs
+#                                                             enableDeepAnalysis)
+#   mc_mod_forward        — forward authoring, 23 modes: translate, JEI/EMI,
+#                           datapack, config, dependency check, update check,
+#                           multiloader, release check, platform wrapper,
+#                           semantic migrate, branch tests, perf scan, pack
+#                           optimize, registry graph, config drift, plus the
+#                           engineering group — build matrix, CI pipeline, semver,
+#                           split modules, API compat, mkdocs, refactor patch,
+#                           cross-platform precheck (119, enableForward; the
+#                           engineering group also needs enableEngineering)
+#   mc_mod_bridge         — cleanup / cross-tree search / guard / version diff /
+#                           extract logic / semantic diff (120, enableBridge)
+#   mc_mod_workspace      — named workspaces, resolved call context, failure
+#                           reasoning chains, analysis checkpoints, tiered report
+#                           export                                (121,
+#                                                                enableWorkspace)
+# Turning a switch off only unregisters that one tool.
+- insert:
+    - id: dsh-mc-decompiler
+      name: dsh-mc-decompiler
+      config:
+        enableAuthoring: true
+        enableToolkit: true
+        enableAudit: true
+        enableForward: true
+        enableBridge: true
+        enableWorkspace: true
+        enableDeepAnalysis: true
+        enableEngineering: true

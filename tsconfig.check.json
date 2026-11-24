@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "typeRoots": ["D:/works/.tools/mc-decompiler-node_modules/@types"],
+    "paths": {
+      "undici-types": ["D:/works/.tools/mc-decompiler-node_modules/undici-types"],
+      "@deepseek-ai/schemastery": ["D:/works/.tools/mc-decompiler-node_modules/@deepseek-ai/schemastery"],
+      "cordis": ["D:/works/.tools/mc-decompiler-node_modules/cordis"],
+      "cordis/*": ["D:/works/.tools/mc-decompiler-node_modules/cordis/*"]
+    }
+  }
+}

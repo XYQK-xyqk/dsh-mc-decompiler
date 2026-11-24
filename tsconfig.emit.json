@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.check.json",
+  "compilerOptions": {
+    "outDir": "C:/Users/fangyixin/AppData/Local/Temp/dsh-Ay4x65/v12lib",
+    "declarationDir": "C:/Users/fangyixin/AppData/Local/Temp/dsh-Ay4x65/v12lib/types"
+  }
+}

@@ -1,0 +1,228 @@
+/**
+ * `api-compat` — what a consumer compiled against the old tree stops being able
+ * to link against after the new one.
+ *
+ * "Breaking" is a narrow, mechanical definition here: something public or
+ * protected disappeared, changed its shape, or lost visibility. New members are
+ * additive and are reported as info, because they never break an existing call
+ * site (they can break implementors of an interface, which is called out
+ * separately).
+ */
+
+import path from 'node:path'
+
+import { COPYRIGHT_NOTICE } from '../../copyright.js'
+import { makeReport, type ModuleFinding, type ModuleReport } from '../../common/module.js'
+import { DecompileError } from '../../core/errors.js'
+import type { ForwardToolArgs } from '../schema.js'
+import { pathExists, writeGenerated } from '../util.js'
+import { extractApi, isExported, memberKey } from './apisurface.js'
+import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
+
+interface Breaking {
+  type: string
+  member: string
+  change: string
+  severity: 'error' | 'warning'
+}
+
+export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
+  const context = await engineeringContext(args)
+  const report = makeReport('api-compat', context.root, '', COPYRIGHT_NOTICE)
+
+  if (args.compareWith === undefined) {
+    throw new DecompileError('E_BAD_ARGUMENT', 'api-compat needs `compareWith`: the older source tree to compare against', {
+      hint: 'Pass `compareWith` as the path to a checkout of the previous release (its `src/main/java` is read).',
+    })
+  }
+  const compareRoot = path.resolve(args.cwd, args.compareWith)
+  if (!(await pathExists(compareRoot))) {
+    throw new DecompileError('E_BAD_ARGUMENT', `compareWith does not exist: ${compareRoot}`, {
+      hint: 'Compare against a real checkout of the previous release, not a jar.',
+    })
+  }
+
+  const currentSources = await projectSources(context.root, args.maxFiles, signal)
+  const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
+  if (oldSources.length === 0) {
+    report.findings.push(
+      finding('warning', 'API_NO_OLD_SOURCES', `no Java sources under ${path.join(compareRoot, 'src/main/java')}`, {
+        suggestion: 'Point `compareWith` at a source checkout; an extracted jar works only after decompilation.',
+      }),
+    )
+    report.summary = 'no sources to compare'
+    return finishEngineering(report, args)
+  }
+
+  const currentTypes = new Map(extractApi(currentSources).map((type) => [type.fqn, type]))
+  const oldTypes = extractApi(oldSources)
+
+  const breaking: Breaking[] = []
+  const added: string[] = []
+  const findings: ModuleFinding[] = []
+
+  for (const oldType of oldTypes) {
+    if (signal?.aborted === true) break
+    if (!isExported(oldType)) continue
+    const currentType = currentTypes.get(oldType.fqn)
+    if (currentType === undefined) {
+      breaking.push({ type: oldType.fqn, member: '', change: 'type removed', severity: 'error' })
+      findings.push(
+        finding('error', 'API_TYPE_REMOVED', `${oldType.fqn} was removed`, {
+          file: oldType.relative,
+          line: oldType.line,
+          suggestion: 'Keep the type (deprecated is fine) or bump the major version.',
+        }),
+      )
+      continue
+    }
+    if (currentType.kind !== oldType.kind) {
+      breaking.push({ type: oldType.fqn, member: '', change: `${oldType.kind} became ${currentType.kind}`, severity: 'error' })
+      findings.push(
+        finding('error', 'API_TYPE_KIND_CHANGED', `${oldType.fqn} changed from ${oldType.kind} to ${currentType.kind}`, {
+          file: currentType.relative,
+          line: currentType.line,
+        }),
+      )
+    }
+    if (oldType.visibility === 'public' && currentType.visibility !== 'public') {
+      breaking.push({ type: oldType.fqn, member: '', change: `visibility ${currentType.visibility}`, severity: 'error' })
+      findings.push(
+        finding('error', 'API_TYPE_VISIBILITY_REDUCED', `${oldType.fqn} is no longer public`, {
+          file: currentType.relative,
+          line: currentType.line,
+        }),
+      )
+    }
+
+    const currentMembers = new Map(currentType.members.map((member) => [memberKey(member), member]))
+    const oldMembers = new Map(oldType.members.map((member) => [memberKey(member), member]))
+    for (const [key, oldMember] of oldMembers) {
+      const currentMember = currentMembers.get(key)
+      if (currentMember === undefined) {
+        breaking.push({ type: oldType.fqn, member: key, change: 'removed', severity: 'error' })
+        findings.push(
+          finding('error', 'API_MEMBER_REMOVED', `${oldType.fqn} lost ${oldMember.text}`, {
+            file: currentType.relative,
+            line: oldMember.line,
+            suggestion: 'Keep the old signature as a deprecated overload that delegates to the new one.',
+          }),
+        )
+        continue
+      }
+      if (oldMember.kind === 'method' && currentMember.type !== oldMember.type) {
+        const change = `returns ${oldMember.type} → ${currentMember.type}`
+        breaking.push({ type: oldType.fqn, member: key, change, severity: 'error' })
+        findings.push(
+          finding('error', 'API_RETURN_CHANGED', `${oldType.fqn}.${oldMember.name} ${change}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+            suggestion: 'Binary-incompatible: the descriptor changed. Add a new method and deprecate the old one.',
+          }),
+        )
+      }
+      if (oldMember.kind === 'field' && currentMember.type !== oldMember.type) {
+        const change = `type ${oldMember.type} → ${currentMember.type}`
+        breaking.push({ type: oldType.fqn, member: key, change, severity: 'error' })
+        findings.push(
+          finding('error', 'API_FIELD_TYPE_CHANGED', `${oldType.fqn}.${oldMember.name} ${change}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+          }),
+        )
+      }
+    }
+
+    for (const [key, currentMember] of currentMembers) {
+      if (oldMembers.has(key)) continue
+      added.push(`${oldType.fqn}#${key}`)
+      if (oldType.kind === 'interface' && currentMember.kind === 'method' && !currentMember.modifiers.includes('default') && !currentMember.modifiers.includes('static')) {
+        breaking.push({ type: oldType.fqn, member: key, change: 'abstract method added', severity: 'error' })
+        findings.push(
+          finding('error', 'API_ABSTRACT_METHOD_ADDED', `${oldType.fqn} gained abstract method ${currentMember.text}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+            suggestion: 'Every external implementor now fails to compile: give it a `default` body instead.',
+          }),
+        )
+      }
+    }
+
+    for (const oldSuper of oldType.supertypes) {
+      if (currentType.supertypes.includes(oldSuper)) continue
+      breaking.push({ type: oldType.fqn, member: `extends ${oldSuper}`, change: 'supertype removed', severity: 'warning' })
+      findings.push(
+        finding('warning', 'API_SUPERTYPE_REMOVED', `${oldType.fqn} no longer extends ${oldSuper}`, {
+          file: currentType.relative,
+          line: currentType.line,
+        }),
+      )
+    }
+  }
+
+  report.findings.push(...findings.slice(0, 200))
+  const errors = breaking.filter((entry) => entry.severity === 'error').length
+  report.summary = `${breaking.length} breaking change(s) (${errors} hard), ${added.length} addition(s), ${oldTypes.length} → ${currentTypes.size} exported type(s)`
+  if (breaking.length === 0) {
+    report.findings.push(
+      finding('info', 'API_COMPAT_CLEAN', `no breaking change found across ${oldTypes.length} exported type(s)`, {
+        suggestion: 'A patch or minor bump is defensible; see the semver mode for the recommendation.',
+      }),
+    )
+  }
+  report.notes.push(
+    'Breaking means: removed, reshaped (descriptor changed) or visibility reduced — the things that stop an existing call site from linking.',
+    'Annotations and generic arguments are flattened: a change from `List<String>` to `List<Integer>` does not register, and neither does a reordered annotation.',
+    'Constructors, enum constants and multi-line signatures are read only when they fit the single-line declaration form.',
+  )
+
+  const markdown = compatMarkdown(report.summary, breaking, added)
+  const reportFile = path.join(args.outputDir ?? path.join(context.root, 'build', 'reports'), 'api-compat.md')
+  const file = await writeGenerated(reportFile, markdown, { dryRun: args.dryRun, overwrite: true })
+  report.files.push(file)
+  if (args.dryRun) report.notes.push('dryRun is on: the markdown checklist was not written.')
+  report.nextSteps.push('Run `semver` with the same `compareWith` to turn this into a version bump recommendation.')
+  report.nextSteps.push('Run `refactor-patch` if the audit side already produced findings worth a patch.')
+
+  report.data = {
+    tables: [
+      {
+        title: 'Breaking changes',
+        headers: ['type', 'member', 'change'],
+        rows: breaking.slice(0, 60).map((entry) => [entry.type, entry.member, entry.change]),
+      },
+      {
+        title: 'Additions',
+        headers: ['member'],
+        rows: added.slice(0, 30).map((entry) => [entry]),
+      },
+    ],
+    highlights: breaking.slice(0, 8).map((entry) => ({
+      label: entry.type,
+      detail: `${entry.member} — ${entry.change}`,
+      severity: entry.severity,
+    })),
+    breaking: breaking.length,
+    hard: errors,
+    added: added.length,
+    oldTypes: oldTypes.length,
+    currentTypes: currentTypes.size,
+    markdownPath: file.path,
+    compareWith: compareRoot,
+    dryRun: args.dryRun,
+  }
+  return finishEngineering(report, args)
+}
+
+function compatMarkdown(summary: string, breaking: readonly Breaking[], added: readonly string[]): string {
+  const lines = ['# API compatibility', '', summary, '', '## Breaking changes', '']
+  if (breaking.length === 0) lines.push('_None._')
+  for (const entry of breaking) {
+    lines.push(`- [${entry.severity}] \`${entry.type}\`${entry.member === '' ? '' : ` — \`${entry.member}\``}: ${entry.change}`)
+  }
+  lines.push('', '## Additions', '')
+  if (added.length === 0) lines.push('_None._')
+  for (const entry of added.slice(0, 200)) lines.push(`- ${entry}`)
+  lines.push('')
+  return lines.join('\n')
+}

@@ -1,0 +1,1718 @@
+# dsh-mc-decompiler
+
+DSH / Cordis 工具插件：反编译 **Minecraft Java 版模组 jar**，反编译器用 [Vineflower](https://vineflower.org) 1.12.0，支持 Fabric / Quilt / Forge / NeoForge 元数据与 Mixin 提取。
+
+v1.0.0 起共注册 **7 个工具、102 个模式**（各自独立开关，可只开需要的）。v1.0.0 是维护轮：**不新增任何模式**，只对既有 102 个模式做缺陷修复、版本适配与文档校准（详见 CHANGELOG 的 `[1.0.0]` 段）。
+
+| # | 工具 | 模式数 | 干什么 | 章节 |
+| --- | --- | --- | --- | --- |
+| 1 | `decompile_mc_mod_jar` | 24 | 反编译、预检、结构/字节码/字符串/风险/Mixin/签名审计、资源与打包、批量 | §6 / §7 |
+| 2 | `author_mc_mod_code` | 4 | 生成 Forge / NeoForge 工程骨架与组件片段，静态检查与文档 | §11 |
+| 3 | `mc_mod_toolkit` | 15 | 迁移、拆分合并、JUnit、日志诊断、资产/材质、改名、文案审计、包架构、发布预检 | §12 |
+| 4 | `mc_mod_audit` | 25 | 混淆识别与分层、字符串加密、native、反射链、规则库、字节码 diff、分级报告、ClassLoader、CFG、样本定位、常量追踪、调用链、Mixin 冲突、数据流图、Mixin 全链路、字节码解释器、包类架构图、语义规则，以及**深度静态分析六项**（污点传播、控制流平坦化还原、可达性/死代码、实现关系图谱、字节码序列 DSL、加密常量识别） | §13 / §14 / §15 / §16 |
+| 5 | `mc_mod_forward` | 23 | 批量翻译、JEI/EMI、数据包、配置与界面、依赖预检、更新检测、多加载器、发布检查、注册表依赖图、配置漂移、平台 Wrapper、语义迁移、分支 JUnit、性能扫描、资源打包优化，以及**大型工程化八项**（构建矩阵、CI 流水线、SemVer、子模块拆分、API 兼容、MkDocs、重构补丁、跨平台预检） | §13 / §14 / §15 / §16 |
+| 6 | `mc_mod_bridge` | 6 | 反编译产物清洗成模板、跨库检索、审计规则同步为源码 lint、多版本签名对比、授权源码提炼、语义级比对 | §13 / §14 / §15 |
+| 7 | `mc_mod_workspace` | 5 | 命名工作区（项目/库/报告/草稿）、解析调用上下文、失败根因推理链、**分析断点续跑**、**报告三层导出** | §15 / §16 |
+
+> # ⚠️ 版权与合规（请先读）
+>
+> 本插件**只允许**用于反编译以下 jar：
+> 1. 你自己编写、拥有完整版权的模组；
+> 2. 你获得了作者明确授权（含书面/邮件/工单许可）的模组；
+> 3. 其开源许可证**明确允许**反编译与阅读源码（如 MIT / Apache-2.0 / LGPL 等；注意 GPL 系列要求衍生作品同样开源）。
+>
+> **禁止**用于：逆向、破解、盗用他人的闭源 / 声明 All Rights Reserved 的模组；绕过授权验证；把反编译产物重新分发、商用或声称原创。未经许可的反编译可能违反《中华人民共和国著作权法》《计算机软件保护条例》、DMCA 及模组作者 EULA，并可能构成侵权。
+>
+> 工具本身带有**强制版权闸门**：`iOwnTheRights` 必须显式为 `true`，否则直接拒绝执行（`E_OWNERSHIP_NOT_CONFIRMED`）。Agent 在调用前还必须向用户口头提示风险。反编译产物仅供**个人学习与研究**。
+
+---
+
+## 1. 功能
+
+| 能力 | 说明 |
+| --- | --- |
+| 反编译 | 调用 Vineflower 把 jar 内 class 反编译成可读 `.java`，可输出目录或 jar |
+| 加载器识别 | 依据 `fabric.mod.json`、`quilt.mod.json`、`META-INF/mods.toml`、`META-INF/neoforge.mods.toml`、`mcmod.info`、`MANIFEST.MF` 加权打分，给出 `loader` + `confidence` + **证据列表** |
+| 元数据解析 | id / name / version / authors / license / description / entrypoints / dependencies / accessWidener / loaderVersion / environment |
+| Mixin 提取 | 收集 `fabric.mod.json` 的 `mixins[]`、`mods.toml` 的 `[[mixins]] config=`、MANIFEST 的 `MixinConfigs`、jar 内 `*mixins*.json` 兜底；解析 package / client / server / common / compatibilityLevel / refmap；从 refmap（含 `data.named` 等命名空间）还原 **mixin 类 → 目标类** 边 |
+| Mixin 增强 | 除 refmap 外，还直接从 `.class` 的 `@Mixin(value/targets)` 读目标类；refmap 缺失时不再误报 |
+| 结构预览 | `mode="structure"`：零依赖读 class 常量池/成员/签名，输出类的修饰符、父类/接口、字段、方法、`@Mixin` 目标；不需要 Java 与 Vineflower |
+| 反混淆 | `mcVersion` + `mappingsSource`（`auto`/`mojang`/`srg`/`intermediary`/`yarn`/`file`）自动下载映射表，按 obf → 可读名重命名产物文件、改写 `package`/类名，并按「owner + 描述符」精确改写成员名（Forge 的 `m_/f_` SRG 名 → `texOffs` 这类可读名），连 mixin 注解里的成员字符串一起处理；支持本地 ProGuard/TSRG/TINY 离线 |
+| 源码搜索 | `mode="search"`：在已反编译目录里按字面量/正则 grep，返回 `file:line` 命中，可用 `pathFilter` 限定 |
+| Quilt | 读 `quilt.mod.json`（`quilt_loader.metadata` / `depends[].versions`），与 Fabric/Forge/NeoForge 同等对待 |
+| 环境自检 | 启动前探测 Java 与 vineflower.jar，缺什么直接报错并列出**所有尝试过的路径**与安装命令 |
+| `inspect` 模式 | 只做分析、不写任何文件、不需要 Java 与 vineflower，适合"先看看这是什么模组" |
+| 结构化报告 | 工具返回可序列化 JSON（schema 已声明）+ 渲染成 Markdown 档案，末尾固定附版权声明 |
+| 预检扫描 | `mode="preflight"`：一次给出 zip 健康度、加载器、MC 版本候选、字节码目标版本、混淆/加固评估（clean / lightly / heavily / protected）、完整性风险与建议；坏 jar、空 jar、嵌套 JiJ、签名 jar 都能识别 |
+| 多后端反编译 | `decompiler` 可选 `vineflower`（默认）/`fernflower`/`cfr`/`procyon`；`auto` 按可用性挑；每个后端的限制（如 Fernflower 忽略 `only`）写进报告 |
+| 原版依赖挂载 | 扫描 `.minecraft/versions`、`%APPDATA%\.minecraft`、`~/.minecraft`、`MC_JAR`/`MINECRAFT_JAR`，按 `mcVersion` 匹配原版 jar 并自动并入 `-e=` 类路径；找不到只给 warning（可选联网下载，默认关） |
+| 资源提取 | `mode="resources"`：按 `json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text` 分类解包 mod 资源，`listOnly` 只列不写 |
+| Diff 对比 | `mode="diff"`：两个源码树逐文件比对（added/removed/changed/unchanged + 行级 hunk），可输出单文件 HTML |
+| 在线预览 | `mode="preview"`：把反编译产物渲染成自包含 HTML，Java 语法高亮（关键字/字符串/注释/数字/注解） |
+| 批量队列 | `mode="batch"`：多 jar 排队后台跑，`batch-status`/`batch-control` 查询、暂停、取消；状态落盘可续 |
+| 任务缓存 | 相同 jar + 相同选项直接复用上次产物（key = sha256 + 全部影响输出的选项），按天/按大小自动清理 |
+| 加密/加固拦截 | `preflight` 会判定 `clean`/`suspicious`/`encrypted`：类文件魔数不是 `CAFEBABE`、熵异常、命中 Allatori/Zelix/Stringer 等标记即判加密；此类 jar 的 `decompile` 直接拒绝（`E_JAR_PROTECTED`），除非显式 `force:true` |
+| 依赖识别 | `mode="dependencies"`：读 Fabric `depends/recommends/breaks/conflicts`、Quilt、Forge `[[dependencies.…]]`、`mcmod.info`，按 required/optional/incompatible 分类并带版本范围与 side |
+| UML 导出 | `mode="uml"`：扫描全部类，导出 PlantUML（`.puml`，继承/实现关系）与 Markdown 包分组清单，`umlFormat` 可选其一或两者 |
+| 元数据可视化 | `mode="metadata"`：把 `fabric.mod.json` / `mods.toml` / `mcmod.info` 渲染成 Markdown 表格（字段、entrypoints、依赖、mixin 配置、accessWidener、未知顶层键、原文截断） |
+| 分层打包 | `mode="package"`：把源码、资源、元信息打成 zip，固定 `sources/`、`resources/`、`meta/`（含 `meta/metadata.md`）三层 |
+| 任务历史 | 每次调用追加一行 JSONL 到 `~/.dsh/cache/dsh-mc-decompiler/history.jsonl`（4 MB 自动轮转），`mode="history"` 查询最近记录 |
+| 冗余精简 | `slim:true`：反编译后删除 `package-info.java`、`module-info.java`、空文件、只有包声明/import 的文件、内容完全相同的重复文件 |
+| 合规审计 | 每次调用写 JSONL 审计（时间、模式、jar、sha256、所用反编译器、输出目录、允许/拒绝），报告内附 `compliance` 段 |
+| Mixin 深度解析 | `mode="mixin"`：读 mixins.json + 类文件注解，逐条列出注入点（`@Inject` 的 `At` 目标）、Hook 方法、目标类、优先级、`cancellable`，并按配置归类 common/client/server，输出 Markdown 清单 |
+| 字节码预览 | `mode="bytecode"`：零依赖反汇编器逐条列出指令（含常量池注释、行号、异常表），用于反编译失败时定位问题；输出与 `javap -c` / ASM `TraceClassVisitor` 同形 |
+| 字符串清单 | `mode="strings"`：扫描全部 class 常量池，汇总硬编码字符串（去重、按出现次数排序、丢描述符/纯符号），可导出 `.json` + `.txt` |
+| 风险代码扫描 | `mode="risks"`：识别命令执行、文件 IO、网络请求、反射、类加载、native 调用，按 severity 分级并给出证据（类#方法） |
+| 数字签名校验 | `mode="signature"`：解析 `META-INF/*.SF` 与 `MANIFEST.MF` 的 `*-Digest`，逐条校验 sha1/256/384/512，检测被篡改条目；有 `keytool` 时解析签名者证书 |
+| Gradle 工程 | 反编译成功后自动生成 `settings.gradle`/`build.gradle`/`gradle.properties`/`.gitignore`/`README.md`，直接 `Open` 进 IDEA；也可 `mode="gradle"` 单独生成 |
+| 类引用 Mermaid | `mode="graph"`：扫描全 jar 的继承/实现/调用/构造边，输出 Mermaid `graph LR`（`.mmd` + `.md`） |
+| 资源限额 | `maxEntryMb`（单条目上限）、`maxConcurrentTasks`（反编译并发闸门）、`maxJarMb`、`maxHeapMb` 四层保护，防大 jar 打爆内存 |
+| 过滤黑名单 | `exclude` 参数 + `excludePatterns` 配置（glob，`com/example/**`、`**/*Mixin`、尾部 `/` 表示子树），被命中的类/资源不反编译、不参与分析 |
+| **撰写**·脚手架 | 第二个工具 `author_mc_mod_code`（`mode="scaffold"`）：按加载器 + MC 版本生成可导入 IDEA 的工程骨架（主类、`ModRegistry`、toml、Gradle 五件套、开发文档与注册清单） |
+| **撰写**·组件片段 | `mode="snippet"`：方块 / 物品 / 自定义实体 / 方块实体 / 配方 / 标签 / 事件 / 配置 / 网络包 / JEI 十类模板，按目标版本切换 API（`RegistryObject` vs `DeferredHolder`、`ForgeConfigSpec` vs `ModConfigSpec`、`new ResourceLocation` vs `fromNamespaceAndPath`、1.21 单数标签目录） |
+| **撰写**·参考风格 | 传 `referenceDir`（例如反编译输出目录），缩进与版权头从用户既有源码推断，新文件与老工程同风格 |
+| **撰写**·静态检查 | `mode="check"`：过期 API、错加载器的 import、缺失 import、括号不平衡、文件名/类名/包路径不一致、残留 `__MOD_ID__`，逐条给 `file:line` 与修改建议 |
+| **撰写**·文档与开关 | `mode="docs"` 重新生成 `docs/REGISTRY.md` + `docs/DEVELOPMENT.md`（构建/运行命令、版本边界、限制）；`enableAuthoring:false` 时第二个工具完全不注册，逆向工具不受影响 |
+| **工具集**·迁移 | 第三个工具 `mc_mod_toolkit`（`mode="migrate"`）：Forge→NeoForge 与跨版本迁移，11 条 import/API 规则 + 4 条版本规则，输出逐行补丁（文件、行号、before/after、理由）与变更清单；`apply:true` 才落盘 |
+| **工具集**·拆分合并 | `mode="splitmerge"`：`split` 把指定包复制到新树，`merge` 合并两棵树；先检测重复类、注册 id 冲突、modId 冲突、包重叠，冲突时拒绝覆盖 |
+| **工具集**·JUnit | `mode="junittest"`：给现有类生成 JUnit 5 单元测试与 `@GameTest` 游戏测试骨架（mixin 类自动跳过） |
+| **工具集**·日志诊断 | `mode="logs"`：解析 crash report / latest.log，提取异常链、堆栈帧、mod 列表，10 条规则命中即给诊断、证据与修复建议 |
+| **工具集**·资产生成 | `mode="assets"`：从 `DeferredRegister` 注册的方块/物品生成 blockstate、方块/物品模型、`en_us`/`zh_cn` lang、占位配方与标签（1.21+ 自动用单数目录） |
+| **工具集**·材质审计 | `mode="textures"`：比对模型/blockstate 引用的贴图与实际文件，报缺失贴图、缺失父模型、未被引用的贴图 |
+| **工具集**·API 文档 | `mode="api"`：从已反编译源码提取 public/protected 类型与成员，生成 Markdown API 文档（需 `iOwnTheRights:true`，只用于自有或授权代码） |
+| **工具集**·格式化 | `mode="format"`：统一 4 空格缩进、整理并去重 import、删未用 import、折叠空行；跳过字符串与文本块 |
+| **工具集**·toml 校验 | `mode="toml"`：校验 mods.toml / neoforge.mods.toml 的必填项、versionRange 语法、loaderVersion、是否声明 minecraft 依赖，并可给出补全建议 |
+| **工具集**·源码 changelog | `mode="changelog"`：对比两个源码树，按 Added/Changed/Removed 生成 Markdown 变更记录，附行数增减 |
+| **工具集**·打包预检 | `mode="packcheck"`：重复注册、缺失 lang/model/配方、未解析占位符、缺元数据、MC 版本范围不覆盖目标，一次性列出 |
+| **工具集**·依赖图 | `mode="gradledeps"`：解析 `gradle dependencies` 文本，输出 Mermaid `graph LR` 与分层清单，标注 `(*)`/`(c)`/`(n)` 与被替换依赖 |
+| **审计**·混淆与字符串 | 第四个工具 `mc_mod_audit`（`mode="obfuscation"` / `"strings"`）：按短类名比、缺 SourceFile、解密方法数、加密字面量比、异常处理器密度算 ProGuard / Allatori / 自定义控制流三类难度分与置信度，并叠加归档里的加固标记；`strings` 列出解密方法调用点、抽取 base64/hex/高熵样本与明文线索，AES/RC4 级强加密只标记不支持 |
+| **审计**·原生 / 反射 / 类加载 | `mode="native"`：native 方法签名、调用它们的类、`System.load*`、jar 内 `.dll/.so`；`mode="reflection"`：`Class.forName`、`Method.invoke`、`getDeclaredMethod`、`Constructor.newInstance`、`setAccessible`、`MethodHandles` 的调用点与按类动态链；`mode="classloader"`：自定义 `ClassLoader`、`defineClass` 与动态注入链 |
+| **审计**·规则库 / 字节码 diff / 分级报告 | `mode="rules"`：JSON 规则（`string/member/class` 三种作用域，可 `exportRules` 导出模板）扫常量池；`mode="bytecode-diff"`：比常量池常量、成员集合、方法体 sha1、访问标志与 major version，给 `CLASS_ADDED/REMOVED/CHANGED`；`mode="risk-report"`：汇总风险、加密与混淆结论，算 A–F 等级与 0–100 分并写出 `<jar>-audit.md` |
+| **正向**·翻译 / 集成 / 数据包 | 第五个工具 `mc_mod_forward`：`translate` 按翻译表（可导入导出）补全多语言，逐条统计回退；`jei` 生成 `@JeiPlugin` 或 `@EmiEntrypoint` 插件（两套 API 分别适配）；`datapack` 生成战利品表/进度/谓词/维度，1.21+ 自动用 `loot_table`/`advancement`/`predicate` 单数目录 |
+| **正向**·配置 / 预检 / 发布 | `config`：`ForgeConfigSpec`/`ModConfigSpec` 生成 `defineInRange` 范围校验 + 逐项注释 + 注册片段，并生成原版 widget 的 `Screen` 配置界面；`dependency-check`：坐标版本冲突、重复声明、Forge+NeoForge 混用、MC 版本不一致、跨文件 ID 冲突；`release-check`：9 项清单输出 Markdown 发布清单；另有 `update-check`（opt-in 更新检测）与 `multiloader`（Forge+NeoForge 共用 `common` 源码的三工程布局） |
+| **联动**·清洗 / 检索 / 规则同步 | 第六个工具 `mc_mod_bridge`：`cleanup` 把反编译产物复制成模板并清掉 8 类残留（可接映射表重命名，输入树不动）；`search` 同一 query 同时搜反编译库与当前工程，判定「两处都有 / 只在库 / 只在工程」；`guard` 把审计规则库变成源码级 lint，逐行扫描并写出随工程走的 `mc-mod-guard-rules.json` |
+| **结构**·CFG / 常量 / 调用链 | `mode="cfg"`：把任一方法画成 Mermaid 流程图（基本块、跳转/分支/异常边、圈复杂度）；`mode="constants"`：把一个字符串或数字字面量追到所有使用点与调用方；`mode="callchain"`：从某个类出发的类级调用图，越出 jar 的边单独列出 |
+| **结构**·定位 / Mixin 冲突 | `mode="locate"`：把崩溃堆栈或日志片段换成「最可能出事的类 + 方法 + 共享字面量」排序；`mode="mixin-conflict"`：找出互相打架的注入（同目标同 `@At`、`@Overwrite` 压住别的钩子、跨 jar 同名 mixin 类） |
+| **结构**·注册表与配置 | `mode="registry-graph"`：每个注册项当作节点，画出引用边，报孤立项、引用环、没有模型/lang 的注册；`mode="config-drift"`：把代码里声明的配置键与样例 TOML/文档表逐键比对（未记录、过期、默认值/范围/类型漂移） |
+| **深挖**·数据流 / 解释器 | `mode="dataflow"`：从一个种子常量出发，跨方法、跨类追踪它落到哪些参数，输出 Mermaid 链路（遇不可建模指令即记账不猜）；`mode="interpret"`：内置迷你字节码解释器静态模拟简单解密器，恢复出明文字符串，强保护只标 `INTERPRET_STRONG_PROTECTION`、绝不脱壳 |
+| **深挖**·混淆栈 / Mixin 链路 / 架构 | `mode="obfuscation-pipeline"`：把重命名/去元数据/字符串加密/控制流/synthetic/类加密/native/水印逐层拆开，给 0–100 加固评分与难点清单；`mode="mixin-trace"`：原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道 Mermaid；`mode="arch-map"`：多层级包类架构图 + 入口点 + 孤立包 |
+| **深挖**·语义规则 | `mode="semantic-rules"`：不再只看字符串/签名，而是匹配「污点来源、调用序列（forName→getDeclaredMethod→invoke）、分支数、字面量参数」等语义条件，支持 `rulesPath` 自定义并 `exportRules` 导出 |
+| **正向**·平台 / 迁移 / 测试 | `platform-wrapper`：生成 `IPlatform` seam + Forge/NeoForge/Fabric 三份实现 + `META-INF/services`；`semantic-migrate`：10 条「行为/生命周期变了」的语义变更知识库（DataComponents、`ResourceLocation` 构造、tick 事件拆分…），给逻辑重构方案与工作量排序，不只改包名；`branch-tests`：从方法里的比较/switch/null 条件反推边界入参，生成 JUnit5 `@ParameterizedTest` |
+| **正向**·性能 / 体积 | `perf-scan`：行级扫描主线程 IO、冗余 tick、循环内查询/分配/日志、`Thread.sleep`、同步加载区块、循环内字符串拼接，给 0–100 分与 A–F 等级；`pack-optimize`：PNG 无损重压缩、重复资源、过大贴图、缺失/孤立模型，输出 jar 体积优化计划（`apply:true` 才写回） |
+| **联动**·提炼 / 语义比对 | `extract-logic`：从授权源码里挑出「不含平台依赖、不在 glue 路径」的类复制成抽象模板，附强版权头与 `TEMPLATE.md`，glue 里可搬的纯方法只报告；`semantic-diff`：按 token 形状把改动分成 identical / rewrite / modified / logic-changed，回答「是重写还是真改了逻辑」 |
+| **工作区**·持久 / 上下文 / 归因 | 第七个工具 `mc_mod_workspace`：`workspace` 建/切/看/删命名工作区并挂报告与草稿、记事实（`MC_WORKSPACE_HOME` 可重定向）；`context` 记住项目的 loader / MC 版本 / 目标，直接吐下一次调用要用的 `arguments` 与 `readyCalls`，省掉重复参数；`explain` 用 14 条失败知识库（缺符号、mixin 应用失败、注册表冻结、映射缺失、class 版本、资源缺失…）分步给出排查链，并把报错里的符号定位到工程文件 |
+
+零运行时依赖：ZIP 解析（含 ZIP64）、MANIFEST 解析、TOML 子集解析、refmap 解析都是自己实现的，只 `import` Node 内置模块和 peer 依赖 `@deepseek-ai/schemastery`。
+
+## 2. 目录结构
+
+```
+dsh-mc-decompiler/
+├── package.json           # 包信息、exports、dsh.bundle.patch、scripts
+├── tsconfig.json          # NodeNext + strict，src → lib，声明文件 → lib/types
+├── cordis.patch.yml       # bundle patch（即"cordis.yml"注册文件，见 §5）
+├── README.md
+├── LICENSE                # MIT（不含模组与 Vineflower 的授权）
+├── .gitignore
+├── vendor/
+│   ├── vineflower.jar     # Vineflower 1.12.0（1.6 MB，原样分发，Apache-2.0）
+│   ├── cfr.jar            # CFR 0.152（2.1 MB，MIT）
+│   ├── fernflower.jar     # Fernflower 2.5.0.Final（0.6 MB，Apache-2.0）
+│   └── procyon.jar        # Procyon 0.6.0（2.0 MB，Apache-2.0）
+├── src/
+│   ├── index.ts           # 插件入口：name / inject / Config / apply；构造并注册工具
+│   ├── config.ts          # Schema 配置项 + 默认值 + 防御式归一化
+│   ├── copyright.ts       # 版权系统提示、报告内版权声明、拒绝文案
+│   ├── types.ts           # 全部对外类型（报告/环境/元数据/工具定义…）
+│   ├── shims.d.ts         # schemastery 的最小环境声明（无需装依赖即可编译）
+│   ├── core/
+│   │   ├── zip.ts         # 自写 ZIP 中央目录解析（stored/deflate/ZIP64/UTF-8 名）
+│   │   ├── errors.ts      # DecompileError + 26 个错误码
+│   │   ├── env.ts         # Java / Vineflower 定位、版本校验、环境探测
+│   │   ├── loader.ts      # 加载器识别 + 四种元数据解析 + jar 概览 + sha256
+│   │   ├── mixin.ts       # mixin 配置、refmap、@Mixin 注解目标类
+│   │   ├── classfile.ts   # 零依赖 class 解析（常量池/成员/注解）
+│   │   ├── mappings.ts    # ProGuard/TSRG/TINY 解析 + Mojang/Forge/Fabric 下载与缓存
+│   │   ├── rename.ts      # 产物文件改名 + package/类名改写
+│   │   ├── search.ts      # 源码搜索 + 类结构预览
+│   │   ├── backends.ts    # 四后端解析/校验/命令行拼装
+│   │   ├── preflight.ts   # 预检：健康度、混淆评估、风险
+│   │   ├── encryption.ts  # 加密/加固判定（魔数、熵、packer 标记）
+│   │   ├── dependencies.ts# 依赖清单（Fabric/Quilt/Forge/NeoForge）
+│   │   ├── uml.ts         # 类继承 UML（PlantUML + Markdown）
+│   │   ├── metadata-view.ts # 元文件 → Markdown 表格
+│   │   ├── zipper.ts      # 自研 zip 写入
+│   │   ├── packaging.ts   # 分层打包 sources/resources/meta
+│   │   ├── history.ts     # 任务历史 JSONL
+│   │   ├── slim.ts        # 冗余源码精简
+│   │   ├── code-reader.ts # class 的 Code 属性读全（指令/异常表/行号）
+│   │   ├── bytecode.ts    # 零依赖反汇编器（javap -c 同形）
+│   │   ├── mixin-analysis.ts # Mixin 深度解析（注入点/Hook/目标类）
+│   │   ├── strings.ts     # 常量池字符串清单
+│   │   ├── risks.ts       # 风险 API 扫描
+│   │   ├── signature.ts   # jar 签名与摘要校验
+│   │   ├── gradle.ts      # Gradle 工程脚手架
+│   │   ├── graph.ts       # 类引用 Mermaid 图
+│   │   ├── filters.ts     # glob 黑名单
+│   │   ├── changelog.ts   # 模组 changelog（无则用结构 diff 生成）
+│   │   ├── batch.ts       # 批量队列状态机
+│   │   ├── diff.ts / preview.ts / resources.ts / task-cache.ts / vanilla.ts
+│   │   ├── checkpoint.ts  # v0.12.0：长任务断点续跑状态（`<storeRoot>/checkpoints/*.json`）
+│   │   └── decompile.ts   # 输出目录准备、命令行拼装、进程执行、产物统计
+│   ├── tool/
+│   │   ├── schema.ts      # 模型可见的 JSON Schema + 严格运行时参数解析
+│   │   ├── execute.ts     # 主流程编排（校验→分析→环境→反编译→报告）
+│   │   └── render.ts      # 报告 JSON Schema + Markdown 渲染
+│   └── util/
+│       ├── text.ts        # MANIFEST/TOML/JSON 容错解析、字符串工具
+│       ├── fsx.ts         # 原子写、安全路径拼接
+│       ├── limit.ts       # 命名并发闸门（withConcurrencyLimit）
+│       ├── json.ts        # toLossless（报告可无损序列化）
+│       └── spawn.ts       # 无 shell 子进程执行、超时强杀、输出限流
+│   ├── author/            # v0.6.0：MC Mod 撰写模块（与 core/ 逆向模块零耦合）
+│   │   ├── targets.ts     # 加载器 × MC 版本矩阵（forge 1.20.1 / neoforge 1.20.4·1.20.6·1.21.1·1.21.11）
+│   │   ├── style.ts       # 参考现有源码推断缩进与版权头；applyIndent
+│   │   ├── snippets.ts    # 10 类组件片段（方块/物品/实体/方块实体/配方/标签/事件/配置/网络/JEI）
+│   │   ├── scaffold.ts    # 完整工程骨架（主类、ModRegistry、toml、gradle 五件套、文档）
+│   │   ├── checker.ts     # 启发式静态检查（过期 API/错加载器 import/缺 import/括号/命名）
+│   │   ├── schema.ts      # author_mc_mod_code 的参数 Schema 与严格校验
+│   │   ├── run.ts         # 四种模式的分派与落盘
+│   │   ├── render.ts      # 撰写报告 Markdown
+│   │   └── index.ts       # 第二个工具的注册（makeAuthoringTool）
+│   ├── common/
+│   │   ├── module.ts      # 三个扩展工具共用的报告结构 + Markdown 渲染 + 报告 schema
+│   │   ├── tiers.ts       # v0.12.0：报告三层导出（summary / detailed / raw）的裁剪与落盘
+│   │   └── args.ts        # 参数强制转换（严格校验留在各工具自己的 schema.ts）
+│   ├── audit/             # mc_mod_audit：25 个模式（19 个 v0.11 及以前的逆向/结构模式 + 6 个 v0.12.0 深度静态分析模式）
+│   │   ├── scan.ts        # jar 扫描：ClassCode 汇总、资源清单、限额与截断
+│   │   ├── modes-core.ts  # 模式 1–4（混淆、字符串加密、native、反射链）
+│   │   ├── modes-extra.ts # 模式 5–8（规则库、字节码 diff、分级报告、ClassLoader）
+│   │   ├── modes-flow.ts  # 模式 9–11（CFG、常量追踪、调用链）
+│   │   ├── locate.ts      # 模式 12（失败样本 → 类/方法回指）
+│   │   ├── mixin-conflict.ts # 模式 13（同名注入点冲突）
+│   │   ├── dataflow.ts    # 模式 14（跨方法常量传递图，线性扫栈）
+│   │   ├── pipeline.ts    # 模式 15（多层混淆拆解 + 加固评分 + 水印）
+│   │   ├── mixin-trace.ts # 模式 16（原版目标 → 注入 → mod 逻辑 → 出 jar）
+│   │   ├── modes-deep.ts  # 模式 14/17 的运行器（dataflow、interpret）
+│   │   ├── architecture.ts# 模式 18（包类多层级架构图）
+│   │   ├── semantic.ts    # 模式 19（语义规则：污点/调用顺序/分支数）
+│   │   ├── deep/          # v0.12.0：6 个深度静态分析模式（共享 ir.ts 指令视图）
+│   │   │   ├── ir.ts      # 指令级共享层：后继/栈效果/常量取用，未建模即 undefined
+│   │   │   ├── taint.ts   # taint-flow：source→sink 两遍扫描 + 链路图
+│   │   │   ├── reach.ts   # reachability：正反图 BFS，死代码与 opaque predicate
+│   │   │   ├── flatten.ts # flatten-recover：local dispatcher 还原；VM 只标记
+│   │   │   ├── implgraph.ts # impl-graph：jar/外部两段实现图，缺实现即 error
+│   │   │   ├── rulesdsl.ts# bytecode-rules：多步字节码序列 DSL + 规则导出
+│   │   │   └── encrypted.ts # encrypted-constants：数组拆分/异或/Base64 静态还原
+│   │   ├── schema.ts      # 参数 Schema（`iOwnTheRights` 必填）与严格校验
+│   │   ├── run.ts         # 打开/关闭 jar 的分派骨架
+│   │   └── index.ts       # 第四个工具的注册（makeAuditTool）
+│   ├── forward/           # mc_mod_forward：23 个模式（15 个 v0.11 及以前的正向开发模式 + 8 个 v0.12.0 工程化模式）
+│   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.1/1.21.11 → Java 17/21
+│   │   ├── util.ts        # 读工程：modId、加载器、MC 版本、主包名、路径约定 + 写盘
+│   │   ├── translate.ts · jei.ts · datapack.ts · configfile.ts · checks.ts · update.ts · multiloader.ts
+│   │   ├── registry.ts · drift.ts     # 注册表依赖图、配置漂移
+│   │   ├── platform.ts · semantic-migrate.ts · branchtests.ts · perf.ts · packing.ts
+│   │   ├── engineering/   # v0.12.0：8 个工程化模式（共享 shared.ts 的工程上下文与 finding 构造）
+│   │   │   ├── shared.ts  # 工程上下文（root/modId/pkg/targets）+ projectSources + finishEngineering
+│   │   │   ├── matrix.ts  # build-matrix：settings/根/common/每平台 gradle.kts + 依赖图
+│   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
+│   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
+│   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
+│   │   │   ├── apisurface.ts # 轻量 Java 公开面解析器（api-compat/semver/mkdocs 共用）
+│   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
+│   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
+│   │   │   ├── refactor.ts# refactor-patch：审计 findings → 只插注释的 patch
+│   │   │   └── compat.ts  # cross-platform-precheck：10 条跨版本/跨加载器规则
+│   │   ├── schema.ts · run.ts · index.ts
+│   ├── bridge/            # mc_mod_bridge：6 个模式（清洗 / 跨库检索 / 规则同步 / 签名对比 / 逻辑提炼 / 语义比对）
+│   │   ├── cleanup.ts     # 反编译残留清理 + 映射表重命名
+│   │   ├── search.ts      # 库 ↔ 工程双树检索与重叠判定
+│   │   ├── guard.ts       # 审计规则 → 源码级 lint 规则
+│   │   ├── versiondiff.ts # 两棵源码树的签名级差异
+│   │   ├── extract-logic.ts # 授权源码 → 剥离平台胶水后的抽象模板（附强版权头）
+│   │   ├── semanticdiff.ts# 形状级比对：重写 / 改写 / 逻辑变更
+│   │   └── schema.ts · run.ts · index.ts
+│   ├── workspace/         # mc_mod_workspace：第 7 个工具（5 模式：工作区 / 上下文 / 失败推理链 / 断点续跑 / 三层导出）
+│   │   ├── store.ts       # 索引与文件仓库（`MC_WORKSPACE_HOME` 可重定向，测试用）
+│   │   ├── explain.ts     # 14 条失败模式知识库 → 分步推理链
+│   │   ├── types.ts · schema.ts · run.ts · index.ts
+├── lib/                   # 构建产物（tsc 生成，进包）
+├── test/
+│   ├── build-fixtures.mjs # 用 JDK 现造六个自研测试 jar（Fabric / Forge / Quilt / mixins ×2 / deep）
+│   ├── smoke.mjs          # 37 项端到端检查（真跑 Vineflower）
+│   ├── features.mjs       # 92 项功能检查（Quilt/structure/映射/改名/search）
+│   ├── features-advanced.mjs # 70 项检查（预检/资源/四后端/缓存/diff/预览/批处理/审计）
+│   ├── features-v4.mjs    # 42 项检查（加密拦截/依赖/UML/元数据/打包/历史/精简）
+│   ├── features-v5.mjs    # 48 项检查（mixin/字节码/字符串/风险/签名/Gradle/图/黑名单/changelog）
+│   ├── features-v6.mjs    # 28 项检查（撰写模块：脚手架/10 组件/版本差异/检查/文档/开关/版本矩阵）
+│   ├── features-v7.mjs    # 32 项检查（工具集 12 模式）
+│   ├── features-v8.mjs    # 29 项检查（改名 / 文案审计 / 包架构）
+│   ├── features-v9.mjs    # 41 项检查（审计 / 正向开发 / 双向联动 / 接线）
+│   ├── features-v10.mjs   # 31 项检查（CFG / 定位 / 常量 / 调用链 / Mixin 冲突 / 注册表图 / 配置漂移 / 版本对比）
+│   ├── features-v11.mjs   # 41 项检查（数据流 / 混淆流水线 / Mixin 链路 / 解释器 / 架构图 / 语义规则 / 五正向模式 / 双 bridge / 工作区）
+│   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
+│   ├── maintenance.mjs    # 24 项边界与诊断检查
+│   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
+│   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
+```
+
+v0.3.0 / v0.4.0 新增的核心模块（均在 `src/core/`，零运行时依赖）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `backends.ts` | 四个反编译器的解析、校验、命令行拼装（含各自限制） |
+| `preflight.ts` | 预检扫描：zip 健康度、字节码版本、混淆/加固评估、风险清单 |
+| `vanilla.ts` | 原版 jar 发现（版本目录、环境变量、常见安装路径） |
+| `resources.ts` | 资源分类与安全解包（防路径穿越） |
+| `diff.ts` / `preview.ts` | 行级 diff + HTML；Java 高亮 HTML |
+| `task-cache.ts` / `audit.ts` | 任务缓存与 JSONL 合规审计 |
+| `batch.ts` | 批量队列（状态落盘、暂停/取消、后台推进） |
+
+v0.5.0 新增的核心模块（同样零运行时依赖）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `code-reader.ts` | 把 class 的 `Code` 属性完整读出来（指令字节、异常表、行号表、常量池解析视图） |
+| `bytecode.ts` | 反汇编器：opcode 表 0x00–0xc9，`tableswitch`/`lookupswitch`/`wide`/`invokedynamic` 都支持，输出与 `javap -c` 同形 |
+| `mixin-analysis.ts` | 读 mixins.json + `@Inject/@Redirect/@ModifyArg(s)/@ModifyVariable/@ModifyConstant/@Accessor/@Invoker/@Overwrite/@Shadow`，解析 `@At` 的注入点 |
+| `strings.ts` | 常量池字符串聚合（去重、计数、按长度/可读性过滤） |
+| `risks.ts` | 危险 API 规则表 + 严重度分级 |
+| `signature.ts` | MANIFEST 分节摘要校验 + `keytool -printcert` 证书解析 |
+| `gradle.ts` | 生成可导入 IDEA 的最小 Gradle 工程（按加载器给依赖坐标） |
+| `graph.ts` | 继承/实现/调用/构造边 → Mermaid |
+| `filters.ts` | glob → 正则，黑名单匹配（类路径与资源路径共用） |
+| `changelog.ts` | jar 内 CHANGELOG 提取；没有时用两份 jar 的类集合 diff 生成摘要 |
+
+v0.6.0 新增的撰写模块（`src/author/`，与 `src/core/` 逆向模块零耦合，零运行时依赖）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `targets.ts` | 目标矩阵：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.1（21）、1.21.11（21）；每项带 loader 版本、Gradle 插件版本、toml 文件名、`RegistryObject`/`DeferredHolder` 与 `ResourceLocation` 的 API 形态 |
+| `style.ts` | 从 `referenceDir` 的 `.java` 推断缩进（tab / 4 空格）与版权头，让新文件与既有工程同一风格 |
+| `snippets.ts` | 10 类组件模板，按目标版本切换 API：`ResourceLocation`、注册持有者、配置 spec、事件总线包、1.21 单数标签目录 |
+| `scaffold.ts` | 主类 + `ModRegistry` + `mods.toml`/`neoforge.mods.toml` + `build.gradle`/`settings.gradle`/`gradle.properties`/`.gitignore` + `docs/DEVELOPMENT.md`、`docs/REGISTRY.md` |
+| `checker.ts` | 启发式检查：过期 API、错加载器的 import、缺失 import、括号不平衡、文件名/类名/包路径不一致、残留 `__MOD_ID__`、两个 toml 同时存在 |
+| `run.ts` / `render.ts` / `schema.ts` / `index.ts` | 四模式分派与落盘、Markdown 报告、参数 Schema 与严格校验、注册 `author_mc_mod_code` |
+
+v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零运行时依赖）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `audit/deep/ir.ts` | 指令级共享层：把反汇编器的字符串注释解析成结构化后继、栈效果、常量取用；**未建模即 `undefined`**，让六个深度模式统一「宁可忘记」 |
+| `audit/deep/taint.ts` | 污点传播：source/sink/sanitizer 固定表 + 两遍扫描（先建方法返回摘要，再在调用点传播），输出链路 Mermaid 与 `validated`/`gaps` 计数 |
+| `audit/deep/reach.ts` | 可达性与死代码：正向 BFS 求可达、反图 BFS 判出口，异常边只在受保护区可达时加入；另报 opaque predicate 与未引用 private 方法 |
+| `audit/deep/flatten.ts` | 控制流平坦化还原：只认 `switch(state)` + case 内 `const → istore` 的 local dispatcher，还原 case 顺序；VM/解释器型只标记 |
+| `audit/deep/implgraph.ts` | 实现关系图谱：jar 内接口/抽象类 + 外部超类型两段 subgraph，具体类缺抽象方法是 error |
+| `audit/deep/rulesdsl.ts` | 字节码序列 DSL：`invoke/ldc/branch/new/field/load/store/any` 步骤 + `minGap..maxGap`，内置 4 条基线规则，规则可导出 |
+| `audit/deep/encrypted.ts` | 加密常量识别：数组填充重放、异或键、Base64/hex 字面量、分段拼接，解出可打印文本才报，运行时键 → 未解决 |
+| `forward/engineering/shared.ts` | 工程上下文（root / modId / 主包 / targets）+ 源码枚举 + 统一 finding 构造与 tier 收尾 |
+| `forward/engineering/matrix.ts` | 构建矩阵：`settings.gradle.kts`、根/common/每平台 `build.gradle.kts`，版本号均带 `// TODO: pin` |
+| `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
+| `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
+| `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
+| `forward/engineering/apisurface.ts` | 轻量 Java 公开面解析器（行 + 花括号深度），api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
+| `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
+| `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
+| `forward/engineering/compat.ts` | 跨平台预检：10 条规则（loader import 泄漏、`new ResourceLocation`、加载上下文、pattern switch…）逐行匹配并折算到每个 target |
+| `common/tiers.ts` | 报告三层导出：在同一份 `ModuleReport` 上裁剪并把**全量计数**写回，`writeTierFiles` 落三份文件 |
+| `core/checkpoint.ts` | 断点续跑状态：`openCheckpoint` 按 `mode + target` 判可复用，每 20 条 `mark` 落盘，`list/clear` 供 workspace 模式查询 |
+
+## 3. 外部依赖
+
+### 3.1 Java（必需，仅 `decompile` 模式）
+
+- 版本：**JDK 17 及以上**。Vineflower 1.12.0 自身要求 Java 17+；本机实测 Java 25 可用。
+- 只需要 `java` 可执行文件；`javac`/`jar` 仅测试脚本造 fixture 时才用。
+- 探测顺序：`javaPath` 参数 → 插件配置 `javaPath` → `JAVA_HOME/bin/java(.exe)` → `PATH` 中的 `java`。会真实执行 `java -version` 解析主版本号，`< 17` 报 `E_JAVA_TOO_OLD`。
+
+### 3.2 Vineflower 1.12.0（必需，仅 `decompile` 模式）
+
+| 来源 | 地址 |
+| --- | --- |
+| Maven Central（推荐） | <https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar> |
+| GitHub Releases（备选） | <https://github.com/Vineflower/vineflower/releases/download/1.12.0/vineflower-1.12.0.jar> |
+
+- 大小约 1,633,863 字节（1.6 MB）。仓库内已放好一份：`vendor/vineflower.jar`，**开箱即用**。
+- 自行下载：
+
+```bash
+# Linux / macOS
+mkdir -p vendor && curl -L -o vendor/vineflower.jar \
+  https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar
+
+# Windows PowerShell
+New-Item -ItemType Directory -Force vendor | Out-Null
+Invoke-WebRequest -Uri "https://repo1.maven.org/maven2/org/vineflower/vineflower/1.12.0/vineflower-1.12.0.jar" -OutFile "vendor\vineflower.jar"
+```
+
+- 探测顺序：`vineflowerPath` 参数 → 插件配置 `vineflowerPath` → 环境变量 `DSH_VINEFLOWER_JAR` → `VINEFLOWER_JAR` → `<插件目录>/vendor/vineflower.jar` → `<插件目录>/vineflower.jar` → `<会话工作目录>/vineflower.jar` → `~/.dsh/tools/vineflower.jar`。
+
+### 3.2b 其他三个反编译器（可选）
+
+四个 jar 都已放在 `vendor/`，`decompiler` 不写时 `auto` 默认用 Vineflower。
+
+| 后端 | 版本 | 下载 | 主类 | 注意 |
+| --- | --- | --- | --- | --- |
+| Vineflower（默认） | 1.12.0 | Maven Central 如上 | `org.jetbrains.java.decompiler.main.decompiler.ConsoleDecompiler` | 支持 `only`/`extraLibs`，体验最好 |
+| Fernflower | 2.5.0.Final | `https://repo1.maven.org/maven2/org/jboss/windup/decompiler/fernflower/fernflower/2.5.0.Final/fernflower-2.5.0.Final.jar` | 同上 | **忽略 `only`**；输出是一个 `<输入名>.jar`，本插件会自动解包 |
+| CFR | 0.152 | `https://repo1.maven.org/maven2/org/benf/cfr/0.152/cfr-0.152.jar` | `org.benf.cfr.reader.Main` | 不支持只反编译某些类；会附带资源文件 |
+| Procyon | 0.6.0 | `https://github.com/mstrobel/procyon/releases/download/v0.6.0/procyon-decompiler-0.6.0.jar` | `com.strobel.decompiler.DecompilerDriver` | 无 `only`，无额外类路径 |
+
+三个 jar 的 MANIFEST 都没有 `Main-Class`，所以插件统一用 `java -cp <jar> <主类>` 调用（Vineflower 有 `Main-Class`，用 `-jar`）。
+探测顺序：`decompilerPath` 参数（写 `decompiler` 时有效）→ 配置项（`vineflowerPath`/`fernflowerPath`/`cfrPath`/`procyonPath`）→ 环境变量 `DSH_<KIND>_JAR`/`<KIND>_JAR` → `<插件目录>/vendor/<name>.jar` → 会话工作目录 → `~/.dsh/tools/`。
+显式指定 `decompiler` 但对应 jar 不存在时**直接失败**（`E_DECOMPILER_MISSING`），不会偷偷换一个反编译器。
+- 校验：文件 ≥ 200 KB、能当 ZIP 打开、含 `org/jetbrains/java/decompiler/main/decompiler/ConsoleDecompiler.class`；读 `META-INF/MANIFEST.MF` 的 `Implementation-Version` 作为版本号。伪造/损坏会报 `E_VINEFLOWER_INVALID`。
+- `vineflowerPath` 是**权威路径**：你显式指错了，不会静默回退到 vendor 版本，而是直接报错。
+
+### 3.3 Node / 包管理器（构建期）
+
+- Node **≥ 22**（`package.json` 的 `engines`；本机实测 v26.10.0）。
+- 只在构建/测试期需要 TypeScript：`npm i` 或 `pnpm i`（devDeps：`typescript@5.7.3`、`@types/node`）。
+- 运行期插件本身不依赖这些包，peer 依赖 `@deepseek-ai/schemastery` / `cordis` / `@deepseek-ai/dsh-tools` 由 DSH profile 提供。
+
+## 4. 构建与测试
+
+```bash
+cd D:/works/dsh-mc-decompiler
+npm install          # 装 typescript + @types/node
+npm run build        # tsc -p tsconfig.json  → lib/
+npm run typecheck    # 只做类型检查
+npm run fixtures     # 用 JDK 现造 test/fixtures/*.jar（需要 javac + jar）
+npm run smoke        # 37 项端到端检查（真跑 Vineflower，约 1 秒）
+node test/features.mjs            # 92 项功能检查
+node test/features-advanced.mjs   # 70 项（预检/资源/四后端/缓存/diff/预览/批处理/审计）
+node test/features-v4.mjs         # 42 项（加密拦截/依赖/UML/元数据/打包/历史/精简）
+node test/features-v5.mjs         # 48 项（mixin/字节码/字符串/风险/签名/Gradle/图/黑名单/changelog）
+node test/features-v6.mjs         # 28 项（撰写模块：脚手架/10 组件/版本差异/检查/文档/开关/版本矩阵）
+node test/features-v7.mjs         # 32 项（工具集：迁移/拆分合并/JUnit/日志/资产/材质/API/格式化/toml/changelog/预检/依赖图）
+node test/features-v8.mjs         # 29 项（改名/文案审计/包架构）
+node test/features-v9.mjs         # 41 项（审计/正向开发/双向联动/接线）
+node test/features-v10.mjs        # 31 项（CFG/定位/常量/调用链/Mixin 冲突/注册表图/配置漂移/版本对比）
+node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链路/解释器/架构图/语义规则/五正向/双 bridge/工作区）
+node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
+node test/maintenance.mjs         # 24 项边界与诊断检查
+node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
+npm test             # 以上全部，共 637 项检查
+本机实测结果：**637 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 47 + 24 + 25；第十三个 47 是 `test/regressions-v100.mjs`，v1.0.0 时 24 项、v1.0.1 增至 47）。
+改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
+
+> 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
+
+## 5. 安装、加载与启动
+
+### 5.1 安装（推荐：plugin_manager）
+
+在 DSH 会话里让 agent 执行，或等价地调用 `plugin_manager` 工具：
+
+```jsonc
+{ "action": "install_bundle", "target": "D:/works/dsh-mc-decompiler" }
+```
+
+`target` 必须是**包目录的绝对路径**（含 `package.json` 的目录）。安装器会读取 `package.json` 的 `dsh.bundle.patch`，把本插件写入 profile 的依赖与 `dsh.profile.bundles`，并创建 `node_modules` 链接。**不要手写 profile 的 `package.json` / `cordis.patch.yml`。**
+
+### 5.2 注册文件（即 `cordis.yml`）
+
+Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 是本 profile 根部的空入口表，由 bundle 层层 patch 组装，不要往里写东西）。本插件的内容：
+
+```yaml
+# cordis.patch.yml
+- insert:
+    - id: dsh-mc-decompiler
+      name: dsh-mc-decompiler
+      config: {}
+```
+
+可选配置项（全部有默认值，写 `config` 里即可）：
+
+```yaml
+- insert:
+    - id: dsh-mc-decompiler
+      name: dsh-mc-decompiler
+      config:
+        vineflowerPath: "C:/tools/vineflower.jar"  # 留空则自动查找
+        javaPath: "C:/Program Files/Java/jdk-21/bin/java.exe"
+        outputRoot: ""          # 反编译产物默认根目录，空=会话工作目录
+        threads: 4              # Vineflower --thread-count
+        timeoutMs: 300000       # 单次反编译硬超时
+        maxHeapMb: 2048         # -Xmx，0 = JVM 默认
+        includeResources: false # 是否把 assets/lang 等非 class 文件一起复制
+        logLines: 40            # 报告里保留的日志行数
+        cacheDir: ""            # 映射缓存目录，空=~/.dsh/cache/dsh-mc-decompiler/mappings
+        cacheMaxAgeDays: 30     # 超过天数的缓存自动清理，0=不按时间清
+        cacheMaxMb: 512         # 缓存目录软上限（MB），超出按最旧清理，0=不限
+        maxJarMb: 2048          # 超过该大小的 jar 直接拒绝（防超大文件卡死），0=不限制
+        # ---- v0.3.0 新增 ----
+        decompiler: auto        # auto | vineflower | fernflower | cfr | procyon
+        fernflowerPath: ""      # 空 = 自动查找 vendor/fernflower.jar、环境变量、~/.dsh/tools
+        cfrPath: ""
+        procyonPath: ""
+        minecraftJarsDir: ""    # 额外的原版 jar 目录（除了 .minecraft/versions）
+        autoMountVanilla: true  # 反编译时自动把匹配的原版 jar 并入 -e= 类路径
+        downloadVanillaJar: false  # 预留开关（当前只提示，不自动下载）
+        taskCacheDir: ""        # 空 = ~/.dsh/cache/dsh-mc-decompiler/tasks
+        taskCacheMaxAgeDays: 14 # 任务缓存保留天数，0 = 不按时间清
+        taskCacheMaxMb: 4096    # 任务缓存软上限（MB），0 = 不限
+        batchConcurrency: 1     # 批量队列默认并发
+        auditLogPath: ""        # 空 = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl
+        historyLogPath: ""      # 空 = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl
+        # ---- v0.5.0 新增 ----
+        excludePatterns: []     # 全局黑名单：命中路径的类不反编译、不参与分析
+        maxEntryMb: 64          # 单个 jar 条目的解析上限（MB），超出的 class/资源被跳过
+        maxConcurrentTasks: 2   # 反编译并发闸门（同一进程内同时跑几个后端）
+        generateGradleProject: true  # 反编译成功后自动写 Gradle 工程
+        # ---- v0.9.0 新增：三个扩展工具的开关 ----
+        enableAuthoring: true   # author_mc_mod_code（v0.6.0 起）
+        enableToolkit: true     # mc_mod_toolkit（v0.7.0 起）
+        enableAudit: true       # mc_mod_audit   —— 逆向审计 25 模式（含 v0.10/v0.11 深挖 + v0.12 深度分析）
+        enableForward: true     # mc_mod_forward —— 正向开发 23 模式（含 v0.12 工程化）
+        enableBridge: true      # mc_mod_bridge  —— 双向联动 6 模式
+        enableWorkspace: true   # mc_mod_workspace —— 工作区 / 上下文 / 失败推理链 / 断点 / 三层导出（v0.11.0+）
+        # ---- v0.12.0 新增：两个分组开关 ----
+        enableDeepAnalysis: true  # audit 的 6 个深度静态分析模式（taint-flow … encrypted-constants）
+        enableEngineering: true   # forward 的 8 个工程化模式（build-matrix … cross-platform-precheck）
+```
+
+> 工具注册次序与 system prompt 段 order 一致：`decompile_mc_mod_jar`(115) → `author_mc_mod_code`(116) → `mc_mod_toolkit`(117) → `mc_mod_audit`(118) → `mc_mod_forward`(119) → `mc_mod_bridge`(120) → `mc_mod_workspace`(121)。任一开关为 `false` 只少注册那一个工具，其余照常。两个分组开关是**二级闸门**：`enableAudit` 关掉时深度模式一并不可用；`enableAudit: true` 而 `enableDeepAnalysis: false` 时只有那 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`，其余 19 个模式照常（`enableEngineering` 与 forward 同理）。
+
+#### 映射与缓存的版本注意事项（2026-11 实测）
+
+| 版本区间 | 官方 Mojang 映射（`mappingsSource: "mojang"`） | Forge `mcp_config`（`srg`） | Fabric `yarn` |
+| --- | --- | --- | --- |
+| 1.14 – 1.21.x | ✅ 有 `client_mappings` | ✅ 有（1.17+ 无 MCP CSV，工具会自动叠 Mojang 表把 SRG 名变成可读名） | ✅ 有 |
+| **26.1 及以上** | ❌ **已停止发布**（version json 里没有 `downloads.client_mappings`） | ✅ 有（26.1 / 26.3 均实测 200） | ✅ 有（`meta.fabricmc.net` 对 26.3 返回 yarn 构建） |
+
+- 对 26.1+ 用 `mappingsSource: "yarn"`；Forge 端 `srg` 仍可用，但 **成员名只能是 SRG 名**（`m_/f_`），因为缺 Mojang 表拼不出 `SRG → 可读名`。此时工具会在 `warnings` 里明确写「Mojang mappings are unavailable…」，不会静默产出满屏 `m_`。
+- `maven.neoforged.net` 在部分网络下不可达（本机实测超时）：NeoForge 镜像只是**回退项**，失败时报错会列出实际尝试过的 URL，可改用 `mappingsSource: "mojang"`/`"file"`。
+- 缓存默认 30 天过期、512 MB 上限，超出按 mtime 从最旧开始删；`refresh: true` 可强制重下。
+
+### 5.3 生效
+
+- 安装后**新开的会话**会带上该工具；已开的会话按 DSH 的 bundle 变更策略生效（通常需要重载 profile 或重启桌面端）。
+- **改了插件源码后不会自动生效**：DSH 的 HMR 只覆盖 client 插件 bundle，服务端工具模块在会话开始时已实例化。`npm run build` 之后需要 `plugin_manager` 把 `include:dsh-mc-decompiler` 置 `enabled:false` 再置 `enabled:true`（或重启桌面端）；只想验证逻辑时，直接用 `node` 调 `lib/` 里的函数更快。
+- 加载成功的标志：工具列表里出现 `decompile_mc_mod_jar`（全开时共 7 个工具）；系统提示中出现 `tool:decompile-mc-mod-jar` 版权段落（order 115–121）。
+- 校验方式（只读）：`cordis_inspect_list` → 找到 host 侧的 tools provider → `cordis_inspect_query` 看已注册工具名。
+
+### 5.4 本地联调备用方案（不经过 pnpm）
+
+若 profile 的 pnpm 策略挡住了安装（见 §9 第 4 条），可在**明确知情**的前提下手动注册：
+
+1. 删掉插件自身的 `node_modules`（避免双份 `cordis`）：
+   ```bash
+   cd D:/works/dsh-mc-decompiler && rm -rf node_modules package-lock.json
+   ```
+2. 在 profile 的 `node_modules` 里建目录联接（junction，Windows 无需管理员）：
+   ```bat
+   mklink /J "C:\Users\<you>\.dsh\profiles\desktop\node_modules\dsh-mc-decompiler" "D:\works\dsh-mc-decompiler"
+   ```
+3. 编辑 `~/.dsh/profiles/desktop/package.json`：`dependencies` 加 `"dsh-mc-decompiler": "file:D:/works/dsh-mc-decompiler"`，`dsh.profile.bundles` 数组末尾加 `"dsh-mc-decompiler"`。
+4. 重启 DSH 桌面端。
+
+> 手动注册会绕过 profile 的依赖管理，下次执行 `pnpm install` 时可能被清理；正式使用请走 `plugin_manager`。
+
+## 6. 工具参数
+
+> 本节只列逆向工具 `decompile_mc_mod_jar`。另外五个工具的必填项、默认值与模式表分别见 §11（`author_mc_mod_code`）、§12（`mc_mod_toolkit`）、§13（`mc_mod_audit` / `mc_mod_forward` / `mc_mod_bridge`）；v0.10.0 的 8 个结构分析模式见 §14。
+
+工具名：`decompile_mc_mod_jar`。`required: ["iOwnTheRights"]`（除 `batch` 三个模式外 `jarPath` 也必填），`additionalProperties: false`。
+
+| 参数 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `iOwnTheRights` | boolean | **必填** | 版权闸门。必须为 `true`；缺失或 `false` → `E_OWNERSHIP_NOT_CONFIRMED` |
+| `jarPath` | string | **必填** | 模组 jar 路径。相对路径按会话工作目录解析；`~` 会展开 |
+| `mode` | `decompile` \| `inspect` \| `structure` \| `search` \| `preflight` \| `resources` \| `diff` \| `preview` \| `dependencies` \| `metadata` \| `uml` \| `package` \| `history` \| `mixin` \| `bytecode` \| `strings` \| `risks` \| `signature` \| `graph` \| `changelog` \| `gradle` \| `batch` \| `batch-status` \| `batch-control` | `decompile` | 共 24 个模式，见下方「模式一览」；除 `decompile` / `batch` 外都不需要 Java |
+| `outputDir` | string | `./decompiled/<jar名>/` | 输出目录；`outputFormat=jar` 时是 `.jar` 路径（自动补后缀） |
+| `mcVersion` | string | 从元数据推断 | 映射表对应的 Minecraft 版本，如 `1.20.1` |
+| `mappingsSource` | `auto` \| `mojang` \| `srg` \| `intermediary` \| `yarn` \| `file` | `auto` | 映射表来源；`auto`：Forge/NeoForge→srg，Fabric/Quilt→yarn，其它→mojang |
+| `mappingsPath` | string | — | 本地映射文件（ProGuard `.txt` / `.tsrg` / `.tiny`，或含其中一个的 zip/jar），用于离线反混淆 |
+| `rename` | boolean | `true` | 反编译后按映射表重命名产物文件与类声明；`false` 保留混淆名 |
+| `renameContent` | boolean | `false` | 除类声明外，还改写源码里出现的完整限定名 |
+| `rewriteMixinStrings` | `auto` \| `always` \| `never` | `auto` | 改写 mixin 注解里的 SRG 成员字符串：`auto` 跳过 `remap = false` 的注解（Mixin 会逐字解析这些字符串），`always` 一并改写，`never` 完全不动 |
+| `query` | string | — | `search` 模式必填，搜索词或正则 |
+| `regex` | boolean | `false` | `query` 按正则解释 |
+| `caseSensitive` | boolean | `false` | 搜索是否区分大小写 |
+| `pathFilter` | string | — | 只搜索相对路径包含该片段的文件，如 `mixin/` |
+| `className` | string | — | `structure` 模式只显示名称包含该片段的类 |
+| `limit` | integer 1–200 | `25` | `structure` 模式最多显示多少个类 |
+| `outputFormat` | `directory` \| `jar` | `directory` | 目录树（`--folder`）或归档（`--file`） |
+| `only` | string[] | — | 只反编译匹配的类，逐个传 `--only=<pattern>`，如 `["com/example/mymod/client"]` |
+| `extraLibs` | string[] | — | 额外 classpath（Minecraft/加载器/依赖模组 jar），逐个传 `-e=<path>` |
+| `threads` | integer 1–32 | 配置的 4 | Vineflower `--thread-count` |
+| `timeoutMs` | integer 5000–3600000 | 配置的 300000 | 子进程硬超时，超时强杀并报 `E_DECOMPILE_TIMEOUT` |
+| `maxHeapMb` | integer 0–65536 | 配置的 2048 | JVM `-Xmx`，0 表示 JVM 默认 |
+| `includeResources` | boolean | 配置的 false | 是否带 `--skip-extra-files` 的反面，即把资源文件也复制到输出 |
+| `overwrite` | boolean | `false` | 输出目录非空时是否允许覆盖（`outputFormat=jar` 时为覆盖已有文件） |
+| `javaPath` | string | — | 本次调用使用的 Java 17+ 可执行文件，优先级最高 |
+| `vineflowerPath` | string | — | 本次调用使用的 vineflower.jar，优先级最高（指错即报错，不回退） |
+| `decompiler` | `auto` \| `vineflower` \| `fernflower` \| `cfr` \| `procyon` | 配置值（默认 `auto`） | 选反编译器；`auto` 按 vineflower→fernflower→cfr→procyon 顺序挑第一个可用的 |
+| `decompilerPath` | string | — | 仅当 `decompiler` 为具体后端时有效，覆盖该 jar 路径 |
+| `compareWith` | string | — | `diff` 模式必填：另一棵源码目录，或第二个 jar（会先反编译再比对） |
+| `diffMaxFiles` | integer 1–10000 | `1200` | diff 最多比较多少个 `.java` |
+| `diffContext` | integer 0–20 | `3` | diff 输出保留的上下文行数 |
+| `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
+| `listOnly` | boolean | `false` | `resources` 模式只列清单、不写文件 |
+| `jobs` | string[] | `[jarPath]` | `batch` 模式的 jar 列表 |
+| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` | `status` | `batch-control` 模式的动作 |
+| `batchId` | string | — | `batch-status`/`batch-control` 必填：队列 id（也接受状态文件路径） |
+| `batchConcurrency` | integer 1–4 | 配置值 `1` | `batch` 模式同时跑几个任务 |
+| `useCache` | boolean | `true` | `decompile` 是否复用任务缓存 |
+| `force` | boolean | `false` | 忽略缓存并刷新映射表 |
+| `previewPath` | string | 输出目录 | `preview` 模式要预览的源码目录（默认用 `outputDir`） |
+| `previewMaxFiles` | integer 1–200 | `40` | `preview` 最多渲染多少个文件 |
+| `umlFormat` | `plantuml` \| `markdown` \| `both` | `both` | `uml` 模式导出哪种格式 |
+| `packagePath` | string | `./packages/<jar名>.zip` | `package` 模式的 zip 输出路径 |
+| `slim` | boolean | `false` | `decompile` 输出目录时，反编译后自动删除冗余 `.java` |
+| `historyLimit` | integer 1–200 | `20` | `history` 模式返回多少条最近记录 |
+| `exclude` | string[] | 配置的 `excludePatterns` | 黑名单 glob：命中的类不反编译、不参与 strings/risks/graph/mixin 分析。例：`["com/example/**", "**/*Mixin.class"]` |
+| `minLength` | integer 1–200 | `4` | `strings` 模式忽略短于该长度的字符串 |
+| `graphFormat` | `mermaid` \| `markdown` \| `both` | `both` | `graph` 模式输出哪种格式 |
+| `gradle` | boolean | `true` | `decompile` 结束后是否写 Gradle 工程；`false` 跳过 |
+
+### 模式一览
+
+| 模式 | 需要 Java？ | 写文件？ | 用途 |
+| --- | --- | --- | --- |
+| `inspect` | 否 | 否 | 识别加载器/元数据/Mixin，只看结构 |
+| `preflight` | 否 | 否 | 预检报告：健康度、混淆评估、MC 版本、风险与建议 |
+| `structure` | 否 | 否 | 类结构预览（修饰符、父类/接口、字段、方法、`@Mixin` 目标） |
+| `resources` | 否 | 可选 | 提取 json/lang/模型/贴图/音效等资源 |
+| `search` | 否 | 否 | 在反编译产物里按字面量/正则搜索 |
+| `diff` | 否 | HTML 可选 | 两棵源码树对比 |
+| `preview` | 否 | HTML | 生成带 Java 高亮的自包含预览页 |
+| `decompile` | 是 | 是 | 真正反编译（可选四后端、反混淆、缓存、原版挂载） |
+| `dependencies` | 否 | 否 | 依赖清单：required / optional / incompatible，带版本范围 |
+| `metadata` | 否 | Markdown | 把模组元文件渲染成可视化表格（`metadataView.markdownPath`） |
+| `uml` | 否 | `.puml` / `.md` | 类继承 UML（PlantUML + Markdown） |
+| `package` | 否 | zip | 分层打包：`sources/` + `resources/` + `meta/` |
+| `history` | 否 | 否 | 读取任务历史（不需要 `jarPath`） |
+| `batch` / `batch-status` / `batch-control` | 是（后台 worker 里） | 是 | 多 jar 排队、查询、暂停/取消 |
+| `mixin` | 否 | Markdown | Mixin 关系清单：配置、注入点、Hook 方法、目标类 |
+| `bytecode` | 否 | 可选 | 单类字节码反汇编（反编译失败时看原始指令） |
+| `strings` | 否 | 可选 | 全部硬编码字符串清单（`.json` + `.txt`） |
+| `risks` | 否 | 否 | 风险代码扫描（命令/IO/网络/反射/类加载/native） |
+| `signature` | 否 | 否 | 签名与摘要校验、证书信息 |
+| `graph` | 否 | `.mmd` + `.md` | 类引用关系 Mermaid 图 |
+| `changelog` | 否 | Markdown | 提取/生成版本变更摘要 |
+| `gradle` | 否 | Gradle 工程 | 单独生成 Gradle 脚手架 |
+
+## 7. 调用示例
+
+> 本节示例全部针对逆向工具。审计 / 正向开发 / 联动的调用示例见 §13.2；结构分析（cfg / constants / callchain / locate / mixin-conflict / registry-graph / config-drift / version-diff）见 §14.2。
+
+### 7.1 先侦察（推荐第一步）
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "mode": "inspect"
+}
+```
+
+只读分析：加载器（含证据与置信度）、模组元数据、mixin 配置与 `mixin → target` 映射、Java/Vineflower 是否就绪、以及 `warnings`/`nextSteps`。不写盘、不需要 Java。
+
+### 7.2 完整反编译到目录
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "mode": "decompile",
+  "outputDir": "D:/works/out/my-awesome-mod",
+  "threads": 8,
+  "maxHeapMb": 4096
+}
+```
+
+### 7.3 只反编译客户端相关类，并带依赖
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "only": ["com/example/awesome/client", "com/example/awesome/mixin/client"],
+  "extraLibs": [
+    "C:/Users/me/.minecraft/versions/1.21/1.21.jar",
+    "C:/Users/me/.minecraft/libraries/net/fabricmc/fabric-loader/0.15.11/fabric-loader-0.15.11.jar"
+  ]
+}
+```
+
+### 7.4 输出成 jar（便于整体拷走）
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "outputFormat": "jar",
+  "outputDir": "D:/works/out/my-awesome-mod-src.jar",
+  "overwrite": true
+}
+```
+
+### 7.5 典型返回（Markdown 摘要）
+
+```text
+### decompile_mc_mod_jar · decompile · ok · demo_decompiler_fixture
+
+**Jar** D:\mods\demo-fabric.jar — 4.1 KB, 15 entries, 2 classes, 5 resources, sha256 49c455537c9d…
+**Loader** fabric · confidence high
+**Evidence** found fabric.mod.json
+**Mod** demo_decompiler_fixture 1.0.0 by DSH · via fabric.mod.json
+**Minecraft** >=1.20
+**Entrypoints** main: com.example.demo.DemoMod
+**Mixins** 1 config(s), 1 class(es), 1 refmap(s), 1 target class(es)
+- demo.mixins.json · package com.example.demo.mixin refmap=demo-refmap.json
+  com.example.demo.mixin.ServerPlayerMixin [common]
+**Mixin targets** com.example.demo.mixin.ServerPlayerMixin -> net.minecraft.server.level.ServerPlayer
+**Environment** java 25 (25) at java.exe · vineflower 1.12.0 at ...\vendor\vineflower.jar
+**Output** D:\works\out\demo — 2 files, 1.0 KB, 0.5s, exit 0
+**Next steps**
+- Wrote 2 file(s) into D:\works\out\demo.
+- Start at entrypoint(s): com.example.demo.DemoMod (main).
+- Mixin targets (1 distinct): ... -> net.minecraft.server.level.ServerPlayer.
+
+> 版权提示：本工具仅允许用于反编译你自己编写、或你已获得作者明确授权……
+```
+
+### 7.6 类结构预览（不需要 Java）
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "mode": "structure",
+  "className": "mixin",
+  "limit": 10
+}
+```
+
+只读 class 文件：输出每个类的修饰符（`public final class`）、父类/接口、字段、方法（含参数与返回类型）以及 `@Mixin` 目标。不写盘、不需要 Java。
+
+### 7.7 反编译 + 自动反混淆（在线下载映射）
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "mode": "decompile",
+  "mcVersion": "1.20.1",
+  "mappingsSource": "auto",
+  "renameContent": true
+}
+```
+
+`auto` 会按加载器挑映射：Forge/NeoForge → SRG（mcp_config，失败退回 Maven 官方映射），Fabric/Quilt → Yarn（与 Intermediary 链式），其它 → Mojang 官方映射。映射表下载后缓存在 `~/.dsh/cache/dsh-mc-decompiler/mappings`，第二次起离线可用。
+
+Fabric 的 refmap 里写的是 **intermediary** 名（`net/minecraft/class_310`），而 tiny 表以 official 名（`a`）为键；工具会把 intermediary 拼写一并索引，所以给了映射后 `inspect` 的 **Mixin targets** 会直接显示可读名（`class_310` → `net.minecraft.client.MinecraftClient`），不会只剩一串 `class_1234`。
+
+Forge 的生产 jar 里方法/字段是 **SRG 名**（`m_233381_` / `f_232229_`），而 `mcp_config` 的 `joined.tsrg` 只给「obf → SRG」；工具会再叠一层 Mojang 官方表，得到「SRG → 可读名」，并用**描述符**消歧（同一个 `a` 可能是 6 个重载）。实测 Goety 2.5.60.6（MIT，91 MB、2304 个 class）全量反编译后，残留的 `m_/f_` 名从 78841 处降到 **1 处**——这一处是 mixin 注解里的字符串 `{"canEnchant", "m_6081_"}`。加上 `rewriteMixinStrings: "always"` 后这一处也被改写（`{"canEnchant"}`，重复项自动去重），全树残留 **0 处**。
+
+Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、`@At(target = ...)`），这些字面量默认被词法改写刻意跳过（反射键必须保持运行时名字），所以单独有 `rewriteMixinStrings` 这一层：只处理注解参数里的 `method` / `field` / `target` / `value`，且要求整个字面量长得像 SRG 引用（`m_6081_`、`m_6081_(I)V`、`Lowner;m_6081_(...)`）。`remap = false` 的注解默认**不改**——Mixin 会逐字解析这些字符串，改了在 SRG 运行时反而打不中目标。
+
+### 7.8 离线反混淆（自带映射文件）
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "mode": "decompile",
+  "mappingsSource": "file",
+  "mappingsPath": "D:/mappings/1.20.1-joined.tsrg",
+  "renameContent": true
+}
+```
+
+支持 ProGuard（Mojang `client.txt`）、TSRG（Forge `joined.tsrg`）、TINY v1/v2（Fabric Yarn/Intermediary），也可以直接给一个包含这些文件的 zip/jar。
+
+### 7.9 在反编译产物里搜索
+
+```jsonc
+{
+  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "iOwnTheRights": true,
+  "mode": "search",
+  "outputDir": "D:/decompiled/my-awesome-mod-1.0.0",
+  "query": "ServerPlayer|@Inject",
+  "regex": true,
+  "pathFilter": "mixin/"
+}
+```
+
+在已反编译目录里 grep（默认字面量，`regex: true` 走正则），返回 `file:line — 命中文本`。默认最多 100 条、扫 3000 个文件、单文件 2 MB 上限。
+
+### 7.10 预检：先判断这个 jar 值不值得反编译
+
+```json
+{ "iOwnTheRights": true, "mode": "preflight",
+  "jarPath": "D:/mods/example.jar" }
+```
+
+返回 `**Preflight** zip=ok, 3 classes, loader=fabric (high)`、`obfuscation: clean (score 0.00)`、`bytecode target: Java 17`、`Minecraft candidate(s): 1.20`，以及 `risks[]` 与 `recommendation[]`。加固/商业混淆会报 `protected` 并在 risks 里标 `COMMERCIAL_PROTECTION`（**不支持**继续破解）。
+
+### 7.11 换反编译器
+
+```json
+{ "iOwnTheRights": true, "mode": "decompile", "decompiler": "cfr",
+  "jarPath": "D:/mods/example.jar", "outputDir": "D:/out-cfr" }
+```
+
+`decompiler` 可选 `vineflower` / `fernflower` / `cfr` / `procyon`；报告里 `**Decompiler** CFR 0.152 at …/vendor/cfr.jar` 告诉你实际用的是谁。Fernflower 的输出会被自动从它生成的 jar 里解包出来。
+
+### 7.12 提取资源
+
+```json
+{ "iOwnTheRights": true, "mode": "resources",
+  "jarPath": "D:/mods/example.jar", "outputDir": "D:/res",
+  "resourceTypes": ["lang", "json", "model", "texture"] }
+```
+
+`listOnly: true` 只看清单不落盘。解包走 `safeJoin`，jar 里的 `../` 路径不会被写到输出目录之外。
+
+### 7.13 两次版本对比
+
+```json
+{ "iOwnTheRights": true, "mode": "diff",
+  "jarPath": "D:/mods/v1.jar",
+  "outputDir": "D:/out-v1",
+  "compareWith": "D:/out-v2" }
+```
+
+返回每个文件 added/removed/changed/unchanged 与 hunk 数；`outputDir` 以 `.html` 结尾时写一份带高亮的对比页。
+
+### 7.14 生成在线预览
+
+```json
+{ "iOwnTheRights": true, "mode": "preview",
+  "jarPath": "D:/mods/example.jar",
+  "previewPath": "D:/out-v1/preview",
+  "previewMaxFiles": 20 }
+```
+
+产出一个自包含 HTML（无外部 JS/CSS），Java 关键字/字符串/注释/注解上色；返回 `htmlPath` 与首屏 `snippet`。
+
+### 7.15 批量队列
+
+```json
+{ "iOwnTheRights": true, "mode": "batch",
+  "jobs": ["D:/mods/a.jar", "D:/mods/b.jar", "D:/mods/c.jar"],
+  "outputDir": "D:/batch-out", "batchConcurrency": 2 }
+```
+
+返回 `id` 与 `statePath`。之后：
+
+```json
+{ "iOwnTheRights": true, "mode": "batch-status", "batchId": "<id>" }
+{ "iOwnTheRights": true, "mode": "batch-control", "batchId": "<id>", "batchAction": "pause" }
+```
+
+队列在插件进程内后台推进，状态 JSON 落盘；取消后已完成的产物保留。
+
+### 7.16 缓存与审计
+
+第二次用同样的 jar + 同样的选项调用 `decompile`，报告会显示 `**Cache** hit <key>`、`durationMs: 0`（`force: true` 可绕过）。每次调用都会追加一行 JSONL：
+
+```json
+{"ts":"2026-11-15T03:0:0.000Z","tool":"decompile_mc_mod_jar","mode":"decompile","decision":"allowed",
+ "jarPath":"D:/mods/example.jar","sha256":"…","decompiler":"vineflower","outputDir":"D:/out"}
+```
+
+### 7.17 依赖清单（不需要 Java）
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "dependencies" }
+```
+
+返回 `**Dependencies**` 段：`minecraft — required · >=1.20.1 (fabric.mod.json)`、`fabricloader — required · >=0.15.0`，以及 optional / incompatible 条目。
+
+### 7.18 类继承 UML
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "uml",
+  "outputDir": "./uml", "umlFormat": "both" }
+```
+
+产出 `uml/<jar名>.puml`（`@startuml` … `@enduml`，含 `A <|-- B`）与 `.md`（按包分组的类型清单）。
+
+### 7.19 元数据可视化 + 分层打包
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "metadata", "outputDir": "./meta" }
+```
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "package",
+  "outputDir": "./decompiled/mymod", "packagePath": "./mymod-src.zip", "includeResources": true }
+```
+
+zip 内固定三层：`sources/…`（反编译源码，slim 之后）、`resources/assets/…`、`meta/fabric.mod.json` + `meta/metadata.md`。
+
+### 7.20 加密 jar 会被直接拦下
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./locked.jar", "mode": "decompile" }
+```
+
+```text
+E_JAR_PROTECTED: Refusing to decompile: class files are encrypted or packed (1 bad class magic, 0 packer marker(s)). …
+Hint: pass force:true only if you are certain you may analyse this jar; the output will be incomplete.
+```
+
+### 7.21 精简 + 历史
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "decompile", "slim": true }
+```
+
+```json
+{ "iOwnTheRights": true, "mode": "history", "historyLimit": 10 }
+```
+
+`history` 不需要 `jarPath`，返回 `**History** 12 record(s)` 与最近条目（时间 / 模式 / 是否成功 / 耗时 / 文件数）。
+
+### 7.22 Mixin 关系清单（不需要 Java）
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "mixin" }
+```
+
+返回 `**Mixin analysis** 1 config(s), 3 class(es), 12 hook(s)`，每条 hook 带 `kind`（inject/redirect/modify-arg/…）、`member`、`target`、`at`（如 `INVOKE net.minecraft.client.gui.Screen#init`），同时写 `mixin-report.md`。被 `exclude` 命中的 mixin 类会跳过。
+
+### 7.23 反编译失败时看字节码
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "bytecode", "className": "com.example.DemoMod", "limit": 3 }
+```
+
+`**Bytecode** com.example.DemoMod — 2 method(s), 96 instruction(s)`，正文逐条列出 `0: aload_0`、`invokedynamic #12 // StringConcatFactory` 这类指令，并带行号注释；这就是 `javap -c` 的输出形态（本插件不依赖 ASM，见 §10）。
+
+### 7.24 字符串清单与风险扫描
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "strings", "minLength": 6 }
+```
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "risks" }
+```
+
+`strings` 返回唯一字符串数与前 20 条（重复次数、出现类数），并写 `strings.json`/`strings.txt`；`risks` 按 `command|file-io|network|reflection|classloading|native` 分类，每条带 `severity` 与 `ClassName#method` 证据。
+
+### 7.25 签名校验与类引用图
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "signature" }
+```
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "graph", "graphFormat": "both" }
+```
+
+签名校验返回 `unsigned` / `valid` / `modified`（列出被篡改的条目，因为 `.SF` 是签在 manifest 摘要上的，单改条目必然失配）；有 `keytool` 时附带 Owner / Issuer / 有效期。`graph` 输出 `<jar>-graph.mmd` 与 `.md`。
+
+### 7.26 Gradle 工程（可直接开进 IDEA）
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "decompile", "outputDir": "./out/demo" }
+```
+
+反编译成功后自动在 `out/demo` 写 `settings.gradle`、`build.gradle`（`sourceSets.main.java.srcDirs = ['.']`、`resources.srcDirs = ['resources']`、UTF-8、`-nowarn`）、`gradle.properties`、`.gitignore`、`README.md`。用 IDEA「Open」选中该目录即可索引源码；不需要时传 `"gradle": false`。缓存命中时同样会补写（缓存只存源码树）。
+
+### 7.27 黑名单与 changelog
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "decompile", "exclude": ["com/example/internal/**", "**/*Mixin.class"] }
+```
+
+```json
+{ "iOwnTheRights": true, "jarPath": "./mymod-v2.jar", "mode": "changelog", "compareWith": "./mymod-v1.jar" }
+```
+
+`exclude` 支持 `**`（跨目录）、`*`（单段）、尾部 `/`（整个子树）、点号写法（`com.example.*`）。若 `only` 里的类全被黑名单命中，工具会直接返回 0 文件并给出明确 warning，不会偷偷反编译整包。`changelog` 优先读 jar 内 `CHANGELOG*/CHANGES*/HISTORY*/NEWS*`；没有则与 `compareWith` 旧 jar 做类集合 diff，生成「新增/删除类 + 条目数变化」摘要。
+
+## 8. 报告字段
+
+> 本节是逆向工具 `decompile_mc_mod_jar` 的报告。另外三个扩展工具（`mc_mod_audit` / `mc_mod_forward` / `mc_mod_bridge`）共用一套精简报告结构，见 §13.5；v0.10.0 的 8 个模式沿用同一结构，`data.mermaid` 与 `data.tables` 是主要可视化入口。
+
+| 字段 | 说明 |
+| --- | --- |
+| `ok` / `mode` | 是否成功、调用的模式 |
+| `copyrightNotice` | 固定版权声明（中英，随报告返回） |
+| `jar` | `path`、`sizeBytes`、`sha256`、`entryCount`、`classCount`、`resourceCount`、`nestedJars`、`roots`（包名前缀） |
+| `loader` | `type`（fabric/quilt/forge/neoforge/unknown）、`confidence`（high/medium/low）、`evidence`、`alsoDetected` |
+| `metadata` | `modId`、`name`、`version`、`authors`、`description`、`license`、`environment`、`entrypoints`、`dependencies`、`accessWidener`、`loaderVersion`、`minecraftVersion`、`declaredMixinConfigs`、`manifest`、`notes` |
+| `mixins` | `configurations`（file/package/compatibilityLevel/refmap/required/minVersion/injectorsDefaultRequire/classes[{name,binaryName,side}]）、`targets`（mixinClass→targetClass）、`targetClasses`、`totalMixinClasses`、`refmaps`、`warnings` |
+| `environment` | `java{path,major,version,source}`、`vineflower{path,version,sizeBytes,source,hasMainClass}`、`issues[]`（探测失败原因，`inspect` 模式下不抛异常而是列在这里） |
+| `mappings` | `source`、`format`、`mcVersion`、`origin`、`classes/fields/methods` 统计、`renamedFiles`、`rewrittenFiles`、`samples[{from,to}]` |
+| `structure` | `className`、`matched`、`classes[{name,kind,modifiers,superName,interfaces,mixinTargets,fields,methods,totalFields,totalMethods,majorVersion}]`、`truncated` |
+| `search` | `query`、`regex`、`caseSensitive`、`directory`、`filesScanned`、`matches`、`truncated`、`hits[{file,line,text}]` |
+| `output` | `directory`、`filesWritten`、`totalBytes`、`durationMs`、`exitCode`、`command`、`logTail` |
+| `warnings` / `nextSteps` | 提醒与建议（例如没有 refmap、没有 class、产物为 0 文件等） |
+| `preflight` | `zipOk`、`entryCount`、`classCount`、`resourceCount`、`classMajorVersion`、`inferredJavaVersion`、`declaredMinecraftVersion`、`mcVersionCandidates`、`loader`、`obfuscation{verdict,score,signals,samples}`、`integrity{zeroByteEntries,signed,nestedJars,duplicateEntries,unsafeEntries}`、`risks[{level,code,message}]`、`recommendation[]` |
+| `resources` | `outputDir`、`totalEntries`、`matched`、`written`、`totalBytes`、`types`、`entries[{path,sizeBytes,kind}]`、`truncated` |
+| `diff` | `left`、`right`、`filesCompared`、`added/removed/changed/unchanged`、`entries[{file,status,addedLines,removedLines,hunks}]`、`htmlPath` |
+| `preview` | `source`、`htmlPath`、`files`、`bytes`、`snippet` |
+| `batch` | `id`、`statePath`、`total/pending/running/done/failed/cancelled`、`paused`、`cancelledAll`、`jobs[{id,jarPath,outputDir,status,error,filesWritten}]` |
+| `decompiler` | `kind`、`label`、`path`、`version` |
+| `vanilla` | `mounted[]`、`searched[]`、`warnings[]` |
+| `cache` | `enabled`、`hit`、`key`、`reason` |
+| `compliance` | `policy: "own-work-only"`、`confirmed`、`auditLog` |
+| `mixinAnalysis` | `configs[{file,package,required,refmap,compatibilityLevel,plugins,common,client,server}]`、`classes[{className,targets,priority,hooks[{kind,member,annotation,target,at,ordinal,cancellable}],warnings}]`、`totalHooks`、`totalTargets`、`unresolved`、`markdownPath` |
+| `bytecode` | `className`、`methods`、`methodsWithCode`、`instructionCount`、`text`（指令清单）、`warnings` |
+| `strings` | `classesScanned`、`totalStrings`、`uniqueStrings`、`entries[{value,classes,occurrences}]`、`outputPath` |
+| `risks` | `classesScanned`、`findings[{severity,category,className,method,evidence}]`、`counts`、`bySeverity`、`highest` |
+| `signature` | `status`、`signed`、`signers[{owner,issuer,validFrom,validTo}]`、`entriesChecked`、`modifiedEntries[]`、`missingEntries[]` |
+| `graph` | `nodes`、`edges`、`packages`、`mermaid`、`mermaidPath`、`markdownPath` |
+| `changelog` | `source`（jar/diff/none）、`file`、`text`、`diff{addedClasses,removedClasses,summary}`、`markdownPath` |
+| `gradle` | `projectDir`、`files`、`skipped`、`name`、`languageLevel` |
+
+## 9. 故障排查
+
+### 9.1 错误码
+
+> 工具抛错时，宿主的可见文本只有 message，因此插件会把 `hint` 以 `Hint: …` 追加到 message 末尾（错误码 `code` 保持不变，供程序判断）。看到 `Hint:` 直接照做即可。
+
+| 错误码 | 含义 | 处理 |
+| --- | --- | --- |
+| `E_OWNERSHIP_NOT_CONFIRMED` | 未声明拥有版权/授权 | 确认是自己的模组后传 `iOwnTheRights: true`；否则停止 |
+| `E_BAD_ARGUMENT` | 参数类型/取值非法 | 按报错里的字段名修正 |
+| `E_JAR_NOT_FOUND` | jar 路径不存在 | 检查路径；相对路径基于会话工作目录，建议用绝对路径 |
+| `E_JAR_NOT_A_FILE` | 路径是目录 | 指向 `.jar` 文件 |
+| `E_JAR_INVALID` | 不是合法 ZIP/jar（或被加密/分割） | 用 `unzip -t` 复核；按报错 hint 重新下载该 jar |
+| `E_JAR_PROTECTED` | jar 的 class 被商业加固/加密（`preflight` 判 `encrypted`），默认拒绝反编译 | 确认你有权分析后传 `force:true`；否则删除该 jar。工具不提供任何解密能力 |
+| `E_JAR_TOO_LARGE` | 超过配置 `maxJarMb`（默认 2048 MB） | 确认 jar 合法后调大 `maxJarMb`（0 关闭上限）；或只打包/解压需要的子集 |
+| `E_CLASSFILE_INVALID` | 不是合法 Java class 文件 | 确认 `structure`/mixin 读到的是 class 而不是资源；必要时先 `inspect` 看 `classCount` |
+| `E_MAPPINGS_MISSING` | 需要映射但没给/下不到 | 传 `mappingsPath`（离线）或 `mcVersion` + `mappingsSource` |
+| `E_MAPPINGS_INVALID` | 映射文件解析失败 | 换官方 ProGuard/TSRG/TINY 文件；确认没有下成 HTML |
+| `E_MAPPINGS_UNAVAILABLE` | 下载映射表失败（网络/版本不存在） | `auto` 模式下，Forge 没有 mcp_config 的版本会自动降级为 Maven 官方映射。若加 `mappingsSource=auto` 仍失败，显式改成 `mojang`，或 `mappingsSource=file` + `mappingsPath` 离线提供 |
+| `E_JAVA_MISSING` | 找不到 Java | 装 JDK 17+，设 `JAVA_HOME` 或用 `javaPath` 指定绝对路径 |
+| `E_JAVA_TOO_OLD` | Java 主版本 < 17 | 升级 JDK，或 `javaPath` 指向 17+ |
+| `E_VINEFLOWER_MISSING` | 找不到 vineflower.jar | 按报错 hint 下载到 `<plugin>/vendor/vineflower.jar`，或传 `vineflowerPath` |
+| `E_VINEFLOWER_INVALID` | 文件存在但不是 Vineflower | 重新下载（约 1.6 MB）；检查是否下成了 HTML 页面 |
+| `E_OUTPUT_EXISTS` | 输出目录非空且未允许覆盖 | 换目录、清空目录，或 `overwrite: true` |
+| `E_OUTPUT_NOT_WRITABLE` | 输出路径不可写/是文件 | 换可写目录；`outputFormat=jar` 时目标不应是已存在的目录 |
+| `E_DECOMPILE_FAILED` | Vineflower 退出码非 0，或产出 0 文件 | 看 `logTail`，对照 9.2 |
+| `E_DECOMPILE_TIMEOUT` | 超过 `timeoutMs`（已强杀进程树） | 调大 `timeoutMs` / `maxHeapMb`，或缩小范围（`only`） |
+| `E_CANCELLED` | 调用被取消（`exec.signal` 触发） | 重新调用 |
+| `E_INTERNAL` | 未预期异常 | 带 `detail` 反馈 |
+| `E_DECOMPILER_MISSING` | 指定/解析不到反编译器 jar | 按提示下载到 `vendor/`，或改用 `decompiler: "vineflower"` |
+| `E_DECOMPILER_INVALID` | 该 jar 不是有效反编译器（太小、不是 zip、缺主类） | 重新下载官方产物 |
+| `E_BATCH_NOT_FOUND` | `batch-status`/`batch-control` 找不到队列状态 | 检查 `batchId` 或状态文件路径 |
+| `E_BATCH_INVALID` | 批量参数不合法（`jobs` 为空、并发超范围等） | 检查 `jobs` 与 `maxConcurrentTasks` 配置 |
+| `E_PREVIEW_EMPTY` | `preview` 找不到任何 `.java` | 先运行 `decompile`，或用 `outputDir` 指向已有源码树 |
+| `E_AUDIT_DISABLED` | `enableAudit: false` 时调用了 `mc_mod_audit` | 在 profile 配置里打开 `enableAudit`，或别调这个工具 |
+| `E_FORWARD_DISABLED` | `enableForward: false` 时调用了 `mc_mod_forward` | 打开 `enableForward` |
+| `E_BRIDGE_DISABLED` | `enableBridge: false` 时调用了 `mc_mod_bridge` | 打开 `enableBridge` |
+| `E_WORKSPACE_DISABLED` | `enableWorkspace: false` 时调用了 `mc_mod_workspace` | 打开 `enableWorkspace` |
+| `E_DEEP_ANALYSIS_DISABLED` | `enableDeepAnalysis: false` 时调用了 audit 的 6 个深度模式（`taint-flow` / `flatten-recover` / `reachability` / `impl-graph` / `bytecode-rules` / `encrypted-constants`） | 打开 `enableDeepAnalysis`；或改用非深度模式（其余 19 个不受影响） |
+| `E_ENGINEERING_DISABLED` | `enableEngineering: false` 时调用了 forward 的 8 个工程化模式（`build-matrix` … `cross-platform-precheck`） | 打开 `enableEngineering`；或改用非工程化模式（其余 15 个不受影响） |
+
+### 9.2 常见现象 → 处理
+
+| 现象（`logTail` 关键词） | 原因 | 处理 |
+| --- | --- | --- |
+| `java.lang.OutOfMemoryError` | 堆不足 | `maxHeapMb` 调到 4096 / 8192 |
+| `UnsupportedClassVersionError` | Vineflower 的 Java 版本低于 class 版本 | 换更高版本 JDK（如模组是 Java 21 编译，用 JDK 21+） |
+| `ClassNotFoundException` / `Cannot find class` | 缺少依赖 | 把 Minecraft jar、加载器 jar、依赖模组加入 `extraLibs` |
+| 源码里全是 `var10000` / 一堆 `switch` | 原始 jar 已被混淆（ProGuard/Allatori） | 反编译只能还原控制流；这属于混淆对抗，须确认授权，且不要用于他人闭源模组 |
+| `filesWritten: 0` | `only` 模式写错、jar 内没有 class | 去掉 `only` 先用 `inspect` 看 `classCount` |
+| 报告 `loader.type = unknown` 且 `confidence = low` | 不是标准模组结构 / 极老版本 | 看 `warnings` 与 `jar.roots` 人工判断 |
+| `refmaps: []` / `warnings: refmap ... yielded no mixin targets` | refmap 缺失或不在 jar 内（生产 jar 常见） | 直接读 mixin 源码里的 `@Mixin(Target.class)` |
+
+### 9.3 本机装不上的特例：pnpm 供应链策略拦截
+
+在本机（DSH desktop profile）执行 `install_bundle` 时，pnpm 在**校验既有 lockfile** 阶段失败：
+
+```text
+[ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION] 4 lockfile entries failed verification:
+  @michengai/dsh-pua@1.0.8
+  @michengai/dsh-skills-manager@1.2.35
+  dsh-ops@0.5.0
+  dshmarket@1.73.12
+```
+
+这与本插件无关（4 个包都是 profile 里**已安装**的第三方插件），是 profile 的 `minimumReleaseAge` 策略拒绝"太新"的版本。两种修法（任选其一，前者由工具日志建议）：
+
+1. 重建 lockfile：`cd ~/.dsh/profiles/desktop && pnpm clean --lockfile && pnpm install`，再重试 `install_bundle`；
+2. 把上述 4 个**精确版本**加进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`（该文件已有一长串同类豁免），再重试 `install_bundle`。
+
+> 这两步都会改动 profile 的依赖策略/锁文件，属于用户决策，插件不会自动执行。插件本身的正确性已由 `test/smoke.mjs`（真跑 Vineflower）与 `test/load.mjs`（真实 `apply()` 注册路径）覆盖。
+
+> **本机实测结论（2026-11-06，pnpm 11.28.5）**：修法 1 **无效**——删掉 `pnpm-lock.yaml` 后重建，产出的锁文件与原文件**逐字节相同**（4690 行、0 处 diff），仍然报同样 4 个包违规。原因是 pnpm 在**解析阶段**就会选中这些新版本，`minimumReleaseAge` 只做**事后校验**，所以光重建锁文件改变不了结果。最终采用修法 2（4 个精确版本豁免）后 `pnpm install --lockfile-only` 通过（`✓ Lockfile passes supply-chain policies (499 entries)`），`install_bundle` 随即成功：`stage:enable, enabled:true, changed:true`。
+
+### 9.4 安装成功后的实际形态
+
+- profile `package.json` 里出现 `"dsh-mc-decompiler": "link:D:/works/dsh-mc-decompiler"`，`dsh.profile.bundles` 末尾追加 `dsh-mc-decompiler`；
+- `~/.dsh/profiles/desktop/node_modules/dsh-mc-decompiler` 是指向本仓库的 **symlink**，所以**重新 `npm run build` 后改动立刻落到 profile**，但宿主已把模块缓存进内存；
+- 让新代码生效要重新加载插件（无需重启整个应用）：
+
+  ```text
+  plugin_manager { action: "set_plugin", target: "include:dsh-mc-decompiler", enabled: false }
+  plugin_manager { action: "set_plugin", target: "include:dsh-mc-decompiler", enabled: true }
+  ```
+
+  注意 `target` 必须写 **`include:dsh-mc-decompiler`**（带 `include:` 前缀的 entryId）；只写包名会报 `unknown-plugin`。
+
+## 10. 已知限制
+
+- **只反编译 jar 里真实存在的类**；`extraLibs` 只用于解析引用，不会把 Minecraft 源码一并产出。
+- **不解析 Java 源码**：`inspect` 只读元数据/配置，外加 mixin 类上的 `@Mixin` 注解；要看类结构用 `mode="structure"`，它读 `.class` 常量池但不依赖 Java/Vineflower。
+- **不展开 jar-in-jar**：Fabric 的 `META-INF/jars/*.jar` 只列在 `jar.nestedJars` 里，需要时单独反编译。
+- Vineflower 对 Kotlin/Scala 产物、混淆产物、record/sealed 等新语法的还原质量不如 javap 精确，属工具固有限制。
+- 映射表是**可选**能力：不传 `mappingsSource`/`mcVersion`/`mappingsPath` 时不会联网，行为与旧版一致。
+- 联网只发生在映射表下载（Mojang piston-meta、Forge/NeoForge Maven、Fabric Maven），不会下载 Minecraft/加载器 jar，也不会自动更新 Vineflower；下载缓存在 `~/.dsh/cache/dsh-mc-decompiler/mappings`，可用 `refresh: true` 强制重下。
+- 反混淆只改**名字**，不改字节码语义：普通字符串里的类名/成员名（日志文案、资源键、反射键）一律保留；只有 mixin 注解参数里的成员引用会按 `rewriteMixinStrings` 处理（默认跳过 `remap = false`，因为那串名字是运行时逐字匹配的目标）。
+- 重命名后注解数组里可能出现同一个成员的两种拼写（`{"canEnchant", "m_6081_"}` → `{"canEnchant", "canEnchant"}`），工具会自动去重成一项，因为这属于重复声明而不是「注入两个目标」。
+- 成员改写只做**能确定**的那部分：同一个 SRG 名在不同 owner 下对应多个可读名、或映射目标是编译器合成名（`lambda$…$0`、`access$100`）时跳过不改——宁可留原 SRG 名，也不写出编译不过的代码。
+- SRG 映射只对 Forge/NeoForge 的 1.17+ 版本准确；更老的版本请用 MCP/TSRG 本地文件（`mappingsSource: "file"`）。
+- 报告与日志有长度上限（如 `logTail` 40 行、列表截断），完整输出看 `outputDir` 里的文件。
+- **默认拒绝超过 2048 MB 的 jar**（配置 `maxJarMb`，0 关闭）：这是防「超大文件卡死 Agent」的护栏，不是能力限制。
+- **映射缓存有 TTL 与容量上限**（`cacheMaxAgeDays` 30 天、`cacheMaxMb` 512 MB，0 关闭），清理发生在每次 `loadMappings` 前，按 mtime 从最旧删起。
+- **Minecraft 26.1+ 不再发布官方映射**：`mappingsSource: "mojang"` 会报 `E_MAPPINGS_MISSING`；`srg` 还能拿 `mcp_config`，但没有 Mojang 表时只能在 `warnings` 里提示「成员名仍是 SRG」，不会静默成功。
+- **空 jar / 截断 jar / 纯嵌套 jar 有专门诊断**：`E_JAR_INVALID` 带「重新下载」hint；只有 JiJ 子包时报告会写「N 个嵌套 jar，请单独解出反编译」。
+- **未在 `fabric.mod.json` 里声明的 accesswidener** 会从条目列表兜底识别，并在 `metadata.notes` 里注明来源。
+
+### v0.3.0 追加限制
+
+- **合规"确认弹窗"**：DSH 工具没有模态弹窗 API，因此合规确认实现为：①`iOwnTheRights` 为必填参数，缺失/`false` 直接拒绝；②每次调用写 JSONL 审计日志（默认 `~/.dsh/logs/dsh-mc-decompiler/audit.jsonl`）；③报告里返回 `compliance` 段。它是一道"看得见、留得下"的闸门，不是 UI 弹窗。
+- **原版 jar 自动下载默认关闭**：`downloadVanillaJar: true` 目前只做提示；原版 jar 体积大且版权敏感，请自行放入 `.minecraft/versions` 或用 `extraLibs` 指定。
+- **Fernflower 忽略 `only`**、**CFR/Procyon 不支持 `only`**：这三家会把整 jar 都反编译，只有 Vineflower 能只处理指定类。
+- **批量队列**在插件进程内后台推进，DSH 重启后未完成的 job 在下次 `batch-status` 时会被标记为 failed 并置为 paused（不会假装还在跑）。
+- **diff 与 preview 只处理 `.java`**；资源差异请用 `mode="diff"` 之外的目录工具，或先 `mode="resources"` 解包再比。
+- **任务缓存只缓存源码产物**，不缓存 jar 本身；默认目录 `~/.dsh/cache/dsh-mc-decompiler/tasks`，按 `taskCacheMaxAgeDays`/`taskCacheMaxMb` 自动清理。
+
+### v0.4.0 追加限制
+
+- **加密/加固只识别不解密**：命中 `encrypted` 的 jar 默认拒绝反编译（`E_JAR_PROTECTED`），`force:true` 也只得到残缺产物；商业保护方案不在支持范围。
+- **混淆判定是启发式**：短类名与 `class_123` 占比只是提示，可能把混淆严重的正常模组判成 `lightly-obfuscated`，不阻断。
+- **`slim` 不分析引用关系**：只删空文件、`package-info`、只有 import 的文件和字节级重复文件，可能留下未被引用的类。
+- **UML 只表达继承/实现**：不画字段关联，默认最多 4000 个类。
+- **依赖只读元数据**：不解析字节码引用，JiJ 内嵌依赖写在 `notes`。
+- **`package` 的 `sources/` 依赖已有反编译目录**：目录不存在时 zip 只有资源与元信息（带 warning）。
+- **历史日志 best-effort**：写盘失败不影响调用，极少数情况下会缺记录。
+- **`history` 模式不需要 `jarPath`**，其余模式（除 `batch` 三兄弟）仍必填。
+
+### v0.5.0 追加限制
+
+- **不使用 ASM**：字节码预览是自写反汇编器（`src/core/bytecode.ts`，opcode 全表 + switch/wide/invokedynamic），输出与 `javap -c`/`ASM TraceClassVisitor` 同形，但**不输出 StackMapTable / 调试局部变量表**，也不做常量池重排。
+- **签名校验的边界**：只校验 manifest 里声明的摘要（`*.SF` → `MANIFEST.MF` → 条目），能发现"改条目"和"改 manifest"；不做完整 PKCS#7 验签（需要 BouncyCastle 级别的 ASN.1 解析），证书信息靠 `keytool`，没有 JDK 时只有一个 `certificateTool` 说明。
+- **Gradle 工程是脚手架**：只含 java 插件、目录映射与依赖注释；不含模组开发所需的 ForgeGradle/Architectury Loom 插件版本锁定，第一次 `gradlew build` 前需要自行补全（脚手架 README 里写了每个加载器的坐标）。
+- **Mixin 注入点解析基于注解字面量**：`@At` 被 classfile 拍平后是字符串数组（如 `"INVOKE"`、`"Lnet/minecraft/...;method()V"`），`@At constant = @Constant(...)` 这类嵌套注解只保留外层的 `INVOKE`/字段名，不做逐参数还原。
+- **黑名单只作用于本工具的行为**：`exclude` 影响反编译、strings/risks/graph/mixin 分析；不会改动 jar 本身，也不影响 `inspect` 的元数据读取。
+- **并发闸门是进程内**：`maxConcurrentTasks` 限制同一 DSH 进程内同时运行的后端数量；批量队列用了独立 worker 文件，实际并发仍受 `batchConcurrency` 控制。
+
+### v0.6.0 追加限制（撰写模块）
+
+- **不保证一次编译通过**：模板对齐目标版本的 API 形态（注册持有者、`ResourceLocation` 工厂、配置 spec、事件总线包、1.21 单数标签目录），但注册链、事件优先级、配方格式仍需按你的模组实际情况调整；请在本地 IDE 里 `gradlew build` 后按报错修。
+- **目标矩阵刻意很窄**：只支持 forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11。其它版本直接报 `E_TARGET_UNSUPPORTED` 并列出支持矩阵——不猜测 API 差异，避免生成"看起来对、编译不过"的代码。
+- **不生成资源**：`assets/<modid>/models`、`blockstates`、`lang` 需要自行补，报告里的 next steps 会提醒。
+- **不下载 Gradle / JDK / Minecraft / 加载器**：脚手架只写文本文件，`gradlew` 需要你本地已有；插件不会联网拉取构建工具链。
+- **`check` 是启发式**：基于正则与符号表，能抓错加载器 import、过期 API、缺 import、括号不平衡、命名不一致；不做完整语法树解析，也不保证"0 error = 能编译"。
+- **`referenceDir` 只借鉴风格**：读取缩进与版权头，不复制类、不复制方法体（原创闸门 `iUnderstandOriginality` 必填为 `true`）。
+- **撰写与逆向相互独立**：`enableAuthoring:false` 时撰写工具不注册，其余工具照常；撰写模块不依赖 Java、不读 jar、不写审计日志（审计只记逆向调用）。
+
+### v0.9.0 追加限制（审计 / 正向开发 / 联动）
+
+- **审计不反编译、不执行、不联网**：只读 `.class` 常量池与 Code 属性；混淆判定、字符串加密判定、反射链都是**带信号的启发式**，报告里给出置信度与命中信号，不是证明。
+- **强加密不支持静态还原**：命中 `Cipher`/`SecretKeySpec`/RC4/AES 时只判 `strong-encryption` 并提示需动态方案，不尝试模拟解密。
+- **原生库只报告**：`native` 模式列签名、调用点、`System.load*` 与 jar 内库文件，不审计 `.so/.dll` 内部实现。
+- **正向工具默认 `dryRun: true`**：一个文件都不写，需要显式 `dryRun: false`；它也不跑 Gradle、不装依赖、不访问网络（`update-check` 只生成代码，生成的代码才是 opt-in 的网络调用）。
+- **生成物是起点不是成品**：JEI/EMI 模板、配置界面、数据包 JSON、多加载器脚手架都留 `TODO`；`multiloader` 的加载器插件版本、`update-check` 的仓库 slug 是占位符，需对照官方 MDK 与你的仓库改。
+- **`cleanup` 只写副本**：输出到 `<sourceDir>-template`，输入树永不被改；映射表重命名沿用逆向工具的 `loadMappings`，离线可传 `mappingsPath`。
+- **`guard` 是逐行 lint**：识别 exec/ProcessBuilder/exit/forName/setAccessible/URL/绝对路径/sleep 等基线写法，不做数据流分析；规则可在 `mc-mod-guard-rules.json` 里改，成品仍建议用 `audit mode="rules"` 复核。
+- **三个新工具各自独立注册**：`enableAudit`/`enableForward`/`enableBridge` 单独关任何一个，其余工具（含既有逆向/撰写/维护）都不受影响。
+
+### v0.10.0 追加限制（结构分析）
+
+- **`cfg` / `callchain` 只读字节码**：`invokedynamic` 里的 lambda 目标、反射调用、接口动态分派都不在图上；`cfg` 每个方法默认最多 80 个基本块（`maxNodes` 可提到 120），`callchain` 默认最多 120 个类。
+- **`locate` 是符号匹配**：崩溃报告里若是混淆名，只能靠 simple name 与字面量去凑；分数只用于排序候选类，不是崩溃归因。
+- **`constants` 只认真实 push**：字符串认 `ldc`，数字认 `const_*`/`bipush`/`sipush`。javac 把 `"a"+x` 编成 `makeConcatWithConstants` 的配方串，单独 `ldc` 不到就不会命中（会明说）。
+- **`mixin-conflict` 只比声明期钩子**：运行期拼出来的目标、refmap 重映射后的真实目标不追；**同 jar 内冲突降级为 warning**（作者自己安排的顺序可能有意），跨 jar 才 error。
+- **`registry-graph` / `config-drift` 是正则 + 栈**：不是 Java 解析器，跨文件的 `DeferredRegister` 传递、循环里批量 `register`、Kotlin 源码都不覆盖。
+- **`version-diff` 是签名级**：方法体全改但签名不变时**不报**（那属于行为变化，用 `bytecode-diff`）；注解变化、包私有类内部重排也看不到。
+- **8 个新模式不新增工具与开关**：它们挂在已有三个工具下（audit 8→13、forward 8→10、bridge 3→4），开关与 system prompt order 均未变。
+
+### v0.11.0 追加限制（深挖与工作区）
+
+- **`dataflow` / `interpret` 共用一个迷你解释器**：long/double 按单栈槽建模（`dup2`/`pop2` 等同 `dup`/`pop`），数组按值拷贝，`ldc` 数字常量在反汇编里是 `constant #n` 因而不模拟；dataflow 遇未建模 opcode 或条件分支就清栈并记 `DATAFLOW_GAPS`（宁可忘记也不留错来源）。
+- **`interpret` 宁拒不猜**：只跑「全 opcode 可建模」的静态方法（参数 ≤2），`athrow`/`monitorenter` 或任何未支持指令立即 `INTERPRET_UNSUPPORTED`；命中 `javax.crypto`/`Cipher`/`AES` 等只标 `INTERPRET_STRONG_PROTECTION`，**绝不脱壳、不解密强保护**。
+- **`obfuscation-pipeline` 的难度分是启发式加权**（各层权重相加后截到 100），用于横向比较「谁更难」，不是可复现的破解成本；水印只认 12 种已知 packer 的字符串/资源名。
+- **`mixin-trace` 的 vanilla 侧只做标签**：目标类不在 jar 里时节点标 `(not in this jar)`，不假装读过原版；`@Overwrite` 没有 `method=` 时成员名可能显示 `?`。
+- **`arch-map` 按包名分组，不是声明模块**：`module-info`、Gradle 子项目边界不参与；引用边只来自常量池里直接出现的类引用。
+- **`semantic-rules` 只推理「值从哪来」**：污点标志来自「该引用的参数含非字面量」；不推理「值变成什么」，也不做路径敏感分析；自定义规则匹配的是 `owner.name` 子串。
+- **`platform-wrapper` 只写 seam**：`IPlatform` + 每个 loader 的实现 + `META-INF/services` 注册 + 文档，不写注册表、不碰网络；合并 source set 的方式取决于你的构建脚本。
+- **`semantic-migrate` 只报告不重写**：10 条知识库规则命中后给出 before→after 片段与工作量排序，代码改动由你确认（`exportPath` 可导出 markdown 计划）；规则库按 `loader` 与 `mcVersion` 过滤，未知版本不猜。
+- **`branch-tests` 的期望值是 TODO**：只从字节码可见的条件（比较边界、`switch` 分支、null 检查）反推入参，断言用 `assertDoesNotThrow`；「正确结果」只有你知道。
+- **`perf-scan` 是行级扫描**：靠 `{`/`}` 栈判断「在哪个方法、是否在循环里」，同名 POJO 方法也会被算作 hot；`PERF_BLOCKING_SLEEP` / `PERF_MAIN_THREAD_IO` 是 error 级，所以有命中时 `ok` 为 `false` 属设计。
+- **`pack-optimize` 只做无损**：PNG 仅重压缩 IDAT（像素不变），缩放/调色板只给建议；`apply: true` 才写回文件。
+- **`extract-logic` 只整类复制**：先跑 `cleanup` 去残留；glue 类里的纯方法只报告不自动剪切；产物带强版权头，原 licence 仍管辖。
+- **`semantic-diff` 比形状不比语义**：靠 token 形状的 Jaccard 分档（identical / rewrite / modified / logic-changed），不是证明；两棵树都必须有源码。
+- **`mc_mod_workspace` 是本地存储**：索引与文件落在 `MC_WORKSPACE_HOME`（默认 `~/.dsh/mc-workspace`），只存路径、名称与笔记，**不复制源码**，除非你显式 `add-draft`；`explain` 的 14 条知识库覆盖常见崩溃与 mixin/注册表/映射问题，未命中时给通用三段排查而不是编造原因。
+- **第 7 个工具带来第 7 个开关 `enableWorkspace`**：关掉只少这一个工具；其余六个的开关与 order 不变。
+
+### v0.12.0 追加限制（深度静态分析 + 大型工程化）
+
+- **深度六模式都在「静态可见」范围内**：不脱壳、不做运行时动态调试、不反编译 VM 虚拟机的自定义字节码。超出能力时给明确的 `*_UNSUPPORTED` / `FLATTEN_UNSUPPORTED` / `ENC_UNRESOLVED` 而不是猜。
+- **`taint-flow` 的 source/sink 是固定表 + 线性扫描**：表覆盖 `System.getenv/getProperty`、`Reader/Scanner/InputStream`、`Files.read*`、`FriendlyByteBuf#read*`、`net/minecraft/network/protocol/*#get*`、servlet 与常见 sink（exec / `ProcessBuilder.start` / `System.load` / 文件写 / SQL / 反射 / 网络 / 反序列化 / `Cipher`）；不做路径敏感分析，`String.equals("allowlist")`、`Integer.parseInt` 之类只当作「被校验过」的一次计数（`validated`），不证明校验正确；未建模 opcode 清栈并计 `TAINT_GAPS`。
+- **`flatten-recover` 只还原 local-variable dispatcher**：识别「`switch(state)` + case 内 `const → istore <stateVar>`」这一种平坦化；case 数 >64 或 state 来自方法调用/算术时判定为 VM/解释器并 `FLATTEN_UNSUPPORTED`。还原出的 `order` 是控制流顺序提示，**不重写你的字节码**。
+- **`reachability` 把未建模 opcode 当 fallthrough**：`jsr`/`ret`、部分 `invokedynamic` 语义不建模；异常边只在「受保护区可达」时加入；`UNREFERENCED_METHOD` 只对 private 且名字不出现在任何字符串常量里的方法报——反射/`MethodHandles` 调用看不到，可能有假阳性。
+- **`impl-graph` 只看 jar 内声明**：外部接口（原版 MC、依赖库）只作标签节点，不读它们的字节码；反射、`ServiceLoader`、运行时生成的实现类不在图上。
+- **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
+- **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
+- **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量 Java 解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与「一行写完」的成员签名；注解、泛型被压平成 simple name，多行签名、枚举常量、构造器链只部分可见——所以 `api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。
+- **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
+- **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
+- **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
+- **断点续跑是「已处理条目」清单，不是可回滚事务**：`mc_mod_audit` 的 `taint-flow` 通过 `checkpoint` + `resume` 每 20 条落盘一次；同名 mode+target 才续跑，中途改参数会新建而不是复用。
+- **报告三层导出只裁剪、不重算**：`reportTier: summary` 截断 findings/files/tables 但保留全量计数；`raw` 只是原对象加上（可选）三份落盘文件（`.summary.md` / `.detailed.md` / `.raw.json`），不会重新跑分析。
+- **两个新开关 `enableDeepAnalysis` / `enableEngineering`**：分别管 audit 的 6 个深度模式和 forward 的 8 个工程化模式；关掉时调用返回 `E_DEEP_ANALYSIS_DISABLED` / `E_ENGINEERING_DISABLED`，其余既有模式完全不受影响（版权闸门 `iOwnTheRights` 仍在最前面）。
+
+### v1.0.1 维护轮修正后的边界（这些以前是缺陷，现在是明确行为）
+
+- **常量池空洞不再让深模式崩**：`readPool` 里 `.map()` 会跳过稀疏数组的空洞，旧代码因此把 `undefined` 当字符串处理。现在数组稠密，且 `constantComment` 对越界 / `undefined` / 空串都做了判断——列表里出现的是 `// constant #27`、`// "text"` 这类真实注释，**不会再出现 `// undefined`**。
+- **`strings` 的「像不像加密」被重新定义**：只有同时满足「≥20 字符、无空白、字符集是 base64 表、`%4==0`、大小写与数字配比合理、熵 ≥4」的字面量才算加密证据；SHA/MD5 摘要归 `kind:"hash"` 单独列出（`STRINGS_DIGEST_LITERALS`），不计入 verdict。解密方法要求**名字**像解密器（`decrypt`/`decode`/`deobf`/`unxor`…）或**类真的引用了 crypto 库**且方法名 ≤3 字符——普通 `unquote` / `sanitizePath` 不再被误报。代价是：熵很高但可读的长串（内嵌许可证、长驼峰标识符）现在一律不算，宁可少报。
+- **`reachability` 的不透明谓词要求「两个操作数都是常量」**：`if_icmp*` 旧逻辑只看前一条指令，于是 `value.length() >= 2` 这类守卫被误报。现在双操作数都必须是常量，`if_acmp*` / `ifnull` / `ifnonnull` 一律不算。
+- **取消一律抛 `E_CANCELLED`，不再返回部分报告**：6 个深模式原先 `break` 出循环后照常出报告，`semantic-rules` / `mixin-trace` 返回 summary 为 `aborted before scanning` 的报告——两者都让「没扫完」看起来像「没发现问题」。现在入口、`withScan` 与全部深模式统一抛错。
+- **缓存键包含实际挂载的 classpath**：自动挂载的 vanilla jar 与 `extraLibs` 参与 `taskCacheKey`，`exclude` 本来就在键内；改任一项都会拿到新条目，不再复用按另一套 classpath 产出的源码。
+- **只有嵌套 jar 的打包 jar 会被解释**：`classCount === 0` 且存在 `nestedJars` 时，`nextSteps` 直接说明「类在 N 个嵌套 jar 里，取一个再跑」，而不是让人怀疑工具坏了。
+
+### v1.0.0 维护轮修正后的边界（这些以前是缺陷，现在是明确行为）
+
+- **`outputFormat: "jar"` 只由 Vineflower / Fernflower 提供**：CFR 与 Procyon 只写源码目录，插件没有内置 zip 写入器，所以这两个后端遇到 jar 目标会**在启动前**报 `E_BAD_ARGUMENT`（旧版会先写出一堆文件再报「reported success but produced no files」）。要 jar 产物请用 `decompiler: "vineflower"`，或把 `outputFormat` 留在 `directory`。
+- **jar 目标路径上已有目录时按内容区分**：空目录会被清掉后重写；非空目录报 `E_OUTPUT_EXISTS` 并保留原内容（旧版一律报「Output jar already exists」）。
+- **扫描被上限截断会显式告警**：`maxClasses` / `maxClassBytes` 触发时报告里会出现 `SCAN_TRUNCATED`（含已扫 / 已跳过的类数），「没发现问题」的结论不再可能基于半个 jar。
+- **`jei` / `emi` 生成的 `ResourceLocation` 随 target 变化**：1.20.1 / 1.20.4 用 `new ResourceLocation(ns, path)`，1.20.6 及以后用 `ResourceLocation.fromNamespaceAndPath(...)`；旧版对所有 target 都写工厂方法，1.20.1 / 1.20.4 的生成结果直接编译不过。
+- **数据包目录的单复数按 1.21 切分**：`recipes/`→`recipe/`、`tags/blocks/`→`tags/block/` 是 1.21 的变化；1.20.5 / 1.20.6 仍是复数。作者模式的 `tagFolder` / `dataFolder` 与 forward 的 `usesSingularFolders` 现在用同一阈值（旧版作者模式误用 1.20.5）。
+- **`build-matrix` 的 NeoForge 版本是显式表，不是三元链**：`NEOFORGE_PLUGIN` / `NEOFORGE_LOADER` 只列出 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11；未列出的版本会拿占位值并报 `MATRIX_UNPINNED_LOADER`，不再静默套用最新 loader。
+- **`bytecode-rules` 导出的文件可以原样导入**：裸 `ldc` / `branch` / `new` 步骤合法（匹配器本来就把它当「任意字面量」），只有裸 `invoke` 会被校验器记 `RULES_PROBLEM`。旧版校验器比匹配器严，导出即不可导入。
+- **批处理队列重启后不会自己续跑**：状态落在 `<outputRoot>/.dsh-batches/<id>.json`，上个进程残留的 `running` 会被标成 failed 并置为 paused，恢复需要再次调用 `batch-control` 的 `resume`（runner 在内存里，不跨进程存活）。
+- **合规日志只记反编译**：`~/.dsh/logs/dsh-mc-decompiler/audit.jsonl` 由 `decompile_mc_mod_jar` 写入（含 sha256 与后端），audit / codegen / migrate 不写；目前**不轮转**（append-only），文件只会增长，需要归档时手工处理。
+## 11. MC Mod 撰写模块（`author_mc_mod_code`）
+
+v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
+
+> ⚠️ 原创提示：本模块只生成**新**代码与工程骨架，不会从任何人（包括你自己反编译的产物）中复制代码。请确保生成结果属于你的原创作品；参考第三方项目时遵守其许可协议，不要重新分发他人的模组或源码。
+
+### 11.1 目标矩阵
+
+| 加载器 | MC | Java | 加载器版本 | Gradle 插件 | 元数据文件 | 注册持有者 | `ResourceLocation` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| forge | 1.20.1 | 17 | 47.4.28 | `net.minecraftforge.gradle` `[6.0,6.2)` | `META-INF/mods.toml` | `RegistryObject` | `new ResourceLocation(...)` |
+| neoforge | 1.20.4 | 17 | 20.4.237 | `net.neoforged.gradle.userdev` 7.0.85 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `new ResourceLocation(...)` |
+| neoforge | 1.20.6 | 21 | 20.6.119 | `net.neoforged.gradle.userdev` 7.0.145 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.1 | 21 | 21.1.217 | `net.neoforged.gradle.userdev` 7.0.171 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.11 | 21 | 21.11.48 | `net.neoforged.gradle.userdev` 7.0.171 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+
+### 11.2 模式与参数
+
+`mode` 四选一：`scaffold`（整工程）· `snippet`（单个组件）· `check`（静态检查）· `docs`（重生成文档）。
+
+| 参数 | 适用模式 | 说明 |
+| --- | --- | --- |
+| `iUnderstandOriginality` | 全部（必填） | 必须 `true`，否则 `E_ORIGINALITY_NOT_CONFIRMED` |
+| `loader` / `mcVersion` | 全部（必填） | 必须在矩阵内，否则 `E_TARGET_UNSUPPORTED` |
+| `modId` / `packageName` | scaffold / snippet | 小写 mod id 与 Java 包名，均有严格正则校验 |
+| `modName` / `className` / `version` / `group` / `license` | scaffold | 展示名、主类名（默认 `<Pascal>Mod`）、版本（0.1.0）、Maven group、许可证名（MIT） |
+| `component` | snippet（必填） | `block`/`item`/`entity`/`block-entity`/`recipe`/`tag`/`event`/`config`/`network`/`jei` |
+| `referenceDir` | scaffold / snippet | 参考你现有源码的缩进与版权头 |
+| `includeDocs` | scaffold | 是否写 `docs/DEVELOPMENT.md` + `docs/REGISTRY.md`，默认 true |
+| `outputDir` / `overwrite` | 全部 | 默认 `<cwd>/mods/<modId>-<mcVersion>`（check/docs 默认 `<cwd>`） |
+
+### 11.3 示例
+
+```jsonc
+// 生成一个 NeoForge 1.21.1 工程骨架
+{ "iUnderstandOriginality": true, "mode": "scaffold", "loader": "neoforge",
+  "mcVersion": "1.21.1", "modId": "livedemo", "modName": "Live Demo",
+  "packageName": "com.example.livedemo", "outputDir": "D:/mods/livedemo" }
+```
+
+```jsonc
+// 生成一个方块类 + 方块实体，风格跟随反编译输出目录
+{ "iUnderstandOriginality": true, "mode": "snippet", "loader": "forge",
+  "mcVersion": "1.20.1", "modId": "livedemo", "packageName": "com.example.livedemo",
+  "component": "block-entity", "referenceDir": "D:/decompiled/MyOldMod" }
+```
+
+```jsonc
+// 检查刚生成/刚写完的工程
+{ "iUnderstandOriginality": true, "mode": "check", "loader": "neoforge",
+  "mcVersion": "1.21.1", "outputDir": "D:/mods/livedemo" }
+```
+
+```jsonc
+// 重新生成注册清单与开发文档
+{ "iUnderstandOriginality": true, "mode": "docs", "loader": "neoforge",
+  "mcVersion": "1.21.1", "outputDir": "D:/mods/livedemo" }
+```
+
+### 11.4 生成物布局与命令
+
+```
+livedemo/
+├── build.gradle / settings.gradle / gradle.properties / .gitignore
+├── src/main/java/com/example/livedemo/
+│   ├── LiveDemoMod.java          # @Mod 入口，注册到 mod 事件总线
+│   ├── registry/ModRegistry.java # DeferredRegister(BLOCKS/ITEMS) + 示例方块/物品
+│   └── ...                       # snippet 生成的组件
+├── src/main/resources/META-INF/neoforge.mods.toml
+└── docs/DEVELOPMENT.md · docs/REGISTRY.md
+```
+
+报告里的 Gradle 命令固定为 `./gradlew build` / `./gradlew runClient` / `./gradlew runServer`，先 `build` 让编译器指出还需要什么。
+
+## 12. Mod 维护工具集（`mc_mod_toolkit`）
+
+第三个工具，15 个模式与「日常维护一件 mod 需要做的事」一一对应（第四到第六个工具见 §13，结构分析模式见 §14）。与逆向模块完全解耦：不读写 `decompile_mc_mod_jar` 的状态，只吃「一个源码目录」或「一段文本」。
+
+```yaml
+# profile 的 cordis.patch.yml
+- insert:
+    - id: dsh-mc-decompiler
+      name: dsh-mc-decompiler
+      config:
+        enableToolkit: true        # 关掉即整个工具不注册
+```
+
+### 12.1 模式与必填参数
+
+| mode | 需要的输入 | 产出 |
+| --- | --- | --- |
+| `migrate` | `root`、`fromLoader`/`fromMcVersion`、`loader`/`mcVersion`（目标） | 补丁清单 + 变更记录；`apply:true` 才写盘 |
+| `splitmerge` | `root`、`action:split` + `packages[]`，或 `action:merge` + `sources[]` | 复制/合并后的目录树 + 冲突清单 |
+| `junittest` | `root`（+ `testKind`、`className`） | `<Class>Test.java`、`<Class>GameTests.java` |
+| `logs` | `logPath` 或 `text` | 诊断、证据、修复建议 |
+| `assets` | `root`、`loader`、`mcVersion` | blockstates/models/lang/配方/标签 |
+| `textures` | `root` | 缺失贴图、缺失父模型、未引用贴图 |
+| `api` | `root`（+ `iOwnTheRights:true`） | Markdown API 文档 |
+| `format` | `root`（`dryRun` 可只看不写） | 格式化后的源码 |
+| `toml` | `root` 或 `text` | 校验结果与补全建议 |
+| `changelog` | `left`、`right` 两个源码目录 | Markdown 变更记录 |
+| `packcheck` | `root` | 打包前风险清单 |
+| `gradledeps` | `text`（`gradle dependencies` 的输出） | Mermaid 依赖图 + 清单 |
+| `rename` | `root`、`renameKind`（`class`/`package`/`registryId`/`langKey`）、`renameFrom`、`renameTo` | `file:line` 补丁表 + 移动清单；默认 dry run，`dryRun:false` 才写盘 |
+| `langcheck` | `root`（+ `defaultLocale`，默认 `en_us`） | 缺键 / 缺 locale / 占位符不一致 / 未使用键 |
+| `arch` | `root`（+ `godClassLines`，默认 `600`） | 包依赖 Mermaid 图、包级循环、类规模排行、外部依赖 |
+
+所有模式都要求 `iUnderstandOriginality: true`（原创闸门），`api` 额外要求 `iOwnTheRights: true`。
+
+### 12.2 示例
+
+```jsonc
+// 1) Forge 1.20.1 项目迁到 NeoForge 1.21.1（只看补丁，不写盘）
+{ "iUnderstandOriginality": true, "mode": "migrate",
+  "root": "D:/mods/ruby", "fromLoader": "forge", "fromMcVersion": "1.20.1",
+  "loader": "neoforge", "mcVersion": "1.21.1" }
+
+// 2) 解析崩溃日志
+{ "iUnderstandOriginality": true, "mode": "logs",
+  "logPath": "C:/Users/me/AppData/Roaming/.minecraft/crash-reports/crash-2026-11-17.txt" }
+
+// 3) 从已有注册生成资产（1.21.1，单数目录）
+{ "iUnderstandOriginality": true, "mode": "assets",
+  "root": "D:/mods/ruby", "loader": "neoforge", "mcVersion": "1.21.1" }
+
+// 4) 打包前全量自查
+{ "iUnderstandOriginality": true, "mode": "packcheck", "root": "D:/mods/ruby", "loader": "neoforge", "mcVersion": "1.21.1" }
+
+// 5) 把一个方块从 ruby_block 改名为 crimson_block（先看计划）
+{ "iUnderstandOriginality": true, "mode": "rename", "root": "D:/mods/ruby",
+  "renameKind": "registryId", "renameFrom": "ruby_block", "renameTo": "crimson_block" }
+
+// 6) 文案一致性：代码用到的键是否都有 en_us / zh_cn
+{ "iUnderstandOriginality": true, "mode": "langcheck", "root": "D:/mods/ruby", "defaultLocale": "en_us" }
+
+// 7) 包依赖图与循环
+{ "iUnderstandOriginality": true, "mode": "arch", "root": "D:/mods/ruby", "godClassLines": 600 }
+```
+
+### 12.3 版本知识边界
+
+`migrate`、`junittest`、`assets` 需要目标版本，只接受与撰写模块相同的五个组合：forge 1.20.1；neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11。其余版本报 `E_TARGET_UNSUPPORTED`，不会瞎猜。
+
+### 12.4 限制
+
+- 迁移规则是**正则级**的：能改 import、`RegistryObject`→`DeferredHolder`、`ResourceLocation` 构造、`modId` 读取方式等高频点，但不会理解复杂泛型或自定义事件总线封装，改完必须在 IDE 里编译。
+- `assets` 生成的配方是自引用占位（1 进 1 出），必须手工替换；`zh_cn` 暂时照抄英文。
+- `textures` 只认 `assets/**/*.json` 里的引用，`.mcmeta`、动画帧、着色器里的贴图路径不解析。
+- `api` 只接受源码目录，不直接吃 jar；反编译源码会丢掉注解与注释，文档里会标注。
+- `gradledeps` 依赖 `gradle dependencies` 的文本输出，不自己跑 Gradle（不联网、不下载）。
+- `rename` 是文本级改写，不做类型解析：同名不同义的符号会被一起改；`registryId` 依赖 `mods.toml`/`assets/<ns>/` 推断命名空间，非常规布局可能漏改。
+- `langcheck` 只认 `translatable`/`translate`/`getTranslation` 三种写法，自定义 `I18n` 封装会被误报为「未使用」。
+- `arch` 只看 `import`：同包内依赖、反射、`Class.forName` 不产生边；循环按包粒度报告，不展开到类。
+- 所有模式都是进程内同步文件操作，没有后台队列；大目录请用 `maxFiles` 限流。
+
+## 13. 逆向审计 / 正向开发 / 双向联动（0.9.0）
+
+三个新工具，与既有逆向 / 撰写 / 维护工具零耦合：各自一份参数 Schema、分派、渲染；共享层只有 `src/common/`（报告结构与参数强制转换）。任一开关关掉，其余工具照常注册。
+
+### 13.1 工具与模式
+
+| 工具 | 模式 | 输入 | 产出 |
+| --- | --- | --- | --- |
+| `mc_mod_audit` | `obfuscation` | `jarPath`（`iOwnTheRights: true`） | 混淆类型（ProGuard / Allatori / 自定义控制流 / 无）、0–100 难度、置信度、三类得分、信号、指标 |
+| | `strings` | `jarPath`、`minStringLength` | 解密方法 + 调用点数、加密字面量样本、明文线索；或 `strong-encryption` 判定 |
+| | `native` | `jarPath` | native 方法与签名、调用类、`System.load*`、jar 内原生库 |
+| | `reflection` | `jarPath` | 反射调用点（按 code 分）、动态目标、按类调用链 |
+| | `rules` | `jarPath`、可选 `rulesPath`、`exportRules` | 命中规则明细；`exportRules: true` 写出规则模板 JSON |
+| | `bytecode-diff` | `jarPath` + `compareJarPath` | 新增/删除/变化类，常量池、成员、方法体 sha1、访问标志级差异 |
+| | `risk-report` | `jarPath`、`writeReport`、`outputDir` | A–F 等级 + 分数 + Markdown 审计报告（可落盘） |
+| | `classloader` | `jarPath` | 自定义 ClassLoader、`defineClass` 调用、动态注入链 |
+| `mc_mod_forward` | `translate` | `root`、`locale`、`locales`、`translationTablePath`、`exportPath` | 补全后的 lang JSON（按需写出翻译表），回退条数 |
+| | `jei` | `root`、`integration`（`jei`/`emi`）、`target` | 插件类源码（`@JeiPlugin` 或 `@EmiEntrypoint`） |
+| | `datapack` | `root`、`datapackKind`、`name`、`target` | `data/<ns>/<folder>/<name>.json` |
+| | `config` | `root`、`name`、`loader` | 配置 spec 类 + 原版 widget 配置界面 |
+| | `dependency-check` | `root` | 坐标冲突、加载器混用、MC 版本不一致、ID 冲突 |
+| | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
+| | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
+| | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
+| `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
+| | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
+| | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
+
+> 上表是 v0.9.0 的 19 个模式。v0.10.0 追加的 8 个（`cfg` `locate` `constants` `callchain` `mixin-conflict` `registry-graph` `config-drift` `version-diff`）见 §14；v0.11.0 追加的 16 个模式与第 7 个工具 `mc_mod_workspace` 见 §15。
+
+### 13.2 示例
+
+```jsonc
+// 1) 混淆与加固评估
+{ "mode": "obfuscation", "jarPath": "mods/example.jar", "iOwnTheRights": true }
+
+// 2) 字节码级 diff：看常量池与合成成员变化
+{ "mode": "bytecode-diff", "jarPath": "mods/example-1.2.jar", "compareJarPath": "mods/example-1.1.jar", "iOwnTheRights": true }
+
+// 3) 分级审计报告（写 <jar>-audit.md）
+{ "mode": "risk-report", "jarPath": "mods/example.jar", "iOwnTheRights": true, "writeReport": true }
+
+// 4) 自定义规则库扫描
+{ "mode": "rules", "jarPath": "mods/example.jar", "iOwnTheRights": true, "rulesPath": "audit-rules.json" }
+
+// 5) 补全中文翻译（先看计划，再落盘）
+{ "mode": "translate", "root": "D:/repo/mymod", "locale": "en_us", "locales": ["zh_cn"] }
+{ "mode": "translate", "root": "D:/repo/mymod", "locale": "en_us", "locales": ["zh_cn"], "dryRun": false }
+
+// 6) EMI 插件模板
+{ "mode": "jei", "root": "D:/repo/mymod", "integration": "emi", "target": "neoforge 1.21.1" }
+
+// 7) 1.21 进度 JSON
+{ "mode": "datapack", "root": "D:/repo/mymod", "datapackKind": "advancement", "name": "root", "target": "neoforge 1.21.1" }
+
+// 8) 发布前 9 项预检
+{ "mode": "release-check", "root": "D:/repo/mymod", "exportPath": "docs/release-checklist.md" }
+
+// 9) 反编译产物 → 开发模板（顺带按映射表改名）
+{ "mode": "cleanup", "sourceDir": "decompiled/example", "mappingsSource": "srg", "mcVersion": "1.20.1" }
+
+// 10) 跨库查 "ItemStack"
+{ "mode": "search", "sourceDir": "decompiled", "root": "D:/repo/mymod", "query": "ItemStack" }
+
+// 11) 写代码时先过一遍高危写法
+{ "mode": "guard", "root": "D:/repo/mymod", "writeRules": true }
+```
+
+### 13.3 与既有工具的关系
+
+- **逆向 → 联动**：`decompile` 产出的源码树直接喂给 `cleanup`（清残留、按映射改名），`search` 用 `sourceDir` 指向同一个库。
+- **审计 → 联动**：`audit mode="rules" exportRules=true` 导出的规则 JSON 就是 `guard` 的 `rulesPath`，同一条规则先验成品、再约束新代码。
+- **正向 → 维护**：`release-check` 内部调用 `mc_mod_toolkit` 的 `precheckPack`，所以打包级问题（重复注册、缺 lang、缺模型）在发布检查里也会出现。
+- **互不影响**：三个新开关默认 `true`，任一关掉只少一个工具；`decompile_mc_mod_jar`、`author_mc_mod_code`、`mc_mod_toolkit` 的行为与参数完全没有改动。
+
+### 13.4 版本边界
+
+| 模式 | 版本相关行为 |
+| --- | --- |
+| `datapack` | 1.21+ 用 `loot_table`/`advancement`/`predicate` 单数目录；1.20.x 用 `loot_tables`/`advancements`/`predicates`；进度 `icon` 在 1.20.5+ 是 `id`，更早是 `item` |
+| `jei` | 1.21+ 用 `ResourceLocation.fromNamespaceAndPath`；EMI 在 Forge/NeoForge 走 `@EmiEntrypoint`（Fabric 才用 `fabric.mod.json` 的 `emi` entrypoint） |
+| `config` | forge → `ForgeConfigSpec`（`net.minecraftforge.common`）；neoforge → `ModConfigSpec`（`net.neoforged.neoforge.common`） |
+| `multiloader` | Forge 侧 `net.minecraftforge.gradle [6.0.24,6.2)`，NeoForge 侧 `net.neoforged.moddev`；两者版本号都是占位符 |
+| 目标矩阵 | 与撰写模块一致：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.1（21）；矩阵外直接 `E_TARGET_UNSUPPORTED` |
+
+### 13.5 三个扩展工具的报告结构
+
+`mc_mod_audit` / `mc_mod_forward` / `mc_mod_bridge` 共用 `src/common/module.ts` 的一套结构（与逆向工具的报告字段不同，字段更少、渲染统一）：
+
+| 字段 | 说明 |
+| --- | --- |
+| `ok` / `mode` | 是否无 error、调用的模式 |
+| `copyrightNotice` | 版权声明（渲染时作为引用块附在末尾） |
+| `summary` | 一句话结论（如 `3 edit(s) applied, 1 file move(s)`） |
+| `root` / `files` | 本次作用的目录；写出/计划写出的文件（`path`、`bytes`、`action` 为 `created`/`updated`/`unchanged`/`skipped`） |
+| `findings` | `{file?, line?, severity, code, message, suggestion?}`，按 severity → file:line → code 排序 |
+| `errors` / `warnings` / `infos` | findings 的计数（`ok` 即 `errors === 0`） |
+| `notes` | 补充说明（占位符提醒、注册片段、后续步骤等） |
+| `nextSteps` | 建议的下一步动作 |
+| `data` | 模式专属数据：`mermaid`（原样渲染成图）、`tables[{title, headers, rows}]`（渲染成表）、`highlights[{label, detail, severity}]`、`markdownPath`（落盘的 Markdown 报告） |
+
+渲染规则：`### <mode> · ok|issues found` → `Root:` → findings（最多 24 条）→ Files（最多 16 条）→ Details（Mermaid / 表格最多 12 行 / highlights）→ Notes → Next steps → 引用块形式的版权声明。
+
+## 14. 结构分析模式（0.10.0）
+
+8 个模式按「读什么」分进三个已有工具 —— 读字节码的进 `mc_mod_audit`，读工程源码的进 `mc_mod_forward`，读两棵源码树的进 `mc_mod_bridge`。没有新增工具，所以没有新增开关和 system prompt section，order 仍是 115–120。
+
+### 14.1 模式表
+
+| 工具 | 模式 | 必填 | 产出 | 一句话 |
+| --- | --- | --- | --- | --- |
+| `mc_mod_audit` | `cfg` | `jarPath`、`className`（+ `method`、`maxNodes`） | Mermaid `flowchart` + 基本块表 + 边表 | 方法拆成基本块，标分支 / goto / fall-through / catch 四类边与圈复杂度 |
+| | `locate` | `jarPath`、`sample` 或 `samplePath` | 候选类排行 + 命中原因 | 读崩溃报告，按栈帧、类名、`SourceFile` 行号、方法归属给候选类打分 |
+| | `constants` | `jarPath`、`value`（+ `exact`） | 命中清单 + 上一层调用者 | 一个字符串或数字字面量出现在哪个类 / 方法 / 偏移，谁调用了它们 |
+| | `callchain` | `jarPath`、`fromClass`（+ `toClass`、`depth`） | Mermaid 调用图 + 出界清单 + 路径 | 类级调用图，单列「目标不在本 jar 里」的边 —— 版本升级先断这些 |
+| | `mixin-conflict` | `jarPath`（+ `compareJarPath`） | 冲突清单（按目标方法 / 注入点分组） | 同名 mixin 类、@Overwrite 吞钩子、同点双 @Redirect、可取消 @Inject 先后、priority 离群 |
+| `mc_mod_forward` | `registry-graph` | `root` | Mermaid 图 + 注册表表 + 环 | 注册项引用关系、静态初始化环、缺模型 / 缺文案 / 孤立项 |
+| | `config-drift` | `root`（+ `configPath`、`samplePath`） | 漂移表 + 声明键表 | 代码里的 `define*` 与随包示例 TOML / 文档表格比对：缺键、旧键、默认值、范围、类型 |
+| `mc_mod_bridge` | `version-diff` | `sourceDir`（旧树）、`libraryDir`（新树） | 变更清单 + 兼容性判定 | 签名级对比（类 / 方法 / 字段 / 可见性 / static），不做文本 hunk |
+
+### 14.2 示例
+
+```jsonc
+// 1) 看 run() 的控制流图与圈复杂度
+{ "mode": "cfg", "jarPath": "mods/example.jar", "className": "com.example.demo.DemoMod", "iOwnTheRights": true }
+
+// 2) 只画一个方法，并把块数上限放到 120
+{ "mode": "cfg", "jarPath": "mods/example.jar", "className": "DemoMod", "method": "run", "maxNodes": 120, "iOwnTheRights": true }
+
+// 3) 崩溃报告里到底该先看哪个类
+{ "mode": "locate", "jarPath": "mods/example.jar", "samplePath": "crash-reports/crash-2026-11-19.txt", "iOwnTheRights": true }
+
+// 4) 追踪一个翻译键或注册 id 的全部使用点
+{ "mode": "constants", "jarPath": "mods/example.jar", "value": "minecraft:diamond_sword", "iOwnTheRights": true }
+
+// 5) 子串匹配（默认就是子串；exact: true 才是全等）
+{ "mode": "constants", "jarPath": "mods/example.jar", "value": "config", "exact": false, "iOwnTheRights": true }
+
+// 6) 从入口类出发的调用图，找它怎么走到某个目标类
+{ "mode": "callchain", "jarPath": "mods/example.jar", "fromClass": "com.example.demo.DemoMod", "toClass": "com.example.demo.DemoMap", "depth": 4, "iOwnTheRights": true }
+
+// 7) 两个 mixin 模组能不能共存
+{ "mode": "mixin-conflict", "jarPath": "mods/core-1.4.jar", "compareJarPath": "mods/addon-0.9.jar", "iOwnTheRights": true }
+
+// 8) 注册表依赖图（谁会因为删掉 ORE_BLOCK 而崩）
+{ "mode": "registry-graph", "root": "D:/repo/mymod" }
+
+// 9) 代码与随包配置是否已经不同步
+{ "mode": "config-drift", "root": "D:/repo/mymod", "configPath": "src/main/java/com/example/demo/config/DemoConfig.java", "samplePath": "config/demo-common.toml" }
+
+// 10) 两个版本之间的 API 兼容性
+{ "mode": "version-diff", "sourceDir": "decompiled/example-1.1", "libraryDir": "decompiled/example-1.2" }
+```
+
+### 14.3 实现选择（为什么这样算）
+
+- **CFG 不猜语义**：leader 集只取四类位置（首指令、分支目标、终结符后继、异常处理入口）；边只从指令注释里的**绝对偏移**（`-> 42`）与 `exceptionTable` 的 `startPc..endPc` 重叠推出；圈复杂度就是 `E − N + 2`。
+- **Mermaid 一图多法**：一个 `flowchart` 只能有一个图，所以同类多方法用 `subgraph` 并列。边的画法：`-->` fall-through、`==>` goto、`-->|true|` 分支、`-.->|catch|` 异常处理。
+- **常量只认真实 push**：字符串认 `ldc` 的 `String "…"`，数字认 `const_*` / `bipush` / `sipush`。算出来的值不在覆盖内 —— javac 把 `"many:"+x` 编成 `makeConcatWithConstants` 的配方串，单独 `ldc` 不到，`CONSTANT_NOT_FOUND` 的 suggestion 会直说。
+- **locate 的分数只用来排序**：帧命中 50、simple name 命中 35、声明了帧里的方法 8、共享字面量每次 2（上限 3 次）。它回答「先看哪个类」，不回答「为什么崩」。
+- **mixin-conflict 分两段分组**：先按「目标类#目标方法」判 @Overwrite（它无视 @At 杀掉整方法），再按「目标方法 + @At + ordinal」判 @Redirect / @Inject 先后。**同 jar 内降级为 warning**（作者自己安排的顺序可能是有意的），跨 jar 才 error。
+- **registry-graph 的引用边来自声明体**：正则先吃掉修饰符与泛型类型，再抓 `[A-Z][A-Z0-9_]+` 与其初始化表达式，然后在同文件的注册项字段名里找引用，因此 `Registration<Item> ORE_ITEM = ITEMS.register("ore_item", () -> new BlockItem(ORE_BLOCK.get()))` 能连出 `ore_item → ore_block`。环用迭代 Tarjan。
+- **config-drift 的路径靠 push/pop 栈**：`builder.push("general")` 与 `pop()` 之间的 `defineInRange("maxItems", …)` 得到 `general.maxItems`；`.comment(…)` 挂到下一个键，与示例 TOML 的 `# Range:` 对齐。
+- **version-diff 按签名配对**：成员归一成 `method:name:signature` 这类键再比。方法体全改但签名不变时**不报** —— 那属于行为变化，交给 `bytecode-diff`。
+
+### 14.4 版本边界
+
+- `cfg` / `callchain` 只读字节码：`invokedynamic` 的 lambda 目标、反射调用、接口动态分派都不在图上。
+- `locate` 是符号匹配，不是运行时状态；栈帧里若是混淆名，只能靠 simple name 与字面量凑。
+- `mixin-conflict` 比的是**声明期**钩子：运行期拼出来的目标、refmap 重映射后的真实目标都不追。
+- `registry-graph` / `config-drift` 是源码正则 + 栈，不是 Java 解析器：跨文件传递的 `DeferredRegister`、循环里批量 `register`、Kotlin 源码都不覆盖。
+- `version-diff` 是签名级：同签名的行为变化、注解变化、包私有类内部重排都看不到。
+
+## 15. 深挖模式与工作区（0.11.0）
+
+0.11.0 把三个扩展工具各加厚一层，并新增第 7 个工具处理「跨会话的项目记忆与失败归因」——这些都不需要新的外部依赖，仍然零运行时依赖。
+
+### 15.1 新增模式总表
+
+| 工具 | 模式 | 输入 | 输出要点 |
+| --- | --- | --- | --- |
+| `mc_mod_audit` | `dataflow` | `jarPath` + `value`（种子常量） | 常量跨方法/类传递的 Mermaid 链路 + `DATAFLOW_GAPS` |
+| `mc_mod_audit` | `obfuscation-pipeline` | `jarPath` | 逐层拆解的混淆栈、0–100 加固评分、band、水印 |
+| `mc_mod_audit` | `mixin-trace` | `jarPath`（+`depth`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图 |
+| `mc_mod_audit` | `interpret` | `jarPath` | 静态模拟简单解密器；恢复的字符串；强保护只标记 |
+| `mc_mod_audit` | `arch-map` | `jarPath` | 多层级包/类架构图、入口点、孤立包 |
+| `mc_mod_audit` | `semantic-rules` | `jarPath`（+`rulesPath`/`exportRules`） | 语义级命中（污点来源、调用序列、分支数）；可导出规则 |
+| `mc_mod_forward` | `platform-wrapper` | `root` + `loaders` | `IPlatform` seam + 每 loader 实现 + `META-INF/services` + 文档 |
+| `mc_mod_forward` | `semantic-migrate` | `root` + `target`/`loader` | 10 条语义变更的命中、before→after、工作量排序、计划导出 |
+| `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
+| `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
+| `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
+| `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
+| `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
+| `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |
+| `mc_mod_workspace` | `context` | 无（或 `name`） | 该项目的 loader / MC 版本 / 目标 + 可直接复用的 `arguments` 与 `readyCalls` |
+| `mc_mod_workspace` | `explain` | `error` 或 `path` | 14 条知识库匹配出的分步推理链 + 符号在工程里的位置 |
+
+### 15.2 示例
+
+```jsonc
+// 常量从哪来、到哪去
+{ "mode": "dataflow", "jarPath": "mods/foo.jar", "value": "net.example.api", "iOwnTheRights": true }
+
+// 这个 jar 到底套了几层壳
+{ "mode": "obfuscation-pipeline", "jarPath": "mods/foo.jar", "iOwnTheRights": true }
+
+// 我的 mixin 注入之后调到了哪里（深度 3）
+{ "mode": "mixin-trace", "jarPath": "mods/foo.jar", "depth": 3, "iOwnTheRights": true }
+
+// 试着读出一个简单解密器（强保护会直接说不支持）
+{ "mode": "interpret", "jarPath": "mods/foo.jar", "iOwnTheRights": true }
+
+// 整套包类结构图
+{ "mode": "arch-map", "jarPath": "mods/foo.jar", "iOwnTheRights": true }
+
+// 语义规则：内置 10 条 + 自定义
+{ "mode": "semantic-rules", "jarPath": "mods/foo.jar", "exportRules": true, "iOwnTheRights": true }
+
+// 一套业务代码适配三个加载器
+{ "mode": "platform-wrapper", "root": "D:/mods/my-mod", "loaders": ["forge", "neoforge", "fabric"] }
+
+// 迁移时哪些改动是「包名换了但语义也变了」
+{ "mode": "semantic-migrate", "root": "D:/mods/my-mod", "target": "neoforge 1.21.1", "exportPath": "docs/migration-plan.md" }
+
+// 给带分支的方法造边界用例
+{ "mode": "branch-tests", "root": "D:/mods/my-mod", "className": "BucketLogic" }
+
+// 开发期性能体检
+{ "mode": "perf-scan", "root": "D:/mods/my-mod" }
+
+// 资源瘦身（先看计划，再 apply）
+{ "mode": "pack-optimize", "root": "D:/mods/my-mod", "exportPath": "docs/jar-size-plan.md" }
+{ "mode": "pack-optimize", "root": "D:/mods/my-mod", "apply": true }
+
+// 从授权源码里提炼能搬走的那部分
+{ "mode": "extract-logic", "sourceDir": "D:/decompiled/foo", "iOwnTheRights": true }
+
+// 两次改写到底哪个动了逻辑
+{ "mode": "semantic-diff", "sourceDir": "D:/trees/v1", "libraryDir": "D:/trees/v2" }
+```
+
+工作区（第 7 个工具）：
+
+```jsonc
+{ "mode": "workspace", "action": "create", "name": "my-mod", "root": "D:/mods/my-mod" }
+{ "mode": "workspace", "action": "remember", "label": "target", "note": "neoforge 1.21.1" }
+{ "mode": "context" }                     // → arguments.forward / audit / toolkit / bridge + readyCalls
+{ "mode": "explain", "error": "java.lang.NoSuchMethodError: net.minecraft.world.item.ItemStack.getOrCreateTag()" }
+{ "mode": "explain", "path": "run/logs/latest.log" }
+```
+
+### 15.3 实现选择（为什么这样算）
+
+- **一个迷你解释器服务两个模式**：`src/core/bytecode-sim.ts` 是共享层，`interpret` 用它跑候选解密器，`dataflow` 用它判断「这个参数是不是字面量」。遇到建模不了的东西就 `unsupported`，而不是猜一个值——强保护因此总能得到明确的「不支持」。
+- **`StringBuilder` 必须原地改写**：真实字节码是 `aload_1; invokevirtual append; pop`，返回新对象的写法会让每次 `append` 都丢失（本项目实测踩过，见 `docs/maintenance/2026-11-20-v0110.md`）。
+- **加固评分是加权和，不是破解成本**：`rename 12 / metadata-strip 6 / string-encryption 22–26 / control-flow 24 / synthetic-noise 8 / class-encryption 18 / native-payload 12 / watermark 6`，截到 100 后分 `light / moderate / heavy / hardened` 四档，用来横向比较。
+- **迁移命中不把报告打成 `ok: false`**：那是「待办清单」而不是产物缺陷，所以最高只到 warning，真实严重度留在「Changes by rule」表里。
+- **`platform-wrapper` 用 `ServiceLoader`**：seam 定义在 `common/`，各 loader 提供实现与 `META-INF/services` 文件；这样业务代码只依赖 `IPlatform`，不需要 `DistExecutor` 之类的加载器专用胶水。
+- **工作区只存路径与笔记**：索引是 `index.json`，报告/草稿按 slug 分目录；`MC_WORKSPACE_HOME` 可以把整个仓库指到别处（测试就是这么隔离的）。
+
+### 15.4 版本边界
+
+- 目标矩阵沿用 v0.10.0：forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11（Java 21 的项用 21 toolchain）。
+- `platform-wrapper` 额外支持 `fabric` 作为第三个 loader（`FabricLoader` + `EnvType`）；`forge` / `neoforge` 的实现按各自官方 API 生成，**插件版本号是占位符**。
+- `semantic-migrate` 的知识库止于 1.21.1；再新的版本会「没有已知变更」而不是瞎猜。
+- `pack-optimize`、`branch-tests`、`perf-scan` 都是纯文本/字节级分析，不依赖 JDK。
+
+## 16. 深度静态分析与大型工程化（0.12.0）
+
+16 项需求按「输入是什么」拆到三个已有工具：**jar 输入 → `mc_mod_audit`**（深度静态分析 6 项）、**工程目录输入 → `mc_mod_forward`**（大型工程化 6 项 + A/B 联动 2 项）、**分析状态输入 → `mc_mod_workspace`**（断点续跑 + 三层导出 2 项）。新增两个开关 `enableDeepAnalysis`（管 audit 的 6 个新模式）与 `enableEngineering`（管 forward 的 8 个新模式）；workspace 的两个新模式复用 `enableWorkspace`。order 115–121 不变。
+
+### 16.1 新增模式总表
+
+| # | 需求 | 工具 · 模式 | 输入 | 产出 |
+| --- | --- | --- | --- | --- |
+| 1 | 污点传播分析 | `mc_mod_audit` · `taint-flow` | jar（+ `checkpoint`/`resume`） | 污点 Mermaid 链路图 + 泄点表 + `TAINT_GAPS` / `validated` 计数 |
+| 2 | 控制流平坦化静态还原 | `audit` · `flatten-recover` | jar（+ `className` 过滤） | dispatcher 状态表、还原出的 case 顺序、`FLATTEN_UNSUPPORTED`（VM/非 local dispatch） |
+| 3 | 分支可达性 & 死代码 | `audit` · `reachability` | jar | 不可达指令块、opaque predicate、无出口循环、未引用 private 方法 + 最差方法的 CFG 图 |
+| 4 | 跨库实现关系全图谱 | `audit` · `impl-graph` | jar | jar/外部两段 `subgraph` 的实现图、缺实现（`IMPL_MISSING_METHOD`）、孤儿接口 |
+| 5 | 字节码序列 DSL 规则引擎 | `audit` · `bytecode-rules` | jar（+ `rulesPath` / `exportRules`） | 多步调用序列命中（行号 + 上下文）、可导出的规则模板 |
+| 6 | 统一加密常量识别 | `audit` · `encrypted-constants` | jar | 数组拆分/异或/Base64 字面量与分段拼接的**已还原字符串**，运行时键 → `ENC_UNRESOLVED` |
+| 7 | 多版本多加载器构建矩阵 | `mc_mod_forward` · `build-matrix` | 工程根 + `targets` | `settings.gradle.kts`、根/common/每平台 `build.gradle.kts`、平台依赖图 |
+| 8 | CI 流水线生成 | `forward` · `ci-pipeline` | 工程根 + `ci` / `targets` | `.github/workflows/build.yml` 或 `.gitlab-ci.yml`（矩阵 + 缓存 + 单测 + 产物上传） |
+| 9 | SemVer 辅助 | `forward` · `semver` | 工程根（+ `compareWith`） | 声明版本 vs 基线、改动足迹、推荐 bump 与原因、版本冲突告警 |
+| 10 | 单体拆子模块 | `forward` · `split-modules` | 工程根 | 按包的分组表、`settings.gradle.kts` + `modules/<name>/build.gradle.kts`、依赖图与搬迁顺序 |
+| 11 | 对外 API 兼容检查 | `forward` · `api-compat` | 工程根 + `compareWith` | 破坏清单（类型/成员/返回类型/抽象方法/可见性）+ `build/reports/api-compat.md` |
+| 12 | Javadoc → MkDocs 站点 | `forward` · `mkdocs` | 工程根 | `mkdocs.yml`（Material）+ 每公开类型一页 + 按包分组的 nav + 缺 Javadoc 清单 |
+| 13 | 审计发现 → 重构补丁 | `forward` · `refactor-patch` | 工程根 + `reportPath`（v0.12 审计 JSON） | `docs/refactor-plan.md` + 只插注释的 `patches/refactor-suggestions.patch` |
+| 14 | 多版本跨平台静态预检 | `forward` · `cross-platform-precheck` | 工程根 + `targets` | 逐 target 的风险矩阵（10 条规则：loader 泄漏、API 消失、版本硬编码…） |
+| 15 | 长任务断点续跑 | `mc_mod_workspace` · `checkpoint` | 工作区存储 | `list` / `show`（含 resume 提示）/ `clear`；底层 `src/core/checkpoint.ts` |
+| 16 | 报告三层导出 | `mc_mod_workspace` · `reports`（+ 所有扩展工具的 `reportTier`） | 报告 JSON / `outputDir` | `summary` / `detailed` / `raw` 三档，`export` 落盘 `.summary.md` / `.detailed.md` / `.raw.json` |
+
+### 16.2 示例
+
+深度静态分析（六项都在 `mc_mod_audit`，都需要版权确认）：
+
+```jsonc
+{ "mode": "taint-flow", "jarPath": "mods/mymod.jar", "iOwnTheRights": true,
+  "checkpoint": "mymod-taint", "resume": true }
+
+{ "mode": "flatten-recover", "jarPath": "mods/mymod.jar", "iOwnTheRights": true,
+  "className": "com.example.mymod.Core" }
+
+{ "mode": "reachability",  "jarPath": "mods/mymod.jar", "iOwnTheRights": true }
+{ "mode": "impl-graph",    "jarPath": "mods/mymod.jar", "iOwnTheRights": true }
+
+{ "mode": "bytecode-rules", "jarPath": "mods/mymod.jar", "iOwnTheRights": true,
+  "rulesPath": "audit-rules.json", "exportRules": true }
+
+{ "mode": "encrypted-constants", "jarPath": "mods/mymod.jar", "iOwnTheRights": true }
+```
+
+工程化（`mc_mod_forward`，`dryRun` 默认 `true`，要写盘需显式 `dryRun: false`）：
+
+```jsonc
+{ "mode": "build-matrix", "root": "D:/works/mymod",
+  "targets": ["neoforge 1.21.1", "forge 1.20.1"], "dryRun": false }
+
+{ "mode": "ci-pipeline", "root": "D:/works/mymod", "ci": "github",
+  "targets": ["neoforge 1.21.1"], "dryRun": false }
+
+{ "mode": "semver", "root": "D:/works/mymod", "compareWith": "D:/works/mymod-v1.2.0" }
+{ "mode": "split-modules", "root": "D:/works/mymod", "dryRun": false }
+{ "mode": "api-compat", "root": "D:/works/mymod", "compareWith": "D:/works/mymod-v1.2.0" }
+{ "mode": "mkdocs", "root": "D:/works/mymod", "dryRun": false }
+{ "mode": "refactor-patch", "root": "D:/works/mymod", "reportPath": "out/taint.raw.json" }
+{ "mode": "cross-platform-precheck", "root": "D:/works/mymod",
+  "targets": ["forge 1.20.1", "neoforge 1.21.11"] }
+```
+
+断点续跑与三层导出（`mc_mod_workspace`）：
+
+```jsonc
+{ "mode": "checkpoint", "action": "list" }
+{ "mode": "checkpoint", "action": "show", "key": "mymod-taint" }
+{ "mode": "checkpoint", "action": "clear", "key": "mymod-taint" }
+
+{ "mode": "reports", "action": "list" }
+{ "mode": "reports", "action": "export", "path": "out/taint.raw.json",
+  "outputDir": "out/taint-report" }
+```
+
+任何扩展工具都可以直接用 `reportTier` 选档：`{"mode":"taint-flow","reportTier":"summary", …}` 只回摘要与全量计数；`raw` 且给了 `outputDir` 时另写三份文件。
+
+### 16.3 实现选择（为什么这样算）
+
+- **深度六项共用 `src/audit/deep/ir.ts` 这一层指令视图**：`opsOf` 把 `disassemble` 的字符串注释（`-> 42`、`key: 42`）解析成结构化后继与栈效果；未建模的 opcode 一律 `undefined`，调用方清栈并计 gap。**宁可忘记，也不留错来源**——这是 v0.11 `dataflow` 的教训，六项统一沿用。
+- **污点是两遍扫描**：第一遍只建「哪些方法会把污点返回出去」的摘要（`owner#name+desc → labels`），第二遍才在调用点用摘要传播。一遍扫描会让「helper 返回外部输入」这类链路整段丢失。
+- **可达性用反图判出口**：从 return / athrow 反向 BFS 求出「能正常结束」的集合，再从入口正向 BFS；两者之差的指令块就是死代码。异常处理器边只在受保护区可达时加入，否则 try 块里的 handler 会被误判可达。
+- **平坦化只认 local dispatcher**：`switch` 前的 state 必须来自局部变量装载；状态转移靠 case 内的 `const → istore <同一个槽>`。state 来自方法调用/算术就是 VM 解释器——直接 `FLATTEN_UNSUPPORTED`，不猜。
+- **DSL 的匹配模型是「顺序 + 间隙」**：普通步骤允许中间夹任意指令（隐式 gap），末尾步骤必须相邻，`any` 步骤按 `minGap..maxGap` 显式跳。这样一条规则能同时命中「`getenv` 之后隔着几行算 `Runtime.exec`」，又不会在文件里任意位置瞎配。
+- **加密常量只做「看得见就能算」的**：数组填充按 index/value 常量对重放，异或键取 `ixor` 前的字面量，Base64 分段按 `StringBuilder.append` / `invokedynamic concat` 链收集后拼接再解码；解出来要求可打印率 ≥0.9 才报，避免把二进制垃圾当「解密成功」。
+- **`api-compat` / `semver` / `mkdocs` 共用 `apisurface.ts`**：一个按行 + 花括号深度的轻量解析器，只取顶层类型与单行成员签名。三处需求都要「公开面」，与其各写一个不如共用一个，**并把它的解析边界写进限制**（§10）。
+- **`semver` 的推荐是有证据的**：`compareSurfaces` 先算 removed/reshaped/added，再 `removed+reshaped>0 → major`、`added>0 → minor`、否则 `patch`，并把证据放进 findings（`SEMVER_MAJOR_EVIDENCE`），不是拍一个数字。
+- **`refactor-patch` 只插注释**：审计 finding 只带类名 + 字节码偏移，没有你的源码行号；硬改逻辑会产出错误补丁，所以只生成可 `git apply` 的 `// TODO(refactor): …` 注释，把「改什么」写清楚，改不改由人决定。
+- **`build-matrix` 与 `split-modules` 都写 `settings.gradle.kts`**：两者是同一份文件的两种视图（平台矩阵 vs 子模块），生成时保留注释说明「另一侧要合并进来」，避免互相覆盖后不知情。
+- **断点续跑按 `mode + target` 判可复用**：换了 jar 或换了参数就新建，绝不复用半截状态；每 20 条 `mark` 落盘一次，成本远低于重跑整包。
+- **三层导出只裁剪不重算**：`applyReportTier` 在同一份 `ModuleReport` 上截断数组并把**全量计数**写回 summary，所以摘要里看到的 `3 error(s)` 仍是整包的数，不会因为只显示 10 条而变小。
+
+### 16.4 版本边界
+
+- 深度六项全部是**静态**分析：不脱壳、不做运行时动态调试、不执行被分析代码；VM/解释器型保护只标记 `FLATTEN_UNSUPPORTED` / `ENC_UNRESOLVED` / `INTERPRET_STRONG_PROTECTION`。
+- `taint-flow` 的 source/sink 表按 2026-11 的常见写法整理，原版侧覆盖 `FriendlyByteBuf` 与 `net/minecraft/network/protocol/*` 的读方法；自定义网络层需要你补 `bytecode-rules` 规则。
+- 工程化八项的 Gradle / NeoForge / Forge 插件版本是**占位符**（带 `// TODO: pin`），目标矩阵与 v0.11 相同（forge 1.20.1，neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11；Java 21 项用 21 toolchain）。
+- `api-compat` 的旧树必须是**源码目录**（不是 jar）；两棵树的包名与类名要能对上，重命名会被当成「删除 + 新增」。
+- `refactor-patch` 消费的是本插件 v0.12 之后的审计报告 JSON（顶层有 `findings[]`）；其它工具的其它 JSON 会被拒绝（`REPORT_NOT_A_REPORT`）。
+- `ci-pipeline` 只生成 YAML，不建仓库、不配 secrets；GitLab 的 `parallel: matrix` 需要 GitLab 14.10+。
+
+## 17. 许可证
+
+插件代码 MIT（见 [LICENSE](./LICENSE)）。`vendor/vineflower.jar` 为 [Vineflower](https://vineflower.org) 原样分发包，遵循 Apache-2.0。反编译产物不属于本插件，其版权与授权归对应模组作者所有。
