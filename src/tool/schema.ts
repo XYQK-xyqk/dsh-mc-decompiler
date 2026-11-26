@@ -68,7 +68,7 @@ export const TOOL_MODES: readonly ToolMode[] = [
 export type ToolOutputFormat = 'directory' | 'jar'
 export type MappingSourceArg = 'mojang' | 'srg' | 'intermediary' | 'yarn' | 'file'
 export type DecompilerArg = 'auto' | 'vineflower' | 'fernflower' | 'cfr' | 'procyon'
-export type BatchAction = 'pause' | 'resume' | 'cancel' | 'status'
+export type BatchAction = 'pause' | 'resume' | 'cancel' | 'status' | 'recover'
 export type ResourceKindArg = 'json' | 'lang' | 'model' | 'texture' | 'shader' | 'sound' | 'structure' | 'text' | 'other'
 
 export interface DecompileToolArgs {
@@ -89,6 +89,10 @@ export interface DecompileToolArgs {
   timeoutMs?: number
   maxHeapMb?: number
   includeResources?: boolean
+  /** Also unpack META-INF/jars payloads (Jar-in-Jar) and analyse each one. */
+  includeNestedJars?: boolean
+  /** Glob filter for those payloads; comma-separated patterns are allowed. */
+  nestedJarFilter?: string
   overwrite?: boolean
   javaPath?: string
   vineflowerPath?: string
@@ -270,6 +274,16 @@ export const parameters: Record<string, unknown> = {
       type: 'boolean',
       description: 'Also copy non-class files (assets, lang, models) into the output. Default false.',
     },
+    includeNestedJars: {
+      type: 'boolean',
+      description:
+        'Also unpack Jar-in-Jar payloads (META-INF/jars or META-INF/jarjar) and run the same mode on each one. Default false.',
+    },
+    nestedJarFilter: {
+      type: 'string',
+      description:
+        'Glob filter for those payloads, matched against the entry name and the file name (for example "*.jar" or "api-*"). Comma-separated patterns are allowed.',
+    },
     overwrite: {
       type: 'boolean',
       description: 'Allow writing into a non-empty output directory. Default false.',
@@ -329,8 +343,9 @@ export const parameters: Record<string, unknown> = {
     },
     batchAction: {
       type: 'string',
-      enum: ['pause', 'resume', 'cancel', 'status'],
-      description: 'mode="batch-control": pause the queue, resume it, cancel it, or just report status. Default status.',
+      enum: ['pause', 'resume', 'cancel', 'status', 'recover'],
+      description:
+        'mode="batch-control": pause the queue, resume it, cancel it, recover an interrupted batch (failed/cancelled jobs back to pending, pause and cancel cleared), or just report status. Default status.',
     },
     batchConcurrency: {
       type: 'integer',
@@ -652,7 +667,7 @@ export function parseToolArgs(
   }
 
   const batchActionRaw = readString(source, 'batchAction') ?? 'status'
-  const BATCH_ACTIONS: readonly string[] = ['pause', 'resume', 'cancel', 'status']
+  const BATCH_ACTIONS: readonly string[] = ['pause', 'resume', 'cancel', 'status', 'recover']
   if (!BATCH_ACTIONS.includes(batchActionRaw)) {
     throw new DecompileError('E_BAD_ARGUMENT', `Argument "batchAction" must be one of ${BATCH_ACTIONS.join(', ')}.`, {
       detail: { received: batchActionRaw },
@@ -679,6 +694,8 @@ export function parseToolArgs(
     timeoutMs: readInteger(source, 'timeoutMs', 5_000, 3_600_000) ?? options.configTimeoutMs,
     maxHeapMb: readInteger(source, 'maxHeapMb', 0, 65_536) ?? options.configMaxHeapMb,
     includeResources: readBoolean(source, 'includeResources') ?? options.configIncludeResources,
+    includeNestedJars: readBoolean(source, 'includeNestedJars') ?? false,
+    nestedJarFilter: readString(source, 'nestedJarFilter'),
     overwrite: readBoolean(source, 'overwrite') ?? false,
     javaPath: readString(source, 'javaPath'),
     vineflowerPath: readString(source, 'vineflowerPath'),

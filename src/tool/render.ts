@@ -51,6 +51,27 @@ export const reportSchema: Record<string, unknown> = {
       ],
     },
     copyrightNotice: { type: 'string' },
+    nestedJarResults: {
+      type: 'array',
+      description: 'Jar-in-Jar payloads analysed under includeNestedJars.',
+      items: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          entry: { type: 'string' },
+          fileName: { type: 'string' },
+          sizeBytes: { type: 'number' },
+          sha256: { type: 'string' },
+          mode: { type: 'string' },
+          ok: { type: 'boolean' },
+          classCount: { type: 'number' },
+          outputDir: { type: 'string' },
+          filesWritten: { type: 'number' },
+          warnings: { type: 'array', items: { type: 'string' } },
+          error: { type: 'string' },
+        },
+      },
+    },
     jar: {
       type: 'object',
       additionalProperties: true,
@@ -151,6 +172,19 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
     )
     if (jar.roots.length > 0) lines.push(`**Packages** ${truncateList(jar.roots, 6, 'roots')}`)
     if (jar.nestedJars.length > 0) lines.push(`**Nested jars** ${truncateList(jar.nestedJars, 6, 'jars')}`)
+  }
+
+  const nestedRuns = report.nestedJarResults
+  if (nestedRuns !== undefined && nestedRuns.length > 0) {
+    const okRuns = nestedRuns.filter((item) => item.ok).length
+    lines.push(`**Jar-in-Jar** ${okRuns}/${nestedRuns.length} payload(s) analysed`)
+    for (const item of nestedRuns.slice(0, 6)) {
+      const state = item.ok ? 'ok' : `failed${item.error === undefined ? '' : ` (${item.error})`}`
+      const classes = item.classCount === undefined ? '' : `, ${item.classCount} classes`
+      const where = item.outputDir === undefined ? '' : ` → ${item.outputDir}`
+      lines.push(`- ${item.fileName}: ${state}${classes}${where}`)
+    }
+    if (nestedRuns.length > 6) lines.push(`- … ${nestedRuns.length - 6} more`)
   }
 
   const loader = report.loader

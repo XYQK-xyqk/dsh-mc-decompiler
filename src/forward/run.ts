@@ -27,6 +27,7 @@ import { runApiCompat } from './engineering/apicompat.js'
 import { runMkdocs } from './engineering/mkdocs.js'
 import { runRefactorPatch } from './engineering/refactor.js'
 import { runCrossPlatformPrecheck } from './engineering/compat.js'
+import { runRecipeAudit } from './recipes.js'
 
 export interface RunForwardContext {
   signal?: AbortSignal
@@ -81,6 +82,8 @@ export async function runForward(args: ForwardToolArgs, context: RunForwardConte
       return runRefactorPatch(args, signal)
     case 'cross-platform-precheck':
       return runCrossPlatformPrecheck(args, signal)
+    case 'recipe-audit':
+      return runRecipeAudit(args, signal)
     default:
       throw new DecompileError('E_BAD_ARGUMENT', `unsupported forward mode: ${String(args.mode)}`)
   }

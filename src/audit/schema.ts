@@ -53,6 +53,10 @@ export interface AuditToolArgs {
   resume: boolean
   /** How much of the report the caller wants back (v0.12 item 16). */
   reportTier: ReportTier
+  /** Jar-in-Jar (v1.1.0): audit every META-INF/jars payload as well. */
+  includeNestedJars: boolean
+  /** Jar-in-Jar: a glob limiting which payloads run, e.g. "fabric-api-*.jar". */
+  nestedJarFilter?: string
 }
 
 export interface ParseAuditOptions {
@@ -155,6 +159,8 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     checkpoint: asString(raw.checkpoint),
     resume: asBoolean(raw.resume),
     reportTier: asReportTier(raw.reportTier),
+    includeNestedJars: asBoolean(raw.includeNestedJars),
+    nestedJarFilter: asString(raw.nestedJarFilter),
   }
 }
 
@@ -260,6 +266,14 @@ export const auditParameters = {
       type: 'string',
       enum: [...REPORT_TIERS],
       description: 'How much of the report to return: summary (verdict + worst findings), detailed (default), raw (nothing trimmed).',
+    },
+    includeNestedJars: {
+      type: 'boolean',
+      description: 'Jar-in-Jar: also run this mode over every META-INF/jars payload and merge the findings, each tagged with the payload it came from (default false).',
+    },
+    nestedJarFilter: {
+      type: 'string',
+      description: 'Jar-in-Jar: which payloads to run, as a glob on the entry name (e.g. "fabric-api-*.jar" or "^META-INF/jars/fabric-.*"). Omit for all of them.',
     },
   },
 } as const

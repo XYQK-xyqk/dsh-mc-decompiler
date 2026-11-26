@@ -28,15 +28,15 @@
 #                                                             deep group also
 #                                                             needs
 #                                                             enableDeepAnalysis)
-#   mc_mod_forward        — forward authoring, 23 modes: translate, JEI/EMI,
+#   mc_mod_forward        — forward authoring, 24 modes: translate, JEI/EMI,
 #                           datapack, config, dependency check, update check,
 #                           multiloader, release check, platform wrapper,
 #                           semantic migrate, branch tests, perf scan, pack
-#                           optimize, registry graph, config drift, plus the
-#                           engineering group — build matrix, CI pipeline, semver,
-#                           split modules, API compat, mkdocs, refactor patch,
-#                           cross-platform precheck (119, enableForward; the
-#                           engineering group also needs enableEngineering)
+#                           optimize, registry graph, config drift, recipe audit,
+#                           plus the engineering group — build matrix, CI pipeline,
+#                           semver, split modules, API compat, mkdocs, refactor
+#                           patch, cross-platform precheck  (119, enableForward;
+#                           the engineering group also needs enableEngineering)
 #   mc_mod_bridge         — cleanup / cross-tree search / guard / version diff /
 #                           extract logic / semantic diff (120, enableBridge)
 #   mc_mod_workspace      — named workspaces, resolved call context, failure
@@ -56,3 +56,4 @@
         enableWorkspace: true
         enableDeepAnalysis: true
         enableEngineering: true
+        # auditLogMaxMb: 10    # compliance log rotation cap (MiB, 1-1024)

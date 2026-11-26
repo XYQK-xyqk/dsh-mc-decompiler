@@ -1,0 +1,464 @@
+/**
+ * v1.1.0 — Jar-in-Jar payload analysis, Mixin refmap linkage, the
+ * `recipe-audit` mode, log rotation, the vendor manifest and batch recovery.
+ *
+ * Every fixture here is built by this suite: the JiJ host archive is written
+ * with the repository's own zip writer from `test/fixtures/*.jar` (all authored
+ * by this repository), and the project trees are written into a throwaway temp
+ * directory. No third-party jar is opened and nothing is redistributed.
+ *
+ * The compiled modules are resolved through `DSH_MC_LIB` when it is set, so this
+ * suite can run against a build emitted somewhere other than `lib/`.
+ */
+
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v110-'))
+// The checkpoint store, the batch registry and the audit log all live under
+// this root, so the suite never touches the real DSH home.
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+async function mkdirp(directory) {
+  await mkdir(directory, { recursive: true })
+}
+
+const fixtures = path.join(here, 'fixtures')
+const pluginRoot = path.join(here, '..')
+
+const zipper = await load('core/zipper.js')
+const nestedJars = await load('core/nested-jars.js')
+const configModule = await load('config.js')
+const toolSchema = await load('tool/schema.js')
+const toolExecute = await load('tool/execute.js')
+const auditSchema = await load('audit/schema.js')
+const auditRun = await load('audit/run.js')
+
+const config = configModule.normalizeConfig({})
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } catch (error) {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}\n       ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+}
+
+const decompile = (args) =>
+  toolExecute.executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd: base, pluginRoot, config })
+
+const auditArgs = (raw) =>
+  auditSchema.parseAuditArgs(
+    { jarPath: jijHost, iOwnTheRights: true, ...raw },
+    { cwd: base, enabled: true, deep: true },
+  )
+
+/* ------------------------------------------------------------------ fixture */
+
+const baseJar = await readFile(path.join(fixtures, 'demo-forge.jar'))
+const extraJar = await readFile(path.join(fixtures, 'demo-mixins.jar'))
+const emptyJar = await readFile(path.join(fixtures, 'demo-deep.jar'))
+
+const jijHost = path.join(base, 'jij-host.jar')
+await zipper.writeZip(jijHost, [
+  { name: 'META-INF/MANIFEST.MF', data: 'Manifest-Version: 1.0\nCreated-By: dsh-mc-decompiler tests\n' },
+  { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'jijhost', version: '1.0.0', name: 'JiJ host' }) },
+  { name: 'META-INF/jars/api-base.jar', data: baseJar },
+  { name: 'META-INF/jars/api-extra.jar', data: extraJar },
+  { name: 'META-INF/jars/notes.txt', data: 'not a jar, must be ignored' },
+])
+
+/* ------------------------------------------------------------- nested jar io */
+
+process.stdout.write('\n[1] nested jar selection\n')
+
+await check('the host archive lists both payloads and ignores non-jar entries', async () => {
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(jijHost))
+  try {
+    const entries = nestedJars.listNestedJarEntries(archive)
+    assert(entries.length === 2, `expected 2 jar entries, got ${entries.length}`)
+    const selection = nestedJars.selectNestedJars(archive)
+    assert(selection.payloads.length === 2, `expected 2 payloads, got ${selection.payloads.length}`)
+    assert(selection.payloads.every((item) => item.sizeBytes > 0), 'a payload had no size')
+  } finally {
+    await archive.close()
+  }
+})
+
+await check('a glob narrows the payloads and reports what it skipped', async () => {
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(jijHost))
+  try {
+    const selection = nestedJars.selectNestedJars(archive, { filter: 'api-base*.jar' })
+    assert(selection.payloads.length === 1, `expected 1 payload, got ${selection.payloads.length}`)
+    assert(
+      selection.skipped.some((item) => /api-extra/.test(item.entry)),
+      'the filtered payload was not reported as skipped',
+    )
+  } finally {
+    await archive.close()
+  }
+})
+
+await check('a filter that matches nothing leaves the payload list empty', async () => {
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(jijHost))
+  try {
+    const selection = nestedJars.selectNestedJars(archive, { filter: 'nope-*.jar' })
+    assert(selection.payloads.length === 0, 'a non-matching filter still selected payloads')
+  } finally {
+    await archive.close()
+  }
+})
+
+/* --------------------------------------------------- decompile tool wiring */
+
+process.stdout.write('\n[2] decompile_mc_mod_jar\n')
+
+await check('without the flag a class-free host keeps the manual next step', async () => {
+  const report = await decompile({ mode: 'inspect', jarPath: jijHost })
+  const text = JSON.stringify(report)
+  assert(report.nestedJarResults === undefined, 'nestedJarResults appeared without the flag')
+  assert(/Extract one and decompile it separately/.test(text), 'the manual hint disappeared')
+})
+
+await check('with the flag every payload is inspected and reported', async () => {
+  const report = await decompile({ mode: 'inspect', jarPath: jijHost, includeNestedJars: true })
+  const results = report.nestedJarResults ?? []
+  assert(results.length === 2, `expected 2 payload results, got ${results.length}`)
+  assert(results.every((item) => item.ok === true), 'a payload failed during inspect')
+  assert(results.every((item) => (item.classCount ?? 0) > 0), 'a payload reported no classes')
+  const text = JSON.stringify(report)
+  assert(!/Extract one and decompile it separately/.test(text), 'the stale manual hint survived')
+})
+
+await check('nestedJarFilter narrows the decompile run', async () => {
+  const report = await decompile({
+    mode: 'inspect',
+    jarPath: jijHost,
+    includeNestedJars: true,
+    nestedJarFilter: 'api-base*.jar',
+  })
+  const results = report.nestedJarResults ?? []
+  assert(results.length === 1, `expected 1 payload, got ${results.length}`)
+  assert(/api-base/.test(results[0].entry), 'the wrong payload ran')
+  assert(
+    report.warnings.some((item) => /filtered out by nestedJarFilter/.test(item)),
+    'the skipped payload was not explained',
+  )
+})
+
+await check('the extraction scratch directory is gone afterwards', async () => {
+  const entries = await readdir(base)
+  const leftovers = entries.filter((item) => item.startsWith('.nested-'))
+  assert(leftovers.length === 0, `scratch directory left behind: ${leftovers.join(', ')}`)
+})
+
+await check('parse defaults the flag to false and keeps the filter optional', async () => {
+  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'inspect' }, { cwd: base })
+  assert(parsed.includeNestedJars === false, 'includeNestedJars did not default to false')
+  assert(parsed.nestedJarFilter === undefined, 'nestedJarFilter was not optional')
+})
+
+/* ------------------------------------------------------ audit tool wiring */
+
+process.stdout.write('\n[3] mc_mod_audit\n')
+
+await check('without the flag no finding carries a sourceJar', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'strings' }))
+  assert(report.findings.every((item) => item.sourceJar === undefined), 'a finding was tagged without the flag')
+  assert(report.data?.nestedJars === undefined, 'nestedJars appeared without the flag')
+})
+
+await check('with the flag payload findings are merged and tagged', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'strings', includeNestedJars: true }))
+  const runs = report.data?.nestedJars ?? []
+  assert(runs.length === 2, `expected 2 payload runs, got ${JSON.stringify(runs)}`)
+  const tagged = report.findings.filter((item) => item.sourceJar !== undefined)
+  assert(tagged.length > 0, 'payload findings were not merged')
+  const entries = new Set(tagged.map((item) => item.sourceJar))
+  assert(entries.size >= 1, 'no payload name was attached')
+  for (const entry of entries) assert(/^META-INF\/jars\//.test(String(entry)), `unexpected sourceJar: ${entry}`)
+  const tables = report.data?.tables ?? []
+  assert(tables.some((table) => table.title === 'Nested jars'), 'the Nested jars table is missing')
+})
+
+await check('audit parse accepts both parameters and defaults the flag off', async () => {
+  const parsed = auditArgs({ mode: 'strings' })
+  assert(parsed.includeNestedJars === false, 'includeNestedJars did not default to false')
+  const filtered = auditArgs({ mode: 'strings', includeNestedJars: true, nestedJarFilter: 'api-*.jar' })
+  assert(filtered.nestedJarFilter === 'api-*.jar', 'nestedJarFilter was not passed through')
+})
+
+/* ------------------------------------------------------------ refmap linkage */
+
+process.stdout.write('\n[4] refmap linkage\n')
+
+// A jar built against another mapping set names the target differently. The
+// refmap says which names are the same, so the two mixin modes must compare
+// through it instead of by literal name.
+const refmapJar = path.join(base, 'mixins-refmap.jar')
+{
+  const source = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-mixins.jar')))
+  const entries = []
+  try {
+    for (const entry of source.entries) {
+      if (entry.isDirectory) continue
+      entries.push({ name: entry.name, data: await source.read(entry.name) })
+    }
+  } finally {
+    await source.close()
+  }
+  entries.push({
+    name: 'demo.mixins.refmap.json',
+    data: JSON.stringify({
+      mappings: {},
+      data: {
+        named: {
+          mappings: {
+            'Lcom/example/target/ServerPlayer;method_5773()V': 'Lcom/example/target/ServerPlayer;tick()V',
+            'Lcom/example/target/ServerPlayer;method_9000()V': 'Lcom/example/target/ServerPlayer;onSecond()V',
+          },
+        },
+      },
+    }),
+  })
+  await zipper.writeZip(refmapJar, entries)
+}
+
+await check('a refmap turns two spellings into one comparison key', async () => {
+  const refmap = await load('core/refmap.js')
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(refmapJar))
+  try {
+    const table = await refmap.loadRefmap(archive)
+    assert(table.pairs === 2, `expected 2 pairs, got ${table.pairs}`)
+    assert(refmap.normalizeMemberName('tick()V', table).value === 'method_5773()V', 'tick did not normalise')
+    const reference = refmap.normalizeReference('Lcom/example/target/ServerPlayer;onSecond()V', table)
+    assert(reference.mapped === true, 'the descriptor form was not normalised')
+    assert(/method_9000/.test(reference.value), `unexpected reference: ${reference.value}`)
+  } finally {
+    await archive.close()
+  }
+})
+
+await check('mixin-conflict compares through the refmap and says so', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: refmapJar }))
+  assert(report.ok === true, 'the conflict report failed')
+  assert(report.findings.some((item) => item.code === 'MIXIN_REMAP_APPLIED'), 'no remap note was emitted')
+  assert(report.data?.refmapPairs === 2, `expected 2 pairs, got ${report.data?.refmapPairs}`)
+  const keys = (report.data?.conflicts ?? []).map((item) => String(item.key))
+  assert(keys.some((key) => key.includes('method_5773')), 'conflict keys still use the unmapped name')
+  assert(!keys.some((key) => key.includes('#tick')), 'a raw name leaked into the comparison key')
+})
+
+await check('mixin-trace walks the target through the refmap', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: refmapJar }))
+  assert(report.ok === true, 'the trace report failed')
+  const remapped = Number(report.data?.remapped ?? 0)
+  assert(remapped > 0, 'nothing was reported as remapped')
+  assert(!/\(not in this jar\)/.test(JSON.stringify(report.data?.chains ?? [])), 'an in-jar target was still reported as external')
+})
+
+/* --------------------------------------------------------------- recipes */
+
+process.stdout.write('\n[5] recipe-audit\n')
+
+const recipeRoot = path.join(base, 'recipe-project')
+async function recipeFile(relative, text) {
+  const target = path.join(recipeRoot, relative)
+  await mkdirp(path.dirname(target))
+  await writeFile(target, text)
+}
+await recipeFile('gradle.properties', 'mod_id=recipes\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.recipes\n')
+await recipeFile(
+  'src/main/java/com/example/recipes/ModItems.java',
+  ['package com.example.recipes;', 'public final class ModItems {', '  static void init() {', '    register("demo_ingot");', '    register("demo_block");', '  }', '}'].join('\n'),
+)
+await recipeFile('src/main/resources/data/recipes/tags/item/demo_materials.json', '{"values":["recipes:demo_ingot"]}')
+await recipeFile(
+  'src/main/resources/data/recipes/recipes/demo_block.json',
+  JSON.stringify({
+    type: 'minecraft:crafting_shaped',
+    pattern: ['##', '##'],
+    key: { '#': { item: 'recipes:demo_ingot' } },
+    result: { item: 'recipes:demo_block', count: 1 },
+  }, null, 2),
+)
+await recipeFile(
+  'src/main/resources/data/recipes/recipes/demo_block_again.json',
+  JSON.stringify({
+    type: 'minecraft:crafting_shapeless',
+    ingredients: [{ item: 'recipes:ghost_dust' }, { tag: '#recipes:missing_tag' }],
+    result: { id: 'recipes:demo_block', count: 1 },
+  }, null, 2),
+)
+await recipeFile('src/main/resources/data/recipes/recipes/broken.json', '{ not json')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const forwardTypes = await load('forward/types.js')
+const forwardArgs = (raw) =>
+  forwardSchema.parseForwardArgs({ mode: 'recipe-audit', root: recipeRoot, ...raw }, { cwd: base, enabled: true })
+
+await check('recipe-audit is registered as the 103rd mode', async () => {
+  assert(forwardTypes.FORWARD_MODES.includes('recipe-audit'), 'the mode is missing')
+  assert(forwardTypes.isEngineeringMode('recipe-audit') === false, 'recipe-audit must not need enableEngineering')
+  assert(typeof forwardTypes.FORWARD_MODE_SUMMARY['recipe-audit'] === 'string', 'the mode has no summary line')
+})
+
+await check('a 1.21 target flags the legacy result field, folder and unknowns', async () => {
+  const report = await forwardRun.runForward(forwardArgs({ target: 'neoforge 1.21.1' }))
+  const codes = new Set(report.findings.map((item) => item.code))
+  assert(codes.has('RECIPE_DEPRECATED_RESULT_ITEM'), 'the pre-1.20.5 result field was not flagged')
+  assert(codes.has('RECIPE_LEGACY_FOLDER'), 'the plural folder was not flagged for 1.21')
+  assert(codes.has('RECIPE_UNKNOWN_ID'), 'an unregistered id in our namespace was not flagged')
+  assert(codes.has('RECIPE_UNKNOWN_TAG'), 'a missing tag was not flagged')
+  assert(codes.has('RECIPE_UNPARSEABLE'), 'a broken recipe file was not flagged')
+  assert(typeof report.data?.mermaid === 'string' && report.data.mermaid.startsWith('graph LR'), 'no crafting chain was drawn')
+})
+
+await check('a 1.20.1 target flags the newer field instead of the older one', async () => {
+  const report = await forwardRun.runForward(forwardArgs({ target: 'forge 1.20.1' }))
+  const codes = new Set(report.findings.map((item) => item.code))
+  assert(codes.has('RECIPE_RESULT_ID_UNSUPPORTED'), 'result.id was not flagged for 1.20.1')
+  assert(!codes.has('RECIPE_DEPRECATED_RESULT_ITEM'), 'result.item was flagged for a target that wants it')
+  assert(!codes.has('RECIPE_LEGACY_FOLDER'), 'the plural folder was flagged for a target that requires it')
+})
+
+await check('an empty project reports that it found nothing instead of passing', async () => {
+  const report = await forwardRun.runForward(
+    forwardSchema.parseForwardArgs({ mode: 'recipe-audit', root: path.join(base, 'nowhere') }, { cwd: base, enabled: true }),
+  )
+  assert(report.findings.some((item) => item.code === 'RECIPE_NONE_FOUND'), 'a missing tree passed silently')
+})
+
+/* ------------------------------------------------------------ log rotation */
+
+process.stdout.write('\n[6] compliance log rotation\n')
+
+const auditLogModule = await load('core/audit.js')
+
+await check('a log above the cap is rotated and the entry still lands', async () => {
+  const logPath = path.join(base, 'logs', 'audit.jsonl')
+  await mkdirp(path.dirname(logPath))
+  await writeFile(logPath, 'x'.repeat(400))
+  const rotated = await auditLogModule.rotateAuditLog(logPath, 100, 3)
+  assert(rotated === true, 'nothing rotated although the file was over the cap')
+  assert(existsSync(`${logPath}.1`), 'the previous generation was not kept')
+  assert(!existsSync(logPath), 'the live log survived the rename')
+  await auditLogModule.appendAudit(logPath, { ts: new Date().toISOString(), tool: 'decompile_mc_mod_jar', mode: 'inspect', decision: 'allowed' }, { maxBytes: 100, archives: 3 })
+  const written = await readFile(logPath, 'utf8')
+  assert(written.includes('inspect'), 'the entry was not appended after rotation')
+  assert(rotated === true, 'the second rotation did not report')
+})
+
+await check('rotation keeps only the configured number of generations', async () => {
+  const logPath = path.join(base, 'logs', 'capped.jsonl')
+  await mkdirp(path.dirname(logPath))
+  for (let index = 0; index < 6; index += 1) {
+    await writeFile(logPath, 'y'.repeat(300))
+    await auditLogModule.appendAudit(
+      logPath,
+      { ts: new Date().toISOString(), tool: 'decompile_mc_mod_jar', mode: 'inspect', decision: 'allowed' },
+      { maxBytes: 100, archives: 3 },
+    )
+  }
+  assert(existsSync(`${logPath}.3`), 'the third generation is missing')
+  assert(!existsSync(`${logPath}.4`), 'more generations were kept than configured')
+})
+
+await check('an under-cap log is left alone', async () => {
+  const logPath = path.join(base, 'logs', 'small.jsonl')
+  await mkdirp(path.dirname(logPath))
+  await writeFile(logPath, 'short')
+  const rotated = await auditLogModule.rotateAuditLog(logPath, 1024)
+  assert(rotated === false, 'a small log was rotated')
+  assert(!existsSync(`${logPath}.1`), "a generation appeared for a small log")
+})
+
+/* ------------------------------------------------------------ batch recover */
+
+process.stdout.write('\n[7] batch recovery\n')
+
+const batchModule = await load('core/batch.js')
+
+await check('recover puts failed jobs back to pending and clears the pause', async () => {
+  const outputRoot = path.join(base, 'batches')
+  const stateDir = path.join(outputRoot, '.dsh-batches')
+  await mkdirp(stateDir)
+  const id = 'batchrecover01'
+  const jarPath = path.join(fixtures, 'demo-forge.jar')
+  const state = {
+    id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    paused: true, cancelled: false, concurrency: 1,
+    jobs: [
+      { id: 'job1', jarPath, outputDir: path.join(outputRoot, 'job1'), status: 'failed', error: 'Interrupted: the process running this batch exited.' },
+      { id: 'job2', jarPath, outputDir: path.join(outputRoot, 'job2'), status: 'pending' },
+      { id: 'job3', jarPath, outputDir: path.join(outputRoot, 'job3'), status: 'done', filesWritten: 3 },
+    ],
+    statePath: path.join(stateDir, `${id}.json`),
+  }
+  await writeFile(state.statePath, JSON.stringify(state))
+  const control = { cwd: base, outputRoot }
+  const recovery = await batchModule.recoverBatch(id, control)
+  assert(recovery.requeued.includes('job1'), 'the failed job was not requeued')
+  assert(recovery.summary.paused === false, 'the queue stayed paused')
+  const after = JSON.parse(await readFile(state.statePath, 'utf8'))
+  const first = after.jobs.find((job) => job.id === 'job1')
+  assert(first.status === 'pending', `job1 is still ${first.status}`)
+  assert(first.error === undefined, 'the stale error text survived')
+  const third = after.jobs.find((job) => job.id === 'job3')
+  assert(third.status === 'done', 'a finished job was reset')
+  assert(recovery.jobs.length === 3, 'the recovery did not return the queue')
+})
+
+await check('batch-control accepts the recover action', async () => {
+  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'batch-control', batchId: 'batchrecover01', batchAction: 'recover' }, { cwd: base })
+  assert(parsed.batchAction === 'recover', 'the action was not accepted')
+  let rejected = false
+  try {
+    toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'batch-control', batchAction: 'nonsense' }, { cwd: base })
+  } catch {
+    rejected = true
+  }
+  assert(rejected, 'an unknown action was accepted')
+})
+
+/* ---------------------------------------------------------- vendor manifest */
+
+process.stdout.write('\n[8] vendor manifest\n')
+
+await check('every jar in vendor/ is listed with its digest', async () => {
+  const manifest = JSON.parse(await readFile(path.join(pluginRoot, 'vendor', 'manifest.json'), 'utf8'))
+  const names = manifest.jars.map((entry) => entry.file).sort()
+  assert(names.join(',') === 'cfr.jar,fernflower.jar,procyon.jar,vineflower.jar', `unexpected list: ${names.join(',')}`)
+  for (const entry of manifest.jars) {
+    assert(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.file} has no sha256`)
+    assert(typeof entry.version === 'string' && entry.version.length > 0, `${entry.file} has no version`)
+    assert(typeof entry.bytes === 'number' && entry.bytes > 0, `${entry.file} has no size`)
+  }
+})
+/* ------------------------------------------------------------------ summary */
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+void emptyJar
+void writeFile

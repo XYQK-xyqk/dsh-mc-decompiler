@@ -57,6 +57,8 @@ export interface PluginConfig {
   batchConcurrency: number
   /** Append-only compliance/audit log. Empty = `~/.dsh/cache/dsh-mc-decompiler/audit.jsonl`. */
   auditLogPath: string
+  /** Rotate the compliance log once it passes this size (megabytes). */
+  auditLogMaxMb: number
   /** JSONL file holding one line per finished run (history listing). */
   historyLogPath: string
   /** Authoring module (second tool) toggle. */
@@ -110,6 +112,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   taskCacheMaxMb: 4096,
   batchConcurrency: 1,
   auditLogPath: '',
+  auditLogMaxMb: 10,
   historyLogPath: '',
   enableAuthoring: true,
   enableToolkit: true,
@@ -217,7 +220,12 @@ export const Config = Schema.object({
     .description('How many batch jobs the background worker may run at once.'),
   auditLogPath: Schema.string()
     .default('')
-    .description('Append-only JSONL compliance log. Empty = ~/.dsh/cache/dsh-mc-decompiler/audit.jsonl.'),
+    .description('Append-only JSONL compliance log. Empty = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl.'),
+  auditLogMaxMb: Schema.number()
+    .min(1)
+    .max(1024)
+    .default(10)
+    .description('Rotate the compliance log once it passes this size in megabytes; the previous generations are kept as audit.jsonl.1 … .5.'),
   enableAuthoring: Schema.boolean()
     .default(true)
     .description('Register the author_mc_mod_code tool (Forge/NeoForge mod scaffolding, snippets, checks, docs). Set false to disable the authoring module.'),
@@ -328,6 +336,7 @@ export function normalizeConfig(raw: unknown): PluginConfig {
     taskCacheMaxMb: asNumber(source.taskCacheMaxMb, DEFAULT_CONFIG.taskCacheMaxMb, 0, 262_144),
     batchConcurrency: asNumber(source.batchConcurrency, DEFAULT_CONFIG.batchConcurrency, 1, 8),
     auditLogPath: asString(source.auditLogPath, DEFAULT_CONFIG.auditLogPath),
+    auditLogMaxMb: asNumber(source.auditLogMaxMb, DEFAULT_CONFIG.auditLogMaxMb, 1, 1024),
     historyLogPath: asString(source.historyLogPath, DEFAULT_CONFIG.historyLogPath),
     enableAuthoring: asBoolean(source.enableAuthoring, DEFAULT_CONFIG.enableAuthoring),
     enableToolkit: asBoolean(source.enableToolkit, DEFAULT_CONFIG.enableToolkit),

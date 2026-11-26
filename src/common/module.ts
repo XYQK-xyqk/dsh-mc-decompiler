@@ -15,6 +15,8 @@ export type ModuleSeverity = 'error' | 'warning' | 'info'
 export interface ModuleFinding {
   file?: string
   line?: number
+  /** Jar-in-Jar: the META-INF/jars payload this finding came from. */
+  sourceJar?: string
   severity: ModuleSeverity
   code: string
   message: string
@@ -113,8 +115,9 @@ function truncateLine(text: string, limit = 240): string {
 
 function formatFinding(finding: ModuleFinding): string {
   const where = finding.file === undefined ? '' : ` \`${finding.file}${finding.line === undefined ? '' : `:${finding.line}`}\``
+  const origin = finding.sourceJar === undefined ? '' : ` (from ${finding.sourceJar})`
   const suggestion = finding.suggestion === undefined ? '' : `\n  - fix: ${truncateLine(finding.suggestion)}`
-  return `- **[${finding.severity}] ${finding.code}**${where} — ${truncateLine(finding.message)}${suggestion}`
+  return `- **[${finding.severity}] ${finding.code}**${where}${origin} — ${truncateLine(finding.message)}${suggestion}`
 }
 
 /** Render generic `data` keys that every extension mode may produce. */

@@ -2,6 +2,28 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.1.0] — 2026-11-26
+
+### 功能升级轮：**新增 1 个模式（102 → 103），无破坏性接口变更**
+
+四项任务全部落地：JiJ 嵌套 jar 联合分析、Mixin refmap 归一、`recipe-audit` 新模式、运维健壮性（日志轮转 / vendor 清单 / 批处理 recover）。工具名、模式名、既有参数名、错误码、finding 码一个都没改，新增字段全部可选，`required` 约束不变——**升级不需要改调用方式**。详细记录见 `docs/maintenance/2026-11-26-v110.md`。
+
+| 任务 | 变更 |
+| --- | --- |
+| 一、JiJ | `decompile_mc_mod_jar` 与 `mc_mod_audit` 新增可选 `includeNestedJars`（默认 false）+ `nestedJarFilter`（glob）；`META-INF/jars/*.jar` 与 `META-INF/jarjar/*.jar` 解到受控 scratch 目录后逐个分析，结果按 payload 汇总，审计 finding 带 `sourceJar`；关闭时 v1.0.1 的手动提示原样保留 |
+| 二、refmap + 配方 | `mixin-conflict` / `mixin-trace` 在比对 `@Inject` / `@Redirect` / `@Overwrite` 目标前用 refmap 把混淆名归一，并报 `MIXIN_REMAP_APPLIED`；新增第 103 个模式 `mc_mod_forward` · `recipe-audit`（扫 `data/*/recipe(s)/`，查 1.20.5+ 的 `result.item` 未迁移、未知 tag/物品 id、1.21 目录单复数，输出合成链 Mermaid） |
+| 三、运维 | 合规日志按新配置 `auditLogMaxMb`（默认 10 MB，1–1024）轮转并保留 5 代；`vendor/manifest.json` 记录 4 个反编译器 jar 的版本与 SHA-256，`scripts/check-vendor.mjs`（`npm run vendor-check`）做完整性核对；`batch-control` 新增 `batchAction: "recover"` |
+| 四、测试与文档 | 新增 `test/features-v110.mjs`（24 项）与 `test/regressions-v110.mjs`（14 项，把 `procedures/` 里踩过的坑钉成断言）；模式数断言 102 → 103、forward 23 → 24；全量 **675 checks, 0 failed**；`tsc --noEmit` exit 0 |
+
+### 顺带修掉的两个真实 BUG
+
+- **`mixin-trace` 把 jar 内的目标误判为「不在这个 jar 里」**：`vanillaInJar` 拿点号形式的 `internalName` 和斜杠形式的 `targetClass` 比较，永不相等，于是任何 jar 内目标都会被标 `(not in this jar)` 且 `deepest` 恒 0。改为同时比较 `entry.internalName` 与 `entry.name`，并在目标位于本 jar 时真的往下走一跳。
+- **`recipe-audit` 的 `parseJsonLoose` 用法**：该函数在解析失败时**抛异常**而不是返回 `undefined`，直接解构会让一份坏 JSON 中断整轮审计；现在每个配方文件单独 `try/catch`，坏文件报 `RECIPE_UNPARSEABLE`。
+
+### 计数
+
+- 工具 7 · 模式 **103**（audit 25 / forward **24** / workspace 5 / toolkit 15 / authoring 4 / bridge 6 / decompile 24）· 配置 **38**（新增 `auditLogMaxMb`）。
+- 新增 finding 码：`NESTED_JAR_WARNING`、`NESTED_JARS_FAILED`、`MIXIN_REMAP_APPLIED`、`RECIPE_NONE_FOUND`、`RECIPE_DEPRECATED_RESULT_ITEM`、`RECIPE_RESULT_ID_UNSUPPORTED`、`RECIPE_LEGACY_FOLDER`、`RECIPE_UNKNOWN_ID`、`RECIPE_UNKNOWN_TAG`、`RECIPE_UNPARSEABLE`、`RECIPE_REGISTRY_UNSCANNED`、`RECIPE_CLEAN`、`RECIPE_ID_COLLISION`、`RECIPE_LOADER_MISMATCH`。
 ## [1.0.1] — 2026-11-24
 
 ### 维护轮：**无新增功能、无新增模式、无破坏性接口变更**

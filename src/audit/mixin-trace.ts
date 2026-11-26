@@ -17,6 +17,7 @@ import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
 import { detectLoader, readModMetadata } from '../core/loader.js'
 import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
+import { loadRefmap, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import type { AuditScan } from './scan.js'
@@ -71,10 +72,16 @@ export interface MixinTrace {
 
 const INVOKE = /^Method (.+)\.([^.:]+):(.+)$/
 
-function callsOf(scan: AuditScan, className: string, methodName: string): TraceCall[] {
+function callsOf(scan: AuditScan, className: string, methodName: string, table?: RefmapTable): TraceCall[] {
   const owner = scan.classes.find((entry) => entry.name === className || entry.internalName === className.split('.').join('/'))
   if (owner === undefined) return []
-  const method = owner.code.methods.find((candidate) => candidate.name === methodName)
+  // A method may be stored under a different name than the hook calls it;
+  // compare through the refmap so either spelling finds the same body.
+  const wanted = table === undefined ? methodName : normalizeMemberName(methodName, table).value
+  const method = owner.code.methods.find((candidate) =>
+    candidate.name === methodName
+      || (table !== undefined && normalizeMemberName(candidate.name, table).value === wanted),
+  )
   if (method === undefined || method.code === undefined) return []
   const internal = new Set(scan.classes.map((entry) => entry.name))
   const calls: TraceCall[] = []
@@ -87,9 +94,21 @@ function callsOf(scan: AuditScan, className: string, methodName: string): TraceC
   return calls
 }
 
-function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAnalysis['hooks'][number], maxDepth: number): MixinTrace {
-  const targetClass = mixin.targets[0] ?? 'unknown'
+function traceOne(
+  scan: AuditScan,
+  mixin: MixinClassAnalysis,
+  hook: MixinClassAnalysis['hooks'][number],
+  maxDepth: number,
+  table: RefmapTable,
+): MixinTrace & { remapped: boolean } {
+  const declaredTarget = mixin.targets[0] ?? 'unknown'
+  // The refmap can name the same class in another mapping set; normalise before
+  // asking whether the jar contains it, or a local target looks external.
+  const classKey = normalizeClassName(declaredTarget, table)
+  const targetClass = classKey.value
+  const targetInternal = targetClass.split('.').join('/')
   const targetMethod = (hook.target ?? '').trim()
+  const methodKey = normalizeMemberName(targetMethod.split('(')[0], table)
   const handler = hook.member
   const nodes: TraceNode[] = []
   const edges: TraceEdge[] = []
@@ -97,7 +116,9 @@ function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAn
   const seen = new Set<string>()
 
   const vanillaId = `vanilla:${targetClass}#${targetMethod}`
-  const vanillaInJar = scan.classes.some((entry) => entry.internalName === targetClass)
+  const vanillaInJar = scan.classes.some(
+    (entry) => entry.internalName === targetInternal || entry.name === targetClass,
+  )
   nodes.push({
     lane: 'vanilla',
     id: vanillaId,
@@ -111,7 +132,7 @@ function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAn
   let depth = 0
   const walk = (className: string, methodName: string, parentId: string, hops: number): void => {
     if (hops > maxDepth) return
-    for (const call of callsOf(scan, className, methodName)) {
+    for (const call of callsOf(scan, className, methodName, table)) {
       const id = call.internal ? `logic:${call.owner}.${call.name}` : `ext:${call.owner}.${call.name}`
       if (!seen.has(id)) {
         seen.add(id)
@@ -132,8 +153,17 @@ function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAn
   }
 
   walk(mixin.className, handler, injectId, 1)
+  // The mode promises that a target living in this jar is walked like any other
+  // class; without this the chain stopped at the handler every time.
+  if (vanillaInJar && targetMethod !== '') {
+    const plainMethod = targetMethod.split('(')[0]
+    // The body is found through the refmap equivalence, so the name the hook
+    // wrote and the name the jar stored both resolve to the same method.
+    walk(targetClass, plainMethod, vanillaId, 1)
+  }
 
   return {
+    remapped: classKey.mapped || methodKey.mapped,
     mixinClass: mixin.className,
     targetClass,
     targetMethod,
@@ -196,12 +226,24 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   }
 
   const analysis = await analyzeMixins(scan.archive, configs, { maxHooks: 4000, signal })
+  const table = await loadRefmap(scan.archive, { signal })
   const maxDepth = args.depth > 0 ? args.depth : 4
   const traces: MixinTrace[] = []
+  let remapped = 0
   for (const mixin of analysis.classes) {
     for (const hook of mixin.hooks) {
-      traces.push(traceOne(scan, mixin, hook, maxDepth))
+      const trace = traceOne(scan, mixin, hook, maxDepth, table)
+      if (trace.remapped) remapped += 1
+      traces.push(trace)
     }
+  }
+  if (remapped > 0) {
+    report.findings.push(
+      finding('info', 'MIXIN_REMAP_APPLIED', `${remapped} target class(es) resolved through the refmap before tracing`,
+        { suggestion: `refmap supplied ${table.pairs} name pair(s) from ${table.entries.length} file(s).` }),
+    )
+  } else if (table.pairs === 0) {
+    report.notes.push('No refmap name pairs were usable, so targets were matched on their literal names.')
   }
 
   if (configs.length === 0) {
@@ -232,6 +274,8 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   report.data = {
     configs: configs.length,
     traces: traces.length,
+    remapped,
+    refmapPairs: table.pairs,
     external: allExternal.size,
     deepest,
     externalCalls: [...allExternal].slice(0, 40),

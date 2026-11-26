@@ -30,6 +30,7 @@ import { runReachability } from './deep/reach.js'
 import { runImplGraph } from './deep/implgraph.js'
 import { runBytecodeRules } from './deep/rulesdsl.js'
 import { runEncryptedConstants } from './deep/encrypted.js'
+import { collectNestedAudit, type NestedAuditMerge } from './nested.js'
 import type { AuditToolArgs } from './schema.js'
 
 export interface RunAuditContext {
@@ -109,15 +110,75 @@ async function finishAudit(report: ModuleReport, args: AuditToolArgs): Promise<M
 export async function runAudit(args: AuditToolArgs, context: RunAuditContext = {}): Promise<ModuleReport> {
   const signal = context.signal
   throwIfAborted(signal, 'The audit run')
+  let report = await runAuditCore(args, signal)
+  if (args.includeNestedJars === true) report = await mergeNestedAudit(args, signal, report)
+  return await finishAudit(report, args)
+}
+
+/**
+ * One audit, no tier shaping yet: `runAudit` needs the untrimmed report so
+ * Jar-in-Jar findings can be merged in before the tier is applied.
+ */
+async function runAuditCore(args: AuditToolArgs, signal: AbortSignal | undefined): Promise<ModuleReport> {
   let current: AuditScan | undefined
   try {
-    const report = await dispatchAudit(args, signal, (scan) => {
+    return await dispatchAudit(args, signal, (scan) => {
       current = scan
     })
-    return await finishAudit(report, args)
   } finally {
     if (current !== undefined) await closeScan(current)
   }
+}
+
+/**
+ * Run the same mode over every nested payload and fold the findings in.
+ *
+ * Payload failures never sink the whole call: they are reported per payload,
+ * and only a run where every payload failed drops `ok`.
+ */
+async function mergeNestedAudit(
+  args: AuditToolArgs,
+  signal: AbortSignal | undefined,
+  report: ModuleReport,
+): Promise<ModuleReport> {
+  let merge: NestedAuditMerge
+  try {
+    merge = await collectNestedAudit(args, signal, (childArgs) => runAuditCore(childArgs, signal))
+  } catch (error) {
+    report.findings.push({
+      severity: 'warning',
+      code: 'NESTED_JARS_FAILED',
+      message: `could not read the Jar-in-Jar payloads: ${error instanceof Error ? error.message : String(error)}`,
+      suggestion: 'Extract the payload from META-INF/jars/ yourself and audit that file.',
+    })
+    return report
+  }
+  report.findings.push(...merge.findings)
+  report.notes.push(...merge.notes)
+  for (const warning of merge.warnings) {
+    report.findings.push({ severity: 'warning', code: 'NESTED_JAR_WARNING', message: warning })
+  }
+  if (merge.allFailed) report.ok = false
+  const data = (report.data ?? {}) as Record<string, unknown>
+  data.nestedJars = merge.runs
+  const tables = Array.isArray(data.tables) ? (data.tables as Array<Record<string, unknown>>) : []
+  tables.push({
+    title: 'Nested jars',
+    headers: ['Payload', 'Classes', 'Findings', 'Errors', 'Status'],
+    rows: merge.runs.map((run) => [
+      run.entry,
+      String(run.classes),
+      String(run.findings),
+      String(run.errors),
+      run.error === undefined ? 'ok' : `failed: ${run.error}`,
+    ]),
+  })
+  data.tables = tables
+  report.data = data
+  if (merge.runs.length > 0) {
+    report.summary = `${report.summary} Jar-in-Jar: ${merge.runs.length} payload(s) audited with the same mode.`.trim()
+  }
+  return report
 }
 
 async function dispatchAudit(

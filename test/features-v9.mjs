@@ -380,7 +380,7 @@ await check('forward keeps target and dryRun defaults', async () => {
   assert.equal(args.target, 'neoforge 1.21.1')
   assert.equal(args.dryRun, true)
   assert.equal(args.loader, 'neoforge')
-  assert.equal(FORWARD_MODES.length, 23)
+  assert.equal(FORWARD_MODES.length, 24)
 })
 
 await check('forward refuses to run when disabled', async () => {
@@ -538,7 +538,7 @@ await check('the three tools are registered with distinct names and modes', asyn
   assert.equal(FORWARD_TOOL_NAME, 'mc_mod_forward')
   assert.equal(BRIDGE_TOOL_NAME, 'mc_mod_bridge')
   assert.equal(AUDIT_MODES.length, 25)
-  assert.equal(FORWARD_MODES.length, 23)
+  assert.equal(FORWARD_MODES.length, 24)
   assert.equal(BRIDGE_MODES.length, 6)
 })
 

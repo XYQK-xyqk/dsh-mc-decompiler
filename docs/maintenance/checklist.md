@@ -140,8 +140,8 @@
 
 ```bash
 cd dsh-mc-decompiler
-mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要
-npm test                                                 # 637 checks 目前应全绿
+mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要（工程内已就位时跳过）
+npm test                                                 # 675 checks 目前应全绿
 ./node_modules/.bin/tsc -p tsconfig.json
 mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依赖
 ```
@@ -228,7 +228,7 @@ mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依
 - [ ] `reportTier:"raw"` + `outputDir` 落三份文件（`.summary.md` / `.detailed.md` / `.raw.json`），raw 可 `JSON.parse` 且 `mode` 字段正确。
 - [ ] `workspace mode="checkpoint"`：空仓库 → `CHECKPOINT_EMPTY`；有记录 → `CHECKPOINT_LISTED`；`show`/`clear` 缺 `key` 抛 `E_BAD_ARGUMENT`；`clear` 后文件确实消失（`CHECKPOINT_CLEARED`）。
 - [ ] `workspace mode="reports" action="export"`：缺 `path` 抛错；`dryRun:true` 不写文件；非报告 JSON → `ok:false` + `REPORT_NOT_A_REPORT`。
-- [ ] 模式数一旦变化，同步更新：README 头部表 / §4 计数 / CHANGELOG / `cordis.patch.yml` / `test/features-v9..v12.mjs` 的硬编码计数 / 本文件。
+- [ ] 模式数一旦变化，同步更新：README 头部表 / §4 计数 / CHANGELOG / `cordis.patch.yml` / `test/features-v9..v12.mjs` 的硬编码计数 / 本文件 / `docs/maintenance/2026-11-26-v110.md` 的计数段。
 
 ## 17. v1.0.0 维护轮新增抽检项（每轮抽检 2–3 项）
 
@@ -258,3 +258,21 @@ mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依
 - [ ] **缓存键含挂载 classpath**：同一 jar 加不加 `extraLibs`（或自动挂载 vanilla jar 开/关）应得到不同 `cache.key`。
 - [ ] **JiJ 打包 jar 有解释**：只含 `inner.jar` 的 jar 在 inspect 的 `nextSteps` 里出现 `No top-level classes: N nested jar(s) hold them`。
 - [ ] **`docs/FULL-SOURCE.md` 与源码同步**：`node scripts/gen-full-source.mjs --check` 退出码 0，且文件头版本号等于 `package.json` 的 `version`。
+
+## 19. v1.1.0 功能升级轮新增抽检项（每轮抽检 2–3 项）
+
+v1.1.0 新增的是「只看真实打包方式才暴露」的能力，抽检优先用真 jar（自带 JiJ 的 Fabric API 一类最典型），固件只当兜底：
+
+- [ ] **JiJ 默认关闭**：对含 `META-INF/jars/*.jar` 的 jar 跑 `inspect` 且不传 `includeNestedJars`，`result` 里没有 `nestedJarResults`，`nextSteps` 仍出现 `No top-level classes: N nested jar(s) hold them`（与 v1.0.x 完全一致）。
+- [ ] **JiJ 开启后两侧都通**：同一 jar 传 `includeNestedJars: true`，`decompile_mc_mod_jar` 的 `nestedJarResults` 每条都有 `classCount > 0`；`mc_mod_audit` 的 findings 带 `sourceJar`（渲染成 `(from META-INF/jars/…)`），并出现 `Nested jars` 表格。
+- [ ] **payload 不落脏**：上述两次调用后，父输出目录旁没有残留 `.nested-*` 目录（`ls -a` 看不到）。
+- [ ] **filter 会解释自己**：`nestedJarFilter: "api-*.jar"` 只留下匹配项；一个都不匹配时报告里出现 `nested: nestedJarFilter matched none of the N …`，且仍在父 jar 上出了结果。
+- [ ] **refmap 归一真的生效**：给 `test/fixtures/demo-mixins.jar` 加一份含 `method_5773()V ↔ tick()V` 的 `*.refmap.json` 重打包，`mixin-conflict` 的 key 变成 `ServerPlayer#method_5773` 并报 `MIXIN_REMAP_APPLIED`；去掉 refmap 后 key 回到 `ServerPlayer#tick`。
+- [ ] **`mixin-trace` 不再误标 jar 内目标**：对 `demo-mixins.jar`，摘要行里的 `(not in this jar)` 只出现在真外部目标上；目标在本 jar 内时 `deepest ≥ 1`。
+- [ ] **`recipe-audit` 方向随 target 变**：同一工程 `target: "neoforge 1.21.1"` 报 `RECIPE_DEPRECATED_RESULT_ITEM`（以及可能的 `RECIPE_LEGACY_FOLDER`），`target: "forge 1.20.1"` 报 `RECIPE_RESULT_ID_UNSUPPORTED` 且**不**报前两类。
+- [ ] **`recipe-audit` 不中断**：把某个配方 JSON 写成 `{`，报告里出现 `RECIPE_UNPARSEABLE`，其他配方仍被正常评估。
+- [ ] **日志轮转保留 5 代且不吃记录**：把 `auditLogMaxMb` 调到 1，反复调用反编译直到超限；`audit.jsonl.1` 出现、当次条目仍在当前文件里、`.6` 之后的代数不存在。
+- [ ] **`batchAction: "recover"` 的语义**：造一个状态文件含 failed/cancelled/pending 三种 job，调 `batch-control` + `recover` → `recovery.requeued` 等于前两者数量、`jobs` 里没有 failed、状态文件里 `paused` 已清；对正在跑的批次调用 → `E_BAD_ARGUMENT`。
+- [ ] **vendor 清单可核对**：`npm run vendor-check` 退出码 0 并打印 `vendor/ matches the manifest.`；把任一 jar 的字节改一位 → 该条 `mismatch` 且退出码 1（**改完记得还原**）。
+- [ ] **`docs/FULL-SOURCE.md` 与源码同步**：`node scripts/gen-full-source.mjs --check` 退出码 0，文件头版本号等于 `package.json` 的 `version`。
+- [ ] **踩过的坑仍被看守**：`node test/regressions-v110.mjs` 14 项全绿。任一项变红先读该段注释——每段对应 `procedures/` 里一张卡（文件名 glob、`parseJsonLoose` 抛错、`writeGenerated` 的 `skipped` 双义、行尾混杂、产物新鲜度、计数同步、坏配方不中断、配置夹取、补丁定位）；`[6]`/`[10]` 两段是自维护的：数字从 `types.ts` 的数组长度与 README 里声明的总数现算，不再写死。

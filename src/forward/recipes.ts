@@ -1,0 +1,388 @@
+/**
+ * `recipe-audit` — read every recipe JSON in a project and check it against the
+ * format the selected target actually loads.
+ *
+ * Nothing is written and no Gradle task runs: the mode reads
+ * `src/main/resources/data/<namespace>/{recipe,recipes}` plus the tag folders,
+ * reads the registered ids out of the Java sources, and reports what would fail
+ * at runtime. Vanilla ids are *not* validated against a database — there is none
+ * offline — so only ids in the project's own namespace are checked for existence.
+ */
+
+import path from 'node:path'
+import { COPYRIGHT_NOTICE } from '../copyright.js'
+import { makeReport, finishReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
+import { applyReportTier } from '../common/tiers.js'
+import { walkFiles, readTextFile } from '../toolkit/javasource.js'
+import { parseJsonLoose, isTable } from '../util/text.js'
+import { detectFlavor, detectModId } from './util.js'
+import { profileFor } from './types.js'
+import type { ForwardToolArgs } from './schema.js'
+
+interface RecipeFile {
+  relative: string
+  directory: 'recipe' | 'recipes'
+  type: string
+  resultId?: string
+  resultCount: number
+  deprecatedResultItem: boolean
+  modernResultId: boolean
+  /** Every `ns:path` this recipe reads: items, tags, and the output. */
+  references: string[]
+  inputs: string[]
+}
+
+interface RecipeScan {
+  recipes: RecipeFile[]
+  unparseable: Array<{ relative: string; reason: string }>
+  ownedIds: Set<string>
+  declaredTags: Set<string>
+  scannedJava: number
+  scannedRecipes: number
+}
+
+const RESOURCE_PREFIX = 'src/main/resources/data/'
+
+/** `minecraft:stick`, `mod:thing`, `#mod:tag` → `{namespace, name, tag}`. */
+export function parseRecipeId(raw: unknown): { namespace: string; name: string; tag: boolean } | undefined {
+  if (typeof raw !== 'string') return undefined
+  const tag = raw.startsWith('#')
+  const body = tag ? raw.slice(1) : raw
+  const colon = body.indexOf(':')
+  if (colon <= 0 || colon === body.length - 1) {
+    // A bare id means the minecraft namespace, which is legal in older formats.
+    return /^[a-z0-9_./-]+$/i.test(body) ? { namespace: 'minecraft', name: body, tag } : undefined
+  }
+  const namespace = body.slice(0, colon)
+  const name = body.slice(colon + 1)
+  if (!/^[a-z0-9_./-]+$/i.test(namespace) || !/^[a-z0-9_./-]+$/i.test(name)) return undefined
+  return { namespace, name, tag }
+}
+
+/** Collect ids from `register("x")` and `new ResourceLocation(MOD_ID, "x")` calls. */
+function collectOwnedIds(sources: ReadonlyArray<string>): Set<string> {
+  const ids = new Set<string>()
+  const patterns = [
+    /\bregister\s*\(\s*"([a-z0-9_./-]+)"/g,
+    /\bResourceLocation\s*\(\s*[A-Za-z_][A-Za-z0-9_.]*\s*,\s*"([a-z0-9_./-]+)"/g,
+  ]
+  for (const text of sources) {
+    for (const pattern of patterns) {
+      pattern.lastIndex = 0
+      let match = pattern.exec(text)
+      while (match !== null) {
+        ids.add(match[1])
+        match = pattern.exec(text)
+      }
+    }
+  }
+  return ids
+}
+
+/** `data/<ns>/tags/<kind>/<name>.json` → `<ns>:<name>` (kind stripped). */
+function tagKeyOf(relative: string): string | undefined {
+  const match = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/.exec(relative)
+  if (match === null) return undefined
+  return `${match[1]}:${match[3]}`
+}
+
+function collectStrings(value: unknown, into: string[]): void {
+  if (typeof value === 'string') {
+    into.push(value)
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, into)
+    return
+  }
+  if (isTable(value)) {
+    for (const item of Object.values(value)) collectStrings(item, into)
+  }
+}
+
+function describeRecipe(relative: string, text: string, floor: number): RecipeFile | string {
+  // parseJsonLoose is strict about syntax: a truncated file must be reported,
+  // not allowed to abort the whole audit.
+  let payload: unknown
+  try {
+    payload = parseJsonLoose(text)
+  } catch (error) {
+    return `the file is not valid JSON: ${(error as Error).message}`
+  }
+  if (!isTable(payload)) return 'the file is not a JSON object'
+  const directory = /\/recipes\//.test(relative) ? 'recipes' : 'recipe'
+  const type = typeof payload.type === 'string' ? payload.type : 'unknown'
+  const result = payload.result
+  let resultId: string | undefined
+  let resultCount = 1
+  let deprecatedResultItem = false
+  let modernResultId = false
+  const references: string[] = []
+  const inputs: string[] = []
+  if (isTable(result)) {
+    if (typeof result.id === 'string') {
+      resultId = result.id
+      modernResultId = true
+    } else if (typeof result.item === 'string') {
+      resultId = result.item
+      deprecatedResultItem = true
+    }
+    if (typeof result.count === 'number' && Number.isFinite(result.count)) resultCount = result.count
+  } else if (typeof result === 'string') {
+    resultId = result
+  }
+  const found: string[] = []
+  collectStrings(payload.ingredients, found)
+  collectStrings(payload.key, found)
+  collectStrings(payload.template, [])
+  for (const item of found) {
+    if (parseRecipeId(item) === undefined) continue
+    inputs.push(item)
+    references.push(item)
+  }
+  if (resultId !== undefined) references.push(resultId)
+  // The legacy-vs-current result field is the only rename in this format; the
+  // ingredient objects keep `item` / `tag` in both shapes, so flagging them
+  // would be a false alarm on a correct 1.21 recipe.
+
+  return { relative, directory, type, resultId, resultCount, deprecatedResultItem, modernResultId, references, inputs }
+}
+
+async function scanProject(root: string, floor: number, maxFiles: number): Promise<RecipeScan> {
+  // Registered ids live in src/main/java, recipes in src/main/resources/data,
+  // so one walk covers both trees and the predicate decides which is which.
+  const files = await walkFiles(
+    root,
+    (relative) =>
+      !relative.includes('/build/')
+      && (relative.endsWith('.java') || (relative.startsWith(RESOURCE_PREFIX) && relative.endsWith('.json'))),
+    { maxFiles },
+  )
+  const recipes: RecipeFile[] = []
+  const unparseable: RecipeScan['unparseable'] = []
+  const declaredTags = new Set<string>()
+  const javaSources: string[] = []
+  for (const relative of files) {
+    if (relative.endsWith('.java')) {
+      const text = await readTextFile(path.join(root, relative))
+      if (text !== undefined) javaSources.push(text)
+      continue
+    }
+    const tag = tagKeyOf(relative)
+    if (tag !== undefined) declaredTags.add(tag)
+    if (!/\/(recipe|recipes)\//.test(relative)) continue
+    const text = await readTextFile(path.join(root, relative))
+    if (text === undefined) {
+      unparseable.push({ relative, reason: 'the file could not be read' })
+      continue
+    }
+    const described = describeRecipe(relative, text, floor)
+    if (typeof described === 'string') unparseable.push({ relative, reason: described })
+    else recipes.push(described)
+  }
+  return {
+    recipes,
+    unparseable,
+    ownedIds: collectOwnedIds(javaSources),
+    declaredTags,
+    scannedJava: javaSources.length,
+    scannedRecipes: recipes.length + unparseable.length,
+  }
+}
+
+function finding(
+  severity: ModuleFinding['severity'],
+  code: string,
+  message: string,
+  extra: { file?: string; line?: number; suggestion?: string } = {},
+): ModuleFinding {
+  return {
+    severity,
+    code,
+    message,
+    ...(extra.file === undefined ? {} : { file: extra.file }),
+    ...(extra.line === undefined ? {} : { line: extra.line }),
+    ...(extra.suggestion === undefined ? {} : { suggestion: extra.suggestion }),
+  }
+}
+
+function chainMermaid(recipes: readonly RecipeFile[], modId: string, limit = 24): string {
+  const lines: string[] = ['graph LR']
+  const shown = recipes.filter((recipe) => recipe.resultId !== undefined).slice(0, limit)
+  shown.forEach((recipe, index) => {
+    const label = `${recipe.type.replace('minecraft:', '')}: ${recipe.resultCount}x ${recipe.resultId}`.replace(/"/g, "'")
+    lines.push(`  r${index}["${label}"]`)
+    for (const [inputIndex, input] of recipe.inputs.slice(0, 4).entries()) {
+      const node = `i${index}_${inputIndex}`
+      lines.push(`  ${node}["${input.replace(/"/g, "'")}"] --> r${index}`)
+    }
+  })
+  if (shown.length === 0) lines.push(`  none["no recipes with a resolvable result in ${modId}"]`)
+  return lines.join('\n')
+}
+
+export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
+  const root = args.root
+  const profile = profileFor(args.target)
+  const flavor = await detectFlavor(root)
+  const modId = args.modId ?? (await detectModId(root)) ?? 'examplemod'
+  const report = makeReport('recipe-audit', root, '', COPYRIGHT_NOTICE)
+  if (signal?.aborted === true) throw new Error('Recipe audit was aborted before it started.')
+  // 1.20.5 introduced `result.id`; before that the field is `result.item`.
+  const floor = profile.mcVersion.localeCompare('1.20.5', undefined, { numeric: true }) >= 0 ? 1 : 0
+  const scan = await scanProject(root, floor, args.maxFiles ?? 20_000)
+
+  if (scan.scannedRecipes === 0) {
+    report.findings.push(
+      finding('warning', 'RECIPE_NONE_FOUND', `no recipe JSON under ${RESOURCE_PREFIX}<namespace>/{recipe,recipes} in ${root}`, {
+        suggestion: 'Check that the project keeps recipes under src/main/resources/data/<namespace>/recipe/.',
+      }),
+    )
+  }
+
+  let deprecated = 0
+  let unknownOwn = 0
+  let unknownTag = 0
+  let legacyFolder = 0
+  const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
+  const registryKnown = scan.ownedIds.size > 0
+
+  for (const recipe of scan.recipes) {
+    if (floor === 1 && recipe.deprecatedResultItem) {
+      deprecated += 1
+      report.findings.push(
+        finding('warning', 'RECIPE_DEPRECATED_RESULT_ITEM', `result.item is the pre-1.20.5 spelling; ${args.target} reads result.id`, {
+          file: recipe.relative,
+          suggestion: 'Rename the result field to "id" (and keep "count" alongside it).',
+        }),
+      )
+    }
+    if (floor === 0 && recipe.modernResultId) {
+      report.findings.push(
+        finding('warning', 'RECIPE_RESULT_ID_UNSUPPORTED', `result.id is the 1.20.5+ spelling; ${args.target} reads result.item`, {
+          file: recipe.relative,
+          suggestion: 'Rename the result field to "item" for this target, or move the recipe to a 1.20.5+ platform.',
+        }),
+      )
+    }
+    if (singular && recipe.directory === 'recipes') {
+      legacyFolder += 1
+      report.findings.push(
+        finding('info', 'RECIPE_LEGACY_FOLDER', 'recipe folders are singular from 1.21 on; this file sits in the plural folder', {
+          file: recipe.relative,
+          suggestion: 'Move it under data/<namespace>/recipe/ so 1.21+ loads it.',
+        }),
+      )
+    }
+    for (const reference of recipe.references) {
+      const parsed = parseRecipeId(reference)
+      if (parsed === undefined) continue
+      if (parsed.namespace === modId && registryKnown) {
+        if (!parsed.tag && !scan.ownedIds.has(parsed.name)) {
+          unknownOwn += 1
+          report.findings.push(
+            finding('warning', 'RECIPE_UNKNOWN_ID', `${reference} is in your namespace but no register("...") call declares it`, {
+              file: recipe.relative,
+              suggestion: 'Fix the id, or register the object before shipping the recipe.',
+            }),
+          )
+        }
+        if (parsed.tag && !scan.declaredTags.has(`${parsed.namespace}:${parsed.name}`)) {
+          unknownTag += 1
+          report.findings.push(
+            finding('warning', 'RECIPE_UNKNOWN_TAG', `tag ${reference} has no file under data/${modId}/tags/`, {
+              file: recipe.relative,
+              suggestion: 'Add the tag JSON, or point the recipe at an item instead.',
+            }),
+          )
+        }
+      }
+    }
+  }
+
+  for (const bad of scan.unparseable) {
+    report.findings.push(
+      finding('warning', 'RECIPE_UNPARSEABLE', bad.reason, { file: bad.relative, suggestion: 'Fix the JSON; a malformed recipe is dropped silently at runtime.' }),
+    )
+  }
+
+  if (!registryKnown && scan.scannedJava > 0) {
+    report.findings.push(
+      finding('info', 'RECIPE_REGISTRY_UNSCANNED', 'no register("...") call was found, so ids in your namespace were not checked', {
+        suggestion: 'Registration helpers other than register("...") are invisible to this scan.',
+      }),
+    )
+  }
+
+  const duplicates = duplicateCount(scan.recipes)
+  const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && duplicates.length === 0
+  if (clean && scan.scannedRecipes > 0) {
+    report.findings.push(finding('info', 'RECIPE_CLEAN', `${scan.scannedRecipes} recipe file(s) match the ${args.target} format`))
+  }
+  for (const duplicate of duplicates) {
+    report.findings.push(
+      finding('warning', 'RECIPE_ID_COLLISION', `${duplicate} is produced by more than one recipe file`, {
+        suggestion: 'Two recipes for one output is legal but often a copy-paste leftover; keep the intended one.',
+      }),
+    )
+  }
+  if (flavor.loader !== undefined && flavor.loader !== profile.loader) {
+    report.findings.push(
+      finding('info', 'RECIPE_LOADER_MISMATCH', `the project looks like a ${flavor.loader} mod but target is ${args.target}`, {
+        suggestion: 'Recipe JSON is loader-independent, so this only matters for the rest of the build.',
+      }),
+    )
+  }
+
+  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}`
+  report.data = {
+    target: args.target,
+    modId,
+    recipes: scan.scannedRecipes,
+    deprecated,
+    unknownOwn,
+    unknownTag,
+    legacyFolder,
+    knownIds: scan.ownedIds.size,
+    declaredTags: scan.declaredTags.size,
+    mermaid: chainMermaid(scan.recipes, modId),
+    tables: [
+      {
+        title: 'Recipes',
+        headers: ['File', 'Type', 'Result'],
+        rows: scan.recipes
+          .slice(0, 40)
+          .map((recipe) => [recipe.relative.replace(RESOURCE_PREFIX, ''), recipe.type, `${recipe.resultCount}x ${recipe.resultId ?? '?'}`]),
+      },
+      {
+        title: 'Tags referenced',
+        headers: ['Tag', 'Declared'],
+        rows: [...new Set(scan.recipes.flatMap((recipe) => recipe.references))]
+          .filter((reference) => reference.startsWith('#') || parseRecipeId(reference)?.tag === true)
+          .slice(0, 40)
+          .map((reference) => {
+            const parsed = parseRecipeId(reference)
+            const key = parsed === undefined ? reference : `${parsed.namespace}:${parsed.name}`
+            return [reference, scan.declaredTags.has(key) ? 'yes' : 'no']
+          }),
+      },
+    ],
+    highlights: [
+      { label: 'Target format', detail: singular ? '1.21+ (singular folders, result.id)' : '1.20.5 legacy layout allowed', severity: 'info' },
+      { label: 'Deprecated fields', detail: `${deprecated} file(s) still use result.item`, severity: deprecated > 0 ? 'warning' : 'info' },
+      { label: 'Unresolved ids', detail: `${unknownOwn} id(s) not declared by any register(\"...\") call`, severity: unknownOwn > 0 ? 'warning' : 'info' },
+    ],
+  }
+  report.nextSteps.push(`Re-run after fixing the flagged files; a recipe that fails to parse is skipped at runtime without a visible error.`)
+  return applyReportTier(finishReport(report), args.reportTier)
+}
+
+/** Result ids produced more than once — usually a copy-paste leftover. */
+export function duplicateCount(recipes: readonly RecipeFile[]): string[] {
+  const seen = new Map<string, number>()
+  for (const recipe of recipes) {
+    if (recipe.resultId === undefined) continue
+    seen.set(recipe.resultId, (seen.get(recipe.resultId) ?? 0) + 1)
+  }
+  return [...seen.entries()].filter(([, count]) => count > 1).map(([id]) => id).sort()
+}

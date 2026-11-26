@@ -117,7 +117,7 @@ await check('every audit mode has a one-line summary', () => {
 })
 
 await check('forward exposes 23 modes including the eight engineering ones', () => {
-  assert(forwardTypes.FORWARD_MODES.length === 23, `got ${forwardTypes.FORWARD_MODES.length}`)
+  assert(forwardTypes.FORWARD_MODES.length === 24, `got ${forwardTypes.FORWARD_MODES.length}`)
   assert(forwardTypes.ENGINEERING_MODES.length === 8, `got ${forwardTypes.ENGINEERING_MODES.length}`)
   assert(forwardTypes.isEngineeringMode('api-compat') === true, 'api-compat should be engineering')
   assert(forwardTypes.isEngineeringMode('translate') === false, 'translate predates v0.12')

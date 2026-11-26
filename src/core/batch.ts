@@ -360,6 +360,53 @@ export async function cancelBatch(batchId: string, options: BatchControlOptions)
   return summarize(state)
 }
 
+export interface BatchRecovery {
+  summary: BatchSummary
+  /** Job ids that went back to `pending` and can be run again. */
+  requeued: string[]
+  /** Jobs left alone, with the status that kept them. */
+  kept: Array<{ id: string; status: BatchJob['status'] }>
+  /** The queue as it now stands, so a fresh `batch` call can be rebuilt from it. */
+  jobs: BatchJob[]
+}
+
+/**
+ * Put an interrupted batch back in a runnable state.
+ *
+ * `readBatch` already marks jobs left `running` by a dead process as failed; this
+ * turns those (and any other failed job) back into `pending`, clears the pause and
+ * cancel flags, and drops the stale error text. It does not start a worker: the
+ * queue is pumped by the process that created it, so the caller re-queues from the
+ * returned job list.
+ */
+export async function recoverBatch(batchId: string, options: BatchControlOptions): Promise<BatchRecovery> {
+  const statePath = resolveStatePath(batchId, options)
+  const state = await readBatch(statePath)
+  if (RUNNING.has(statePath)) {
+    throw new DecompileError('E_BAD_ARGUMENT', `Batch ${state.id} is still running in this process; nothing to recover.`, {
+      hint: 'Wait for it to finish, or cancel it first.',
+    })
+  }
+  const requeued: string[] = []
+  const kept: BatchRecovery['kept'] = []
+  for (const job of state.jobs) {
+    if (job.status === 'failed' || job.status === 'cancelled') {
+      job.status = 'pending'
+      delete job.error
+      delete job.startedAt
+      delete job.finishedAt
+      delete job.filesWritten
+      requeued.push(job.id)
+    } else {
+      kept.push({ id: job.id, status: job.status })
+    }
+  }
+  state.paused = false
+  state.cancelled = false
+  await persist(state)
+  return { summary: summarize(state), requeued, kept, jobs: state.jobs }
+}
+
 /** True when this process is actively pumping the batch. */
 export function isBatchLive(statePath: string): boolean {
   return RUNNING.has(path.resolve(statePath))

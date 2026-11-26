@@ -447,6 +447,28 @@ export interface BytecodeReport {
   warnings: string[]
 }
 
+/** One Jar-in-Jar payload that was unpacked and analysed in place. */
+export interface NestedJarRunResult {
+  /** Entry name inside the parent jar, e.g. `META-INF/jars/api-base.jar`. */
+  entry: string
+  /** Sanitized file name; also the output subdirectory name for decompile mode. */
+  fileName: string
+  sizeBytes: number
+  sha256: string
+  /** Mode that was replayed on the payload. */
+  mode: string
+  ok: boolean
+  /** Classes found in the payload (absent when the run failed before inspection). */
+  classCount?: number
+  /** Where decompile output went, when the mode writes files. */
+  outputDir?: string
+  filesWritten?: number
+  /** First few warnings of the payload run, so one report stays readable. */
+  warnings: string[]
+  /** Set when the payload run threw; the parent report keeps going. */
+  error?: string
+}
+
 export interface DecompileReport {
   ok: boolean
   mode:
@@ -508,6 +530,8 @@ export interface DecompileReport {
   graph?: import('./core/graph.js').GraphReport
   changelog?: import('./core/changelog.js').ChangelogReport
   gradle?: import('./core/gradle.js').GradleReport
+  /** Present when `includeNestedJars` unpacked and analysed JiJ payloads. */
+  nestedJarResults?: NestedJarRunResult[]
   output?: {
     directory: string
     filesWritten: number

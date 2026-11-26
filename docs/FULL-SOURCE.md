@@ -1,15 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v1.0.1
+# FULL SOURCE — dsh-mc-decompiler v1.1.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（179 files，共 53407 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（184 files，共 55954 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 7 |
-| CHANGELOG.md | 839 |
+| CHANGELOG.md | 861 |
 | LICENSE | 28 |
-| README.md | 1719 |
-| cordis.patch.yml | 59 |
-| package.json | 73 |
+| README.md | 1753 |
+| cordis.patch.yml | 60 |
+| package.json | 76 |
+| scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 101 |
 | src/audit/architecture.ts | 277 |
 | src/audit/dataflow.ts | 401 |
@@ -20,18 +21,19 @@
 | src/audit/deep/reach.ts | 338 |
 | src/audit/deep/rulesdsl.ts | 496 |
 | src/audit/deep/taint.ts | 557 |
-| src/audit/index.ts | 93 |
+| src/audit/index.ts | 95 |
 | src/audit/locate.ts | 254 |
-| src/audit/mixin-conflict.ts | 378 |
-| src/audit/mixin-trace.ts | 263 |
+| src/audit/mixin-conflict.ts | 427 |
+| src/audit/mixin-trace.ts | 307 |
 | src/audit/modes-core.ts | 619 |
 | src/audit/modes-deep.ts | 298 |
 | src/audit/modes-extra.ts | 512 |
 | src/audit/modes-flow.ts | 707 |
+| src/audit/nested.ts | 128 |
 | src/audit/pipeline.ts | 261 |
-| src/audit/run.ts | 200 |
+| src/audit/run.ts | 261 |
 | src/audit/scan.ts | 238 |
-| src/audit/schema.ts | 266 |
+| src/audit/schema.ts | 280 |
 | src/audit/semantic.ts | 354 |
 | src/audit/types.ts | 88 |
 | src/author/checker.ts | 432 |
@@ -54,13 +56,13 @@
 | src/bridge/types.ts | 15 |
 | src/bridge/versiondiff.ts | 342 |
 | src/common/args.ts | 62 |
-| src/common/module.ts | 241 |
+| src/common/module.ts | 244 |
 | src/common/tiers.ts | 145 |
-| src/config.ts | 346 |
+| src/config.ts | 355 |
 | src/copyright.ts | 46 |
-| src/core/audit.ts | 101 |
+| src/core/audit.ts | 158 |
 | src/core/backends.ts | 334 |
-| src/core/batch.ts | 367 |
+| src/core/batch.ts | 414 |
 | src/core/bytecode-sim.ts | 809 |
 | src/core/bytecode.ts | 340 |
 | src/core/changelog.ts | 173 |
@@ -82,9 +84,11 @@
 | src/core/metadata-view.ts | 163 |
 | src/core/mixin-analysis.ts | 318 |
 | src/core/mixin.ts | 353 |
+| src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
 | src/core/preflight.ts | 245 |
 | src/core/preview.ts | 219 |
+| src/core/refmap.ts | 241 |
 | src/core/rename.ts | 867 |
 | src/core/resources.ts | 120 |
 | src/core/risks.ts | 234 |
@@ -112,25 +116,26 @@
 | src/forward/engineering/semver.ts | 290 |
 | src/forward/engineering/shared.ts | 125 |
 | src/forward/engineering/split.ts | 263 |
-| src/forward/index.ts | 89 |
+| src/forward/index.ts | 90 |
 | src/forward/jei.ts | 171 |
 | src/forward/multiloader.ts | 257 |
 | src/forward/packing.ts | 385 |
 | src/forward/perf.ts | 262 |
 | src/forward/platform.ts | 334 |
+| src/forward/recipes.ts | 388 |
 | src/forward/registry.ts | 458 |
-| src/forward/run.ts | 88 |
+| src/forward/run.ts | 91 |
 | src/forward/schema.ts | 218 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
-| src/forward/types.ts | 108 |
+| src/forward/types.ts | 110 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
-| src/index.ts | 308 |
+| src/index.ts | 310 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 1853 |
-| src/tool/render.ts | 561 |
-| src/tool/schema.ts | 728 |
+| src/tool/execute.ts | 2016 |
+| src/tool/render.ts | 595 |
+| src/tool/schema.ts | 745 |
 | src/toolkit/api.ts | 199 |
 | src/toolkit/arch.ts | 258 |
 | src/toolkit/assets.ts | 222 |
@@ -152,7 +157,7 @@
 | src/toolkit/textures.ts | 151 |
 | src/toolkit/toml.ts | 362 |
 | src/toolkit/types.ts | 71 |
-| src/types.ts | 575 |
+| src/types.ts | 599 |
 | src/util/fsx.ts | 72 |
 | src/util/json.ts | 69 |
 | src/util/limit.ts | 76 |
@@ -168,6 +173,7 @@
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
 | test/features-v11.mjs | 498 |
+| test/features-v110.mjs | 464 |
 | test/features-v12.mjs | 618 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
@@ -179,9 +185,8 @@
 | test/load.mjs | 127 |
 | test/maintenance.mjs | 250 |
 | test/regressions-v100.mjs | 252 |
+| test/regressions-v110.mjs | 372 |
 | test/smoke.mjs | 149 |
-| tsconfig.check.json | 13 |
-| tsconfig.emit.json | 7 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -202,6 +207,28 @@ test/fixtures/*.jar
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.1.0] — 2026-11-26
+
+### 功能升级轮：**新增 1 个模式（102 → 103），无破坏性接口变更**
+
+四项任务全部落地：JiJ 嵌套 jar 联合分析、Mixin refmap 归一、`recipe-audit` 新模式、运维健壮性（日志轮转 / vendor 清单 / 批处理 recover）。工具名、模式名、既有参数名、错误码、finding 码一个都没改，新增字段全部可选，`required` 约束不变——**升级不需要改调用方式**。详细记录见 `docs/maintenance/2026-11-26-v110.md`。
+
+| 任务 | 变更 |
+| --- | --- |
+| 一、JiJ | `decompile_mc_mod_jar` 与 `mc_mod_audit` 新增可选 `includeNestedJars`（默认 false）+ `nestedJarFilter`（glob）；`META-INF/jars/*.jar` 与 `META-INF/jarjar/*.jar` 解到受控 scratch 目录后逐个分析，结果按 payload 汇总，审计 finding 带 `sourceJar`；关闭时 v1.0.1 的手动提示原样保留 |
+| 二、refmap + 配方 | `mixin-conflict` / `mixin-trace` 在比对 `@Inject` / `@Redirect` / `@Overwrite` 目标前用 refmap 把混淆名归一，并报 `MIXIN_REMAP_APPLIED`；新增第 103 个模式 `mc_mod_forward` · `recipe-audit`（扫 `data/*/recipe(s)/`，查 1.20.5+ 的 `result.item` 未迁移、未知 tag/物品 id、1.21 目录单复数，输出合成链 Mermaid） |
+| 三、运维 | 合规日志按新配置 `auditLogMaxMb`（默认 10 MB，1–1024）轮转并保留 5 代；`vendor/manifest.json` 记录 4 个反编译器 jar 的版本与 SHA-256，`scripts/check-vendor.mjs`（`npm run vendor-check`）做完整性核对；`batch-control` 新增 `batchAction: "recover"` |
+| 四、测试与文档 | 新增 `test/features-v110.mjs`（24 项）与 `test/regressions-v110.mjs`（14 项，把 `procedures/` 里踩过的坑钉成断言）；模式数断言 102 → 103、forward 23 → 24；全量 **675 checks, 0 failed**；`tsc --noEmit` exit 0 |
+
+### 顺带修掉的两个真实 BUG
+
+- **`mixin-trace` 把 jar 内的目标误判为「不在这个 jar 里」**：`vanillaInJar` 拿点号形式的 `internalName` 和斜杠形式的 `targetClass` 比较，永不相等，于是任何 jar 内目标都会被标 `(not in this jar)` 且 `deepest` 恒 0。改为同时比较 `entry.internalName` 与 `entry.name`，并在目标位于本 jar 时真的往下走一跳。
+- **`recipe-audit` 的 `parseJsonLoose` 用法**：该函数在解析失败时**抛异常**而不是返回 `undefined`，直接解构会让一份坏 JSON 中断整轮审计；现在每个配方文件单独 `try/catch`，坏文件报 `RECIPE_UNPARSEABLE`。
+
+### 计数
+
+- 工具 7 · 模式 **103**（audit 25 / forward **24** / workspace 5 / toolkit 15 / authoring 4 / bridge 6 / decompile 24）· 配置 **38**（新增 `auditLogMaxMb`）。
+- 新增 finding 码：`NESTED_JAR_WARNING`、`NESTED_JARS_FAILED`、`MIXIN_REMAP_APPLIED`、`RECIPE_NONE_FOUND`、`RECIPE_DEPRECATED_RESULT_ITEM`、`RECIPE_RESULT_ID_UNSUPPORTED`、`RECIPE_LEGACY_FOLDER`、`RECIPE_UNKNOWN_ID`、`RECIPE_UNKNOWN_TAG`、`RECIPE_UNPARSEABLE`、`RECIPE_REGISTRY_UNSCANNED`、`RECIPE_CLEAN`、`RECIPE_ID_COLLISION`、`RECIPE_LOADER_MISMATCH`。
 ## [1.0.1] — 2026-11-24
 
 ### 维护轮：**无新增功能、无新增模式、无破坏性接口变更**
@@ -1077,7 +1104,7 @@ and is vendored unchanged in vendor/vineflower.jar.
 
 DSH / Cordis 工具插件：反编译 **Minecraft Java 版模组 jar**，反编译器用 [Vineflower](https://vineflower.org) 1.12.0，支持 Fabric / Quilt / Forge / NeoForge 元数据与 Mixin 提取。
 
-v1.0.0 起共注册 **7 个工具、102 个模式**（各自独立开关，可只开需要的）。v1.0.0 是维护轮：**不新增任何模式**，只对既有 102 个模式做缺陷修复、版本适配与文档校准（详见 CHANGELOG 的 `[1.0.0]` 段）。
+v1.1.0 起共注册 **7 个工具、103 个模式**（各自独立开关，可只开需要的）。v1.0.0 / v1.0.1 是维护轮（**不新增模式**，只做缺陷修复、版本适配与文档校准）；v1.1.0 是功能升级轮，新增 1 个模式（`recipe-audit`）并为反编译与审计加了 Jar-in-Jar 联合分析、为 Mixin 两个模式加了 refmap 归一（详见 CHANGELOG 的 `[1.1.0]` 段）。
 
 | # | 工具 | 模式数 | 干什么 | 章节 |
 | --- | --- | --- | --- | --- |
@@ -1233,6 +1260,8 @@ dsh-mc-decompiler/
 │   │   ├── batch.ts       # 批量队列状态机
 │   │   ├── diff.ts / preview.ts / resources.ts / task-cache.ts / vanilla.ts
 │   │   ├── checkpoint.ts  # v0.12.0：长任务断点续跑状态（`<storeRoot>/checkpoints/*.json`）
+│   │   ├── nested-jars.ts # v1.1.0：JiJ 选择/解压/scratch 生命周期（`withNestedJars`）
+│   │   ├── refmap.ts      # v1.1.0：refmap 类名/成员名等价类（供两个 Mixin 模式归一）
 │   │   └── decompile.ts   # 输出目录准备、命令行拼装、进程执行、产物统计
 │   ├── tool/
 │   │   ├── schema.ts      # 模型可见的 JSON Schema + 严格运行时参数解析
@@ -1271,6 +1300,7 @@ dsh-mc-decompiler/
 │   │   ├── modes-deep.ts  # 模式 14/17 的运行器（dataflow、interpret）
 │   │   ├── architecture.ts# 模式 18（包类多层级架构图）
 │   │   ├── semantic.ts    # 模式 19（语义规则：污点/调用顺序/分支数）
+│   │   ├── nested.ts      # v1.1.0：JiJ 合并——逐 payload 跑同一模式，findings 打 sourceJar
 │   │   ├── deep/          # v0.12.0：6 个深度静态分析模式（共享 ir.ts 指令视图）
 │   │   │   ├── ir.ts      # 指令级共享层：后继/栈效果/常量取用，未建模即 undefined
 │   │   │   ├── taint.ts   # taint-flow：source→sink 两遍扫描 + 链路图
@@ -1282,12 +1312,13 @@ dsh-mc-decompiler/
 │   │   ├── schema.ts      # 参数 Schema（`iOwnTheRights` 必填）与严格校验
 │   │   ├── run.ts         # 打开/关闭 jar 的分派骨架
 │   │   └── index.ts       # 第四个工具的注册（makeAuditTool）
-│   ├── forward/           # mc_mod_forward：23 个模式（15 个 v0.11 及以前的正向开发模式 + 8 个 v0.12.0 工程化模式）
+│   ├── forward/           # mc_mod_forward：24 个模式（16 个正向开发模式 + 8 个 v0.12.0 工程化模式；v1.1.0 加 recipe-audit）
 │   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.1/1.21.11 → Java 17/21
 │   │   ├── util.ts        # 读工程：modId、加载器、MC 版本、主包名、路径约定 + 写盘
 │   │   ├── translate.ts · jei.ts · datapack.ts · configfile.ts · checks.ts · update.ts · multiloader.ts
 │   │   ├── registry.ts · drift.ts     # 注册表依赖图、配置漂移
 │   │   ├── platform.ts · semantic-migrate.ts · branchtests.ts · perf.ts · packing.ts
+│   │   ├── recipes.ts    # v1.1.0：recipe-audit——配方/标签字段迁移、未知 id、合成链图
 │   │   ├── engineering/   # v0.12.0：8 个工程化模式（共享 shared.ts 的工程上下文与 finding 构造）
 │   │   │   ├── shared.ts  # 工程上下文（root/modId/pkg/targets）+ projectSources + finishEngineering
 │   │   │   ├── matrix.ts  # build-matrix：settings/根/common/每平台 gradle.kts + 依赖图
@@ -1313,6 +1344,11 @@ dsh-mc-decompiler/
 │   │   ├── explain.ts     # 14 条失败模式知识库 → 分步推理链
 │   │   ├── types.ts · schema.ts · run.ts · index.ts
 ├── lib/                   # 构建产物（tsc 生成，进包）
+├── scripts/
+│   ├── gen-full-source.mjs # 把 src/ + 文档拼成 docs/FULL-SOURCE.md（`--check` 只判过期）
+│   └── check-vendor.mjs   # v1.1.0：核对 vendor/ 四个反编译器 jar 的存在性与 SHA-256
+├── vendor/                # cfr / fernflower / procyon / vineflower 四个 jar
+│   └── manifest.json      # v1.1.0：名称、版本、字节数、SHA-256（`npm run vendor-check` 用）
 ├── test/
 │   ├── build-fixtures.mjs # 用 JDK 现造六个自研测试 jar（Fabric / Forge / Quilt / mixins ×2 / deep）
 │   ├── smoke.mjs          # 37 项端到端检查（真跑 Vineflower）
@@ -1327,6 +1363,9 @@ dsh-mc-decompiler/
 │   ├── features-v10.mjs   # 31 项检查（CFG / 定位 / 常量 / 调用链 / Mixin 冲突 / 注册表图 / 配置漂移 / 版本对比）
 │   ├── features-v11.mjs   # 41 项检查（数据流 / 混淆流水线 / Mixin 链路 / 解释器 / 架构图 / 语义规则 / 五正向模式 / 双 bridge / 工作区）
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
+│   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
+│   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
+│   ├── features-v110.mjs  # 24 项检查（JiJ 两侧 / refmap 归一 / recipe-audit / 日志轮转 / 批处理 recover / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1467,10 +1506,13 @@ node test/features-v9.mjs         # 41 项（审计/正向开发/双向联动/�
 node test/features-v10.mjs        # 31 项（CFG/定位/常量/调用链/Mixin 冲突/注册表图/配置漂移/版本对比）
 node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链路/解释器/架构图/语义规则/五正向/双 bridge/工作区）
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
+node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
+node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
+node test/features-v110.mjs       # 24 项（JiJ 两侧/refmap 归一/recipe-audit/日志轮转/批处理 recover/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 637 项检查
-本机实测结果：**637 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 47 + 24 + 25；第十三个 47 是 `test/regressions-v100.mjs`，v1.0.0 时 24 项、v1.0.1 增至 47）。
+npm test             # 以上全部，共 675 项检查
+本机实测结果：**675 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 24 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增的 24 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1531,6 +1573,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         taskCacheMaxMb: 4096    # 任务缓存软上限（MB），0 = 不限
         batchConcurrency: 1     # 批量队列默认并发
         auditLogPath: ""        # 空 = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl
+        auditLogMaxMb: 10       # 合规日志超过这个大小就轮转（保留 5 代）
         historyLogPath: ""      # 空 = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl
         # ---- v0.5.0 新增 ----
         excludePatterns: []     # 全局黑名单：命中路径的类不反编译、不参与分析
@@ -1596,6 +1639,8 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | --- | --- | --- | --- |
 | `iOwnTheRights` | boolean | **必填** | 版权闸门。必须为 `true`；缺失或 `false` → `E_OWNERSHIP_NOT_CONFIRMED` |
 | `jarPath` | string | **必填** | 模组 jar 路径。相对路径按会话工作目录解析；`~` 会展开 |
+| `includeNestedJars` | boolean | `false` | v1.1.0：把 `META-INF/jars/*.jar`（JiJ）与 `META-INF/jarjar/*.jar` 解到受控临时目录后逐个分析，结果写进 `nestedJarResults`；`decompile` 时每个 payload 输出到父目录下的同名子目录（`outputFormat=jar` 时是 `<父名>-nested/`）。默认关闭，行为与 v1.0.x 完全一致 |
+| `nestedJarFilter` | string | — | v1.1.0：只分析匹配该 glob 的 payload（逗号分隔多个模式，如 `api-*.jar,fabric-*.jar`）；被滤掉的条目会在 `warnings` 里说明原因 |
 | `mode` | `decompile` \| `inspect` \| `structure` \| `search` \| `preflight` \| `resources` \| `diff` \| `preview` \| `dependencies` \| `metadata` \| `uml` \| `package` \| `history` \| `mixin` \| `bytecode` \| `strings` \| `risks` \| `signature` \| `graph` \| `changelog` \| `gradle` \| `batch` \| `batch-status` \| `batch-control` | `decompile` | 共 24 个模式，见下方「模式一览」；除 `decompile` / `batch` 外都不需要 Java |
 | `outputDir` | string | `./decompiled/<jar名>/` | 输出目录；`outputFormat=jar` 时是 `.jar` 路径（自动补后缀） |
 | `mcVersion` | string | 从元数据推断 | 映射表对应的 Minecraft 版本，如 `1.20.1` |
@@ -1628,9 +1673,10 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
 | `listOnly` | boolean | `false` | `resources` 模式只列清单、不写文件 |
 | `jobs` | string[] | `[jarPath]` | `batch` 模式的 jar 列表 |
-| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` | `status` | `batch-control` 模式的动作 |
+| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover`（v1.1.0）把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停，但**不启动 worker**，需再调一次 `batch` |
 | `batchId` | string | — | `batch-status`/`batch-control` 必填：队列 id（也接受状态文件路径） |
 | `batchConcurrency` | integer 1–4 | 配置值 `1` | `batch` 模式同时跑几个任务 |
+| `auditLogMaxMb` | integer 1–1024 | `10` | v1.1.0：合规日志达到这个大小就轮转成 `audit.jsonl.1`，最多保留 5 代 |
 | `useCache` | boolean | `true` | `decompile` 是否复用任务缓存 |
 | `force` | boolean | `false` | 忽略缓存并刷新映射表 |
 | `previewPath` | string | 输出目录 | `preview` 模式要预览的源码目录（默认用 `outputDir`） |
@@ -1661,7 +1707,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `uml` | 否 | `.puml` / `.md` | 类继承 UML（PlantUML + Markdown） |
 | `package` | 否 | zip | 分层打包：`sources/` + `resources/` + `meta/` |
 | `history` | 否 | 否 | 读取任务历史（不需要 `jarPath`） |
-| `batch` / `batch-status` / `batch-control` | 是（后台 worker 里） | 是 | 多 jar 排队、查询、暂停/取消 |
+| `batch` / `batch-status` / `batch-control` | 是（后台 worker 里） | 是 | 多 jar 排队、查询、暂停/取消/重启后恢复（`batchAction: "recover"`） |
 | `mixin` | 否 | Markdown | Mixin 关系清单：配置、注入点、Hook 方法、目标类 |
 | `bytecode` | 否 | 可选 | 单类字节码反汇编（反编译失败时看原始指令） |
 | `strings` | 否 | 可选 | 全部硬编码字符串清单（`.json` + `.txt`） |
@@ -1883,6 +1929,8 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 ```
 
 队列在插件进程内后台推进，状态 JSON 落盘；取消后已完成的产物保留。
+
+进程重启后遗留的 `running` 会被标成 failed 并置为 paused。v1.1.0 起可以用 `batchAction: "recover"` 把 failed/cancelled 的 job 重新排成 `pending` 并解除暂停（返回 `recovery.requeued` 与可复用的 `jobs`）；它**不启动 worker**，要真正续跑需再调一次 `mode: "batch"`。
 
 ### 7.16 缓存与审计
 
@@ -2263,7 +2311,18 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`build-matrix` 的 NeoForge 版本是显式表，不是三元链**：`NEOFORGE_PLUGIN` / `NEOFORGE_LOADER` 只列出 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11；未列出的版本会拿占位值并报 `MATRIX_UNPINNED_LOADER`，不再静默套用最新 loader。
 - **`bytecode-rules` 导出的文件可以原样导入**：裸 `ldc` / `branch` / `new` 步骤合法（匹配器本来就把它当「任意字面量」），只有裸 `invoke` 会被校验器记 `RULES_PROBLEM`。旧版校验器比匹配器严，导出即不可导入。
 - **批处理队列重启后不会自己续跑**：状态落在 `<outputRoot>/.dsh-batches/<id>.json`，上个进程残留的 `running` 会被标成 failed 并置为 paused，恢复需要再次调用 `batch-control` 的 `resume`（runner 在内存里，不跨进程存活）。
-- **合规日志只记反编译**：`~/.dsh/logs/dsh-mc-decompiler/audit.jsonl` 由 `decompile_mc_mod_jar` 写入（含 sha256 与后端），audit / codegen / migrate 不写；目前**不轮转**（append-only），文件只会增长，需要归档时手工处理。
+- **合规日志只记反编译**：`~/.dsh/logs/dsh-mc-decompiler/audit.jsonl` 由 `decompile_mc_mod_jar` 写入（含 sha256 与后端），audit / codegen / migrate 不写。
+
+### v1.1.0 新增能力与修正后的边界
+
+- **JiJ 是显式可选**：`includeNestedJars` 默认 `false`，不开时报告、输出目录、提示文案与 v1.0.x 一模一样；开了才解包。payload 解压到父输出目录旁边的 `.nested-*` 临时目录，`try/finally` 保证后端超时、被取消、子 jar 损坏时也会删除。
+- **父 jar 依然单独分析**：payload 是「追加」，不是「替换」。只有顶层真的 0 个 class 且父级反编译因此失败时，失败才被降级成 warning 并继续跑 payload——**有自己 class 的 jar 失败照旧抛错**。
+- **审计侧合并成一份报告**：payload 的 findings 打上 `sourceJar`（渲染为 `(from META-INF/jars/x.jar)`），由父报告统一算计数、统一按 `reportTier` 导出，不会为每个 payload 各写一套文件。
+- **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
+- **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
+- **`recipe-audit` 的原版 ID 库是空表**：只认①工程自己注册的 id ②一小份常见 vanilla id 名单，所以 `RECIPE_UNKNOWN_ID` 只对本模组命名空间报，且可能仍有误报；1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
+- **`batchAction: "recover"` 不启动 worker**：它只把状态文件里的 failed/cancelled 重置为 pending 并解除暂停，返回的 `jobs` 需要你再调一次 `mode: "batch"` 才会真的跑；正在本进程运行的队列不能 recover（`E_BAD_ARGUMENT`）。
+- **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -2443,6 +2502,7 @@ livedemo/
 | | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
 | | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
 | | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
+| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向） | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id、id 冲突、坏 JSON；输出合成链 Mermaid |
 | `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
 | | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
 | | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
@@ -2611,6 +2671,7 @@ livedemo/
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
 | `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
+| `mc_mod_forward` | `recipe-audit` | `root` + `target` | 1.20.5 配方字段迁移、未知 tag/id、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
 | `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |
@@ -2826,15 +2887,15 @@ livedemo/
 #                                                             deep group also
 #                                                             needs
 #                                                             enableDeepAnalysis)
-#   mc_mod_forward        — forward authoring, 23 modes: translate, JEI/EMI,
+#   mc_mod_forward        — forward authoring, 24 modes: translate, JEI/EMI,
 #                           datapack, config, dependency check, update check,
 #                           multiloader, release check, platform wrapper,
 #                           semantic migrate, branch tests, perf scan, pack
-#                           optimize, registry graph, config drift, plus the
-#                           engineering group — build matrix, CI pipeline, semver,
-#                           split modules, API compat, mkdocs, refactor patch,
-#                           cross-platform precheck (119, enableForward; the
-#                           engineering group also needs enableEngineering)
+#                           optimize, registry graph, config drift, recipe audit,
+#                           plus the engineering group — build matrix, CI pipeline,
+#                           semver, split modules, API compat, mkdocs, refactor
+#                           patch, cross-platform precheck  (119, enableForward;
+#                           the engineering group also needs enableEngineering)
 #   mc_mod_bridge         — cleanup / cross-tree search / guard / version diff /
 #                           extract logic / semantic diff (120, enableBridge)
 #   mc_mod_workspace      — named workspaces, resolved call context, failure
@@ -2854,6 +2915,7 @@ livedemo/
         enableWorkspace: true
         enableDeepAnalysis: true
         enableEngineering: true
+        # auditLogMaxMb: 10    # compliance log rotation cap (MiB, 1-1024)
 ```
 
 ## package.json
@@ -2861,7 +2923,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -2890,7 +2952,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -2903,7 +2965,10 @@ livedemo/
     "features-v10": "node test/features-v10.mjs",
     "features-v11": "node test/features-v11.mjs",
     "features-v12": "node test/features-v12.mjs",
-    "regressions-v100": "node test/regressions-v100.mjs"
+    "features-v110": "node test/features-v110.mjs",
+    "regressions-v100": "node test/regressions-v100.mjs",
+    "vendor-check": "node scripts/check-vendor.mjs",
+    "regressions-v110": "node test/regressions-v110.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -2931,6 +2996,102 @@ livedemo/
     }
   }
 }
+```
+
+## scripts/check-vendor.mjs
+
+```javascript
+/**
+ * Verify the decompiler jars in `vendor/` against `vendor/manifest.json`.
+ *
+ * Run with `npm run vendor-check` (or `node scripts/check-vendor.mjs`). It never
+ * downloads anything: a jar that does not match, or that is not listed, is
+ * reported so an accidental swap is visible before it changes an output.
+ *
+ * Exit codes: 0 all listed jars match · 1 a jar is missing or mismatched.
+ */
+
+import { createHash } from 'node:crypto'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(here, '..')
+const vendorDir = path.join(pluginRoot, 'vendor')
+const manifestPath = path.join(vendorDir, 'manifest.json')
+const asJson = process.argv.includes('--json')
+
+async function sha256Of(filePath) {
+  const buffer = await readFile(filePath)
+  return createHash('sha256').update(buffer).digest('hex')
+}
+
+async function main() {
+  let manifest
+  try {
+    manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  } catch (error) {
+    const message = `Cannot read ${path.relative(pluginRoot, manifestPath)}: ${error.code ?? error.message}`
+    if (asJson) process.stdout.write(`${JSON.stringify({ ok: false, error: message }, null, 2)}\n`)
+    else process.stderr.write(`${message}\n`)
+    return 1
+  }
+  const listed = Array.isArray(manifest.jars) ? manifest.jars : []
+  const present = (await readdir(vendorDir).catch(() => []))
+    .filter((name) => name.toLowerCase().endsWith('.jar'))
+    .sort()
+
+  const results = []
+  for (const entry of listed) {
+    const filePath = path.join(vendorDir, entry.file)
+    const info = await stat(filePath).catch(() => undefined)
+    if (info === undefined) {
+      results.push({ file: entry.file, status: 'missing', version: entry.version })
+      continue
+    }
+    const digest = await sha256Of(filePath)
+    const digestOk = typeof entry.sha256 !== 'string' || entry.sha256.toLowerCase() === digest
+    const sizeOk = typeof entry.bytes !== 'number' || entry.bytes === info.size
+    results.push({
+      file: entry.file,
+      status: digestOk && sizeOk ? 'ok' : 'mismatch',
+      version: entry.version,
+      bytes: info.size,
+      expectedBytes: entry.bytes,
+      sha256: digest,
+      expectedSha256: entry.sha256,
+    })
+  }
+
+  const known = new Set(listed.map((entry) => entry.file))
+  const unlisted = present.filter((name) => !known.has(name))
+
+  const bad = results.filter((result) => result.status !== 'ok')
+  const ok = bad.length === 0
+
+  if (asJson) {
+    process.stdout.write(`${JSON.stringify({ ok, results, unlisted, manifestVersion: manifest.version }, null, 2)}\n`)
+  } else {
+    for (const result of results) {
+      const size = result.bytes === undefined ? '' : ` (${result.bytes} bytes)`
+      process.stdout.write(`  ${result.status === 'ok' ? 'ok       ' : result.status.padEnd(9)}${result.file} ${result.version ?? ''}${size}\n`)
+      if (result.status === 'mismatch') {
+        if (result.expectedSha256 !== undefined && result.expectedSha256 !== result.sha256) {
+          process.stdout.write(`            sha256 ${result.sha256}\n            wanted ${result.expectedSha256}\n`)
+        }
+        if (result.expectedBytes !== undefined && result.expectedBytes !== result.bytes) {
+          process.stdout.write(`            size ${result.bytes}, wanted ${result.expectedBytes}\n`)
+        }
+      }
+    }
+    for (const name of unlisted) process.stdout.write(`  unlisted ${name} (not in the manifest; add it or delete it)\n`)
+    process.stdout.write(ok ? '\nvendor/ matches the manifest.\n' : `\n${bad.length} jar(s) need attention.\n`)
+  }
+  return ok ? 0 : 1
+}
+
+process.exitCode = await main()
 ```
 
 ## scripts/gen-full-source.mjs
@@ -6675,7 +6836,9 @@ export const AUDIT_DESCRIPTION = [
   '',
   'BOUNDARIES: heuristics are reported with their signals, so a verdict can be checked rather than trusted. Native libraries are reported, not audited. Strong (AES/RC4-grade) string encryption is marked unsupported — this tool does not emulate protectors. cfg and callchain read bytecode only, so a jar with no Code attributes yields nothing; locate matches symbols, not runtime state; mixin-conflict compares declared hooks, so it cannot see a hook added by a third mod at runtime. dataflow tracks one value stack linearly, so it stops (and says so) at an unmodelled opcode or a branch; interpret only runs methods whose every opcode it models, and refuses rather than guessing — it never unpacks an encrypted class; arch-map groups by package name, not by declared module boundaries; semantic-rules matches on reference substrings plus a taint flag, so it reasons about where a value came from, not about what it becomes. taint-flow uses fixed source / sink / sanitizer tables and a linear walk per method, so a custom wrapper around either end needs bytecode-rules; flatten-recover reads only local-variable dispatch — a VM interpreter is reported unsupported and never unpacked; reachability treats an unmodelled opcode as a fall-through edge, so a block it calls dead is dead under that model only; impl-graph sees declared types, not reflection or service loaders; bytecode-rules proves order, not data flow, so the same object between two calls is not verified; encrypted-constants decodes only constants whose values are visible in the instruction stream — a computed key stops recovery and is listed as unresolved.',
   '',
-  `Args: jarPath (required), compareJarPath (bytecode-diff, optional second jar for mixin-conflict), rulesPath (rules, bytecode-rules), outputDir (rules export / report / raw tier), maxClasses, maxClassBytes, minStringLength, className / method (cfg, flatten-recover), value / exact (constants, dataflow), fromClass / toClass / depth (callchain), sample / samplePath (locate), maxNodes, exportRules (rules, bytecode-rules), writeReport, checkpoint / resume (taint-flow), reportTier (summary | detailed | raw), iOwnTheRights (required). Allowed modes: ${AUDIT_MODES.join(', ')}.`,
+  `Args: jarPath (required), compareJarPath (bytecode-diff, optional second jar for mixin-conflict), rulesPath (rules, bytecode-rules), outputDir (rules export / report / raw tier), maxClasses, maxClassBytes, minStringLength, className / method (cfg, flatten-recover), value / exact (constants, dataflow), fromClass / toClass / depth (callchain), sample / samplePath (locate), maxNodes, exportRules (rules, bytecode-rules), writeReport, checkpoint / resume (taint-flow), reportTier (summary | detailed | raw), includeNestedJars / nestedJarFilter (Jar-in-Jar), iOwnTheRights (required). Allowed modes: ${AUDIT_MODES.join(', ')}.`,
+  'Jar-in-Jar: a Fabric host jar may hold no classes of its own and put everything in META-INF/jars/*.jar. Pass includeNestedJars true to run the same mode over each payload as well; the merged findings carry a sourceJar field naming the payload, and a Nested jars table lists what each one contributed. nestedJarFilter narrows the payloads by glob (for example "fabric-api-*.jar"). A payload that fails is reported, not fatal; only a run where every payload failed drops ok.',
+  'Jar-in-Jar boundaries: payloads are extracted one at a time to a scratch directory that is removed afterwards, so nothing is left behind and no result depends on that directory. The parent jar is still audited on its own — includeNestedJars adds payloads, it never replaces the parent scan. Each payload is capped by the same maxClasses / maxClassBytes as the parent, so a payload whose scan was capped says so through SCAN_TRUNCATED.',
 ].join('\n')
 
 function resolveCwd(exec: ToolExec | undefined, config: PluginConfig): string {
@@ -6983,6 +7146,7 @@ export async function runLocate(scan: AuditScan, args: AuditToolArgs, signal?: A
  */
 
 import { ZipArchive } from '../core/zip.js'
+import { loadRefmap, normalizeClassName, normalizeMemberName, normalizeReference, type RefmapTable } from '../core/refmap.js'
 
 import { detectLoader, readModMetadata } from '../core/loader.js'
 import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
@@ -7025,6 +7189,11 @@ interface ComboHook {
   member: string
   at: string
   atTarget: string
+  /** Comparison keys: the same names after refmap normalisation. */
+  targetKey: string
+  memberKey: string
+  atTargetKey: string
+  memberNameKey: string
   ordinal?: string
   cancellable: boolean
   priority?: number
@@ -7039,6 +7208,9 @@ interface JarMixins {
   hooks: ComboHook[]
   unresolved: Array<{ config: string; reason: string }>
   warnings: string[]
+  /** How many hook names the refmap let us normalise. */
+  remapped: number
+  refmapPairs: number
 }
 
 async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
@@ -7055,21 +7227,40 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
     // A jar without loader metadata can still carry mixin configs; fall through.
   }
   const analysis = await analyzeMixins(archive, configs, { maxHooks: 4000 })
+  // Two jars can name the same target differently (`method_5773` vs `tick`).
+  // The refmap records which names are the same, so the comparison keys are
+  // normalised while the report keeps showing what each jar actually wrote.
+  const table: RefmapTable = await loadRefmap(archive, { signal: undefined }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
+  let remapped = 0
   const hooks: ComboHook[] = []
   for (const mixinClass of analysis.classes) {
     for (const hook of mixinClass.hooks) {
       const at = hook.at ?? ''
       if (at === '' && (hook.kind === 'accessor' || hook.kind === 'invoker')) continue
       if (hook.kind === 'shadow') continue
+      const target = (mixinClass.targets[0] ?? '').split('.').join('/')
+      const targetMember = (hook.target ?? (hook.kind === 'overwrite' ? hook.member : '')).trim()
+      const atTarget = hook.atTarget ?? ''
+      const classKey = normalizeClassName(target, table)
+      const memberNameKey = normalizeMemberName(memberName(targetMember), table)
+      // atTarget arrives as `Lowner;member(desc)`; normalising only its member
+      // token would leave the whole reference unmatched, so both halves go through.
+      const atTargetKey = normalizeReference(atTarget, table)
+      const ownKey = normalizeMemberName(hook.member, table)
+      if (classKey.mapped || memberNameKey.mapped || atTargetKey.mapped || ownKey.mapped) remapped += 1
       hooks.push({
         jar,
         mixinClass: mixinClass.className,
         kind: hook.kind,
-        target: (mixinClass.targets[0] ?? '').split('.').join('/'),
-        targetMember: (hook.target ?? (hook.kind === 'overwrite' ? hook.member : '')).trim(),
+        target,
+        targetMember,
         member: hook.member,
         at,
-        atTarget: hook.atTarget ?? '',
+        atTarget,
+        targetKey: classKey.value,
+        memberKey: memberNameKey.value,
+        atTargetKey: atTargetKey.value,
+        memberNameKey: ownKey.value,
         ordinal: hook.ordinal === undefined ? undefined : String(hook.ordinal),
         cancellable: hook.cancellable === true,
         priority: priorityOf(mixinClass.priority),
@@ -7084,7 +7275,9 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
     classes: analysis.classes,
     hooks,
     unresolved: analysis.unresolved,
-    warnings: analysis.warnings,
+    warnings: [...analysis.warnings, ...table.warnings],
+    remapped,
+    refmapPairs: table.pairs,
   }
 }
 
@@ -7157,7 +7350,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     const byMember = new Map<string, ComboHook[]>()
     for (const hook of hooks) {
       if (hook.targetMember === '') continue
-      const key = `${hook.target}#${memberName(hook.targetMember)}`
+      const key = `${hook.targetKey}#${hook.memberKey}`
       const bucket = byMember.get(key) ?? []
       bucket.push(hook)
       byMember.set(key, bucket)
@@ -7204,8 +7397,8 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     for (const hook of hooks) {
       if (hook.kind === 'overwrite') continue
       if (hook.targetMember === '') continue
-      const anchor = hook.at === '' ? 'body' : `${hook.at}${hook.atTarget}`
-      const key = `${hook.target}#${memberName(hook.targetMember)}|${anchor}|${hook.ordinal ?? '-'}`
+      const anchor = hook.at === '' ? 'body' : `${hook.at}${hook.atTargetKey}`
+      const key = `${hook.targetKey}#${hook.memberKey}|${anchor}|${hook.ordinal ?? '-'}`
       const bucket = byPoint.get(key) ?? []
       bucket.push(hook)
       byPoint.set(key, bucket)
@@ -7242,7 +7435,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     const accessors = new Map<string, ComboHook[]>()
     for (const hook of hooks) {
       if (hook.kind !== 'accessor' && hook.kind !== 'invoker') continue
-      const key = `${hook.target}#${hook.member}`
+      const key = `${hook.targetKey}#${hook.memberNameKey}`
       const bucket = accessors.get(key) ?? []
       bucket.push(hook)
       accessors.set(key, bucket)
@@ -7271,6 +7464,22 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
           }),
         )
       }
+    }
+
+    // Say whether the comparison had refmap help: matching literal names across
+    // jars built against different mapping sets silently misses real clashes.
+    const remapped = sides.reduce((sum, side) => sum + side.remapped, 0)
+    const refmapPairs = sides.reduce((sum, side) => sum + side.refmapPairs, 0)
+    if (remapped > 0) {
+      report.findings.push(
+        finding('info', 'MIXIN_REMAP_APPLIED', `${remapped} hook name(s) normalised through ${refmapPairs} refmap pair(s) before comparing`, {
+          suggestion: 'Names are shown as each jar wrote them; the comparison used the refmap-equivalent form.',
+        }),
+      )
+    } else if (refmapPairs === 0) {
+      report.notes.push(
+        'No refmap name pairs were available, so hooks were compared on their literal names — a clash between jars built against different mapping sets can be missed.',
+      )
     }
 
     const totalHooks = hooks.length
@@ -7331,6 +7540,9 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
       })),
       totalHooks,
       totalTargets,
+      remapped,
+      refmapPairs,
+      refmap: sides.map((side) => ({ jar: side.jar, pairs: side.refmapPairs, remapped: side.remapped })),
       tables: [
         { title: 'Clashes', headers: ['code', 'target', 'left hook', 'right hook', 'severity'], rows: pairRows },
         {
@@ -7373,6 +7585,7 @@ import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
 import { detectLoader, readModMetadata } from '../core/loader.js'
 import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
+import { loadRefmap, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import type { AuditScan } from './scan.js'
@@ -7427,10 +7640,16 @@ export interface MixinTrace {
 
 const INVOKE = /^Method (.+)\.([^.:]+):(.+)$/
 
-function callsOf(scan: AuditScan, className: string, methodName: string): TraceCall[] {
+function callsOf(scan: AuditScan, className: string, methodName: string, table?: RefmapTable): TraceCall[] {
   const owner = scan.classes.find((entry) => entry.name === className || entry.internalName === className.split('.').join('/'))
   if (owner === undefined) return []
-  const method = owner.code.methods.find((candidate) => candidate.name === methodName)
+  // A method may be stored under a different name than the hook calls it;
+  // compare through the refmap so either spelling finds the same body.
+  const wanted = table === undefined ? methodName : normalizeMemberName(methodName, table).value
+  const method = owner.code.methods.find((candidate) =>
+    candidate.name === methodName
+      || (table !== undefined && normalizeMemberName(candidate.name, table).value === wanted),
+  )
   if (method === undefined || method.code === undefined) return []
   const internal = new Set(scan.classes.map((entry) => entry.name))
   const calls: TraceCall[] = []
@@ -7443,9 +7662,21 @@ function callsOf(scan: AuditScan, className: string, methodName: string): TraceC
   return calls
 }
 
-function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAnalysis['hooks'][number], maxDepth: number): MixinTrace {
-  const targetClass = mixin.targets[0] ?? 'unknown'
+function traceOne(
+  scan: AuditScan,
+  mixin: MixinClassAnalysis,
+  hook: MixinClassAnalysis['hooks'][number],
+  maxDepth: number,
+  table: RefmapTable,
+): MixinTrace & { remapped: boolean } {
+  const declaredTarget = mixin.targets[0] ?? 'unknown'
+  // The refmap can name the same class in another mapping set; normalise before
+  // asking whether the jar contains it, or a local target looks external.
+  const classKey = normalizeClassName(declaredTarget, table)
+  const targetClass = classKey.value
+  const targetInternal = targetClass.split('.').join('/')
   const targetMethod = (hook.target ?? '').trim()
+  const methodKey = normalizeMemberName(targetMethod.split('(')[0], table)
   const handler = hook.member
   const nodes: TraceNode[] = []
   const edges: TraceEdge[] = []
@@ -7453,7 +7684,9 @@ function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAn
   const seen = new Set<string>()
 
   const vanillaId = `vanilla:${targetClass}#${targetMethod}`
-  const vanillaInJar = scan.classes.some((entry) => entry.internalName === targetClass)
+  const vanillaInJar = scan.classes.some(
+    (entry) => entry.internalName === targetInternal || entry.name === targetClass,
+  )
   nodes.push({
     lane: 'vanilla',
     id: vanillaId,
@@ -7467,7 +7700,7 @@ function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAn
   let depth = 0
   const walk = (className: string, methodName: string, parentId: string, hops: number): void => {
     if (hops > maxDepth) return
-    for (const call of callsOf(scan, className, methodName)) {
+    for (const call of callsOf(scan, className, methodName, table)) {
       const id = call.internal ? `logic:${call.owner}.${call.name}` : `ext:${call.owner}.${call.name}`
       if (!seen.has(id)) {
         seen.add(id)
@@ -7488,8 +7721,17 @@ function traceOne(scan: AuditScan, mixin: MixinClassAnalysis, hook: MixinClassAn
   }
 
   walk(mixin.className, handler, injectId, 1)
+  // The mode promises that a target living in this jar is walked like any other
+  // class; without this the chain stopped at the handler every time.
+  if (vanillaInJar && targetMethod !== '') {
+    const plainMethod = targetMethod.split('(')[0]
+    // The body is found through the refmap equivalence, so the name the hook
+    // wrote and the name the jar stored both resolve to the same method.
+    walk(targetClass, plainMethod, vanillaId, 1)
+  }
 
   return {
+    remapped: classKey.mapped || methodKey.mapped,
     mixinClass: mixin.className,
     targetClass,
     targetMethod,
@@ -7552,12 +7794,24 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   }
 
   const analysis = await analyzeMixins(scan.archive, configs, { maxHooks: 4000, signal })
+  const table = await loadRefmap(scan.archive, { signal })
   const maxDepth = args.depth > 0 ? args.depth : 4
   const traces: MixinTrace[] = []
+  let remapped = 0
   for (const mixin of analysis.classes) {
     for (const hook of mixin.hooks) {
-      traces.push(traceOne(scan, mixin, hook, maxDepth))
+      const trace = traceOne(scan, mixin, hook, maxDepth, table)
+      if (trace.remapped) remapped += 1
+      traces.push(trace)
     }
+  }
+  if (remapped > 0) {
+    report.findings.push(
+      finding('info', 'MIXIN_REMAP_APPLIED', `${remapped} target class(es) resolved through the refmap before tracing`,
+        { suggestion: `refmap supplied ${table.pairs} name pair(s) from ${table.entries.length} file(s).` }),
+    )
+  } else if (table.pairs === 0) {
+    report.notes.push('No refmap name pairs were usable, so targets were matched on their literal names.')
   }
 
   if (configs.length === 0) {
@@ -7588,6 +7842,8 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   report.data = {
     configs: configs.length,
     traces: traces.length,
+    remapped,
+    refmapPairs: table.pairs,
     external: allExternal.size,
     deepest,
     externalCalls: [...allExternal].slice(0, 40),
@@ -9773,6 +10029,139 @@ export function runCallChain(scan: AuditScan, args: AuditToolArgs): ModuleReport
 }
 ```
 
+## src/audit/nested.ts
+
+```typescript
+/**
+ * Jar-in-Jar support for `mc_mod_audit`.
+ *
+ * A Fabric host jar often holds no classes of its own: everything lives in
+ * `META-INF/jars/*.jar`. Without this, an audit of such a jar reports a clean
+ * scan of nothing. With `includeNestedJars`, the same mode runs over every
+ * payload and the findings come back in one report, each tagged with the
+ * payload it came from.
+ */
+
+import { throwIfAborted } from '../core/errors.js'
+import { withNestedJars, type NestedJarPayload } from '../core/nested-jars.js'
+import { ZipArchive } from '../core/zip.js'
+import type { ModuleFinding, ModuleReport } from '../common/module.js'
+import type { AuditToolArgs } from './schema.js'
+
+/** What one payload contributed, for the summary table. */
+export interface NestedAuditRun {
+  entry: string
+  fileName: string
+  sizeBytes: number
+  classes: number
+  findings: number
+  errors: number
+  warnings: number
+  error?: string
+}
+
+export interface NestedAuditMerge {
+  findings: ModuleFinding[]
+  /** `nested:` prefixed notes about selection and per-payload failures. */
+  warnings: string[]
+  notes: string[]
+  runs: NestedAuditRun[]
+  /** True when every payload failed, so the caller can drop `ok`. */
+  allFailed: boolean
+}
+
+/**
+ * Run `runOne` over every nested payload and collect what came back.
+ *
+ * Selection limits (count, size, glob) are enforced by `withNestedJars`; the
+ * scratch directory it creates is removed on every path, including errors.
+ */
+export async function collectNestedAudit(
+  args: AuditToolArgs,
+  signal: AbortSignal | undefined,
+  runOne: (childArgs: AuditToolArgs) => Promise<ModuleReport>,
+): Promise<NestedAuditMerge> {
+  const merge: NestedAuditMerge = { findings: [], warnings: [], notes: [], runs: [], allFailed: false }
+  const archive = await ZipArchive.open(args.jarPath)
+  try {
+    const { nestedJarResults } = await withNestedJars(
+      archive,
+      { filter: args.nestedJarFilter, parentDir: args.outputDir },
+      async (payloads: NestedJarPayload[]) => {
+        for (const payload of payloads) {
+          throwIfAborted(signal, `The ${args.mode} audit of ${payload.entry}`)
+          const childArgs: AuditToolArgs = { ...args, jarPath: String(payload.path), includeNestedJars: false }
+          let child: ModuleReport | undefined
+          let failure: string | undefined
+          try {
+            child = await runOne(childArgs)
+          } catch (error) {
+            failure = error instanceof Error ? error.message : String(error)
+          }
+          if (child === undefined) {
+            merge.runs.push({
+              entry: payload.entry,
+              fileName: payload.fileName,
+              sizeBytes: payload.sizeBytes,
+              classes: 0,
+              findings: 0,
+              errors: 0,
+              warnings: 0,
+              error: failure ?? 'the audit produced no report',
+            })
+            merge.warnings.push(`nested: ${payload.entry} failed — ${failure ?? 'no report'}`)
+            continue
+          }
+          for (const finding of child.findings) merge.findings.push({ ...finding, sourceJar: payload.entry })
+          for (const note of child.notes) merge.notes.push(`${payload.entry}: ${note}`)
+          merge.runs.push({
+            entry: payload.entry,
+            fileName: payload.fileName,
+            sizeBytes: payload.sizeBytes,
+            classes: await countPayloadClasses(String(payload.path), child),
+            findings: child.findings.length,
+            errors: child.errors,
+            warnings: child.warnings,
+          })
+        }
+        return merge.runs
+      },
+    )
+    if (nestedJarResults === undefined) {
+      merge.warnings.push(
+        `nested: no Jar-in-Jar payload matched, so ${args.mode} ran on the parent jar only`,
+      )
+      return merge
+    }
+    merge.allFailed = merge.runs.length > 0 && merge.runs.every((run) => run.error !== undefined)
+    return merge
+  } finally {
+    await archive.close()
+  }
+}
+
+/**
+ * How many classes the payload holds. Only some modes report a class count in
+ * `data`, so the archive is counted directly and the report is a fallback.
+ */
+async function countPayloadClasses(payloadPath: string, report: ModuleReport): Promise<number> {
+  try {
+    const archive = await ZipArchive.open(payloadPath)
+    try {
+      const classes = archive.entries.filter((entry) => /\.class$/i.test(entry.name)).length
+      if (classes > 0) return classes
+    } finally {
+      await archive.close()
+    }
+  } catch {
+    // fall through to whatever the report says
+  }
+  const data = report.data as Record<string, unknown> | undefined
+  const value = data?.classes ?? data?.classesScanned
+  return typeof value === 'number' ? value : 0
+}
+```
+
 ## src/audit/pipeline.ts
 
 ```typescript
@@ -10074,6 +10463,7 @@ import { runReachability } from './deep/reach.js'
 import { runImplGraph } from './deep/implgraph.js'
 import { runBytecodeRules } from './deep/rulesdsl.js'
 import { runEncryptedConstants } from './deep/encrypted.js'
+import { collectNestedAudit, type NestedAuditMerge } from './nested.js'
 import type { AuditToolArgs } from './schema.js'
 
 export interface RunAuditContext {
@@ -10153,15 +10543,75 @@ async function finishAudit(report: ModuleReport, args: AuditToolArgs): Promise<M
 export async function runAudit(args: AuditToolArgs, context: RunAuditContext = {}): Promise<ModuleReport> {
   const signal = context.signal
   throwIfAborted(signal, 'The audit run')
+  let report = await runAuditCore(args, signal)
+  if (args.includeNestedJars === true) report = await mergeNestedAudit(args, signal, report)
+  return await finishAudit(report, args)
+}
+
+/**
+ * One audit, no tier shaping yet: `runAudit` needs the untrimmed report so
+ * Jar-in-Jar findings can be merged in before the tier is applied.
+ */
+async function runAuditCore(args: AuditToolArgs, signal: AbortSignal | undefined): Promise<ModuleReport> {
   let current: AuditScan | undefined
   try {
-    const report = await dispatchAudit(args, signal, (scan) => {
+    return await dispatchAudit(args, signal, (scan) => {
       current = scan
     })
-    return await finishAudit(report, args)
   } finally {
     if (current !== undefined) await closeScan(current)
   }
+}
+
+/**
+ * Run the same mode over every nested payload and fold the findings in.
+ *
+ * Payload failures never sink the whole call: they are reported per payload,
+ * and only a run where every payload failed drops `ok`.
+ */
+async function mergeNestedAudit(
+  args: AuditToolArgs,
+  signal: AbortSignal | undefined,
+  report: ModuleReport,
+): Promise<ModuleReport> {
+  let merge: NestedAuditMerge
+  try {
+    merge = await collectNestedAudit(args, signal, (childArgs) => runAuditCore(childArgs, signal))
+  } catch (error) {
+    report.findings.push({
+      severity: 'warning',
+      code: 'NESTED_JARS_FAILED',
+      message: `could not read the Jar-in-Jar payloads: ${error instanceof Error ? error.message : String(error)}`,
+      suggestion: 'Extract the payload from META-INF/jars/ yourself and audit that file.',
+    })
+    return report
+  }
+  report.findings.push(...merge.findings)
+  report.notes.push(...merge.notes)
+  for (const warning of merge.warnings) {
+    report.findings.push({ severity: 'warning', code: 'NESTED_JAR_WARNING', message: warning })
+  }
+  if (merge.allFailed) report.ok = false
+  const data = (report.data ?? {}) as Record<string, unknown>
+  data.nestedJars = merge.runs
+  const tables = Array.isArray(data.tables) ? (data.tables as Array<Record<string, unknown>>) : []
+  tables.push({
+    title: 'Nested jars',
+    headers: ['Payload', 'Classes', 'Findings', 'Errors', 'Status'],
+    rows: merge.runs.map((run) => [
+      run.entry,
+      String(run.classes),
+      String(run.findings),
+      String(run.errors),
+      run.error === undefined ? 'ok' : `failed: ${run.error}`,
+    ]),
+  })
+  data.tables = tables
+  report.data = data
+  if (merge.runs.length > 0) {
+    report.summary = `${report.summary} Jar-in-Jar: ${merge.runs.length} payload(s) audited with the same mode.`.trim()
+  }
+  return report
 }
 
 async function dispatchAudit(
@@ -10544,6 +10994,10 @@ export interface AuditToolArgs {
   resume: boolean
   /** How much of the report the caller wants back (v0.12 item 16). */
   reportTier: ReportTier
+  /** Jar-in-Jar (v1.1.0): audit every META-INF/jars payload as well. */
+  includeNestedJars: boolean
+  /** Jar-in-Jar: a glob limiting which payloads run, e.g. "fabric-api-*.jar". */
+  nestedJarFilter?: string
 }
 
 export interface ParseAuditOptions {
@@ -10646,6 +11100,8 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     checkpoint: asString(raw.checkpoint),
     resume: asBoolean(raw.resume),
     reportTier: asReportTier(raw.reportTier),
+    includeNestedJars: asBoolean(raw.includeNestedJars),
+    nestedJarFilter: asString(raw.nestedJarFilter),
   }
 }
 
@@ -10751,6 +11207,14 @@ export const auditParameters = {
       type: 'string',
       enum: [...REPORT_TIERS],
       description: 'How much of the report to return: summary (verdict + worst findings), detailed (default), raw (nothing trimmed).',
+    },
+    includeNestedJars: {
+      type: 'boolean',
+      description: 'Jar-in-Jar: also run this mode over every META-INF/jars payload and merge the findings, each tagged with the payload it came from (default false).',
+    },
+    nestedJarFilter: {
+      type: 'string',
+      description: 'Jar-in-Jar: which payloads to run, as a glob on the entry name (e.g. "fabric-api-*.jar" or "^META-INF/jars/fabric-.*"). Omit for all of them.',
     },
   },
 } as const
@@ -15523,6 +15987,8 @@ export type ModuleSeverity = 'error' | 'warning' | 'info'
 export interface ModuleFinding {
   file?: string
   line?: number
+  /** Jar-in-Jar: the META-INF/jars payload this finding came from. */
+  sourceJar?: string
   severity: ModuleSeverity
   code: string
   message: string
@@ -15621,8 +16087,9 @@ function truncateLine(text: string, limit = 240): string {
 
 function formatFinding(finding: ModuleFinding): string {
   const where = finding.file === undefined ? '' : ` \`${finding.file}${finding.line === undefined ? '' : `:${finding.line}`}\``
+  const origin = finding.sourceJar === undefined ? '' : ` (from ${finding.sourceJar})`
   const suggestion = finding.suggestion === undefined ? '' : `\n  - fix: ${truncateLine(finding.suggestion)}`
-  return `- **[${finding.severity}] ${finding.code}**${where} — ${truncateLine(finding.message)}${suggestion}`
+  return `- **[${finding.severity}] ${finding.code}**${where}${origin} — ${truncateLine(finding.message)}${suggestion}`
 }
 
 /** Render generic `data` keys that every extension mode may produce. */
@@ -15960,6 +16427,8 @@ export interface PluginConfig {
   batchConcurrency: number
   /** Append-only compliance/audit log. Empty = `~/.dsh/cache/dsh-mc-decompiler/audit.jsonl`. */
   auditLogPath: string
+  /** Rotate the compliance log once it passes this size (megabytes). */
+  auditLogMaxMb: number
   /** JSONL file holding one line per finished run (history listing). */
   historyLogPath: string
   /** Authoring module (second tool) toggle. */
@@ -16013,6 +16482,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   taskCacheMaxMb: 4096,
   batchConcurrency: 1,
   auditLogPath: '',
+  auditLogMaxMb: 10,
   historyLogPath: '',
   enableAuthoring: true,
   enableToolkit: true,
@@ -16120,7 +16590,12 @@ export const Config = Schema.object({
     .description('How many batch jobs the background worker may run at once.'),
   auditLogPath: Schema.string()
     .default('')
-    .description('Append-only JSONL compliance log. Empty = ~/.dsh/cache/dsh-mc-decompiler/audit.jsonl.'),
+    .description('Append-only JSONL compliance log. Empty = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl.'),
+  auditLogMaxMb: Schema.number()
+    .min(1)
+    .max(1024)
+    .default(10)
+    .description('Rotate the compliance log once it passes this size in megabytes; the previous generations are kept as audit.jsonl.1 … .5.'),
   enableAuthoring: Schema.boolean()
     .default(true)
     .description('Register the author_mc_mod_code tool (Forge/NeoForge mod scaffolding, snippets, checks, docs). Set false to disable the authoring module.'),
@@ -16231,6 +16706,7 @@ export function normalizeConfig(raw: unknown): PluginConfig {
     taskCacheMaxMb: asNumber(source.taskCacheMaxMb, DEFAULT_CONFIG.taskCacheMaxMb, 0, 262_144),
     batchConcurrency: asNumber(source.batchConcurrency, DEFAULT_CONFIG.batchConcurrency, 1, 8),
     auditLogPath: asString(source.auditLogPath, DEFAULT_CONFIG.auditLogPath),
+    auditLogMaxMb: asNumber(source.auditLogMaxMb, DEFAULT_CONFIG.auditLogMaxMb, 1, 1024),
     historyLogPath: asString(source.historyLogPath, DEFAULT_CONFIG.historyLogPath),
     enableAuthoring: asBoolean(source.enableAuthoring, DEFAULT_CONFIG.enableAuthoring),
     enableToolkit: asBoolean(source.enableToolkit, DEFAULT_CONFIG.enableToolkit),
@@ -16313,11 +16789,36 @@ export const AUTHORING_NOTICE =
  * costs at most one line.
  */
 
-import { open, readFile, stat } from 'node:fs/promises'
+import { open, readFile, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
 import { appendLine, ensureDir } from '../util/fsx.js'
+
+/** Default cap before the log is rotated, in megabytes. */
+export const AUDIT_LOG_MAX_MB = 10
+
+/** How many rotated generations are kept (`audit.jsonl.1` … `.5`). */
+export const AUDIT_LOG_ARCHIVES = 5
+
+/**
+ * The cap the current process applies. The tool sets this from
+ * `config.auditLogMaxMb` at the start of every call, so a config change takes
+ * effect on the next run without threading the value through 20 call sites.
+ */
+let activeMaxBytes = AUDIT_LOG_MAX_MB * 1024 * 1024
+
+export function configureAuditLog(maxBytes: number): void {
+  activeMaxBytes = maxBytes
+}
+
+/** Turn the `auditLogMaxMb` config value into bytes, falling back to the default. */
+export function auditLogMaxBytes(megabytes: number | undefined): number {
+  if (megabytes === undefined || !Number.isFinite(megabytes) || megabytes <= 0) {
+    return AUDIT_LOG_MAX_MB * 1024 * 1024
+  }
+  return Math.round(megabytes * 1024 * 1024)
+}
 
 export interface AuditEntry {
   /** ISO-8601 timestamp. */
@@ -16343,9 +16844,41 @@ export function resolveAuditPath(configured: string): string {
   return path.resolve(configured.replace(/^~(?=$|[\\/])/, homedir()))
 }
 
+/**
+ * Shift `audit.jsonl` to `.1`, `.1` to `.2` … and drop the oldest generation,
+ * so an append-only log cannot grow without bound. Returns true when it rotated.
+ *
+ * Rotation is skipped when the file is absent or still under the cap; a link
+ * error is the caller's to ignore, because losing a log write is worse than
+ * keeping one oversized file.
+ */
+export async function rotateAuditLog(
+  logPath: string,
+  maxBytes: number,
+  archives: number = AUDIT_LOG_ARCHIVES,
+): Promise<boolean> {
+  if (!Number.isFinite(maxBytes) || maxBytes <= 0) return false
+  const info = await stat(logPath).catch(() => undefined)
+  if (info === undefined || info.size < maxBytes) return false
+  const keep = Math.max(1, Math.floor(archives))
+  await rm(`${logPath}.${keep}`, { force: true })
+  for (let index = keep - 1; index >= 1; index -= 1) {
+    await rename(`${logPath}.${index}`, `${logPath}.${index + 1}`).catch(() => undefined)
+  }
+  await rename(logPath, `${logPath}.1`)
+  return true
+}
+
 /** Append one entry; failures are reported to the caller (never silent). */
-export async function appendAudit(logPath: string, entry: AuditEntry): Promise<void> {
+export async function appendAudit(
+  logPath: string,
+  entry: AuditEntry,
+  options: {maxBytes?: number; archives?: number} = {},
+): Promise<void> {
   await ensureDir(path.dirname(logPath))
+  const limit = options.maxBytes ?? activeMaxBytes
+  // A failed rotation must never cost the entry itself.
+  await rotateAuditLog(logPath, limit, options.archives).catch(() => false)
   await appendLine(logPath, JSON.stringify(entry))
 }
 
@@ -17104,6 +17637,53 @@ export async function cancelBatch(batchId: string, options: BatchControlOptions)
   state.cancelled = true
   await persist(state)
   return summarize(state)
+}
+
+export interface BatchRecovery {
+  summary: BatchSummary
+  /** Job ids that went back to `pending` and can be run again. */
+  requeued: string[]
+  /** Jobs left alone, with the status that kept them. */
+  kept: Array<{ id: string; status: BatchJob['status'] }>
+  /** The queue as it now stands, so a fresh `batch` call can be rebuilt from it. */
+  jobs: BatchJob[]
+}
+
+/**
+ * Put an interrupted batch back in a runnable state.
+ *
+ * `readBatch` already marks jobs left `running` by a dead process as failed; this
+ * turns those (and any other failed job) back into `pending`, clears the pause and
+ * cancel flags, and drops the stale error text. It does not start a worker: the
+ * queue is pumped by the process that created it, so the caller re-queues from the
+ * returned job list.
+ */
+export async function recoverBatch(batchId: string, options: BatchControlOptions): Promise<BatchRecovery> {
+  const statePath = resolveStatePath(batchId, options)
+  const state = await readBatch(statePath)
+  if (RUNNING.has(statePath)) {
+    throw new DecompileError('E_BAD_ARGUMENT', `Batch ${state.id} is still running in this process; nothing to recover.`, {
+      hint: 'Wait for it to finish, or cancel it first.',
+    })
+  }
+  const requeued: string[] = []
+  const kept: BatchRecovery['kept'] = []
+  for (const job of state.jobs) {
+    if (job.status === 'failed' || job.status === 'cancelled') {
+      job.status = 'pending'
+      delete job.error
+      delete job.startedAt
+      delete job.finishedAt
+      delete job.filesWritten
+      requeued.push(job.id)
+    } else {
+      kept.push({ id: job.id, status: job.status })
+    }
+  }
+  state.paused = false
+  state.cancelled = false
+  await persist(state)
+  return { summary: summarize(state), requeued, kept, jobs: state.jobs }
 }
 
 /** True when this process is actively pumping the batch. */
@@ -24372,6 +24952,302 @@ export function describeMixins(report: MixinReport): string {
 export type { MixinClassRef }
 ```
 
+## src/core/nested-jars.ts
+
+```typescript
+/**
+ * Jar-in-Jar (JiJ) payload handling.
+ *
+ * Fabric API and a handful of other mods ship no classes of their own: the real
+ * code sits in `META-INF/jars/*.jar` (Fabric) or `META-INF/jarjar/*.jar`
+ * (Forge/NeoForge). Until 1.0.1 the tool only reported those names and told the
+ * caller to extract one by hand.
+ *
+ * This module keeps that read-only discovery intact and adds the mechanics the
+ * opt-in `includeNestedJars` flag needs: select the payloads (optionally by
+ * glob), unpack them into a scratch directory, and hand the caller absolute
+ * paths it can feed back into the normal decompile / audit pipeline.
+ *
+ * Everything here is deliberately boring: a copied payload is a plain file on
+ * disk, so the cache, mappings, audit log and compliance rules of the parent
+ * call apply to it unchanged.
+ */
+
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DecompileError } from './errors.js'
+import type { ZipArchive } from './zip.js'
+
+/** Directory prefixes that hold JiJ payloads, in detection order. */
+export const NESTED_JAR_PREFIXES = ['META-INF/jars/', 'META-INF/jarjar/'] as const
+
+/** How many payloads a single call unpacks before it stops. */
+export const DEFAULT_NESTED_MAX_JARS = 16
+
+/** Cap on one payload, in bytes; mirrors the zip reader's default entry limit. */
+export const DEFAULT_NESTED_MAX_BYTES = 16 * 1024 * 1024
+
+/** One payload that was selected and (after `extractNestedJars`) written out. */
+export interface NestedJarPayload {
+  /** Full entry name inside the parent jar, e.g. `META-INF/jars/api-base.jar`. */
+  entry: string
+  /** Sanitized file name used for the scratch file and the output subdirectory. */
+  fileName: string
+  /** Size of the inflated payload in bytes. */
+  sizeBytes: number
+  /** SHA-256 of the inflated payload. */
+  sha256: string
+  /** Absolute path of the extracted copy; undefined until extracted. */
+  path?: string
+}
+
+/** Why a candidate payload was left out. */
+export interface NestedJarSkip {
+  entry: string
+  reason: string
+}
+
+export interface NestedJarSelection {
+  payloads: NestedJarPayload[]
+  skipped: NestedJarSkip[]
+  warnings: string[]
+}
+
+export interface SelectNestedJarOptions {
+  /** Glob filter; comma-separated patterns are allowed. Omit to take every payload. */
+  filter?: string
+  /** Cap on how many payloads are kept. Defaults to `DEFAULT_NESTED_MAX_JARS`. */
+  maxJars?: number
+  /** Cap on one payload in bytes. Defaults to `DEFAULT_NESTED_MAX_BYTES`. */
+  maxBytes?: number
+  /**
+   * When no entry sits under a known JiJ prefix, also accept `.jar` entries from
+   * anywhere in the archive. Used for jars with no top-level classes, where the
+   * payload location is non-standard but unambiguous.
+   */
+  allowAnyJarWhenEmpty?: boolean
+}
+
+/* -------------------------------------------------------------------------- */
+/* discovery                                                                  */
+/* -------------------------------------------------------------------------- */
+
+export function isNestedJarEntry(entryName: string): boolean {
+  return /\.jar$/i.test(entryName) && NESTED_JAR_PREFIXES.some((prefix) => entryName.startsWith(prefix))
+}
+
+/** Every `.jar` entry under a JiJ prefix, in archive order. */
+export function listNestedJarEntries(archive: ZipArchive): string[] {
+  const found: string[] = []
+  for (const entry of archive.entries) {
+    if (entry.isDirectory) continue
+    if (isNestedJarEntry(entry.name)) found.push(entry.name)
+  }
+  return found
+}
+
+/** Turn an entry name into a file name that is safe on every platform. */
+export function nestedJarFileName(entryName: string, index = 0): string {
+  const base = entryName.split('/').pop() ?? `nested-${index + 1}.jar`
+  const cleaned = base.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[.]+/, '')
+  const named = cleaned === '' || /^\.?$/.test(cleaned) ? `nested-${index + 1}.jar` : cleaned
+  // Prefix the index so two payloads that share a base name keep distinct
+  // output directories (`api.jar` in two sub-modules is common).
+  return `${String(index + 1).padStart(2, '0')}-${named}`
+}
+
+/**
+ * Match one glob against a payload.
+ *
+ * The shared `globToRegExp` rewrites every dot to a slash (it is built for Java
+ * package paths), so a filter like "*.jar" would come back as two path segments
+ * and match nothing. Payload filters are file names, so this matcher keeps dots
+ * literal and only special-cases `*`, `**` and `?`.
+ */
+export function matchNestedJarGlob(pattern: string, entryName: string): boolean {
+  const normalized = pattern.trim().replace(/\\/g, '/').replace(/^\.\//, '')
+  if (normalized === '') return true
+  const body = normalized
+    .split('')
+    .map((char) => {
+      if (char === '*') return '\u0000'
+      if (char === '?') return '\u0001'
+      return char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    })
+    .join('')
+    .replace(/\u0000\u0000/g, '.*')
+    .replace(/\u0000/g, '[^/]*')
+    .replace(/\u0001/g, '.')
+  const regex = new RegExp(`^${body}$`)
+  if (regex.test(entryName)) return true
+  const fileName = entryName.split('/').pop() ?? entryName
+  return regex.test(fileName)
+}
+
+/** True when a filter string (comma-separated globs) accepts the payload. */
+export function matchNestedJarFilter(filter: string | undefined, entryName: string): boolean {
+  const patterns = (filter ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+  if (patterns.length === 0) return true
+  return patterns.some((pattern) => matchNestedJarGlob(pattern, entryName))
+}
+
+/**
+ * Pick the payloads to unpack. Nothing is extracted here, so a filtered-out or
+ * oversized payload costs a stat, not an inflate.
+ */
+export function selectNestedJars(
+  archive: ZipArchive,
+  options: SelectNestedJarOptions = {},
+): NestedJarSelection {
+  const maxJars = options.maxJars ?? DEFAULT_NESTED_MAX_JARS
+  const maxBytes = options.maxBytes ?? DEFAULT_NESTED_MAX_BYTES
+  const warnings: string[] = []
+  const skipped: NestedJarSkip[] = []
+
+  let candidates = listNestedJarEntries(archive)
+  if (candidates.length === 0 && options.allowAnyJarWhenEmpty === true) {
+    const anywhere = archive.entries
+      .filter((entry) => !entry.isDirectory && /\.jar$/i.test(entry.name))
+      .map((entry) => entry.name)
+    if (anywhere.length > 0) {
+      warnings.push(
+        `No payload under ${NESTED_JAR_PREFIXES.join(' or ')}, but ${anywhere.length} .jar entry(ies) are present; treating them as Jar-in-Jar payloads.`,
+      )
+      candidates = anywhere
+    }
+  }
+
+  const byName = new Map(archive.entries.map((entry) => [entry.name, entry]))
+  const payloads: NestedJarPayload[] = []
+  let index = 0
+  for (const entryName of candidates) {
+    if (!matchNestedJarFilter(options.filter, entryName)) {
+      skipped.push({ entry: entryName, reason: 'filtered out by nestedJarFilter' })
+      continue
+    }
+    const entry = byName.get(entryName)
+    if (entry === undefined) continue
+    if (entry.uncompressedSize > maxBytes) {
+      skipped.push({
+        entry: entryName,
+        reason: `larger than the ${(maxBytes / 1024 / 1024).toFixed(0)} MiB payload limit`,
+      })
+      continue
+    }
+    if (payloads.length >= maxJars) {
+      skipped.push({ entry: entryName, reason: `beyond the ${maxJars} payload limit` })
+      continue
+    }
+    payloads.push({
+      entry: entryName,
+      fileName: nestedJarFileName(entryName, index),
+      sizeBytes: entry.uncompressedSize,
+      sha256: '',
+    })
+    index += 1
+  }
+
+  if (payloads.length === 0 && candidates.length > 0) {
+    warnings.push(
+      `nestedJarFilter matched none of the ${candidates.length} Jar-in-Jar payload(s); the call ran on the parent jar only.`,
+    )
+  }
+  return { payloads, skipped, warnings }
+}
+
+/* -------------------------------------------------------------------------- */
+/* scratch directory + extraction                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Create the scratch directory that holds the extracted payloads.
+ *
+ * The directory sits next to the output target when that parent exists (so it
+ * stays on the same volume and is easy to find while debugging), and in the OS
+ * temp directory otherwise. It is always created empty and removed by
+ * `disposeNestedWorkspace`.
+ */
+export async function createNestedWorkspace(parentDir?: string): Promise<string> {
+  const base = parentDir !== undefined && parentDir.trim() !== '' ? parentDir : tmpdir()
+  try {
+    return await mkdtemp(path.join(base, '.nested-'))
+  } catch (error) {
+    if (base === tmpdir()) {
+      throw new DecompileError('E_OUTPUT_NOT_WRITABLE', `Cannot create a scratch directory for nested jars in ${base}`, {
+        cause: error,
+        hint: 'Pass a writable outputDir, or check the temp directory permissions.',
+      })
+    }
+    return await mkdtemp(path.join(tmpdir(), '.nested-'))
+  }
+}
+
+/** Remove the scratch directory; never throws. */
+export async function disposeNestedWorkspace(directory: string): Promise<void> {
+  await rm(directory, { recursive: true, force: true }).catch(() => undefined)
+}
+
+/** Inflate the selected payloads into `workspace` and fill in `path`/`sha256`. */
+export async function extractNestedJars(
+  archive: ZipArchive,
+  selection: NestedJarSelection,
+  workspace: string,
+): Promise<NestedJarPayload[]> {
+  const extracted: NestedJarPayload[] = []
+  for (const payload of selection.payloads) {
+    let bytes: Buffer
+    try {
+      bytes = await archive.read(payload.entry)
+    } catch (error) {
+      selection.skipped.push({ entry: payload.entry, reason: `could not be read: ${(error as Error).message}` })
+      continue
+    }
+    const target = path.join(workspace, payload.fileName)
+    await writeFile(target, bytes)
+    extracted.push({
+      ...payload,
+      sizeBytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      path: target,
+    })
+  }
+  if (extracted.length === 0 && selection.payloads.length > 0) {
+    selection.warnings.push('Every selected Jar-in-Jar payload failed to extract; nothing was analysed.')
+  }
+  return extracted
+}
+
+/**
+ * Select, extract and clean up in one call.
+ *
+ * The scratch directory is created only when at least one payload survived the
+ * filter, and it is removed in `finally` so a timeout, a cancellation or a
+ * backend failure cannot leave it behind.
+ */
+export async function withNestedJars<T>(
+  archive: ZipArchive,
+  options: SelectNestedJarOptions & { parentDir?: string },
+  body: (payloads: NestedJarPayload[], selection: NestedJarSelection) => Promise<T>,
+): Promise<{ nestedJarResults?: T; selection: NestedJarSelection }> {
+  const selection = selectNestedJars(archive, options)
+  if (selection.payloads.length === 0) return { selection }
+  const workspace = await createNestedWorkspace(options.parentDir)
+  try {
+    const extracted = await extractNestedJars(archive, selection, workspace)
+    if (extracted.length === 0) return { selection }
+    const nestedJarResults = await body(extracted, selection)
+    return { nestedJarResults, selection }
+  } finally {
+    await disposeNestedWorkspace(workspace)
+  }
+}
+```
+
 ## src/core/packaging.ts
 
 ```typescript
@@ -24991,6 +25867,252 @@ export async function collectJavaFiles(root: string, options: CollectOptions = {
   }
   await walk(root)
   return out
+}
+```
+
+## src/core/refmap.ts
+
+```typescript
+/**
+ * Refmap name equivalence.
+ *
+ * A refmap records, for every mixin member the author referenced, the same
+ * member under the other mapping set the jar was built against. Two mods can
+ * therefore name the very same target method differently — `method_5773` in one
+ * jar, `tick` in another — and a comparison that matches on the literal text
+ * misses the collision.
+ *
+ * This module turns those recorded pairs into equivalence classes and normalises
+ * a name to its class representative, so equality comparisons stay valid no
+ * matter which mapping set each jar used. Nothing here guesses: only names the
+ * refmap actually pairs are treated as equal, and a jar without a refmap simply
+ * yields an empty table.
+ */
+
+import { isTable, parseJsonLoose } from '../util/text.js'
+import type { ZipArchive } from './zip.js'
+
+/** Names that a refmap proved to be the same thing. */
+export interface RefmapTable {
+  /** Refmap entry names that contributed pairs. */
+  entries: string[]
+  /** How many name pairs were recorded. */
+  pairs: number
+  warnings: string[]
+  /** Class internal name -> equivalence-class representative. */
+  classes: Map<string, string>
+  /** Member name -> equivalence-class representative. */
+  members: Map<string, string>
+}
+
+export function emptyRefmap(): RefmapTable {
+  return { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
+}
+
+/** A tiny union-find over strings, keeping the smallest name as representative. */
+class Classes {
+  private readonly parent = new Map<string, string>()
+
+  find(name: string): string {
+    const parent = this.parent.get(name)
+    if (parent === undefined || parent === name) return name
+    const root = this.find(parent)
+    this.parent.set(name, root)
+    return root
+  }
+
+  union(left: string, right: string): boolean {
+    const a = this.find(left)
+    const b = this.find(right)
+    if (a === b) return false
+    // Deterministic representative: the lexicographically smaller name wins, so
+    // every jar reaches the same answer regardless of which pair was seen first.
+    if (a < b) this.parent.set(b, a)
+    else this.parent.set(a, b)
+    return true
+  }
+
+  get size(): number {
+    return this.parent.size
+  }
+
+  export(): Map<string, string> {
+    const result = new Map<string, string>()
+    for (const name of this.parent.keys()) result.set(name, this.find(name))
+    return result
+  }
+}
+
+/** The class part of a JVM descriptor, `Lnet/minecraft/class_1309;` -> the name. */
+function classTokenOf(text: string): string | undefined {
+  const match = /L([A-Za-z0-9_$/]+);/.exec(text)
+  return match === null ? undefined : match[1]
+}
+
+/**
+ * The member part of a descriptor, `...;method_5773(I)V` -> `method_5773`.
+ * A bare name is returned as-is, which is how refmaps sometimes store fields.
+ */
+function memberTokenOf(text: string): string | undefined {
+  const trimmed = text.trim()
+  const cut = trimmed.indexOf(';')
+  if (cut >= 0) {
+    const rest = trimmed.slice(cut + 1)
+    const name = rest.slice(0, rest.indexOf('(') < 0 ? rest.length : rest.indexOf('('))
+    const cleaned = name.replace(/[[].*$/, '').trim()
+    return cleaned === '' ? undefined : cleaned
+  }
+  const open = trimmed.indexOf('(')
+  const name = open < 0 ? trimmed : trimmed.slice(0, open)
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : undefined
+}
+
+export interface LoadRefmapOptions {
+  /** Refmap entry names to read; when omitted every `*refmap*.json` is tried. */
+  entries?: readonly string[]
+  signal?: AbortSignal
+}
+
+/**
+ * Read the refmaps a jar carries and fold their pairs into one table.
+ *
+ * Both shapes seen in the wild are handled: the standard `mappings` table and
+ * the `data.<namespace>.mappings` block. Only pairs that actually appear are
+ * recorded, so a jar with no refmap yields an empty table instead of a guess.
+ */
+export async function loadRefmap(archive: ZipArchive, options: LoadRefmapOptions = {}): Promise<RefmapTable> {
+  const table = emptyRefmap()
+  const classNames = new Classes()
+  const memberNames = new Classes()
+
+  const candidates = options.entries === undefined
+    ? archive.entries.filter((entry) => !entry.isDirectory && /refmap.*\.json$/i.test(entry.name)).map((entry) => entry.name)
+    : [...options.entries]
+
+  for (const entryName of candidates) {
+    if (options.signal?.aborted === true) break
+    if (!archive.has(entryName)) {
+      table.warnings.push(`refmap ${entryName} is missing from the jar`)
+      continue
+    }
+    let text: string | undefined
+    try {
+      text = await archive.readText(entryName)
+    } catch (error) {
+      table.warnings.push(`cannot read refmap ${entryName}: ${(error as Error).message}`)
+      continue
+    }
+    if (text === undefined) continue
+
+    let json: unknown
+    try {
+      json = parseJsonLoose(text)
+    } catch (error) {
+      table.warnings.push(`cannot parse refmap ${entryName}: ${(error as Error).message}`)
+      continue
+    }
+    if (!isTable(json)) {
+      table.warnings.push(`refmap ${entryName} does not contain a JSON object`)
+      continue
+    }
+
+    const blocks: Array<[string, Record<string, unknown>]> = []
+    const plain = isTable(json.mappings) ? json.mappings : undefined
+    if (plain !== undefined) blocks.push(['mappings', plain])
+    if (isTable(json.data)) {
+      for (const [namespace, value] of Object.entries(json.data)) {
+        if (!isTable(value)) continue
+        const mappings = isTable(value.mappings) ? value.mappings : undefined
+        if (mappings !== undefined) blocks.push([`data.${namespace}.mappings`, mappings])
+      }
+    }
+
+    let before = table.pairs
+    for (const [blockName, mappings] of blocks) {
+      // Inside `mappings` the keys are the mixin's own member names, which are
+      // unrelated to the target's names — only nested descriptor tables pair
+      // things. A descriptor-shaped key tells the two apart.
+      const descriptorKeys = Object.keys(mappings).some((key) => key.includes(';') || key.includes('('))
+      if (blockName === 'mappings' && !descriptorKeys) continue
+
+      for (const [key, value] of Object.entries(mappings)) {
+        const fields: string[] = []
+        if (isTable(value)) {
+          for (const nested of Object.values(value)) if (typeof nested === 'string') fields.push(nested)
+        } else if (typeof value === 'string') {
+          fields.push(value)
+        }
+        const keyClass = classTokenOf(key)
+        const keyMember = memberTokenOf(key)
+        for (const field of fields) {
+          const valueClass = classTokenOf(field)
+          const valueMember = memberTokenOf(field)
+          if (keyClass !== undefined && valueClass !== undefined && keyClass !== valueClass) {
+            if (classNames.union(keyClass, valueClass)) table.pairs += 1
+          }
+          if (keyMember !== undefined && valueMember !== undefined && keyMember !== valueMember) {
+            if (memberNames.union(keyMember, valueMember)) table.pairs += 1
+          }
+        }
+      }
+    }
+    if (table.pairs > before) table.entries.push(entryName)
+  }
+
+  table.classes = classNames.export()
+  table.members = memberNames.export()
+  return table
+}
+
+/** Normalise a class name (internal or dotted) to its equivalence representative. */
+export function normalizeClassName(raw: string, table: RefmapTable): { value: string; mapped: boolean } {
+  if (table.classes.size === 0 || raw === '') return { value: raw, mapped: false }
+  const internal = raw.replace(/\./g, '/')
+  const representative = table.classes.get(internal)
+  if (representative === undefined) return { value: raw, mapped: false }
+  return { value: representative, mapped: representative !== internal }
+}
+
+/**
+ * Normalise a hook member — `tick`, `tick(Z)V`, `MethodName` or a descriptor —
+ * while keeping the descriptor tail, so `method_5773(Z)V` and `tick(Z)V` meet.
+ */
+export function normalizeMemberName(raw: string, table: RefmapTable): { value: string; mapped: boolean } {
+  const trimmed = raw.trim()
+  if (trimmed === '' || table.members.size === 0) return { value: raw, mapped: false }
+  const open = trimmed.indexOf('(')
+  const name = open < 0 ? trimmed : trimmed.slice(0, open)
+  const tail = open < 0 ? '' : trimmed.slice(open)
+  const representative = table.members.get(name)
+  if (representative === undefined) return { value: raw, mapped: false }
+  return { value: `${representative}${tail}`, mapped: representative !== name }
+}
+
+/**
+ * Normalise a whole member reference such as `Lcom/example/Target;tick()V`,
+ * rewriting both the owner class and the member through the table while
+ * keeping the shape intact.
+ */
+export function normalizeReference(raw: string, table: RefmapTable): { value: string; mapped: boolean } {
+  const trimmed = raw.trim()
+  if (trimmed === '') return { value: raw, mapped: false }
+  const ownerMatch = /^(L?)([A-Za-z0-9_$/]+);(.*)$/.exec(trimmed)
+  if (ownerMatch === null) {
+    const member = normalizeMemberName(trimmed, table)
+    return member
+  }
+  const [, prefix, owner, rest] = ownerMatch
+  const ownerKey = normalizeClassName(owner, table)
+  const memberKey = normalizeMemberName(rest, table)
+  const mapped = ownerKey.mapped || memberKey.mapped
+  if (!mapped) return { value: raw, mapped: false }
+  return { value: `${prefix}${ownerKey.value};${memberKey.value}`, mapped: true }
+}
+
+/** One line for a report note. */
+export function describeRefmap(table: RefmapTable): string {
+  if (table.pairs === 0) return 'no refmap name pairs were usable'
+  return `refmap supplied ${table.pairs} name pair(s) from ${table.entries.length} file(s)`
 }
 ```
 
@@ -32663,8 +33785,9 @@ export const FORWARD_DESCRIPTION = [
   '  mkdocs           — a MkDocs Material site skeleton generated from Javadoc: one page per exported type, nav grouped by package, mkdocs.yml included.',
   '  refactor-patch   — turns audit findings into a reviewable plan and a unified patch that only inserts TODO annotations — it never rewrites your logic.',
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
+  '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch inserts comment lines only: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch inserts comment lines only: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers, and it has no vanilla id database, so a mistyped `minecraft:` id is reported only if the reference is malformed.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -34132,6 +35255,399 @@ export function platformClassName(loader: string): string {
 }
 ```
 
+## src/forward/recipes.ts
+
+```typescript
+/**
+ * `recipe-audit` — read every recipe JSON in a project and check it against the
+ * format the selected target actually loads.
+ *
+ * Nothing is written and no Gradle task runs: the mode reads
+ * `src/main/resources/data/<namespace>/{recipe,recipes}` plus the tag folders,
+ * reads the registered ids out of the Java sources, and reports what would fail
+ * at runtime. Vanilla ids are *not* validated against a database — there is none
+ * offline — so only ids in the project's own namespace are checked for existence.
+ */
+
+import path from 'node:path'
+import { COPYRIGHT_NOTICE } from '../copyright.js'
+import { makeReport, finishReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
+import { applyReportTier } from '../common/tiers.js'
+import { walkFiles, readTextFile } from '../toolkit/javasource.js'
+import { parseJsonLoose, isTable } from '../util/text.js'
+import { detectFlavor, detectModId } from './util.js'
+import { profileFor } from './types.js'
+import type { ForwardToolArgs } from './schema.js'
+
+interface RecipeFile {
+  relative: string
+  directory: 'recipe' | 'recipes'
+  type: string
+  resultId?: string
+  resultCount: number
+  deprecatedResultItem: boolean
+  modernResultId: boolean
+  /** Every `ns:path` this recipe reads: items, tags, and the output. */
+  references: string[]
+  inputs: string[]
+}
+
+interface RecipeScan {
+  recipes: RecipeFile[]
+  unparseable: Array<{ relative: string; reason: string }>
+  ownedIds: Set<string>
+  declaredTags: Set<string>
+  scannedJava: number
+  scannedRecipes: number
+}
+
+const RESOURCE_PREFIX = 'src/main/resources/data/'
+
+/** `minecraft:stick`, `mod:thing`, `#mod:tag` → `{namespace, name, tag}`. */
+export function parseRecipeId(raw: unknown): { namespace: string; name: string; tag: boolean } | undefined {
+  if (typeof raw !== 'string') return undefined
+  const tag = raw.startsWith('#')
+  const body = tag ? raw.slice(1) : raw
+  const colon = body.indexOf(':')
+  if (colon <= 0 || colon === body.length - 1) {
+    // A bare id means the minecraft namespace, which is legal in older formats.
+    return /^[a-z0-9_./-]+$/i.test(body) ? { namespace: 'minecraft', name: body, tag } : undefined
+  }
+  const namespace = body.slice(0, colon)
+  const name = body.slice(colon + 1)
+  if (!/^[a-z0-9_./-]+$/i.test(namespace) || !/^[a-z0-9_./-]+$/i.test(name)) return undefined
+  return { namespace, name, tag }
+}
+
+/** Collect ids from `register("x")` and `new ResourceLocation(MOD_ID, "x")` calls. */
+function collectOwnedIds(sources: ReadonlyArray<string>): Set<string> {
+  const ids = new Set<string>()
+  const patterns = [
+    /\bregister\s*\(\s*"([a-z0-9_./-]+)"/g,
+    /\bResourceLocation\s*\(\s*[A-Za-z_][A-Za-z0-9_.]*\s*,\s*"([a-z0-9_./-]+)"/g,
+  ]
+  for (const text of sources) {
+    for (const pattern of patterns) {
+      pattern.lastIndex = 0
+      let match = pattern.exec(text)
+      while (match !== null) {
+        ids.add(match[1])
+        match = pattern.exec(text)
+      }
+    }
+  }
+  return ids
+}
+
+/** `data/<ns>/tags/<kind>/<name>.json` → `<ns>:<name>` (kind stripped). */
+function tagKeyOf(relative: string): string | undefined {
+  const match = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/.exec(relative)
+  if (match === null) return undefined
+  return `${match[1]}:${match[3]}`
+}
+
+function collectStrings(value: unknown, into: string[]): void {
+  if (typeof value === 'string') {
+    into.push(value)
+    return
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, into)
+    return
+  }
+  if (isTable(value)) {
+    for (const item of Object.values(value)) collectStrings(item, into)
+  }
+}
+
+function describeRecipe(relative: string, text: string, floor: number): RecipeFile | string {
+  // parseJsonLoose is strict about syntax: a truncated file must be reported,
+  // not allowed to abort the whole audit.
+  let payload: unknown
+  try {
+    payload = parseJsonLoose(text)
+  } catch (error) {
+    return `the file is not valid JSON: ${(error as Error).message}`
+  }
+  if (!isTable(payload)) return 'the file is not a JSON object'
+  const directory = /\/recipes\//.test(relative) ? 'recipes' : 'recipe'
+  const type = typeof payload.type === 'string' ? payload.type : 'unknown'
+  const result = payload.result
+  let resultId: string | undefined
+  let resultCount = 1
+  let deprecatedResultItem = false
+  let modernResultId = false
+  const references: string[] = []
+  const inputs: string[] = []
+  if (isTable(result)) {
+    if (typeof result.id === 'string') {
+      resultId = result.id
+      modernResultId = true
+    } else if (typeof result.item === 'string') {
+      resultId = result.item
+      deprecatedResultItem = true
+    }
+    if (typeof result.count === 'number' && Number.isFinite(result.count)) resultCount = result.count
+  } else if (typeof result === 'string') {
+    resultId = result
+  }
+  const found: string[] = []
+  collectStrings(payload.ingredients, found)
+  collectStrings(payload.key, found)
+  collectStrings(payload.template, [])
+  for (const item of found) {
+    if (parseRecipeId(item) === undefined) continue
+    inputs.push(item)
+    references.push(item)
+  }
+  if (resultId !== undefined) references.push(resultId)
+  // The legacy-vs-current result field is the only rename in this format; the
+  // ingredient objects keep `item` / `tag` in both shapes, so flagging them
+  // would be a false alarm on a correct 1.21 recipe.
+
+  return { relative, directory, type, resultId, resultCount, deprecatedResultItem, modernResultId, references, inputs }
+}
+
+async function scanProject(root: string, floor: number, maxFiles: number): Promise<RecipeScan> {
+  // Registered ids live in src/main/java, recipes in src/main/resources/data,
+  // so one walk covers both trees and the predicate decides which is which.
+  const files = await walkFiles(
+    root,
+    (relative) =>
+      !relative.includes('/build/')
+      && (relative.endsWith('.java') || (relative.startsWith(RESOURCE_PREFIX) && relative.endsWith('.json'))),
+    { maxFiles },
+  )
+  const recipes: RecipeFile[] = []
+  const unparseable: RecipeScan['unparseable'] = []
+  const declaredTags = new Set<string>()
+  const javaSources: string[] = []
+  for (const relative of files) {
+    if (relative.endsWith('.java')) {
+      const text = await readTextFile(path.join(root, relative))
+      if (text !== undefined) javaSources.push(text)
+      continue
+    }
+    const tag = tagKeyOf(relative)
+    if (tag !== undefined) declaredTags.add(tag)
+    if (!/\/(recipe|recipes)\//.test(relative)) continue
+    const text = await readTextFile(path.join(root, relative))
+    if (text === undefined) {
+      unparseable.push({ relative, reason: 'the file could not be read' })
+      continue
+    }
+    const described = describeRecipe(relative, text, floor)
+    if (typeof described === 'string') unparseable.push({ relative, reason: described })
+    else recipes.push(described)
+  }
+  return {
+    recipes,
+    unparseable,
+    ownedIds: collectOwnedIds(javaSources),
+    declaredTags,
+    scannedJava: javaSources.length,
+    scannedRecipes: recipes.length + unparseable.length,
+  }
+}
+
+function finding(
+  severity: ModuleFinding['severity'],
+  code: string,
+  message: string,
+  extra: { file?: string; line?: number; suggestion?: string } = {},
+): ModuleFinding {
+  return {
+    severity,
+    code,
+    message,
+    ...(extra.file === undefined ? {} : { file: extra.file }),
+    ...(extra.line === undefined ? {} : { line: extra.line }),
+    ...(extra.suggestion === undefined ? {} : { suggestion: extra.suggestion }),
+  }
+}
+
+function chainMermaid(recipes: readonly RecipeFile[], modId: string, limit = 24): string {
+  const lines: string[] = ['graph LR']
+  const shown = recipes.filter((recipe) => recipe.resultId !== undefined).slice(0, limit)
+  shown.forEach((recipe, index) => {
+    const label = `${recipe.type.replace('minecraft:', '')}: ${recipe.resultCount}x ${recipe.resultId}`.replace(/"/g, "'")
+    lines.push(`  r${index}["${label}"]`)
+    for (const [inputIndex, input] of recipe.inputs.slice(0, 4).entries()) {
+      const node = `i${index}_${inputIndex}`
+      lines.push(`  ${node}["${input.replace(/"/g, "'")}"] --> r${index}`)
+    }
+  })
+  if (shown.length === 0) lines.push(`  none["no recipes with a resolvable result in ${modId}"]`)
+  return lines.join('\n')
+}
+
+export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
+  const root = args.root
+  const profile = profileFor(args.target)
+  const flavor = await detectFlavor(root)
+  const modId = args.modId ?? (await detectModId(root)) ?? 'examplemod'
+  const report = makeReport('recipe-audit', root, '', COPYRIGHT_NOTICE)
+  if (signal?.aborted === true) throw new Error('Recipe audit was aborted before it started.')
+  // 1.20.5 introduced `result.id`; before that the field is `result.item`.
+  const floor = profile.mcVersion.localeCompare('1.20.5', undefined, { numeric: true }) >= 0 ? 1 : 0
+  const scan = await scanProject(root, floor, args.maxFiles ?? 20_000)
+
+  if (scan.scannedRecipes === 0) {
+    report.findings.push(
+      finding('warning', 'RECIPE_NONE_FOUND', `no recipe JSON under ${RESOURCE_PREFIX}<namespace>/{recipe,recipes} in ${root}`, {
+        suggestion: 'Check that the project keeps recipes under src/main/resources/data/<namespace>/recipe/.',
+      }),
+    )
+  }
+
+  let deprecated = 0
+  let unknownOwn = 0
+  let unknownTag = 0
+  let legacyFolder = 0
+  const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
+  const registryKnown = scan.ownedIds.size > 0
+
+  for (const recipe of scan.recipes) {
+    if (floor === 1 && recipe.deprecatedResultItem) {
+      deprecated += 1
+      report.findings.push(
+        finding('warning', 'RECIPE_DEPRECATED_RESULT_ITEM', `result.item is the pre-1.20.5 spelling; ${args.target} reads result.id`, {
+          file: recipe.relative,
+          suggestion: 'Rename the result field to "id" (and keep "count" alongside it).',
+        }),
+      )
+    }
+    if (floor === 0 && recipe.modernResultId) {
+      report.findings.push(
+        finding('warning', 'RECIPE_RESULT_ID_UNSUPPORTED', `result.id is the 1.20.5+ spelling; ${args.target} reads result.item`, {
+          file: recipe.relative,
+          suggestion: 'Rename the result field to "item" for this target, or move the recipe to a 1.20.5+ platform.',
+        }),
+      )
+    }
+    if (singular && recipe.directory === 'recipes') {
+      legacyFolder += 1
+      report.findings.push(
+        finding('info', 'RECIPE_LEGACY_FOLDER', 'recipe folders are singular from 1.21 on; this file sits in the plural folder', {
+          file: recipe.relative,
+          suggestion: 'Move it under data/<namespace>/recipe/ so 1.21+ loads it.',
+        }),
+      )
+    }
+    for (const reference of recipe.references) {
+      const parsed = parseRecipeId(reference)
+      if (parsed === undefined) continue
+      if (parsed.namespace === modId && registryKnown) {
+        if (!parsed.tag && !scan.ownedIds.has(parsed.name)) {
+          unknownOwn += 1
+          report.findings.push(
+            finding('warning', 'RECIPE_UNKNOWN_ID', `${reference} is in your namespace but no register("...") call declares it`, {
+              file: recipe.relative,
+              suggestion: 'Fix the id, or register the object before shipping the recipe.',
+            }),
+          )
+        }
+        if (parsed.tag && !scan.declaredTags.has(`${parsed.namespace}:${parsed.name}`)) {
+          unknownTag += 1
+          report.findings.push(
+            finding('warning', 'RECIPE_UNKNOWN_TAG', `tag ${reference} has no file under data/${modId}/tags/`, {
+              file: recipe.relative,
+              suggestion: 'Add the tag JSON, or point the recipe at an item instead.',
+            }),
+          )
+        }
+      }
+    }
+  }
+
+  for (const bad of scan.unparseable) {
+    report.findings.push(
+      finding('warning', 'RECIPE_UNPARSEABLE', bad.reason, { file: bad.relative, suggestion: 'Fix the JSON; a malformed recipe is dropped silently at runtime.' }),
+    )
+  }
+
+  if (!registryKnown && scan.scannedJava > 0) {
+    report.findings.push(
+      finding('info', 'RECIPE_REGISTRY_UNSCANNED', 'no register("...") call was found, so ids in your namespace were not checked', {
+        suggestion: 'Registration helpers other than register("...") are invisible to this scan.',
+      }),
+    )
+  }
+
+  const duplicates = duplicateCount(scan.recipes)
+  const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && duplicates.length === 0
+  if (clean && scan.scannedRecipes > 0) {
+    report.findings.push(finding('info', 'RECIPE_CLEAN', `${scan.scannedRecipes} recipe file(s) match the ${args.target} format`))
+  }
+  for (const duplicate of duplicates) {
+    report.findings.push(
+      finding('warning', 'RECIPE_ID_COLLISION', `${duplicate} is produced by more than one recipe file`, {
+        suggestion: 'Two recipes for one output is legal but often a copy-paste leftover; keep the intended one.',
+      }),
+    )
+  }
+  if (flavor.loader !== undefined && flavor.loader !== profile.loader) {
+    report.findings.push(
+      finding('info', 'RECIPE_LOADER_MISMATCH', `the project looks like a ${flavor.loader} mod but target is ${args.target}`, {
+        suggestion: 'Recipe JSON is loader-independent, so this only matters for the rest of the build.',
+      }),
+    )
+  }
+
+  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}`
+  report.data = {
+    target: args.target,
+    modId,
+    recipes: scan.scannedRecipes,
+    deprecated,
+    unknownOwn,
+    unknownTag,
+    legacyFolder,
+    knownIds: scan.ownedIds.size,
+    declaredTags: scan.declaredTags.size,
+    mermaid: chainMermaid(scan.recipes, modId),
+    tables: [
+      {
+        title: 'Recipes',
+        headers: ['File', 'Type', 'Result'],
+        rows: scan.recipes
+          .slice(0, 40)
+          .map((recipe) => [recipe.relative.replace(RESOURCE_PREFIX, ''), recipe.type, `${recipe.resultCount}x ${recipe.resultId ?? '?'}`]),
+      },
+      {
+        title: 'Tags referenced',
+        headers: ['Tag', 'Declared'],
+        rows: [...new Set(scan.recipes.flatMap((recipe) => recipe.references))]
+          .filter((reference) => reference.startsWith('#') || parseRecipeId(reference)?.tag === true)
+          .slice(0, 40)
+          .map((reference) => {
+            const parsed = parseRecipeId(reference)
+            const key = parsed === undefined ? reference : `${parsed.namespace}:${parsed.name}`
+            return [reference, scan.declaredTags.has(key) ? 'yes' : 'no']
+          }),
+      },
+    ],
+    highlights: [
+      { label: 'Target format', detail: singular ? '1.21+ (singular folders, result.id)' : '1.20.5 legacy layout allowed', severity: 'info' },
+      { label: 'Deprecated fields', detail: `${deprecated} file(s) still use result.item`, severity: deprecated > 0 ? 'warning' : 'info' },
+      { label: 'Unresolved ids', detail: `${unknownOwn} id(s) not declared by any register(\"...\") call`, severity: unknownOwn > 0 ? 'warning' : 'info' },
+    ],
+  }
+  report.nextSteps.push(`Re-run after fixing the flagged files; a recipe that fails to parse is skipped at runtime without a visible error.`)
+  return applyReportTier(finishReport(report), args.reportTier)
+}
+
+/** Result ids produced more than once — usually a copy-paste leftover. */
+export function duplicateCount(recipes: readonly RecipeFile[]): string[] {
+  const seen = new Map<string, number>()
+  for (const recipe of recipes) {
+    if (recipe.resultId === undefined) continue
+    seen.set(recipe.resultId, (seen.get(recipe.resultId) ?? 0) + 1)
+  }
+  return [...seen.entries()].filter(([, count]) => count > 1).map(([id]) => id).sort()
+}
+```
+
 ## src/forward/registry.ts
 
 ```typescript
@@ -34627,6 +36143,7 @@ import { runApiCompat } from './engineering/apicompat.js'
 import { runMkdocs } from './engineering/mkdocs.js'
 import { runRefactorPatch } from './engineering/refactor.js'
 import { runCrossPlatformPrecheck } from './engineering/compat.js'
+import { runRecipeAudit } from './recipes.js'
 
 export interface RunForwardContext {
   signal?: AbortSignal
@@ -34681,6 +36198,8 @@ export async function runForward(args: ForwardToolArgs, context: RunForwardConte
       return runRefactorPatch(args, signal)
     case 'cross-platform-precheck':
       return runCrossPlatformPrecheck(args, signal)
+    case 'recipe-audit':
+      return runRecipeAudit(args, signal)
     default:
       throw new DecompileError('E_BAD_ARGUMENT', `unsupported forward mode: ${String(args.mode)}`)
   }
@@ -35470,6 +36989,7 @@ export const FORWARD_MODES = [
   'mkdocs',
   'refactor-patch',
   'cross-platform-precheck',
+  'recipe-audit',
 ] as const
 
 export type ForwardMode = (typeof FORWARD_MODES)[number]
@@ -35498,6 +37018,7 @@ export const FORWARD_MODE_SUMMARY: Record<ForwardMode, string> = {
   mkdocs: 'turn Javadoc into a MkDocs site skeleton with mkdocs.yml and per-package pages',
   'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks',
   'cross-platform-precheck': 'flag logic that is likely to break on some matrix targets: loader leaks, moved APIs, Java level',
+  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags',
 }
 
 /** Modes owned by the engineering module; `enableEngineering` gates them. */
@@ -36059,7 +37580,7 @@ export const TOOL_DESCRIPTION = [
   '',
   'What it does: opens a Fabric / Quilt / Forge / NeoForge mod jar without extracting it, parses fabric.mod.json, quilt.mod.json, META-INF/mods.toml, META-INF/neoforge.mods.toml and META-INF/MANIFEST.MF, reports the loader with the evidence that decided it, extracts every Mixin configuration plus mixin->target edges from refmaps (and reads @Mixin(targets=...) straight from the class files). Decompilation is done by Vineflower (default), Fernflower, CFR or Procyon — pick one with `decompiler` / `decompilerPath`.',
   '',
-  'Modes: inspect (metadata only, no Java needed) · preflight (risk scan: corruption, obfuscation, MC version, Java target) · decompile (writes .java sources) · structure (class/method outline read from the class files) · search (grep a decompiled tree) · preview (self-contained HTML with Java syntax highlighting) · diff (compare two source trees, optional HTML) · resources (extract json/lang/models/textures/shader/sound) · batch (queue several jars, runs in the background) · batch-status / batch-control (poll, pause, resume, cancel) · mixin (hooks, targets and @At points) · bytecode (javap/ASM-shaped listing for classes that fail to decompile) · strings (hard-coded literals, deduplicated per class) · risks (command exec, file IO, network, reflection, native, classloading) · signature (digest + signer check, detects tampering) · graph (Mermaid call/inheritance diagram) · changelog (bundled log, or a diff summary against an older jar) · gradle (scaffold an importable Gradle project) · metadata (rendered fabric.mod.json / mods.toml / mcmod.info) · dependencies (declared mod dependencies) · uml (PlantUML/Markdown hierarchy) · package (layered zip: sources/resources/meta) · history (recent runs) · dependencies.',
+  'Modes: inspect (metadata only, no Java needed) · preflight (risk scan: corruption, obfuscation, MC version, Java target) · decompile (writes .java sources) · structure (class/method outline read from the class files) · search (grep a decompiled tree) · preview (self-contained HTML with Java syntax highlighting) · diff (compare two source trees, optional HTML) · resources (extract json/lang/models/textures/shader/sound) · batch (queue several jars, runs in the background) · batch-status / batch-control (poll, pause, resume, cancel, recover) · mixin (hooks, targets and @At points) · bytecode (javap/ASM-shaped listing for classes that fail to decompile) · strings (hard-coded literals, deduplicated per class) · risks (command exec, file IO, network, reflection, native, classloading) · signature (digest + signer check, detects tampering) · graph (Mermaid call/inheritance diagram) · changelog (bundled log, or a diff summary against an older jar) · gradle (scaffold an importable Gradle project) · metadata (rendered fabric.mod.json / mods.toml / mcmod.info) · dependencies (declared mod dependencies) · uml (PlantUML/Markdown hierarchy) · package (layered zip: sources/resources/meta) · history (recent runs) · dependencies.',
   '',
   'Deobfuscation: pass mappingsSource (auto | mojang | srg | intermediary | yarn | file) plus mcVersion to download the matching mapping table, then decompiled files are renamed to readable paths (rename=true by default) and class/member names are rewritten inside the sources (renameContent=true; SRG members m_/f_ and mixin annotation strings are handled too). "auto" picks srg for Forge/NeoForge, yarn for Fabric/Quilt, mojang otherwise. Downloads are cached under ~/.dsh/cache/dsh-mc-decompiler/mappings; pass mappingsPath with a local ProGuard/TSRG/TINY file to stay offline.',
   '',
@@ -36068,6 +37589,8 @@ export const TOOL_DESCRIPTION = [
   'Cache and audit: identical decompile calls are served from a task cache (config taskCacheDir/taskCacheMaxAgeDays/taskCacheMaxMb; pass force:true to bypass, useCache:false to disable). Every allowed run appends one JSONL line to the compliance audit log (config auditLogPath, default ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl).',
   '',
   'Recommended flow: mode="preflight" or "inspect" first (cheap, writes nothing; preflight blocks encrypted jars), then mode="decompile" with outputDir (a Gradle project is written next to the sources), then mode="search" / "structure" / "preview" / "graph" on the result, or mode="diff" to compare two versions.',
+
+  'Jar-in-Jar: a Fabric-style jar can carry its real code inside META-INF/jars/*.jar. Pass includeNestedJars: true to unpack and process those payloads as well — each one gets its own subdirectory next to the parent output (directory format) or its own archive (jar format), and the report lists one nestedJarResults entry per payload. nestedJarFilter narrows the set by glob on the entry name. Without the flag, a class-free host jar still gets the "extract one and run the tool on that file" next step. The scratch directory used for extraction is always removed, including on failure.',
   '',
   'Environment: Java 17+ (auto-detected via javaPath argument, plugin config, JAVA_HOME, then PATH). The decompiler jar is auto-detected via the per-call *Path argument, plugin config, DSH_<NAME>_JAR / <NAME>_JAR, <plugin>/vendor/<name>.jar, ./, ~/.dsh/tools/. When missing, the error lists every path tried and how to install it.',
   '',
@@ -36371,9 +37894,9 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 
 import { COPYRIGHT_NOTICE } from '../copyright.js'
-import { appendAudit, resolveAuditPath } from '../core/audit.js'
+import { appendAudit, auditLogMaxBytes, configureAuditLog, resolveAuditPath } from '../core/audit.js'
 import { resolveDecompiler } from '../core/backends.js'
-import { cancelBatch, createBatch, locateBatchState, readBatch, setBatchPaused, summarize } from '../core/batch.js'
+import { cancelBatch, createBatch, locateBatchState, readBatch, recoverBatch, setBatchPaused, summarize } from '../core/batch.js'
 import { prepareOutputDirectory, preparePackageDirectories, runBackend } from '../core/decompile.js'
 import { diffSources } from '../core/diff.js'
 import { detectJava } from '../core/env.js'
@@ -36389,6 +37912,7 @@ import { analyzeMixins, describeMixinsDeep } from '../core/mixin-analysis.js'
 import { formatListing } from '../core/bytecode.js'
 import { readClassCode } from '../core/code-reader.js'
 import { compileFilters } from '../core/filters.js'
+import { withNestedJars, type NestedJarPayload } from '../core/nested-jars.js'
 import { extractStrings, describeStrings } from '../core/strings.js'
 import { scanRisks, describeRisks } from '../core/risks.js'
 import { verifySignature } from '../core/signature.js'
@@ -36433,6 +37957,7 @@ import type {
   UmlReport,
   PackageReport,
   HistoryReport,
+  NestedJarRunResult,
 } from '../types.js'
 
 export interface ExecuteContext {
@@ -36480,7 +38005,140 @@ const BATCH_MODES = new Set(['batch', 'batch-status', 'batch-control'])
 /* execution                                                                  */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Tool entry point.
+ *
+ * The Jar-in-Jar step lives here rather than inside the decompile flow: a
+ * payload is a plain jar on disk, so replaying the whole call on it reuses the
+ * cache, mappings, audit log and compliance rules unchanged, and the 1.5k-line
+ * core flow stays as it was.
+ */
 export async function executeDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
+  const args = parseToolArgsWithContext(rawArgs, context)
+  let report: DecompileReport
+  try {
+    report = await executeDecompileCore(rawArgs, context)
+  } catch (error) {
+    if (args.includeNestedJars !== true) throw error
+    // A Jar-in-Jar host has no classes of its own, so `decompile` legitimately
+    // fails with "produced no files". The payloads are the whole point of the
+    // call, so report the host facts and carry on instead of giving up — but
+    // only when the host really is class-free; a normal jar must surface its
+    // own failure instead of hiding it behind the payload runs.
+    report = await executeDecompileCore(
+      { ...args, mode: 'inspect', outputFormat: 'directory', includeNestedJars: false },
+      context,
+    )
+    if ((report.jar?.classCount ?? 0) > 0) throw error
+    report.mode = args.mode
+    report.warnings.push(`Parent ${args.mode} failed (${describeFailure(error)}); continuing with the Jar-in-Jar payloads.`)
+  }
+  if (args.includeNestedJars !== true) return report
+  // Queues and the history log describe the parent call only; there is no
+  // single jar to fan out from.
+  if (BATCH_MODES.has(args.mode) || args.mode === 'history') return report
+  if (args.jarPath === undefined || report.jar === undefined) return report
+
+  const archive = await ZipArchive.open(args.jarPath)
+  try {
+    const outcome = await withNestedJars(
+      archive,
+      {
+        filter: args.nestedJarFilter,
+        allowAnyJarWhenEmpty: report.jar.classCount === 0,
+        parentDir: report.output === undefined ? undefined : path.dirname(report.output.directory),
+      },
+      async (payloads) => {
+        const results: NestedJarRunResult[] = []
+        for (const payload of payloads) {
+          results.push(await runNestedPayload(payload, args, context, report))
+        }
+        return results
+      },
+    )
+    const nested = outcome.nestedJarResults ?? []
+    for (const skip of outcome.selection.skipped) {
+      report.warnings.push(`nested: ${skip.entry} skipped — ${skip.reason}`)
+    }
+    for (const warning of outcome.selection.warnings) report.warnings.push(`nested: ${warning}`)
+    if (nested.length === 0) return report
+
+    report.nestedJarResults = nested
+    // A report is "ok" only when something actually succeeded.
+    if (nested.every((item) => !item.ok)) report.ok = false
+    // The parent-only advice below is now wrong: the payloads were analysed.
+    report.warnings = report.warnings.filter(
+      (warning) =>
+        !warning.includes('Extract one and decompile it separately') &&
+        !warning.startsWith('The jar contains no .class entries;'),
+    )
+    const analysed = nested.filter((item) => item.ok).length
+    const failed = nested.length - analysed
+    const details = nested
+      .slice(0, 4)
+      .map((item) => `${item.fileName}${item.classCount === undefined ? '' : ` (${item.classCount} classes)`}`)
+      .join(', ')
+    report.nextSteps.unshift(
+      `Jar-in-Jar: analysed ${analysed} payload(s)${failed > 0 ? `, ${failed} failed` : ''} — ${details}${nested.length > 4 ? ', …' : ''}.`,
+    )
+    if (args.mode === 'decompile') {
+      report.nextSteps.unshift(
+        `Nested sources are next to the parent output (one subdirectory per payload); re-run without includeNestedJars to decompile only the parent.`,
+      )
+    }
+    return report
+  } finally {
+    await archive.close()
+  }
+}
+
+/** Replay the current call on one extracted payload. Never throws. */
+async function runNestedPayload(
+  payload: NestedJarPayload,
+  args: DecompileToolArgs,
+  context: ExecuteContext,
+  parent: DecompileReport,
+): Promise<NestedJarRunResult> {
+  const base: NestedJarRunResult = {
+    entry: payload.entry,
+    fileName: payload.fileName,
+    sizeBytes: payload.sizeBytes,
+    sha256: payload.sha256,
+    mode: args.mode,
+    ok: false,
+    warnings: [],
+  }
+  const stem = payload.fileName.replace(/\.jar$/i, '')
+  const childArgs: Record<string, unknown> = { ...args, jarPath: payload.path, includeNestedJars: false }
+  if (args.mode === 'decompile') {
+    const baseDir = parent.output?.directory ?? args.outputDir
+    if (baseDir === undefined) {
+      return { ...base, error: 'no output directory could be resolved for this payload' }
+    }
+    if (args.outputFormat === 'jar') {
+      const parentName = path.basename(baseDir).replace(/\.jar$/i, '')
+      childArgs.outputDir = path.join(path.dirname(baseDir), `${parentName}-nested`, `${stem}.jar`)
+    } else {
+      childArgs.outputDir = path.join(baseDir, stem)
+    }
+  }
+  try {
+    const child = await executeDecompileCore(childArgs, context)
+    return {
+      ...base,
+      mode: child.mode,
+      ok: child.ok,
+      classCount: child.jar?.classCount,
+      outputDir: child.output?.directory,
+      filesWritten: child.output?.filesWritten,
+      warnings: child.warnings.slice(0, 5),
+    }
+  } catch (error) {
+    return { ...base, error: describeFailure(error) }
+  }
+}
+
+async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
   const args = parseToolArgsWithContext(rawArgs, context)
   const warnings: string[] = []
   // Blacklist from config plus this call; every new reader below honours it.
@@ -36488,6 +38146,9 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
   const excludeFilters = compileFilters(excludePatterns)
   const maxEntryBytes = context.config.maxEntryMb > 0 ? context.config.maxEntryMb * 1024 * 1024 : 0
   const auditPath = resolveAuditPath(context.config.auditLogPath)
+  // Refresh the process-wide cap from config so a changed auditLogMaxMb applies
+  // from this call on, without threading the value through every audit write.
+  configureAuditLog(auditLogMaxBytes(context.config.auditLogMaxMb))
 
   if (BATCH_MODES.has(args.mode)) {
     return handleBatch(args, context, auditPath)
@@ -37653,7 +39314,7 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
       nextSteps: [
         `Batch ${state.id}: ${state.jobs.filter((job) => job.status === 'done').length}/${state.jobs.length} done, paused=${String(state.paused)}.`,
-        'Use mode="batch-control" with batchAction="pause" | "resume" | "cancel" to steer it.',
+        'Use mode="batch-control" with batchAction="pause" | "resume" | "cancel" | "recover" to steer it.',
       ],
     })
   }
@@ -37668,7 +39329,32 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       batch: summarize(state),
       warnings,
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      nextSteps: ['Status only; pass batchAction="pause" | "resume" | "cancel" to change the queue.'],
+      nextSteps: ['Status only; pass batchAction="pause" | "resume" | "cancel" | "recover" to change the queue.'],
+    })
+  }
+
+  if (action === 'recover') {
+    const recovery = await recoverBatch(batchId, control)
+    await recordAudit(auditPath, {
+      ts: new Date().toISOString(),
+      tool: 'decompile_mc_mod_jar',
+      mode: 'batch-control',
+      decision: 'allowed',
+      note: `recover ${recovery.summary.id} (${recovery.requeued.length} job(s) requeued)`,
+    }, warnings)
+    return toLossless({
+      ok: true,
+      mode: 'batch-control',
+      copyrightNotice: COPYRIGHT_NOTICE,
+      batch: recovery.summary,
+      warnings,
+      compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
+      recovery: { requeued: recovery.requeued, kept: recovery.kept, jobs: recovery.jobs },
+      nextSteps: [
+        `${recovery.requeued.length} job(s) went back to pending, ${recovery.kept.length} kept their status.`,
+        'This call does not start a worker: re-queue the returned jobs with mode="batch" and the same outputDir to run them.',
+        'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
+      ],
     })
   }
 
@@ -38261,6 +39947,27 @@ export const reportSchema: Record<string, unknown> = {
       ],
     },
     copyrightNotice: { type: 'string' },
+    nestedJarResults: {
+      type: 'array',
+      description: 'Jar-in-Jar payloads analysed under includeNestedJars.',
+      items: {
+        type: 'object',
+        additionalProperties: true,
+        properties: {
+          entry: { type: 'string' },
+          fileName: { type: 'string' },
+          sizeBytes: { type: 'number' },
+          sha256: { type: 'string' },
+          mode: { type: 'string' },
+          ok: { type: 'boolean' },
+          classCount: { type: 'number' },
+          outputDir: { type: 'string' },
+          filesWritten: { type: 'number' },
+          warnings: { type: 'array', items: { type: 'string' } },
+          error: { type: 'string' },
+        },
+      },
+    },
     jar: {
       type: 'object',
       additionalProperties: true,
@@ -38361,6 +40068,19 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
     )
     if (jar.roots.length > 0) lines.push(`**Packages** ${truncateList(jar.roots, 6, 'roots')}`)
     if (jar.nestedJars.length > 0) lines.push(`**Nested jars** ${truncateList(jar.nestedJars, 6, 'jars')}`)
+  }
+
+  const nestedRuns = report.nestedJarResults
+  if (nestedRuns !== undefined && nestedRuns.length > 0) {
+    const okRuns = nestedRuns.filter((item) => item.ok).length
+    lines.push(`**Jar-in-Jar** ${okRuns}/${nestedRuns.length} payload(s) analysed`)
+    for (const item of nestedRuns.slice(0, 6)) {
+      const state = item.ok ? 'ok' : `failed${item.error === undefined ? '' : ` (${item.error})`}`
+      const classes = item.classCount === undefined ? '' : `, ${item.classCount} classes`
+      const where = item.outputDir === undefined ? '' : ` → ${item.outputDir}`
+      lines.push(`- ${item.fileName}: ${state}${classes}${where}`)
+    }
+    if (nestedRuns.length > 6) lines.push(`- … ${nestedRuns.length - 6} more`)
   }
 
   const loader = report.loader
@@ -38843,7 +40563,7 @@ export const TOOL_MODES: readonly ToolMode[] = [
 export type ToolOutputFormat = 'directory' | 'jar'
 export type MappingSourceArg = 'mojang' | 'srg' | 'intermediary' | 'yarn' | 'file'
 export type DecompilerArg = 'auto' | 'vineflower' | 'fernflower' | 'cfr' | 'procyon'
-export type BatchAction = 'pause' | 'resume' | 'cancel' | 'status'
+export type BatchAction = 'pause' | 'resume' | 'cancel' | 'status' | 'recover'
 export type ResourceKindArg = 'json' | 'lang' | 'model' | 'texture' | 'shader' | 'sound' | 'structure' | 'text' | 'other'
 
 export interface DecompileToolArgs {
@@ -38864,6 +40584,10 @@ export interface DecompileToolArgs {
   timeoutMs?: number
   maxHeapMb?: number
   includeResources?: boolean
+  /** Also unpack META-INF/jars payloads (Jar-in-Jar) and analyse each one. */
+  includeNestedJars?: boolean
+  /** Glob filter for those payloads; comma-separated patterns are allowed. */
+  nestedJarFilter?: string
   overwrite?: boolean
   javaPath?: string
   vineflowerPath?: string
@@ -39045,6 +40769,16 @@ export const parameters: Record<string, unknown> = {
       type: 'boolean',
       description: 'Also copy non-class files (assets, lang, models) into the output. Default false.',
     },
+    includeNestedJars: {
+      type: 'boolean',
+      description:
+        'Also unpack Jar-in-Jar payloads (META-INF/jars or META-INF/jarjar) and run the same mode on each one. Default false.',
+    },
+    nestedJarFilter: {
+      type: 'string',
+      description:
+        'Glob filter for those payloads, matched against the entry name and the file name (for example "*.jar" or "api-*"). Comma-separated patterns are allowed.',
+    },
     overwrite: {
       type: 'boolean',
       description: 'Allow writing into a non-empty output directory. Default false.',
@@ -39104,8 +40838,9 @@ export const parameters: Record<string, unknown> = {
     },
     batchAction: {
       type: 'string',
-      enum: ['pause', 'resume', 'cancel', 'status'],
-      description: 'mode="batch-control": pause the queue, resume it, cancel it, or just report status. Default status.',
+      enum: ['pause', 'resume', 'cancel', 'status', 'recover'],
+      description:
+        'mode="batch-control": pause the queue, resume it, cancel it, recover an interrupted batch (failed/cancelled jobs back to pending, pause and cancel cleared), or just report status. Default status.',
     },
     batchConcurrency: {
       type: 'integer',
@@ -39427,7 +41162,7 @@ export function parseToolArgs(
   }
 
   const batchActionRaw = readString(source, 'batchAction') ?? 'status'
-  const BATCH_ACTIONS: readonly string[] = ['pause', 'resume', 'cancel', 'status']
+  const BATCH_ACTIONS: readonly string[] = ['pause', 'resume', 'cancel', 'status', 'recover']
   if (!BATCH_ACTIONS.includes(batchActionRaw)) {
     throw new DecompileError('E_BAD_ARGUMENT', `Argument "batchAction" must be one of ${BATCH_ACTIONS.join(', ')}.`, {
       detail: { received: batchActionRaw },
@@ -39454,6 +41189,8 @@ export function parseToolArgs(
     timeoutMs: readInteger(source, 'timeoutMs', 5_000, 3_600_000) ?? options.configTimeoutMs,
     maxHeapMb: readInteger(source, 'maxHeapMb', 0, 65_536) ?? options.configMaxHeapMb,
     includeResources: readBoolean(source, 'includeResources') ?? options.configIncludeResources,
+    includeNestedJars: readBoolean(source, 'includeNestedJars') ?? false,
+    nestedJarFilter: readString(source, 'nestedJarFilter'),
     overwrite: readBoolean(source, 'overwrite') ?? false,
     javaPath: readString(source, 'javaPath'),
     vineflowerPath: readString(source, 'vineflowerPath'),
@@ -45446,6 +47183,28 @@ export interface BytecodeReport {
   warnings: string[]
 }
 
+/** One Jar-in-Jar payload that was unpacked and analysed in place. */
+export interface NestedJarRunResult {
+  /** Entry name inside the parent jar, e.g. `META-INF/jars/api-base.jar`. */
+  entry: string
+  /** Sanitized file name; also the output subdirectory name for decompile mode. */
+  fileName: string
+  sizeBytes: number
+  sha256: string
+  /** Mode that was replayed on the payload. */
+  mode: string
+  ok: boolean
+  /** Classes found in the payload (absent when the run failed before inspection). */
+  classCount?: number
+  /** Where decompile output went, when the mode writes files. */
+  outputDir?: string
+  filesWritten?: number
+  /** First few warnings of the payload run, so one report stays readable. */
+  warnings: string[]
+  /** Set when the payload run threw; the parent report keeps going. */
+  error?: string
+}
+
 export interface DecompileReport {
   ok: boolean
   mode:
@@ -45507,6 +47266,8 @@ export interface DecompileReport {
   graph?: import('./core/graph.js').GraphReport
   changelog?: import('./core/changelog.js').ChangelogReport
   gradle?: import('./core/gradle.js').GradleReport
+  /** Present when `includeNestedJars` unpacked and analysed JiJ payloads. */
+  nestedJarResults?: NestedJarRunResult[]
   output?: {
     directory: string
     filesWritten: number
@@ -49423,7 +51184,7 @@ console.log('\nwiring')
 
 await check('mode tables and report schemas cover the new modes', async () => {
   assert.equal(AUDIT_MODES.length, 25)
-  assert.equal(FORWARD_MODES.length, 23)
+  assert.equal(FORWARD_MODES.length, 24)
   assert.equal(BRIDGE_MODES.length, 6)
   for (const mode of ['cfg', 'locate', 'constants', 'callchain', 'mixin-conflict']) {
     assert.ok(AUDIT_MODES.includes(mode), `audit is missing ${mode}`)
@@ -49926,7 +51687,7 @@ process.stdout.write('\n[5] wiring — mode counts, config, rendering\n')
 
 await check('the seven tools expose the documented mode counts', async () => {
   assert(AUDIT_MODES.length === 25, `audit modes = ${AUDIT_MODES.length}`)
-  assert(FORWARD_MODES.length === 23, `forward modes = ${FORWARD_MODES.length}`)
+  assert(FORWARD_MODES.length === 24, `forward modes = ${FORWARD_MODES.length}`)
   assert(BRIDGE_MODES.length === 6, `bridge modes = ${BRIDGE_MODES.length}`)
   assert(WORKSPACE_MODES.length === 5, `workspace modes = ${WORKSPACE_MODES.length}`)
   assert(WORKSPACE_TOOL_NAME === 'mc_mod_workspace', `tool name was ${WORKSPACE_TOOL_NAME}`)
@@ -49972,6 +51733,475 @@ await check('every new mode renders without throwing', async () => {
 await rm(base, { recursive: true, force: true })
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v110.mjs
+
+```javascript
+/**
+ * v1.1.0 — Jar-in-Jar payload analysis, Mixin refmap linkage, the
+ * `recipe-audit` mode, log rotation, the vendor manifest and batch recovery.
+ *
+ * Every fixture here is built by this suite: the JiJ host archive is written
+ * with the repository's own zip writer from `test/fixtures/*.jar` (all authored
+ * by this repository), and the project trees are written into a throwaway temp
+ * directory. No third-party jar is opened and nothing is redistributed.
+ *
+ * The compiled modules are resolved through `DSH_MC_LIB` when it is set, so this
+ * suite can run against a build emitted somewhere other than `lib/`.
+ */
+
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v110-'))
+// The checkpoint store, the batch registry and the audit log all live under
+// this root, so the suite never touches the real DSH home.
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+async function mkdirp(directory) {
+  await mkdir(directory, { recursive: true })
+}
+
+const fixtures = path.join(here, 'fixtures')
+const pluginRoot = path.join(here, '..')
+
+const zipper = await load('core/zipper.js')
+const nestedJars = await load('core/nested-jars.js')
+const configModule = await load('config.js')
+const toolSchema = await load('tool/schema.js')
+const toolExecute = await load('tool/execute.js')
+const auditSchema = await load('audit/schema.js')
+const auditRun = await load('audit/run.js')
+
+const config = configModule.normalizeConfig({})
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } catch (error) {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}\n       ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+}
+
+const decompile = (args) =>
+  toolExecute.executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd: base, pluginRoot, config })
+
+const auditArgs = (raw) =>
+  auditSchema.parseAuditArgs(
+    { jarPath: jijHost, iOwnTheRights: true, ...raw },
+    { cwd: base, enabled: true, deep: true },
+  )
+
+/* ------------------------------------------------------------------ fixture */
+
+const baseJar = await readFile(path.join(fixtures, 'demo-forge.jar'))
+const extraJar = await readFile(path.join(fixtures, 'demo-mixins.jar'))
+const emptyJar = await readFile(path.join(fixtures, 'demo-deep.jar'))
+
+const jijHost = path.join(base, 'jij-host.jar')
+await zipper.writeZip(jijHost, [
+  { name: 'META-INF/MANIFEST.MF', data: 'Manifest-Version: 1.0\nCreated-By: dsh-mc-decompiler tests\n' },
+  { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'jijhost', version: '1.0.0', name: 'JiJ host' }) },
+  { name: 'META-INF/jars/api-base.jar', data: baseJar },
+  { name: 'META-INF/jars/api-extra.jar', data: extraJar },
+  { name: 'META-INF/jars/notes.txt', data: 'not a jar, must be ignored' },
+])
+
+/* ------------------------------------------------------------- nested jar io */
+
+process.stdout.write('\n[1] nested jar selection\n')
+
+await check('the host archive lists both payloads and ignores non-jar entries', async () => {
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(jijHost))
+  try {
+    const entries = nestedJars.listNestedJarEntries(archive)
+    assert(entries.length === 2, `expected 2 jar entries, got ${entries.length}`)
+    const selection = nestedJars.selectNestedJars(archive)
+    assert(selection.payloads.length === 2, `expected 2 payloads, got ${selection.payloads.length}`)
+    assert(selection.payloads.every((item) => item.sizeBytes > 0), 'a payload had no size')
+  } finally {
+    await archive.close()
+  }
+})
+
+await check('a glob narrows the payloads and reports what it skipped', async () => {
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(jijHost))
+  try {
+    const selection = nestedJars.selectNestedJars(archive, { filter: 'api-base*.jar' })
+    assert(selection.payloads.length === 1, `expected 1 payload, got ${selection.payloads.length}`)
+    assert(
+      selection.skipped.some((item) => /api-extra/.test(item.entry)),
+      'the filtered payload was not reported as skipped',
+    )
+  } finally {
+    await archive.close()
+  }
+})
+
+await check('a filter that matches nothing leaves the payload list empty', async () => {
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(jijHost))
+  try {
+    const selection = nestedJars.selectNestedJars(archive, { filter: 'nope-*.jar' })
+    assert(selection.payloads.length === 0, 'a non-matching filter still selected payloads')
+  } finally {
+    await archive.close()
+  }
+})
+
+/* --------------------------------------------------- decompile tool wiring */
+
+process.stdout.write('\n[2] decompile_mc_mod_jar\n')
+
+await check('without the flag a class-free host keeps the manual next step', async () => {
+  const report = await decompile({ mode: 'inspect', jarPath: jijHost })
+  const text = JSON.stringify(report)
+  assert(report.nestedJarResults === undefined, 'nestedJarResults appeared without the flag')
+  assert(/Extract one and decompile it separately/.test(text), 'the manual hint disappeared')
+})
+
+await check('with the flag every payload is inspected and reported', async () => {
+  const report = await decompile({ mode: 'inspect', jarPath: jijHost, includeNestedJars: true })
+  const results = report.nestedJarResults ?? []
+  assert(results.length === 2, `expected 2 payload results, got ${results.length}`)
+  assert(results.every((item) => item.ok === true), 'a payload failed during inspect')
+  assert(results.every((item) => (item.classCount ?? 0) > 0), 'a payload reported no classes')
+  const text = JSON.stringify(report)
+  assert(!/Extract one and decompile it separately/.test(text), 'the stale manual hint survived')
+})
+
+await check('nestedJarFilter narrows the decompile run', async () => {
+  const report = await decompile({
+    mode: 'inspect',
+    jarPath: jijHost,
+    includeNestedJars: true,
+    nestedJarFilter: 'api-base*.jar',
+  })
+  const results = report.nestedJarResults ?? []
+  assert(results.length === 1, `expected 1 payload, got ${results.length}`)
+  assert(/api-base/.test(results[0].entry), 'the wrong payload ran')
+  assert(
+    report.warnings.some((item) => /filtered out by nestedJarFilter/.test(item)),
+    'the skipped payload was not explained',
+  )
+})
+
+await check('the extraction scratch directory is gone afterwards', async () => {
+  const entries = await readdir(base)
+  const leftovers = entries.filter((item) => item.startsWith('.nested-'))
+  assert(leftovers.length === 0, `scratch directory left behind: ${leftovers.join(', ')}`)
+})
+
+await check('parse defaults the flag to false and keeps the filter optional', async () => {
+  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'inspect' }, { cwd: base })
+  assert(parsed.includeNestedJars === false, 'includeNestedJars did not default to false')
+  assert(parsed.nestedJarFilter === undefined, 'nestedJarFilter was not optional')
+})
+
+/* ------------------------------------------------------ audit tool wiring */
+
+process.stdout.write('\n[3] mc_mod_audit\n')
+
+await check('without the flag no finding carries a sourceJar', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'strings' }))
+  assert(report.findings.every((item) => item.sourceJar === undefined), 'a finding was tagged without the flag')
+  assert(report.data?.nestedJars === undefined, 'nestedJars appeared without the flag')
+})
+
+await check('with the flag payload findings are merged and tagged', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'strings', includeNestedJars: true }))
+  const runs = report.data?.nestedJars ?? []
+  assert(runs.length === 2, `expected 2 payload runs, got ${JSON.stringify(runs)}`)
+  const tagged = report.findings.filter((item) => item.sourceJar !== undefined)
+  assert(tagged.length > 0, 'payload findings were not merged')
+  const entries = new Set(tagged.map((item) => item.sourceJar))
+  assert(entries.size >= 1, 'no payload name was attached')
+  for (const entry of entries) assert(/^META-INF\/jars\//.test(String(entry)), `unexpected sourceJar: ${entry}`)
+  const tables = report.data?.tables ?? []
+  assert(tables.some((table) => table.title === 'Nested jars'), 'the Nested jars table is missing')
+})
+
+await check('audit parse accepts both parameters and defaults the flag off', async () => {
+  const parsed = auditArgs({ mode: 'strings' })
+  assert(parsed.includeNestedJars === false, 'includeNestedJars did not default to false')
+  const filtered = auditArgs({ mode: 'strings', includeNestedJars: true, nestedJarFilter: 'api-*.jar' })
+  assert(filtered.nestedJarFilter === 'api-*.jar', 'nestedJarFilter was not passed through')
+})
+
+/* ------------------------------------------------------------ refmap linkage */
+
+process.stdout.write('\n[4] refmap linkage\n')
+
+// A jar built against another mapping set names the target differently. The
+// refmap says which names are the same, so the two mixin modes must compare
+// through it instead of by literal name.
+const refmapJar = path.join(base, 'mixins-refmap.jar')
+{
+  const source = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-mixins.jar')))
+  const entries = []
+  try {
+    for (const entry of source.entries) {
+      if (entry.isDirectory) continue
+      entries.push({ name: entry.name, data: await source.read(entry.name) })
+    }
+  } finally {
+    await source.close()
+  }
+  entries.push({
+    name: 'demo.mixins.refmap.json',
+    data: JSON.stringify({
+      mappings: {},
+      data: {
+        named: {
+          mappings: {
+            'Lcom/example/target/ServerPlayer;method_5773()V': 'Lcom/example/target/ServerPlayer;tick()V',
+            'Lcom/example/target/ServerPlayer;method_9000()V': 'Lcom/example/target/ServerPlayer;onSecond()V',
+          },
+        },
+      },
+    }),
+  })
+  await zipper.writeZip(refmapJar, entries)
+}
+
+await check('a refmap turns two spellings into one comparison key', async () => {
+  const refmap = await load('core/refmap.js')
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(refmapJar))
+  try {
+    const table = await refmap.loadRefmap(archive)
+    assert(table.pairs === 2, `expected 2 pairs, got ${table.pairs}`)
+    assert(refmap.normalizeMemberName('tick()V', table).value === 'method_5773()V', 'tick did not normalise')
+    const reference = refmap.normalizeReference('Lcom/example/target/ServerPlayer;onSecond()V', table)
+    assert(reference.mapped === true, 'the descriptor form was not normalised')
+    assert(/method_9000/.test(reference.value), `unexpected reference: ${reference.value}`)
+  } finally {
+    await archive.close()
+  }
+})
+
+await check('mixin-conflict compares through the refmap and says so', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: refmapJar }))
+  assert(report.ok === true, 'the conflict report failed')
+  assert(report.findings.some((item) => item.code === 'MIXIN_REMAP_APPLIED'), 'no remap note was emitted')
+  assert(report.data?.refmapPairs === 2, `expected 2 pairs, got ${report.data?.refmapPairs}`)
+  const keys = (report.data?.conflicts ?? []).map((item) => String(item.key))
+  assert(keys.some((key) => key.includes('method_5773')), 'conflict keys still use the unmapped name')
+  assert(!keys.some((key) => key.includes('#tick')), 'a raw name leaked into the comparison key')
+})
+
+await check('mixin-trace walks the target through the refmap', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: refmapJar }))
+  assert(report.ok === true, 'the trace report failed')
+  const remapped = Number(report.data?.remapped ?? 0)
+  assert(remapped > 0, 'nothing was reported as remapped')
+  assert(!/\(not in this jar\)/.test(JSON.stringify(report.data?.chains ?? [])), 'an in-jar target was still reported as external')
+})
+
+/* --------------------------------------------------------------- recipes */
+
+process.stdout.write('\n[5] recipe-audit\n')
+
+const recipeRoot = path.join(base, 'recipe-project')
+async function recipeFile(relative, text) {
+  const target = path.join(recipeRoot, relative)
+  await mkdirp(path.dirname(target))
+  await writeFile(target, text)
+}
+await recipeFile('gradle.properties', 'mod_id=recipes\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.recipes\n')
+await recipeFile(
+  'src/main/java/com/example/recipes/ModItems.java',
+  ['package com.example.recipes;', 'public final class ModItems {', '  static void init() {', '    register("demo_ingot");', '    register("demo_block");', '  }', '}'].join('\n'),
+)
+await recipeFile('src/main/resources/data/recipes/tags/item/demo_materials.json', '{"values":["recipes:demo_ingot"]}')
+await recipeFile(
+  'src/main/resources/data/recipes/recipes/demo_block.json',
+  JSON.stringify({
+    type: 'minecraft:crafting_shaped',
+    pattern: ['##', '##'],
+    key: { '#': { item: 'recipes:demo_ingot' } },
+    result: { item: 'recipes:demo_block', count: 1 },
+  }, null, 2),
+)
+await recipeFile(
+  'src/main/resources/data/recipes/recipes/demo_block_again.json',
+  JSON.stringify({
+    type: 'minecraft:crafting_shapeless',
+    ingredients: [{ item: 'recipes:ghost_dust' }, { tag: '#recipes:missing_tag' }],
+    result: { id: 'recipes:demo_block', count: 1 },
+  }, null, 2),
+)
+await recipeFile('src/main/resources/data/recipes/recipes/broken.json', '{ not json')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const forwardTypes = await load('forward/types.js')
+const forwardArgs = (raw) =>
+  forwardSchema.parseForwardArgs({ mode: 'recipe-audit', root: recipeRoot, ...raw }, { cwd: base, enabled: true })
+
+await check('recipe-audit is registered as the 103rd mode', async () => {
+  assert(forwardTypes.FORWARD_MODES.includes('recipe-audit'), 'the mode is missing')
+  assert(forwardTypes.isEngineeringMode('recipe-audit') === false, 'recipe-audit must not need enableEngineering')
+  assert(typeof forwardTypes.FORWARD_MODE_SUMMARY['recipe-audit'] === 'string', 'the mode has no summary line')
+})
+
+await check('a 1.21 target flags the legacy result field, folder and unknowns', async () => {
+  const report = await forwardRun.runForward(forwardArgs({ target: 'neoforge 1.21.1' }))
+  const codes = new Set(report.findings.map((item) => item.code))
+  assert(codes.has('RECIPE_DEPRECATED_RESULT_ITEM'), 'the pre-1.20.5 result field was not flagged')
+  assert(codes.has('RECIPE_LEGACY_FOLDER'), 'the plural folder was not flagged for 1.21')
+  assert(codes.has('RECIPE_UNKNOWN_ID'), 'an unregistered id in our namespace was not flagged')
+  assert(codes.has('RECIPE_UNKNOWN_TAG'), 'a missing tag was not flagged')
+  assert(codes.has('RECIPE_UNPARSEABLE'), 'a broken recipe file was not flagged')
+  assert(typeof report.data?.mermaid === 'string' && report.data.mermaid.startsWith('graph LR'), 'no crafting chain was drawn')
+})
+
+await check('a 1.20.1 target flags the newer field instead of the older one', async () => {
+  const report = await forwardRun.runForward(forwardArgs({ target: 'forge 1.20.1' }))
+  const codes = new Set(report.findings.map((item) => item.code))
+  assert(codes.has('RECIPE_RESULT_ID_UNSUPPORTED'), 'result.id was not flagged for 1.20.1')
+  assert(!codes.has('RECIPE_DEPRECATED_RESULT_ITEM'), 'result.item was flagged for a target that wants it')
+  assert(!codes.has('RECIPE_LEGACY_FOLDER'), 'the plural folder was flagged for a target that requires it')
+})
+
+await check('an empty project reports that it found nothing instead of passing', async () => {
+  const report = await forwardRun.runForward(
+    forwardSchema.parseForwardArgs({ mode: 'recipe-audit', root: path.join(base, 'nowhere') }, { cwd: base, enabled: true }),
+  )
+  assert(report.findings.some((item) => item.code === 'RECIPE_NONE_FOUND'), 'a missing tree passed silently')
+})
+
+/* ------------------------------------------------------------ log rotation */
+
+process.stdout.write('\n[6] compliance log rotation\n')
+
+const auditLogModule = await load('core/audit.js')
+
+await check('a log above the cap is rotated and the entry still lands', async () => {
+  const logPath = path.join(base, 'logs', 'audit.jsonl')
+  await mkdirp(path.dirname(logPath))
+  await writeFile(logPath, 'x'.repeat(400))
+  const rotated = await auditLogModule.rotateAuditLog(logPath, 100, 3)
+  assert(rotated === true, 'nothing rotated although the file was over the cap')
+  assert(existsSync(`${logPath}.1`), 'the previous generation was not kept')
+  assert(!existsSync(logPath), 'the live log survived the rename')
+  await auditLogModule.appendAudit(logPath, { ts: new Date().toISOString(), tool: 'decompile_mc_mod_jar', mode: 'inspect', decision: 'allowed' }, { maxBytes: 100, archives: 3 })
+  const written = await readFile(logPath, 'utf8')
+  assert(written.includes('inspect'), 'the entry was not appended after rotation')
+  assert(rotated === true, 'the second rotation did not report')
+})
+
+await check('rotation keeps only the configured number of generations', async () => {
+  const logPath = path.join(base, 'logs', 'capped.jsonl')
+  await mkdirp(path.dirname(logPath))
+  for (let index = 0; index < 6; index += 1) {
+    await writeFile(logPath, 'y'.repeat(300))
+    await auditLogModule.appendAudit(
+      logPath,
+      { ts: new Date().toISOString(), tool: 'decompile_mc_mod_jar', mode: 'inspect', decision: 'allowed' },
+      { maxBytes: 100, archives: 3 },
+    )
+  }
+  assert(existsSync(`${logPath}.3`), 'the third generation is missing')
+  assert(!existsSync(`${logPath}.4`), 'more generations were kept than configured')
+})
+
+await check('an under-cap log is left alone', async () => {
+  const logPath = path.join(base, 'logs', 'small.jsonl')
+  await mkdirp(path.dirname(logPath))
+  await writeFile(logPath, 'short')
+  const rotated = await auditLogModule.rotateAuditLog(logPath, 1024)
+  assert(rotated === false, 'a small log was rotated')
+  assert(!existsSync(`${logPath}.1`), "a generation appeared for a small log")
+})
+
+/* ------------------------------------------------------------ batch recover */
+
+process.stdout.write('\n[7] batch recovery\n')
+
+const batchModule = await load('core/batch.js')
+
+await check('recover puts failed jobs back to pending and clears the pause', async () => {
+  const outputRoot = path.join(base, 'batches')
+  const stateDir = path.join(outputRoot, '.dsh-batches')
+  await mkdirp(stateDir)
+  const id = 'batchrecover01'
+  const jarPath = path.join(fixtures, 'demo-forge.jar')
+  const state = {
+    id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    paused: true, cancelled: false, concurrency: 1,
+    jobs: [
+      { id: 'job1', jarPath, outputDir: path.join(outputRoot, 'job1'), status: 'failed', error: 'Interrupted: the process running this batch exited.' },
+      { id: 'job2', jarPath, outputDir: path.join(outputRoot, 'job2'), status: 'pending' },
+      { id: 'job3', jarPath, outputDir: path.join(outputRoot, 'job3'), status: 'done', filesWritten: 3 },
+    ],
+    statePath: path.join(stateDir, `${id}.json`),
+  }
+  await writeFile(state.statePath, JSON.stringify(state))
+  const control = { cwd: base, outputRoot }
+  const recovery = await batchModule.recoverBatch(id, control)
+  assert(recovery.requeued.includes('job1'), 'the failed job was not requeued')
+  assert(recovery.summary.paused === false, 'the queue stayed paused')
+  const after = JSON.parse(await readFile(state.statePath, 'utf8'))
+  const first = after.jobs.find((job) => job.id === 'job1')
+  assert(first.status === 'pending', `job1 is still ${first.status}`)
+  assert(first.error === undefined, 'the stale error text survived')
+  const third = after.jobs.find((job) => job.id === 'job3')
+  assert(third.status === 'done', 'a finished job was reset')
+  assert(recovery.jobs.length === 3, 'the recovery did not return the queue')
+})
+
+await check('batch-control accepts the recover action', async () => {
+  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'batch-control', batchId: 'batchrecover01', batchAction: 'recover' }, { cwd: base })
+  assert(parsed.batchAction === 'recover', 'the action was not accepted')
+  let rejected = false
+  try {
+    toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'batch-control', batchAction: 'nonsense' }, { cwd: base })
+  } catch {
+    rejected = true
+  }
+  assert(rejected, 'an unknown action was accepted')
+})
+
+/* ---------------------------------------------------------- vendor manifest */
+
+process.stdout.write('\n[8] vendor manifest\n')
+
+await check('every jar in vendor/ is listed with its digest', async () => {
+  const manifest = JSON.parse(await readFile(path.join(pluginRoot, 'vendor', 'manifest.json'), 'utf8'))
+  const names = manifest.jars.map((entry) => entry.file).sort()
+  assert(names.join(',') === 'cfr.jar,fernflower.jar,procyon.jar,vineflower.jar', `unexpected list: ${names.join(',')}`)
+  for (const entry of manifest.jars) {
+    assert(/^[0-9a-f]{64}$/.test(entry.sha256), `${entry.file} has no sha256`)
+    assert(typeof entry.version === 'string' && entry.version.length > 0, `${entry.file} has no version`)
+    assert(typeof entry.bytes === 'number' && entry.bytes > 0, `${entry.file} has no size`)
+  }
+})
+/* ------------------------------------------------------------------ summary */
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+void emptyJar
+void writeFile
 ```
 
 ## test/features-v12.mjs
@@ -50096,7 +52326,7 @@ await check('every audit mode has a one-line summary', () => {
 })
 
 await check('forward exposes 23 modes including the eight engineering ones', () => {
-  assert(forwardTypes.FORWARD_MODES.length === 23, `got ${forwardTypes.FORWARD_MODES.length}`)
+  assert(forwardTypes.FORWARD_MODES.length === 24, `got ${forwardTypes.FORWARD_MODES.length}`)
   assert(forwardTypes.ENGINEERING_MODES.length === 8, `got ${forwardTypes.ENGINEERING_MODES.length}`)
   assert(forwardTypes.isEngineeringMode('api-compat') === true, 'api-compat should be engineering')
   assert(forwardTypes.isEngineeringMode('translate') === false, 'translate predates v0.12')
@@ -52925,7 +55155,7 @@ await check('forward keeps target and dryRun defaults', async () => {
   assert.equal(args.target, 'neoforge 1.21.1')
   assert.equal(args.dryRun, true)
   assert.equal(args.loader, 'neoforge')
-  assert.equal(FORWARD_MODES.length, 23)
+  assert.equal(FORWARD_MODES.length, 24)
 })
 
 await check('forward refuses to run when disabled', async () => {
@@ -53083,7 +55313,7 @@ await check('the three tools are registered with distinct names and modes', asyn
   assert.equal(FORWARD_TOOL_NAME, 'mc_mod_forward')
   assert.equal(BRIDGE_TOOL_NAME, 'mc_mod_bridge')
   assert.equal(AUDIT_MODES.length, 25)
-  assert.equal(FORWARD_MODES.length, 23)
+  assert.equal(FORWARD_MODES.length, 24)
   assert.equal(BRIDGE_MODES.length, 6)
 })
 
@@ -54145,6 +56375,383 @@ process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
 ```
 
+## test/regressions-v110.mjs
+
+```javascript
+/**
+ * v1.1.0 — regression checks derived from the pitfalls recorded in
+ * `../procedures/_inbox.md`.
+ *
+ * Each section pins one lesson that already cost a debugging round, so the
+ * lesson cannot silently come back:
+ *
+ *   [1] file-name globs must not go through `globToRegExp` (dots become slashes)
+ *   [2] `parseJsonLoose` throws on broken JSON, so every caller needs try/catch
+ *   [3] `writeGenerated` returns `skipped` for BOTH "dry run" and "already exists"
+ *   [4] no source file may mix CRLF and LF internally (patch scripts key on EOL)
+ *   [5] `lib/` must not be older than `src/` (tests import the build output)
+ *   [6] the counts written in README / CHANGELOG / checklist must match the code
+ *   [7] one broken recipe JSON must not abort the whole recipe audit
+ *   [8] `auditLogMaxMb` is clamped by `normalizeConfig`
+ *
+ * Everything is built here: project trees land in a throwaway temp directory and
+ * the compiled modules are resolved through `DSH_MC_LIB` when it is set.
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.join(here, '..')
+const libRoot = process.env.DSH_MC_LIB === undefined ? path.join(pluginRoot, 'lib') : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-reg110-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const nestedJars = await load('core/nested-jars.js')
+const filters = await load('core/filters.js')
+const textModule = await load('util/text.js')
+const forwardUtil = await load('forward/util.js')
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const configModule = await load('config.js')
+const auditTypes = await load('audit/types.js')
+const forwardTypes = await load('forward/types.js')
+const workspaceTypes = await load('workspace/types.js')
+const toolkitTypes = await load('toolkit/types.js')
+const authorTypes = await load('author/schema.js')
+const bridgeTypes = await load('bridge/types.js')
+const { TOOL_MODES } = await load('tool/schema.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } catch (error) {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}\n       ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+}
+
+async function mkdirp(directory) {
+  await mkdir(directory, { recursive: true })
+}
+
+/* ------------------------------------------------ [1] file name globs ------ */
+
+process.stdout.write('\n[1] file-name globs\n')
+
+await check('a plain *.jar glob matches the payload basename, not an entry path', async () => {
+  const entry = 'META-INF/jars/fabric-api-base-0.92.jar'
+  assert(nestedJars.matchNestedJarGlob('*.jar', entry) === true, '*.jar did not match the basename')
+  assert(nestedJars.matchNestedJarGlob('api-*.jar', entry) === false, 'api-*.jar matched fabric-api-base')
+  assert(nestedJars.matchNestedJarGlob('fabric-*.jar', entry) === true, 'fabric-*.jar did not match')
+})
+
+await check('globToRegExp rewrites dots, which is why file names cannot use it', async () => {
+  // This asymmetry is the whole reason `matchNestedJarGlob` exists: the exclusion
+  // glob turns `.` into `/`, so `*.jar` becomes `*/jar` and stops matching files.
+  const regex = filters.globToRegExp('*.jar')
+  assert(regex.test('a.jar') === false, 'globToRegExp("*.jar") matched a plain file name')
+  assert(regex.test('x/jar') === true, 'globToRegExp("*.jar") no longer behaves as documented')
+  // Package patterns are written with `/`; a dot immediately before `**` survives
+  // the rewrite, so `com.example.**` silently matches nothing. That wart lives on
+  // the exclusion side only, which is why nested jar filters use their own matcher.
+  assert(filters.globToRegExp('com/example/**').test('com/example/Foo') === true, 'package-style glob broke')
+  assert(filters.globToRegExp('com.example.**').test('com/example/Foo') === false, 'the dot rewrite changed shape')
+})
+
+await check('a comma separated filter accepts any matching pattern', async () => {
+  const entry = 'META-INF/jars/api-extra.jar'
+  assert(nestedJars.matchNestedJarFilter('api-base.jar, api-extra.jar', entry) === true, 'multi-pattern filter missed')
+  assert(nestedJars.matchNestedJarFilter('other.jar', entry) === false, 'filter matched a non-matching name')
+  assert(nestedJars.matchNestedJarFilter(undefined, entry) === true, 'an absent filter must accept everything')
+})
+
+/* -------------------------------------------------- [2] parseJsonLoose ----- */
+
+process.stdout.write('\n[2] parseJsonLoose contract\n')
+
+await check('broken JSON throws instead of returning undefined', async () => {
+  let threw = false
+  try {
+    textModule.parseJsonLoose('{ "a": 1 ')
+  } catch {
+    threw = true
+  }
+  assert(threw === true, 'parseJsonLoose swallowed a syntax error; callers would silently see undefined')
+})
+
+await check('valid JSON and a BOM still parse', async () => {
+  const value = textModule.parseJsonLoose('\uFEFF{"a":1}')
+  assert(typeof value === 'object' && value !== null && value.a === 1, 'BOM prefixed JSON did not parse')
+})
+
+/* ----------------------------------------------- [3] writeGenerated -------- */
+
+process.stdout.write('\n[3] writeGenerated actions\n')
+
+await check('dry run reports skipped and writes nothing', async () => {
+  const target = path.join(base, 'generated', 'dry.txt')
+  const file = await forwardUtil.writeGenerated(target, 'hello', { dryRun: true })
+  assert(file.action === 'skipped', `expected skipped, got ${file.action}`)
+  assert((await forwardUtil.pathExists(target)) === false, 'dry run created the file anyway')
+})
+
+await check('a real write reports created, and a repeat reports skipped while the file exists', async () => {
+  const target = path.join(base, 'generated', 'real.txt')
+  const first = await forwardUtil.writeGenerated(target, 'hello', { dryRun: false })
+  assert(first.action === 'created', `expected created, got ${first.action}`)
+  const second = await forwardUtil.writeGenerated(target, 'hello again', { dryRun: false })
+  assert(second.action === 'skipped', `expected skipped, got ${second.action}`)
+  // The only way to tell the two `skipped` meanings apart is the filesystem.
+  assert((await forwardUtil.pathExists(target)) === true, 'pathExists must separate "exists" from "planned"')
+  assert((await readFile(target, 'utf8')) === 'hello', 'a skipped write must not touch the file')
+  const forced = await forwardUtil.writeGenerated(target, 'replaced', { dryRun: false, overwrite: true })
+  assert(forced.action === 'updated', `expected updated, got ${forced.action}`)
+})
+
+/* ----------------------------------------------------- [4] line endings ---- */
+
+process.stdout.write('\n[4] line endings\n')
+
+async function walkSource(directory) {
+  const found = []
+  const entries = await readdir(directory, { withFileTypes: true })
+  for (const entry of entries) {
+    const full = path.join(directory, entry.name)
+    if (entry.isDirectory()) found.push(...(await walkSource(full)))
+    else if (entry.name.endsWith('.ts')) found.push(full)
+  }
+  return found
+}
+
+await check('no TypeScript file mixes CRLF and LF internally', async () => {
+  const files = await walkSource(path.join(pluginRoot, 'src'))
+  assert(files.length > 100, `expected the source tree, found ${files.length} files`)
+  const mixed = []
+  for (const file of files) {
+    const text = await readFile(file, 'utf8')
+    const hasCrlf = text.includes('\r\n')
+    const hasBareLf = text.split('\r\n').join('').includes('\n')
+    if (hasCrlf && hasBareLf) mixed.push(path.relative(pluginRoot, file))
+  }
+  assert(mixed.length === 0, `mixed line endings in: ${mixed.slice(0, 5).join(', ')}`)
+})
+
+/* ------------------------------------------------- [5] lib freshness ------- */
+
+process.stdout.write('\n[5] build freshness\n')
+
+await check('lib/ is not older than the newest source file', async () => {
+  const built = path.join(libRoot, 'index.js')
+  assert(existsSync(built) === true, `no build at ${built}; run npm run build first`)
+  const builtAt = (await stat(built)).mtimeMs
+  const files = await walkSource(path.join(pluginRoot, 'src'))
+  let newest = 0
+  let newestFile = ''
+  for (const file of files) {
+    const info = await stat(file)
+    if (info.mtimeMs > newest) {
+      newest = info.mtimeMs
+      newestFile = path.relative(pluginRoot, file)
+    }
+  }
+  assert(
+    builtAt >= newest,
+    `lib/ is stale: ${newestFile} is newer than lib/index.js — run npm run build before trusting a test run`,
+  )
+})
+
+/* ------------------------------------------------- [6] documented counts --- */
+
+process.stdout.write('\n[6] documented counts\n')
+
+await check('README, CHANGELOG and checklist agree with the code', async () => {
+  const pkg = JSON.parse(await readFile(path.join(pluginRoot, 'package.json'), 'utf8'))
+  const readme = await readFile(path.join(pluginRoot, 'README.md'), 'utf8')
+  const changelog = await readFile(path.join(pluginRoot, 'CHANGELOG.md'), 'utf8')
+  const checklist = await readFile(path.join(pluginRoot, 'docs', 'maintenance', 'checklist.md'), 'utf8')
+
+  // Mode totals are derived, not literals: a new mode must move every documented
+  // count, otherwise the docs quietly drift a release behind.
+  const lists = [
+    TOOL_MODES.length,
+    auditTypes.AUDIT_MODES.length,
+    forwardTypes.FORWARD_MODES.length,
+    workspaceTypes.WORKSPACE_MODES.length,
+    toolkitTypes.TOOLKIT_MODES.length,
+    authorTypes.AUTHOR_MODES.length,
+    bridgeTypes.BRIDGE_MODES.length,
+  ]
+  const total = lists.reduce((sum, value) => sum + value, 0)
+  assert(readme.includes(`${total} 个模式`), `README does not say "${total} 个模式" (per tool: ${lists.join(' + ')})`)
+  for (const [label, count] of [
+    ['mc_mod_audit', auditTypes.AUDIT_MODES.length],
+    ['mc_mod_forward', forwardTypes.FORWARD_MODES.length],
+    ['mc_mod_workspace', workspaceTypes.WORKSPACE_MODES.length],
+  ]) {
+    assert(readme.includes(`${count} 个模式`), `README does not say "${count} 个模式" for ${label}`)
+  }
+
+  const declared = /共 (\d+) 项检查/.exec(readme)
+  assert(declared !== null, 'README no longer states the total check count')
+  const measured = /\*\*(\d+) checks, 0 failed\*\*/.exec(readme)
+  assert(measured !== null, 'README no longer records a measured run')
+  assert(declared[1] === measured[1], `README heading says ${declared[1]}, the measured line says ${measured[1]}`)
+  assert(checklist.includes(`${declared[1]} checks`), `checklist does not record ${declared[1]} checks`)
+
+  const top = /^## \[(\d+\.\d+\.\d+)\]/m.exec(changelog)
+  assert(top !== null, 'CHANGELOG has no version heading')
+  assert(top[1] === pkg.version, `CHANGELOG says ${top[1]}, package.json says ${pkg.version}`)
+})
+
+/* --------------------------------------------- [7] broken recipe JSON ----- */
+
+process.stdout.write('\n[7] recipe audit survives a broken file\n')
+
+await check('one malformed recipe is reported without stopping the others', async () => {
+  const root = path.join(base, 'recipes-broken')
+  const files = {
+    'gradle.properties': 'mod_id=recipes\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.recipes\n',
+    'src/main/java/com/example/recipes/ModItems.java': [
+      'package com.example.recipes;',
+      'public final class ModItems {',
+      '  static void init() {',
+      '    register("demo_ingot");',
+      '    register("demo_block");',
+      '  }',
+      '}',
+    ].join('\n'),
+    'src/main/resources/data/recipes/recipe/good.json': JSON.stringify({
+      type: 'minecraft:crafting_shaped',
+      pattern: ['##', '##'],
+      key: { '#': { item: 'recipes:demo_ingot' } },
+      result: { item: 'recipes:demo_block', count: 1 },
+    }),
+    'src/main/resources/data/recipes/recipe/broken.json': '{ "type": ',
+  }
+  for (const [relative, text] of Object.entries(files)) {
+    const target = path.join(root, relative)
+    await mkdirp(path.dirname(target))
+    await writeFile(target, text)
+  }
+  const args = forwardSchema.parseForwardArgs(
+    { mode: 'recipe-audit', root, target: 'neoforge 1.21.1' },
+    { cwd: base, enabled: true, engineering: true },
+  )
+  const report = await forwardRun.runForward(args)
+  const codes = report.findings.map((finding) => finding.code)
+  assert(codes.includes('RECIPE_UNPARSEABLE'), `broken file not reported: ${codes.join(', ')}`)
+  assert(codes.includes('RECIPE_DEPRECATED_RESULT_ITEM'), `the good recipe was not evaluated: ${codes.join(', ')}`)
+  assert(report.ok === true, 'a malformed recipe must be a warning, not a hard failure')
+})
+
+/* ------------------------------------------------------ [8] config clamp --- */
+
+process.stdout.write('\n[8] config clamping\n')
+
+await check('auditLogMaxMb is clamped and defaults to 10', async () => {
+  const normal = configModule.normalizeConfig({})
+  assert(normal.auditLogMaxMb === 10, `default is ${normal.auditLogMaxMb}`)
+  assert(configModule.normalizeConfig({ auditLogMaxMb: 5000 }).auditLogMaxMb === 1024, 'upper bound not applied')
+  assert(configModule.normalizeConfig({ auditLogMaxMb: 0 }).auditLogMaxMb === 1, 'lower bound not applied')
+  assert(configModule.normalizeConfig({ auditLogMaxMb: '8' }).auditLogMaxMb === 8, 'numeric string not coerced')
+})
+
+/* ------------------------------------------------------ [9] patch locator -- */
+
+process.stdout.write('\n[9] refactor patch locator\n')
+
+await check('a finding whose file is a slash path still locates the source', async () => {
+  // Splitting on '.' as well as '/' turned `com/example/demo/ModItems.java` into
+  // `java`, so every finding fell through to "needs manual mapping" and the patch
+  // came out empty. Only separators may split the path.
+  const root = path.join(base, 'patch-project')
+  const source = [
+    'package com.example.demo;',
+    '',
+    'public final class ModItems {',
+    '  static void run(String command) {',
+    '    Runtime.getRuntime().exec(command);',
+    '  }',
+    '}',
+  ].join('\n')
+  const sourcePath = path.join(root, 'src', 'main', 'java', 'com', 'example', 'demo', 'ModItems.java')
+  await mkdirp(path.dirname(sourcePath))
+  await writeFile(sourcePath, source)
+  const reportPath = path.join(base, 'audit-report.json')
+  await writeFile(reportPath, JSON.stringify({
+    ok: false,
+    mode: 'taint-flow',
+    findings: [{
+      file: 'com/example/demo/ModItems.java',
+      line: 5,
+      severity: 'error',
+      code: 'TAINT_REACHES_PROCESS',
+      message: 'tainted value reaches Runtime.exec',
+    }],
+  }))
+  const args = forwardSchema.parseForwardArgs(
+    { mode: 'refactor-patch', root, reportPath, dryRun: false },
+    { cwd: base, enabled: true, engineering: true },
+  )
+  const report = await forwardRun.runForward(args)
+  const patch = report.files.find((file) => file.path.replaceAll('\\', '/').endsWith('refactor-suggestions.patch'))
+  assert(patch !== undefined, 'no patch file was written')
+  const text = await readFile(path.join(root, 'patches', 'refactor-suggestions.patch'), 'utf8')
+  assert(text.includes('TODO(refactor)'), 'the patch carries no annotation')
+  assert(text.includes('ModItems.java'), 'the patch does not name the source file')
+})
+
+/* --------------------------------------------- [10] mode counts in tests -- */
+
+process.stdout.write('\n[10] mode counts across the suites\n')
+
+await check('every hard-coded mode count matches the real lists', async () => {
+  const forwardTypes = await load('forward/types.js')
+  const auditTypes = await load('audit/types.js')
+  const workspaceTypes = await load('workspace/types.js')
+  const expected = {
+    FORWARD_MODES: forwardTypes.FORWARD_MODES.length,
+    AUDIT_MODES: auditTypes.AUDIT_MODES.length,
+    WORKSPACE_MODES: workspaceTypes.WORKSPACE_MODES.length,
+  }
+  const testDir = path.join(pluginRoot, 'test')
+  const suites = (await readdir(testDir)).filter((name) => name.endsWith('.mjs'))
+  assert(suites.length > 10, `expected the test suites, found ${suites.length}`)
+  const stale = []
+  for (const suite of suites) {
+    const text = await readFile(path.join(testDir, suite), 'utf8')
+    for (const [list, actual] of Object.entries(expected)) {
+      const pattern = new RegExp(`${list}\\.length,\\s*(\\d+)`, 'g')
+      for (const match of text.matchAll(pattern)) {
+        if (Number(match[1]) !== actual) stale.push(`${suite}: ${list}.length asserted as ${match[1]}, actual ${actual}`)
+      }
+    }
+  }
+  assert(stale.length === 0, stale.join('; '))
+})
+
+/* ---------------------------------------------------------------- summary -- */
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
 ## test/smoke.mjs
 
 ```javascript
@@ -54296,36 +56903,6 @@ main().catch((error) => {
   process.stderr.write(`smoke test crashed: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`)
   process.exitCode = 1
 })
-```
-
-## tsconfig.check.json
-
-```json
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "baseUrl": ".",
-    "typeRoots": ["D:/works/.tools/mc-decompiler-node_modules/@types"],
-    "paths": {
-      "undici-types": ["D:/works/.tools/mc-decompiler-node_modules/undici-types"],
-      "@deepseek-ai/schemastery": ["D:/works/.tools/mc-decompiler-node_modules/@deepseek-ai/schemastery"],
-      "cordis": ["D:/works/.tools/mc-decompiler-node_modules/cordis"],
-      "cordis/*": ["D:/works/.tools/mc-decompiler-node_modules/cordis/*"]
-    }
-  }
-}
-```
-
-## tsconfig.emit.json
-
-```json
-{
-  "extends": "./tsconfig.check.json",
-  "compilerOptions": {
-    "outDir": "C:/Users/fangyixin/AppData/Local/Temp/dsh-Ay4x65/v12lib",
-    "declarationDir": "C:/Users/fangyixin/AppData/Local/Temp/dsh-Ay4x65/v12lib/types"
-  }
-}
 ```
 
 ## tsconfig.json

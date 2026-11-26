@@ -10,6 +10,7 @@
  */
 
 import { ZipArchive } from '../core/zip.js'
+import { loadRefmap, normalizeClassName, normalizeMemberName, normalizeReference, type RefmapTable } from '../core/refmap.js'
 
 import { detectLoader, readModMetadata } from '../core/loader.js'
 import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
@@ -52,6 +53,11 @@ interface ComboHook {
   member: string
   at: string
   atTarget: string
+  /** Comparison keys: the same names after refmap normalisation. */
+  targetKey: string
+  memberKey: string
+  atTargetKey: string
+  memberNameKey: string
   ordinal?: string
   cancellable: boolean
   priority?: number
@@ -66,6 +72,9 @@ interface JarMixins {
   hooks: ComboHook[]
   unresolved: Array<{ config: string; reason: string }>
   warnings: string[]
+  /** How many hook names the refmap let us normalise. */
+  remapped: number
+  refmapPairs: number
 }
 
 async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
@@ -82,21 +91,40 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
     // A jar without loader metadata can still carry mixin configs; fall through.
   }
   const analysis = await analyzeMixins(archive, configs, { maxHooks: 4000 })
+  // Two jars can name the same target differently (`method_5773` vs `tick`).
+  // The refmap records which names are the same, so the comparison keys are
+  // normalised while the report keeps showing what each jar actually wrote.
+  const table: RefmapTable = await loadRefmap(archive, { signal: undefined }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
+  let remapped = 0
   const hooks: ComboHook[] = []
   for (const mixinClass of analysis.classes) {
     for (const hook of mixinClass.hooks) {
       const at = hook.at ?? ''
       if (at === '' && (hook.kind === 'accessor' || hook.kind === 'invoker')) continue
       if (hook.kind === 'shadow') continue
+      const target = (mixinClass.targets[0] ?? '').split('.').join('/')
+      const targetMember = (hook.target ?? (hook.kind === 'overwrite' ? hook.member : '')).trim()
+      const atTarget = hook.atTarget ?? ''
+      const classKey = normalizeClassName(target, table)
+      const memberNameKey = normalizeMemberName(memberName(targetMember), table)
+      // atTarget arrives as `Lowner;member(desc)`; normalising only its member
+      // token would leave the whole reference unmatched, so both halves go through.
+      const atTargetKey = normalizeReference(atTarget, table)
+      const ownKey = normalizeMemberName(hook.member, table)
+      if (classKey.mapped || memberNameKey.mapped || atTargetKey.mapped || ownKey.mapped) remapped += 1
       hooks.push({
         jar,
         mixinClass: mixinClass.className,
         kind: hook.kind,
-        target: (mixinClass.targets[0] ?? '').split('.').join('/'),
-        targetMember: (hook.target ?? (hook.kind === 'overwrite' ? hook.member : '')).trim(),
+        target,
+        targetMember,
         member: hook.member,
         at,
-        atTarget: hook.atTarget ?? '',
+        atTarget,
+        targetKey: classKey.value,
+        memberKey: memberNameKey.value,
+        atTargetKey: atTargetKey.value,
+        memberNameKey: ownKey.value,
         ordinal: hook.ordinal === undefined ? undefined : String(hook.ordinal),
         cancellable: hook.cancellable === true,
         priority: priorityOf(mixinClass.priority),
@@ -111,7 +139,9 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
     classes: analysis.classes,
     hooks,
     unresolved: analysis.unresolved,
-    warnings: analysis.warnings,
+    warnings: [...analysis.warnings, ...table.warnings],
+    remapped,
+    refmapPairs: table.pairs,
   }
 }
 
@@ -184,7 +214,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     const byMember = new Map<string, ComboHook[]>()
     for (const hook of hooks) {
       if (hook.targetMember === '') continue
-      const key = `${hook.target}#${memberName(hook.targetMember)}`
+      const key = `${hook.targetKey}#${hook.memberKey}`
       const bucket = byMember.get(key) ?? []
       bucket.push(hook)
       byMember.set(key, bucket)
@@ -231,8 +261,8 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     for (const hook of hooks) {
       if (hook.kind === 'overwrite') continue
       if (hook.targetMember === '') continue
-      const anchor = hook.at === '' ? 'body' : `${hook.at}${hook.atTarget}`
-      const key = `${hook.target}#${memberName(hook.targetMember)}|${anchor}|${hook.ordinal ?? '-'}`
+      const anchor = hook.at === '' ? 'body' : `${hook.at}${hook.atTargetKey}`
+      const key = `${hook.targetKey}#${hook.memberKey}|${anchor}|${hook.ordinal ?? '-'}`
       const bucket = byPoint.get(key) ?? []
       bucket.push(hook)
       byPoint.set(key, bucket)
@@ -269,7 +299,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     const accessors = new Map<string, ComboHook[]>()
     for (const hook of hooks) {
       if (hook.kind !== 'accessor' && hook.kind !== 'invoker') continue
-      const key = `${hook.target}#${hook.member}`
+      const key = `${hook.targetKey}#${hook.memberNameKey}`
       const bucket = accessors.get(key) ?? []
       bucket.push(hook)
       accessors.set(key, bucket)
@@ -298,6 +328,22 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
           }),
         )
       }
+    }
+
+    // Say whether the comparison had refmap help: matching literal names across
+    // jars built against different mapping sets silently misses real clashes.
+    const remapped = sides.reduce((sum, side) => sum + side.remapped, 0)
+    const refmapPairs = sides.reduce((sum, side) => sum + side.refmapPairs, 0)
+    if (remapped > 0) {
+      report.findings.push(
+        finding('info', 'MIXIN_REMAP_APPLIED', `${remapped} hook name(s) normalised through ${refmapPairs} refmap pair(s) before comparing`, {
+          suggestion: 'Names are shown as each jar wrote them; the comparison used the refmap-equivalent form.',
+        }),
+      )
+    } else if (refmapPairs === 0) {
+      report.notes.push(
+        'No refmap name pairs were available, so hooks were compared on their literal names — a clash between jars built against different mapping sets can be missed.',
+      )
     }
 
     const totalHooks = hooks.length
@@ -358,6 +404,9 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
       })),
       totalHooks,
       totalTargets,
+      remapped,
+      refmapPairs,
+      refmap: sides.map((side) => ({ jar: side.jar, pairs: side.refmapPairs, remapped: side.remapped })),
       tables: [
         { title: 'Clashes', headers: ['code', 'target', 'left hook', 'right hook', 'severity'], rows: pairRows },
         {

@@ -2,7 +2,7 @@
 
 DSH / Cordis 工具插件：反编译 **Minecraft Java 版模组 jar**，反编译器用 [Vineflower](https://vineflower.org) 1.12.0，支持 Fabric / Quilt / Forge / NeoForge 元数据与 Mixin 提取。
 
-v1.0.0 起共注册 **7 个工具、102 个模式**（各自独立开关，可只开需要的）。v1.0.0 是维护轮：**不新增任何模式**，只对既有 102 个模式做缺陷修复、版本适配与文档校准（详见 CHANGELOG 的 `[1.0.0]` 段）。
+v1.1.0 起共注册 **7 个工具、103 个模式**（各自独立开关，可只开需要的）。v1.0.0 / v1.0.1 是维护轮（**不新增模式**，只做缺陷修复、版本适配与文档校准）；v1.1.0 是功能升级轮，新增 1 个模式（`recipe-audit`）并为反编译与审计加了 Jar-in-Jar 联合分析、为 Mixin 两个模式加了 refmap 归一（详见 CHANGELOG 的 `[1.1.0]` 段）。
 
 | # | 工具 | 模式数 | 干什么 | 章节 |
 | --- | --- | --- | --- | --- |
@@ -158,6 +158,8 @@ dsh-mc-decompiler/
 │   │   ├── batch.ts       # 批量队列状态机
 │   │   ├── diff.ts / preview.ts / resources.ts / task-cache.ts / vanilla.ts
 │   │   ├── checkpoint.ts  # v0.12.0：长任务断点续跑状态（`<storeRoot>/checkpoints/*.json`）
+│   │   ├── nested-jars.ts # v1.1.0：JiJ 选择/解压/scratch 生命周期（`withNestedJars`）
+│   │   ├── refmap.ts      # v1.1.0：refmap 类名/成员名等价类（供两个 Mixin 模式归一）
 │   │   └── decompile.ts   # 输出目录准备、命令行拼装、进程执行、产物统计
 │   ├── tool/
 │   │   ├── schema.ts      # 模型可见的 JSON Schema + 严格运行时参数解析
@@ -196,6 +198,7 @@ dsh-mc-decompiler/
 │   │   ├── modes-deep.ts  # 模式 14/17 的运行器（dataflow、interpret）
 │   │   ├── architecture.ts# 模式 18（包类多层级架构图）
 │   │   ├── semantic.ts    # 模式 19（语义规则：污点/调用顺序/分支数）
+│   │   ├── nested.ts      # v1.1.0：JiJ 合并——逐 payload 跑同一模式，findings 打 sourceJar
 │   │   ├── deep/          # v0.12.0：6 个深度静态分析模式（共享 ir.ts 指令视图）
 │   │   │   ├── ir.ts      # 指令级共享层：后继/栈效果/常量取用，未建模即 undefined
 │   │   │   ├── taint.ts   # taint-flow：source→sink 两遍扫描 + 链路图
@@ -207,12 +210,13 @@ dsh-mc-decompiler/
 │   │   ├── schema.ts      # 参数 Schema（`iOwnTheRights` 必填）与严格校验
 │   │   ├── run.ts         # 打开/关闭 jar 的分派骨架
 │   │   └── index.ts       # 第四个工具的注册（makeAuditTool）
-│   ├── forward/           # mc_mod_forward：23 个模式（15 个 v0.11 及以前的正向开发模式 + 8 个 v0.12.0 工程化模式）
+│   ├── forward/           # mc_mod_forward：24 个模式（16 个正向开发模式 + 8 个 v0.12.0 工程化模式；v1.1.0 加 recipe-audit）
 │   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.1/1.21.11 → Java 17/21
 │   │   ├── util.ts        # 读工程：modId、加载器、MC 版本、主包名、路径约定 + 写盘
 │   │   ├── translate.ts · jei.ts · datapack.ts · configfile.ts · checks.ts · update.ts · multiloader.ts
 │   │   ├── registry.ts · drift.ts     # 注册表依赖图、配置漂移
 │   │   ├── platform.ts · semantic-migrate.ts · branchtests.ts · perf.ts · packing.ts
+│   │   ├── recipes.ts    # v1.1.0：recipe-audit——配方/标签字段迁移、未知 id、合成链图
 │   │   ├── engineering/   # v0.12.0：8 个工程化模式（共享 shared.ts 的工程上下文与 finding 构造）
 │   │   │   ├── shared.ts  # 工程上下文（root/modId/pkg/targets）+ projectSources + finishEngineering
 │   │   │   ├── matrix.ts  # build-matrix：settings/根/common/每平台 gradle.kts + 依赖图
@@ -238,6 +242,11 @@ dsh-mc-decompiler/
 │   │   ├── explain.ts     # 14 条失败模式知识库 → 分步推理链
 │   │   ├── types.ts · schema.ts · run.ts · index.ts
 ├── lib/                   # 构建产物（tsc 生成，进包）
+├── scripts/
+│   ├── gen-full-source.mjs # 把 src/ + 文档拼成 docs/FULL-SOURCE.md（`--check` 只判过期）
+│   └── check-vendor.mjs   # v1.1.0：核对 vendor/ 四个反编译器 jar 的存在性与 SHA-256
+├── vendor/                # cfr / fernflower / procyon / vineflower 四个 jar
+│   └── manifest.json      # v1.1.0：名称、版本、字节数、SHA-256（`npm run vendor-check` 用）
 ├── test/
 │   ├── build-fixtures.mjs # 用 JDK 现造六个自研测试 jar（Fabric / Forge / Quilt / mixins ×2 / deep）
 │   ├── smoke.mjs          # 37 项端到端检查（真跑 Vineflower）
@@ -252,6 +261,9 @@ dsh-mc-decompiler/
 │   ├── features-v10.mjs   # 31 项检查（CFG / 定位 / 常量 / 调用链 / Mixin 冲突 / 注册表图 / 配置漂移 / 版本对比）
 │   ├── features-v11.mjs   # 41 项检查（数据流 / 混淆流水线 / Mixin 链路 / 解释器 / 架构图 / 语义规则 / 五正向模式 / 双 bridge / 工作区）
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
+│   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
+│   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
+│   ├── features-v110.mjs  # 24 项检查（JiJ 两侧 / refmap 归一 / recipe-audit / 日志轮转 / 批处理 recover / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -392,10 +404,13 @@ node test/features-v9.mjs         # 41 项（审计/正向开发/双向联动/�
 node test/features-v10.mjs        # 31 项（CFG/定位/常量/调用链/Mixin 冲突/注册表图/配置漂移/版本对比）
 node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链路/解释器/架构图/语义规则/五正向/双 bridge/工作区）
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
+node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
+node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
+node test/features-v110.mjs       # 24 项（JiJ 两侧/refmap 归一/recipe-audit/日志轮转/批处理 recover/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 637 项检查
-本机实测结果：**637 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 47 + 24 + 25；第十三个 47 是 `test/regressions-v100.mjs`，v1.0.0 时 24 项、v1.0.1 增至 47）。
+npm test             # 以上全部，共 675 项检查
+本机实测结果：**675 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 24 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增的 24 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -456,6 +471,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         taskCacheMaxMb: 4096    # 任务缓存软上限（MB），0 = 不限
         batchConcurrency: 1     # 批量队列默认并发
         auditLogPath: ""        # 空 = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl
+        auditLogMaxMb: 10       # 合规日志超过这个大小就轮转（保留 5 代）
         historyLogPath: ""      # 空 = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl
         # ---- v0.5.0 新增 ----
         excludePatterns: []     # 全局黑名单：命中路径的类不反编译、不参与分析
@@ -521,6 +537,8 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | --- | --- | --- | --- |
 | `iOwnTheRights` | boolean | **必填** | 版权闸门。必须为 `true`；缺失或 `false` → `E_OWNERSHIP_NOT_CONFIRMED` |
 | `jarPath` | string | **必填** | 模组 jar 路径。相对路径按会话工作目录解析；`~` 会展开 |
+| `includeNestedJars` | boolean | `false` | v1.1.0：把 `META-INF/jars/*.jar`（JiJ）与 `META-INF/jarjar/*.jar` 解到受控临时目录后逐个分析，结果写进 `nestedJarResults`；`decompile` 时每个 payload 输出到父目录下的同名子目录（`outputFormat=jar` 时是 `<父名>-nested/`）。默认关闭，行为与 v1.0.x 完全一致 |
+| `nestedJarFilter` | string | — | v1.1.0：只分析匹配该 glob 的 payload（逗号分隔多个模式，如 `api-*.jar,fabric-*.jar`）；被滤掉的条目会在 `warnings` 里说明原因 |
 | `mode` | `decompile` \| `inspect` \| `structure` \| `search` \| `preflight` \| `resources` \| `diff` \| `preview` \| `dependencies` \| `metadata` \| `uml` \| `package` \| `history` \| `mixin` \| `bytecode` \| `strings` \| `risks` \| `signature` \| `graph` \| `changelog` \| `gradle` \| `batch` \| `batch-status` \| `batch-control` | `decompile` | 共 24 个模式，见下方「模式一览」；除 `decompile` / `batch` 外都不需要 Java |
 | `outputDir` | string | `./decompiled/<jar名>/` | 输出目录；`outputFormat=jar` 时是 `.jar` 路径（自动补后缀） |
 | `mcVersion` | string | 从元数据推断 | 映射表对应的 Minecraft 版本，如 `1.20.1` |
@@ -553,9 +571,10 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
 | `listOnly` | boolean | `false` | `resources` 模式只列清单、不写文件 |
 | `jobs` | string[] | `[jarPath]` | `batch` 模式的 jar 列表 |
-| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` | `status` | `batch-control` 模式的动作 |
+| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover`（v1.1.0）把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停，但**不启动 worker**，需再调一次 `batch` |
 | `batchId` | string | — | `batch-status`/`batch-control` 必填：队列 id（也接受状态文件路径） |
 | `batchConcurrency` | integer 1–4 | 配置值 `1` | `batch` 模式同时跑几个任务 |
+| `auditLogMaxMb` | integer 1–1024 | `10` | v1.1.0：合规日志达到这个大小就轮转成 `audit.jsonl.1`，最多保留 5 代 |
 | `useCache` | boolean | `true` | `decompile` 是否复用任务缓存 |
 | `force` | boolean | `false` | 忽略缓存并刷新映射表 |
 | `previewPath` | string | 输出目录 | `preview` 模式要预览的源码目录（默认用 `outputDir`） |
@@ -586,7 +605,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `uml` | 否 | `.puml` / `.md` | 类继承 UML（PlantUML + Markdown） |
 | `package` | 否 | zip | 分层打包：`sources/` + `resources/` + `meta/` |
 | `history` | 否 | 否 | 读取任务历史（不需要 `jarPath`） |
-| `batch` / `batch-status` / `batch-control` | 是（后台 worker 里） | 是 | 多 jar 排队、查询、暂停/取消 |
+| `batch` / `batch-status` / `batch-control` | 是（后台 worker 里） | 是 | 多 jar 排队、查询、暂停/取消/重启后恢复（`batchAction: "recover"`） |
 | `mixin` | 否 | Markdown | Mixin 关系清单：配置、注入点、Hook 方法、目标类 |
 | `bytecode` | 否 | 可选 | 单类字节码反汇编（反编译失败时看原始指令） |
 | `strings` | 否 | 可选 | 全部硬编码字符串清单（`.json` + `.txt`） |
@@ -808,6 +827,8 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 ```
 
 队列在插件进程内后台推进，状态 JSON 落盘；取消后已完成的产物保留。
+
+进程重启后遗留的 `running` 会被标成 failed 并置为 paused。v1.1.0 起可以用 `batchAction: "recover"` 把 failed/cancelled 的 job 重新排成 `pending` 并解除暂停（返回 `recovery.requeued` 与可复用的 `jobs`）；它**不启动 worker**，要真正续跑需再调一次 `mode: "batch"`。
 
 ### 7.16 缓存与审计
 
@@ -1188,7 +1209,18 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`build-matrix` 的 NeoForge 版本是显式表，不是三元链**：`NEOFORGE_PLUGIN` / `NEOFORGE_LOADER` 只列出 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11；未列出的版本会拿占位值并报 `MATRIX_UNPINNED_LOADER`，不再静默套用最新 loader。
 - **`bytecode-rules` 导出的文件可以原样导入**：裸 `ldc` / `branch` / `new` 步骤合法（匹配器本来就把它当「任意字面量」），只有裸 `invoke` 会被校验器记 `RULES_PROBLEM`。旧版校验器比匹配器严，导出即不可导入。
 - **批处理队列重启后不会自己续跑**：状态落在 `<outputRoot>/.dsh-batches/<id>.json`，上个进程残留的 `running` 会被标成 failed 并置为 paused，恢复需要再次调用 `batch-control` 的 `resume`（runner 在内存里，不跨进程存活）。
-- **合规日志只记反编译**：`~/.dsh/logs/dsh-mc-decompiler/audit.jsonl` 由 `decompile_mc_mod_jar` 写入（含 sha256 与后端），audit / codegen / migrate 不写；目前**不轮转**（append-only），文件只会增长，需要归档时手工处理。
+- **合规日志只记反编译**：`~/.dsh/logs/dsh-mc-decompiler/audit.jsonl` 由 `decompile_mc_mod_jar` 写入（含 sha256 与后端），audit / codegen / migrate 不写。
+
+### v1.1.0 新增能力与修正后的边界
+
+- **JiJ 是显式可选**：`includeNestedJars` 默认 `false`，不开时报告、输出目录、提示文案与 v1.0.x 一模一样；开了才解包。payload 解压到父输出目录旁边的 `.nested-*` 临时目录，`try/finally` 保证后端超时、被取消、子 jar 损坏时也会删除。
+- **父 jar 依然单独分析**：payload 是「追加」，不是「替换」。只有顶层真的 0 个 class 且父级反编译因此失败时，失败才被降级成 warning 并继续跑 payload——**有自己 class 的 jar 失败照旧抛错**。
+- **审计侧合并成一份报告**：payload 的 findings 打上 `sourceJar`（渲染为 `(from META-INF/jars/x.jar)`），由父报告统一算计数、统一按 `reportTier` 导出，不会为每个 payload 各写一套文件。
+- **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
+- **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
+- **`recipe-audit` 的原版 ID 库是空表**：只认①工程自己注册的 id ②一小份常见 vanilla id 名单，所以 `RECIPE_UNKNOWN_ID` 只对本模组命名空间报，且可能仍有误报；1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
+- **`batchAction: "recover"` 不启动 worker**：它只把状态文件里的 failed/cancelled 重置为 pending 并解除暂停，返回的 `jobs` 需要你再调一次 `mode: "batch"` 才会真的跑；正在本进程运行的队列不能 recover（`E_BAD_ARGUMENT`）。
+- **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -1368,6 +1400,7 @@ livedemo/
 | | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
 | | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
 | | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
+| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向） | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id、id 冲突、坏 JSON；输出合成链 Mermaid |
 | `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
 | | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
 | | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
@@ -1536,6 +1569,7 @@ livedemo/
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
 | `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
+| `mc_mod_forward` | `recipe-audit` | `root` + `target` | 1.20.5 配方字段迁移、未知 tag/id、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
 | `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |

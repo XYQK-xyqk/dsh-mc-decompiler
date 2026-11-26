@@ -4,3 +4,8 @@ test/.build/
 test/fixtures/*.jar
 *.log
 .tmp-out/
+.tmp-*
+
+# 本机助手文件：类型检查/编译产物改道时用，不属于发布内容
+tsconfig.check.json
+tsconfig.emit.json

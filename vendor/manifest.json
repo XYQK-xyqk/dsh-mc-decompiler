@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "note": "Decompiler jars this plugin runs. Versions are the ones each backend reports; update them together with the sha256 when you swap a jar. Verify with .",
+  "jars": [
+    {
+      "file": "vineflower.jar",
+      "kind": "vineflower",
+      "label": "Vineflower",
+      "version": "1.12.0",
+      "bytes": 1633863,
+      "sha256": "1dfcfe974395734fa467ce620661c7623d05ba83670de0529b1fbd63ff548b9d",
+      "url": "https://github.com/Vineflower/vineflower"
+    },
+    {
+      "file": "fernflower.jar",
+      "kind": "fernflower",
+      "label": "Fernflower",
+      "version": "2.5.0.Final",
+      "bytes": 644232,
+      "sha256": "598321f62b394b01bfd0f2a14dc28ccca50704f64ac15a1cb18fb2613aec3763",
+      "url": "https://github.com/JetBrains/intellij-community"
+    },
+    {
+      "file": "cfr.jar",
+      "kind": "cfr",
+      "label": "CFR",
+      "version": "0.152",
+      "bytes": 2162315,
+      "sha256": "f686e8f3ded377d7bc87d216a90e9e9512df4156e75b06c655a16648ae8765b2",
+      "url": "https://www.benf.org/other/cfr/"
+    },
+    {
+      "file": "procyon.jar",
+      "kind": "procyon",
+      "label": "Procyon",
+      "version": "0.6.0",
+      "bytes": 2004704,
+      "sha256": "821da96012fc69244fa1ea298c90455ee4e021434bc796d3b9546ab24601b779",
+      "url": "https://github.com/mstrobel/procyon"
+    }
+  ]
+}

@@ -18,9 +18,9 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 
 import { COPYRIGHT_NOTICE } from '../copyright.js'
-import { appendAudit, resolveAuditPath } from '../core/audit.js'
+import { appendAudit, auditLogMaxBytes, configureAuditLog, resolveAuditPath } from '../core/audit.js'
 import { resolveDecompiler } from '../core/backends.js'
-import { cancelBatch, createBatch, locateBatchState, readBatch, setBatchPaused, summarize } from '../core/batch.js'
+import { cancelBatch, createBatch, locateBatchState, readBatch, recoverBatch, setBatchPaused, summarize } from '../core/batch.js'
 import { prepareOutputDirectory, preparePackageDirectories, runBackend } from '../core/decompile.js'
 import { diffSources } from '../core/diff.js'
 import { detectJava } from '../core/env.js'
@@ -36,6 +36,7 @@ import { analyzeMixins, describeMixinsDeep } from '../core/mixin-analysis.js'
 import { formatListing } from '../core/bytecode.js'
 import { readClassCode } from '../core/code-reader.js'
 import { compileFilters } from '../core/filters.js'
+import { withNestedJars, type NestedJarPayload } from '../core/nested-jars.js'
 import { extractStrings, describeStrings } from '../core/strings.js'
 import { scanRisks, describeRisks } from '../core/risks.js'
 import { verifySignature } from '../core/signature.js'
@@ -80,6 +81,7 @@ import type {
   UmlReport,
   PackageReport,
   HistoryReport,
+  NestedJarRunResult,
 } from '../types.js'
 
 export interface ExecuteContext {
@@ -127,7 +129,140 @@ const BATCH_MODES = new Set(['batch', 'batch-status', 'batch-control'])
 /* execution                                                                  */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Tool entry point.
+ *
+ * The Jar-in-Jar step lives here rather than inside the decompile flow: a
+ * payload is a plain jar on disk, so replaying the whole call on it reuses the
+ * cache, mappings, audit log and compliance rules unchanged, and the 1.5k-line
+ * core flow stays as it was.
+ */
 export async function executeDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
+  const args = parseToolArgsWithContext(rawArgs, context)
+  let report: DecompileReport
+  try {
+    report = await executeDecompileCore(rawArgs, context)
+  } catch (error) {
+    if (args.includeNestedJars !== true) throw error
+    // A Jar-in-Jar host has no classes of its own, so `decompile` legitimately
+    // fails with "produced no files". The payloads are the whole point of the
+    // call, so report the host facts and carry on instead of giving up — but
+    // only when the host really is class-free; a normal jar must surface its
+    // own failure instead of hiding it behind the payload runs.
+    report = await executeDecompileCore(
+      { ...args, mode: 'inspect', outputFormat: 'directory', includeNestedJars: false },
+      context,
+    )
+    if ((report.jar?.classCount ?? 0) > 0) throw error
+    report.mode = args.mode
+    report.warnings.push(`Parent ${args.mode} failed (${describeFailure(error)}); continuing with the Jar-in-Jar payloads.`)
+  }
+  if (args.includeNestedJars !== true) return report
+  // Queues and the history log describe the parent call only; there is no
+  // single jar to fan out from.
+  if (BATCH_MODES.has(args.mode) || args.mode === 'history') return report
+  if (args.jarPath === undefined || report.jar === undefined) return report
+
+  const archive = await ZipArchive.open(args.jarPath)
+  try {
+    const outcome = await withNestedJars(
+      archive,
+      {
+        filter: args.nestedJarFilter,
+        allowAnyJarWhenEmpty: report.jar.classCount === 0,
+        parentDir: report.output === undefined ? undefined : path.dirname(report.output.directory),
+      },
+      async (payloads) => {
+        const results: NestedJarRunResult[] = []
+        for (const payload of payloads) {
+          results.push(await runNestedPayload(payload, args, context, report))
+        }
+        return results
+      },
+    )
+    const nested = outcome.nestedJarResults ?? []
+    for (const skip of outcome.selection.skipped) {
+      report.warnings.push(`nested: ${skip.entry} skipped — ${skip.reason}`)
+    }
+    for (const warning of outcome.selection.warnings) report.warnings.push(`nested: ${warning}`)
+    if (nested.length === 0) return report
+
+    report.nestedJarResults = nested
+    // A report is "ok" only when something actually succeeded.
+    if (nested.every((item) => !item.ok)) report.ok = false
+    // The parent-only advice below is now wrong: the payloads were analysed.
+    report.warnings = report.warnings.filter(
+      (warning) =>
+        !warning.includes('Extract one and decompile it separately') &&
+        !warning.startsWith('The jar contains no .class entries;'),
+    )
+    const analysed = nested.filter((item) => item.ok).length
+    const failed = nested.length - analysed
+    const details = nested
+      .slice(0, 4)
+      .map((item) => `${item.fileName}${item.classCount === undefined ? '' : ` (${item.classCount} classes)`}`)
+      .join(', ')
+    report.nextSteps.unshift(
+      `Jar-in-Jar: analysed ${analysed} payload(s)${failed > 0 ? `, ${failed} failed` : ''} — ${details}${nested.length > 4 ? ', …' : ''}.`,
+    )
+    if (args.mode === 'decompile') {
+      report.nextSteps.unshift(
+        `Nested sources are next to the parent output (one subdirectory per payload); re-run without includeNestedJars to decompile only the parent.`,
+      )
+    }
+    return report
+  } finally {
+    await archive.close()
+  }
+}
+
+/** Replay the current call on one extracted payload. Never throws. */
+async function runNestedPayload(
+  payload: NestedJarPayload,
+  args: DecompileToolArgs,
+  context: ExecuteContext,
+  parent: DecompileReport,
+): Promise<NestedJarRunResult> {
+  const base: NestedJarRunResult = {
+    entry: payload.entry,
+    fileName: payload.fileName,
+    sizeBytes: payload.sizeBytes,
+    sha256: payload.sha256,
+    mode: args.mode,
+    ok: false,
+    warnings: [],
+  }
+  const stem = payload.fileName.replace(/\.jar$/i, '')
+  const childArgs: Record<string, unknown> = { ...args, jarPath: payload.path, includeNestedJars: false }
+  if (args.mode === 'decompile') {
+    const baseDir = parent.output?.directory ?? args.outputDir
+    if (baseDir === undefined) {
+      return { ...base, error: 'no output directory could be resolved for this payload' }
+    }
+    if (args.outputFormat === 'jar') {
+      const parentName = path.basename(baseDir).replace(/\.jar$/i, '')
+      childArgs.outputDir = path.join(path.dirname(baseDir), `${parentName}-nested`, `${stem}.jar`)
+    } else {
+      childArgs.outputDir = path.join(baseDir, stem)
+    }
+  }
+  try {
+    const child = await executeDecompileCore(childArgs, context)
+    return {
+      ...base,
+      mode: child.mode,
+      ok: child.ok,
+      classCount: child.jar?.classCount,
+      outputDir: child.output?.directory,
+      filesWritten: child.output?.filesWritten,
+      warnings: child.warnings.slice(0, 5),
+    }
+  } catch (error) {
+    return { ...base, error: describeFailure(error) }
+  }
+}
+
+async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
   const args = parseToolArgsWithContext(rawArgs, context)
   const warnings: string[] = []
   // Blacklist from config plus this call; every new reader below honours it.
@@ -135,6 +270,9 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
   const excludeFilters = compileFilters(excludePatterns)
   const maxEntryBytes = context.config.maxEntryMb > 0 ? context.config.maxEntryMb * 1024 * 1024 : 0
   const auditPath = resolveAuditPath(context.config.auditLogPath)
+  // Refresh the process-wide cap from config so a changed auditLogMaxMb applies
+  // from this call on, without threading the value through every audit write.
+  configureAuditLog(auditLogMaxBytes(context.config.auditLogMaxMb))
 
   if (BATCH_MODES.has(args.mode)) {
     return handleBatch(args, context, auditPath)
@@ -1300,7 +1438,7 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
       nextSteps: [
         `Batch ${state.id}: ${state.jobs.filter((job) => job.status === 'done').length}/${state.jobs.length} done, paused=${String(state.paused)}.`,
-        'Use mode="batch-control" with batchAction="pause" | "resume" | "cancel" to steer it.',
+        'Use mode="batch-control" with batchAction="pause" | "resume" | "cancel" | "recover" to steer it.',
       ],
     })
   }
@@ -1315,7 +1453,32 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       batch: summarize(state),
       warnings,
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      nextSteps: ['Status only; pass batchAction="pause" | "resume" | "cancel" to change the queue.'],
+      nextSteps: ['Status only; pass batchAction="pause" | "resume" | "cancel" | "recover" to change the queue.'],
+    })
+  }
+
+  if (action === 'recover') {
+    const recovery = await recoverBatch(batchId, control)
+    await recordAudit(auditPath, {
+      ts: new Date().toISOString(),
+      tool: 'decompile_mc_mod_jar',
+      mode: 'batch-control',
+      decision: 'allowed',
+      note: `recover ${recovery.summary.id} (${recovery.requeued.length} job(s) requeued)`,
+    }, warnings)
+    return toLossless({
+      ok: true,
+      mode: 'batch-control',
+      copyrightNotice: COPYRIGHT_NOTICE,
+      batch: recovery.summary,
+      warnings,
+      compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
+      recovery: { requeued: recovery.requeued, kept: recovery.kept, jobs: recovery.jobs },
+      nextSteps: [
+        `${recovery.requeued.length} job(s) went back to pending, ${recovery.kept.length} kept their status.`,
+        'This call does not start a worker: re-queue the returned jobs with mode="batch" and the same outputDir to run them.',
+        'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
+      ],
     })
   }
 
