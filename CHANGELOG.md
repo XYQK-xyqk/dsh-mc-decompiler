@@ -2,6 +2,29 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.3.0] — 2026-11-27
+
+### 快照扩容：**vanilla 快照 4 类 → 7 类，标签文件里的 id 也核对**（无破坏性接口变更）
+
+交接文档「可选的下一步」第一条：`recipe-audit` 的 vanilla 快照只覆盖物品 / 方块 / 标签 / 配方类型，实体、附魔、药水效果仍属未核对。本轮把 `VANILLA_KINDS` 扩到七类，并为其中两类找到真实检查点——项目自己的标签文件。工具名、模式名、参数名、错误码、既有 finding 码一个都没改，快照文件名与 `vanillaIdsPath` 用法不变，**旧快照仍可读**（缺的类目照旧算「未覆盖」）。
+
+| 项 | 变更 |
+| --- | --- |
+| 快照七类 | `VanillaKind` 新增 `entity` / `enchantment` / `potion_effect`，快照文件新增 `entities` / `enchantments` / `potion_effects`；三类同样只从 `assets/minecraft/lang/en_us.json` 的 `entity.minecraft.*` / `enchantment.minecraft.*` / `effect.minecraft.*` 读出 |
+| 后缀标签过滤 | 语言文件挂在同一前缀下的标签名（`entity.minecraft.villager.farmer`、`enchantment.minecraft.sharpness.desc`、`item.minecraft.tipped_arrow.effect.poison`）不是注册名，按「注册名只含小写字母 / 数字 / 下划线」过滤，不混进名单 |
+| 标签条目核对 | 扫描器现在读 `data/<ns>/tags/{item,items,block,blocks,entity_type,entity_types,enchantment,enchantments}/**` 的 `values`（字符串与 `{id, required}` 两种写法），`minecraft:` 条目对同类名单核对，新 finding `RECIPE_UNKNOWN_VANILLA_TAG_ENTRY`；`#other:tag` 是标签引用，跳过 |
+| 药水效果 | 只随快照携带并出现在覆盖行：本模式读的文件类型里没有效果 id 的入口，据此报 finding 会是凭空的 |
+| 生效条件 | 以上检查只在传入 `vanillaIdsPath` 时出现；不给快照的老用法行为不变 |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `RECIPE_UNKNOWN_VANILLA_TAG_ENTRY`（warning）：标签文件里列出的 `minecraft:` 条目不在快照的同类名单中。
+
+### 计数
+
+- 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。
+- 测试：**687 → 689 checks**（`features-v110` 36 → 38 项）。
+
 ## [1.2.0] — 2026-11-27
 
 ### 收尾轮：**7 项遗留问题全部落地，无破坏性接口变更**

@@ -1,18 +1,18 @@
-# FULL SOURCE — dsh-mc-decompiler v1.2.0
+# FULL SOURCE — dsh-mc-decompiler v1.3.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 56983 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57263 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 887 |
+| CHANGELOG.md | 910 |
 | LICENSE | 28 |
-| README.md | 1763 |
+| README.md | 1769 |
 | cordis.patch.yml | 60 |
 | package.json | 76 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 101 |
-| scripts/gen-vanilla-ids.mjs | 74 |
+| scripts/gen-vanilla-ids.mjs | 75 |
 | src/audit/architecture.ts | 277 |
 | src/audit/dataflow.ts | 401 |
 | src/audit/deep/encrypted.ts | 461 |
@@ -123,7 +123,7 @@
 | src/forward/packing.ts | 385 |
 | src/forward/perf.ts | 262 |
 | src/forward/platform.ts | 334 |
-| src/forward/recipes.ts | 506 |
+| src/forward/recipes.ts | 616 |
 | src/forward/registry.ts | 458 |
 | src/forward/run.ts | 91 |
 | src/forward/schema.ts | 226 |
@@ -132,7 +132,7 @@
 | src/forward/types.ts | 110 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
-| src/forward/vanilla-ids.ts | 276 |
+| src/forward/vanilla-ids.ts | 330 |
 | src/index.ts | 313 |
 | src/shims.d.ts | 40 |
 | src/tool/execute.ts | 2034 |
@@ -175,7 +175,7 @@
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
 | test/features-v11.mjs | 498 |
-| test/features-v110.mjs | 782 |
+| test/features-v110.mjs | 868 |
 | test/features-v12.mjs | 618 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
@@ -213,6 +213,29 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.3.0] — 2026-11-27
+
+### 快照扩容：**vanilla 快照 4 类 → 7 类，标签文件里的 id 也核对**（无破坏性接口变更）
+
+交接文档「可选的下一步」第一条：`recipe-audit` 的 vanilla 快照只覆盖物品 / 方块 / 标签 / 配方类型，实体、附魔、药水效果仍属未核对。本轮把 `VANILLA_KINDS` 扩到七类，并为其中两类找到真实检查点——项目自己的标签文件。工具名、模式名、参数名、错误码、既有 finding 码一个都没改，快照文件名与 `vanillaIdsPath` 用法不变，**旧快照仍可读**（缺的类目照旧算「未覆盖」）。
+
+| 项 | 变更 |
+| --- | --- |
+| 快照七类 | `VanillaKind` 新增 `entity` / `enchantment` / `potion_effect`，快照文件新增 `entities` / `enchantments` / `potion_effects`；三类同样只从 `assets/minecraft/lang/en_us.json` 的 `entity.minecraft.*` / `enchantment.minecraft.*` / `effect.minecraft.*` 读出 |
+| 后缀标签过滤 | 语言文件挂在同一前缀下的标签名（`entity.minecraft.villager.farmer`、`enchantment.minecraft.sharpness.desc`、`item.minecraft.tipped_arrow.effect.poison`）不是注册名，按「注册名只含小写字母 / 数字 / 下划线」过滤，不混进名单 |
+| 标签条目核对 | 扫描器现在读 `data/<ns>/tags/{item,items,block,blocks,entity_type,entity_types,enchantment,enchantments}/**` 的 `values`（字符串与 `{id, required}` 两种写法），`minecraft:` 条目对同类名单核对，新 finding `RECIPE_UNKNOWN_VANILLA_TAG_ENTRY`；`#other:tag` 是标签引用，跳过 |
+| 药水效果 | 只随快照携带并出现在覆盖行：本模式读的文件类型里没有效果 id 的入口，据此报 finding 会是凭空的 |
+| 生效条件 | 以上检查只在传入 `vanillaIdsPath` 时出现；不给快照的老用法行为不变 |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `RECIPE_UNKNOWN_VANILLA_TAG_ENTRY`（warning）：标签文件里列出的 `minecraft:` 条目不在快照的同类名单中。
+
+### 计数
+
+- 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。
+- 测试：**687 → 689 checks**（`features-v110` 36 → 38 项）。
 
 ## [1.2.0] — 2026-11-27
 
@@ -1398,7 +1421,7 @@ dsh-mc-decompiler/
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
-│   ├── features-v110.mjs  # 36 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / recipe-audit + vanilla 快照 / 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
+│   ├── features-v110.mjs  # 38 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / recipe-audit + vanilla 快照（七类 id、标签条目）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1541,11 +1564,11 @@ node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
-node test/features-v110.mjs       # 36 项（JiJ 两侧+缓存/refmap 跨 jar 合并/recipe-audit+vanilla 快照/日志轮转/批处理 recover/版权提示/vendor 清单）
+node test/features-v110.mjs       # 38 项（JiJ 两侧+缓存/refmap 跨 jar 合并/recipe-audit+vanilla 快照七类/标签条目/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 687 项检查
-本机实测结果：**687 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 36 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 689 项检查
+本机实测结果：**689 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 38 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2355,7 +2378,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **审计侧合并成一份报告**：payload 的 findings 打上 `sourceJar`（渲染为 `(from META-INF/jars/x.jar)`），由父报告统一算计数、统一按 `reportTier` 导出，不会为每个 payload 各写一套文件。
 - **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
 - **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
-- **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出物品 / 方块 / 标签 / 配方类型四类 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE`（同一条 id 只报一次）。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
+- **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE` / `_TAG_ENTRY`（同一条 id 只报一次）；快照覆盖哪几类见下方 v1.3.0 段。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
 - **`batchAction: "recover"` 会自己把队列跑起来（v1.2.0 修正）**：v1.1.0 只把状态文件里的 failed/cancelled 重置成 pending 并解除暂停，返回的 `jobs` 必须再调一次 `mode: "batch"` 才真跑——「恢复」看上去成功、实际什么都没跑。现在 recover 重置后直接重新挂上 worker 继续推队列，不需要第二次调用；只有无剩余 pending 任务时才不启动（`recovery.started === false`，`recovery.reason` 说明原因）。正在本进程运行的队列仍不能 recover（`E_BAD_ARGUMENT`）。
 - **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
 ### v1.2.0 修正与新增（沿用 v1.1.0 的接口，只加可选参数）
@@ -2365,6 +2388,12 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`batchAction: "recover"` 会自己把队列跑起来**（详见上面的修正条目）：`recovery.started` / `recovery.reason` 说明到底有没有 worker 接手。
 - **JiJ 与任务缓存各自独立**：父 jar 命中缓存时仍会重跑 payload（payload 走自己的缓存键），所以「父源码没变」不会让新加的 payload 被跳过；`cache.hit === true` 与 `nestedJarResults` 同时出现是正常行为。
 - **版权提示的文案可以换**：`copyrightNotice` 为**非空**时，每份报告（反编译 / 审计 / 正向 / 双向 / 工作区）的 `copyrightNotice` 字段换成这段文本，用于换法域、换公司合规口径；留空（默认）时用内建文本。`iOwnTheRights` / `iUnderstandOriginality` 闸门与工具描述里的提醒**不受影响**——换的是报告措辞，不是准入条件。
+### v1.3.0 新增：快照从四类扩到七类，并核对标签文件里的 id
+
+- **快照现在带七类 id**：物品 `item`、方块 `block`、标签 `tag`、配方类型 `recipe_type`、实体 `entity`、附魔 `enchantment`、药水效果 `potion_effect`。后三类同样只从 `assets/minecraft/lang/en_us.json` 的 `entity.minecraft.*` / `enchantment.minecraft.*` / `effect.minecraft.*` 读出；语言文件里挂在同一前缀下的**后缀标签**（`entity.minecraft.villager.farmer`、`enchantment.minecraft.sharpness.desc`、`item.minecraft.tipped_arrow.effect.poison`）不是注册名，按「注册名只含小写字母/数字/下划线」过滤掉，不会混进名单造成误判。
+- **标签文件里的 id 也核对了**：`data/<ns>/tags/{item,items,block,blocks,entity_type,entity_types,enchantment,enchantments}/**` 的 `values` 现在会被读出来（字符串与 `{id, required}` 两种写法都认），`minecraft:` 条目对上快照里**同类**的名单核对；不匹配报 `RECIPE_UNKNOWN_VANILLA_TAG_ENTRY`。`#other:tag` 是标签引用而不是注册名，跳过不查。
+- **药水效果目前只随快照携带、没有检查点**：本模式读的文件类型（配方 JSON 与上述四类标签文件夹）里不会出现效果 id，所以 `potion_effect` 只进快照与覆盖行，**不会据此报任何 finding**——这不是漏查，是没有可查的入口。
+- **只在给了 `vanillaIdsPath` 时生效**：不给快照时以上新增检查一条都不会出现，老用法行为不变。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -2545,7 +2574,7 @@ livedemo/
 | | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
 | | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
 | | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
-| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向）、可选 `vanillaIdsPath` | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id（含原版快照核对）、id 冲突、坏 JSON；输出合成链 Mermaid |
+| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向）、可选 `vanillaIdsPath` | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id（含原版快照核对：配方引用 + item/block/entity_type/enchantment 标签条目，快照可带七类 id）、id 冲突、坏 JSON；输出合成链 Mermaid |
 | `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
 | | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
 | | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
@@ -2714,7 +2743,7 @@ livedemo/
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
 | `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
-| `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对）、1.21 目录单复数、合成链图 |
+| `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对，快照带物品/方块/标签/配方类型/实体/附魔/药水效果七类）、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
 | `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |
@@ -2966,7 +2995,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3257,7 +3286,8 @@ console.log(`wrote docs/FULL-SOURCE.md — ${entries.length} files, ${totalLines
  * `vanillaIdsPath`.
  *
  * What it reads out of the jar — entry names and three kinds of small JSON only:
- *   - `assets/minecraft/lang/en_us.json`  → `item.minecraft.*` / `block.minecraft.*`
+ *   - `assets/minecraft/lang/en_us.json`  → `item.minecraft.*`, `block.minecraft.*`,
+ *     `entity.minecraft.*`, `enchantment.minecraft.*`, `effect.minecraft.*`
  *   - `data/minecraft/tags/{item,block}/**` → tag ids from the entry names
  *   - `data/minecraft/recipes?/*.json`      → the `type` values they use
  * It does not decompile, extract or redistribute anything: the output holds bare
@@ -34079,9 +34109,9 @@ export const FORWARD_DESCRIPTION = [
   '  mkdocs           — a MkDocs Material site skeleton generated from Javadoc: one page per exported type, nav grouped by package, mkdocs.yml included.',
   '  refactor-patch   — turns audit findings into a reviewable plan and a unified patch that only inserts TODO annotations — it never rewrites your logic.',
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
-  '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs); without it they are reported as unchecked, not passed.',
+  '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes and in the item/block/entity_type/enchantment tag files it reads — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch inserts comment lines only: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch inserts comment lines only: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped, and potion effects are carried by the snapshot without a checked file type, because no file this mode reads names an effect.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -35567,6 +35597,11 @@ export function platformClassName(loader: string): string {
  * `scripts/gen-vanilla-ids.mjs`) — nothing is downloaded and no client jar is
  * opened here. Without a snapshot those references are reported as *not
  * checked*, which is the difference between "unknown" and "wrong".
+ *
+ * The few tag folders whose contents are registry ids are read too: an
+ * `item`/`block`/`entity_type`/`enchantment` tag lists ids, and a typo there
+ * breaks the tag silently. Entries written as `#other:tag` are tag references,
+ * not registry ids, and are left alone.
  */
 
 import path from 'node:path'
@@ -35577,6 +35612,7 @@ import { walkFiles, readTextFile } from '../toolkit/javasource.js'
 import { parseJsonLoose, isTable } from '../util/text.js'
 import { detectFlavor, detectModId } from './util.js'
 import {
+  bareVanillaName,
   describeCoverage,
   loadVanillaSnapshot,
   snapshotCovers,
@@ -35600,11 +35636,22 @@ interface RecipeFile {
   inputs: string[]
 }
 
+/** The tag folders whose `values` are registry ids rather than tag references. */
+type RegistryTagKind = 'item' | 'block' | 'entity' | 'enchantment'
+
+interface TagEntryFile {
+  relative: string
+  kind: RegistryTagKind
+  /** Every value that names a `minecraft:` id; `#tag` references are dropped. */
+  names: string[]
+}
+
 interface RecipeScan {
   recipes: RecipeFile[]
   unparseable: Array<{ relative: string; reason: string }>
   ownedIds: Set<string>
   declaredTags: Set<string>
+  tagEntries: TagEntryFile[]
   scannedJava: number
   scannedRecipes: number
 }
@@ -35647,11 +35694,53 @@ function collectOwnedIds(sources: ReadonlyArray<string>): Set<string> {
   return ids
 }
 
+const TAG_PATH = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/
+
 /** `data/<ns>/tags/<kind>/<name>.json` → `<ns>:<name>` (kind stripped). */
 function tagKeyOf(relative: string): string | undefined {
-  const match = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/.exec(relative)
+  const match = TAG_PATH.exec(relative)
   if (match === null) return undefined
   return `${match[1]}:${match[3]}`
+}
+
+/**
+ * 1.21 renamed the tag folders to the singular registry name; both spellings are
+ * accepted, because the audit runs against every supported target.
+ */
+const TAG_FOLDER_KINDS: Readonly<Record<string, RegistryTagKind>> = {
+  item: 'item',
+  items: 'item',
+  block: 'block',
+  blocks: 'block',
+  entity_type: 'entity',
+  entity_types: 'entity',
+  enchantment: 'enchantment',
+  enchantments: 'enchantment',
+}
+
+function tagFolderKindOf(relative: string): RegistryTagKind | undefined {
+  const match = TAG_PATH.exec(relative)
+  if (match === null) return undefined
+  return TAG_FOLDER_KINDS[match[2] as string]
+}
+
+/** `values` from a tag file: strings and `{id, required}` objects, nothing else. */
+function collectTagValues(payload: unknown): string[] {
+  if (!isTable(payload)) return []
+  const found: string[] = []
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      found.push(value)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
+      return
+    }
+    if (isTable(value) && typeof value.id === 'string') found.push(value.id)
+  }
+  visit(payload.values)
+  return found
 }
 
 function collectStrings(value: unknown, into: string[]): void {
@@ -35729,6 +35818,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
   const recipes: RecipeFile[] = []
   const unparseable: RecipeScan['unparseable'] = []
   const declaredTags = new Set<string>()
+  const tagEntries: TagEntryFile[] = []
   const javaSources: string[] = []
   for (const relative of files) {
     if (relative.endsWith('.java')) {
@@ -35738,6 +35828,24 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     }
     const tag = tagKeyOf(relative)
     if (tag !== undefined) declaredTags.add(tag)
+    const tagKind = tagFolderKindOf(relative)
+    if (tagKind !== undefined) {
+      const text = await readTextFile(path.join(root, relative))
+      if (text !== undefined) {
+        let payload: unknown
+        try {
+          payload = parseJsonLoose(text)
+        } catch {
+          // A malformed tag file is already the tag audit's problem, not this one;
+          // it contributes no entries instead of a crash.
+          payload = undefined
+        }
+        const names = collectTagValues(payload)
+          .map((raw) => bareVanillaName(raw))
+          .filter((name): name is string => name !== undefined)
+        if (names.length > 0) tagEntries.push({ relative, kind: tagKind, names })
+      }
+    }
     if (!/\/(recipe|recipes)\//.test(relative)) continue
     const text = await readTextFile(path.join(root, relative))
     if (text === undefined) {
@@ -35753,6 +35861,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     unparseable,
     ownedIds: collectOwnedIds(javaSources),
     declaredTags,
+    tagEntries,
     scannedJava: javaSources.length,
     scannedRecipes: recipes.length + unparseable.length,
   }
@@ -35816,6 +35925,8 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   let vanillaUnknownId = 0
   let vanillaUnknownTag = 0
   let vanillaUnknownType = 0
+  let vanillaTagEntries = 0
+  let vanillaUnknownTagEntry = 0
   const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
   const registryKnown = scan.ownedIds.size > 0
   const snapshotLoad = args.vanillaIdsPath === undefined ? undefined : await loadVanillaSnapshot(args.vanillaIdsPath)
@@ -35922,6 +36033,32 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     }
   }
 
+  // Tag folders whose values are registry ids: an entity_type tag naming
+  // `minecraft:zombie_man` is as broken as a recipe naming a missing item, and
+  // the snapshot can answer for it once it carries the kind.
+  for (const entry of scan.tagEntries) {
+    vanillaTagEntries += entry.names.length
+    if (snapshot === undefined) continue
+    if (!snapshotCovers(snapshot, entry.kind)) continue
+    for (const name of entry.names) {
+      const key = `tag:${entry.kind}:${name}`
+      if (snapshotKnows(snapshot, [entry.kind], name) || vanillaReported.has(key)) continue
+      vanillaReported.add(key)
+      vanillaUnknownTagEntry += 1
+      report.findings.push(
+        finding(
+          'warning',
+          'RECIPE_UNKNOWN_VANILLA_TAG_ENTRY',
+          `${entry.kind} tag entry minecraft:${name} is not in the vanilla ${entry.kind} list of the snapshot (${snapshot.source})`,
+          {
+            file: entry.relative,
+            suggestion: 'Fix the id, or regenerate the snapshot from the jar of the version you build for.',
+          },
+        ),
+      )
+    }
+  }
+
   for (const bad of scan.unparseable) {
     report.findings.push(
       finding('warning', 'RECIPE_UNPARSEABLE', bad.reason, { file: bad.relative, suggestion: 'Fix the JSON; a malformed recipe is dropped silently at runtime.' }),
@@ -35943,9 +36080,10 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       }),
     )
   }
-  if (snapshot === undefined && vanillaRefs > 0) {
+  if (snapshot === undefined && (vanillaRefs > 0 || vanillaTagEntries > 0)) {
+    const tagged = vanillaTagEntries > 0 ? ` and ${vanillaTagEntries} tag entr(y/ies)` : ''
     report.findings.push(
-      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s) were not checked: no vanilla snapshot was supplied`, {
+      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s)${tagged} were not checked: no vanilla snapshot was supplied`, {
         suggestion: 'Run node scripts/gen-vanilla-ids.mjs <client.jar> and pass the result as vanillaIdsPath to check them.',
       }),
     )
@@ -35963,7 +36101,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     }
   }
 
-  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType
+  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType + vanillaUnknownTagEntry
   const duplicates = duplicateCount(scan.recipes)
   const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && vanillaUnknown === 0 && duplicates.length === 0
   if (clean && scan.scannedRecipes > 0) {
@@ -36002,9 +36140,11 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       version: snapshot?.version,
       covers: snapshot === undefined ? [] : snapshot.kinds,
       references: vanillaRefs,
+      tagEntries: vanillaTagEntries,
       unknownIds: vanillaUnknownId,
       unknownTags: vanillaUnknownTag,
       unknownTypes: vanillaUnknownType,
+      unknownTagEntries: vanillaUnknownTagEntry,
       unreadable: snapshotLoad !== undefined && snapshotLoad.ok === false ? snapshotLoad.reason : undefined,
     },
     mermaid: chainMermaid(scan.recipes, modId),
@@ -37438,7 +37578,7 @@ export const FORWARD_MODE_SUMMARY: Record<ForwardMode, string> = {
   mkdocs: 'turn Javadoc into a MkDocs site skeleton with mkdocs.yml and per-package pages',
   'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks',
   'cross-platform-precheck': 'flag logic that is likely to break on some matrix targets: loader leaks, moved APIs, Java level',
-  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags, and minecraft: ids against a vanilla snapshot',
+  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags, and minecraft: ids — in recipes and in item/block/entity_type/enchantment tag files — against a vanilla snapshot',
 }
 
 /** Modes owned by the engineering module; `enableEngineering` gates them. */
@@ -37958,11 +38098,23 @@ export function toPascalCase(value: string): string {
 
 import { readFile } from 'node:fs/promises'
 
-/** The vanilla registries a recipe file can name. */
-export type VanillaKind = 'item' | 'block' | 'tag' | 'recipe_type'
+/**
+ * The vanilla registries a data file can name. The first four are what a recipe
+ * reads; the last three are what a tag file reads (an `entity_type` or
+ * `enchantment` tag lists registry ids, not items).
+ */
+export type VanillaKind = 'item' | 'block' | 'tag' | 'recipe_type' | 'entity' | 'enchantment' | 'potion_effect'
 
 /** Kinds in the order coverage is reported. */
-export const VANILLA_KINDS: readonly VanillaKind[] = ['item', 'block', 'tag', 'recipe_type']
+export const VANILLA_KINDS: readonly VanillaKind[] = [
+  'item',
+  'block',
+  'tag',
+  'recipe_type',
+  'entity',
+  'enchantment',
+  'potion_effect',
+]
 
 /** Snapshot key that carries each kind. */
 const KIND_KEYS: Readonly<Record<VanillaKind, string>> = {
@@ -37970,10 +38122,22 @@ const KIND_KEYS: Readonly<Record<VanillaKind, string>> = {
   block: 'blocks',
   tag: 'tags',
   recipe_type: 'recipe_types',
+  entity: 'entities',
+  enchantment: 'enchantments',
+  potion_effect: 'potion_effects',
 }
 
 /** A bare Minecraft resource name: lowercase letters, digits, `_`, `-`, `.`, `/`. */
 const NAME_PATTERN = /^[a-z0-9_./-]+$/
+
+/**
+ * A registry id has no separators: `zombie`, `sharpness`, `iron_ingot`. The
+ * language file, by contrast, hangs suffixes off the same prefix —
+ * `entity.minecraft.villager.farmer`, `enchantment.minecraft.sharpness.desc`,
+ * `item.minecraft.tipped_arrow.effect.poison` — and those are labels, not ids.
+ * Requiring a bare name keeps that noise out of every list read from the lang file.
+ */
+const REGISTRY_NAME_PATTERN = /^[a-z0-9_]+$/
 
 export interface VanillaSnapshot {
   /** Free-text origin the generator recorded, echoed into the report. */
@@ -38097,6 +38261,9 @@ export interface VanillaSnapshotFile {
   blocks: string[]
   tags: string[]
   recipe_types: string[]
+  entities: string[]
+  enchantments: string[]
+  potion_effects: string[]
 }
 
 /** Tankard guards: a jar is data, so a hostile or broken one must not stall the generator. */
@@ -38105,16 +38272,34 @@ const MAX_RECIPE_FILES = 4000
 const TAG_ENTRY = /^data\/minecraft\/tags\/(item|items|block|blocks)\/(.+)\.json$/
 const RECIPE_ENTRY = /^data\/minecraft\/recipes?\/.+\.json$/
 
+/**
+ * Language-file prefixes that stand in for a registry, in the order the kinds are
+ * reported. The lang file is the only complete list of these names inside a
+ * client jar that can be read without starting the game.
+ */
+const LANG_KINDS: ReadonlyArray<{ prefix: string; kind: VanillaKind }> = [
+  { prefix: 'item.minecraft.', kind: 'item' },
+  { prefix: 'block.minecraft.', kind: 'block' },
+  { prefix: 'entity.minecraft.', kind: 'entity' },
+  { prefix: 'enchantment.minecraft.', kind: 'enchantment' },
+  { prefix: 'effect.minecraft.', kind: 'potion_effect' },
+]
+
 function addIfName(set: Set<string>, raw: string): void {
   if (NAME_PATTERN.test(raw)) set.add(raw)
+}
+
+function addRegistryName(set: Set<string>, raw: string): void {
+  if (REGISTRY_NAME_PATTERN.test(raw)) set.add(raw)
 }
 
 /**
  * Fold a vanilla client jar into the id lists a snapshot needs.
  *
- * - items and blocks come from the language file's `item.minecraft.*` and
- *   `block.minecraft.*` keys, the only complete list of vanilla names that
- *   exists in the archive without running the game;
+ * - items, blocks, entities, enchantments and potion effects all come from the
+ *   language file's `item.minecraft.*`, `block.minecraft.*`, `entity.minecraft.*`,
+ *   `enchantment.minecraft.*` and `effect.minecraft.*` keys — the only complete
+ *   list of vanilla names that exists in the archive without running the game;
  * - tags come from the entry names under `data/minecraft/tags/{item,block}/`;
  * - recipe types are read out of the shipped recipe files, which newer versions
  *   no longer carry — an empty list means *not covered*, not "none exist".
@@ -38123,8 +38308,7 @@ function addIfName(set: Set<string>, raw: string): void {
  * are all that is read.
  */
 export async function snapshotFromJar(jar: VanillaJarReader, label: string): Promise<VanillaSnapshotLoad> {
-  const items = new Set<string>()
-  const blocks = new Set<string>()
+  const langIds = new Map<VanillaKind, Set<string>>()
   const tags = new Set<string>()
   const recipeTypes = new Set<string>()
 
@@ -38140,10 +38324,16 @@ export async function snapshotFromJar(jar: VanillaJarReader, label: string): Pro
       const parsed: unknown = JSON.parse(lang)
       if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
         for (const key of Object.keys(parsed as Record<string, unknown>)) {
-          const itemMatch = /^item\.minecraft\.(.+)$/.exec(key)
-          if (itemMatch !== null) addIfName(items, itemMatch[1] as string)
-          const blockMatch = /^block\.minecraft\.(.+)$/.exec(key)
-          if (blockMatch !== null) addIfName(blocks, blockMatch[1] as string)
+          for (const { prefix, kind } of LANG_KINDS) {
+            if (!key.startsWith(prefix)) continue
+            let names = langIds.get(kind)
+            if (names === undefined) {
+              names = new Set<string>()
+              langIds.set(kind, names)
+            }
+            addRegistryName(names, key.slice(prefix.length))
+            break
+          }
         }
       }
     } catch {
@@ -38183,8 +38373,9 @@ export async function snapshotFromJar(jar: VanillaJarReader, label: string): Pro
   }
 
   const ids = new Map<VanillaKind, Set<string>>()
-  if (items.size > 0) ids.set('item', items)
-  if (blocks.size > 0) ids.set('block', blocks)
+  for (const [kind, names] of langIds) {
+    if (names.size > 0) ids.set(kind, names)
+  }
   if (tags.size > 0) ids.set('tag', tags)
   if (recipeTypes.size > 0) ids.set('recipe_type', recipeTypes)
   if (ids.size === 0) {
@@ -38207,6 +38398,9 @@ export function snapshotFileFrom(snapshot: VanillaSnapshot): VanillaSnapshotFile
     blocks: list('block'),
     tags: list('tag'),
     recipe_types: list('recipe_type'),
+    entities: list('entity'),
+    enchantments: list('enchantment'),
+    potion_effects: list('potion_effect'),
   }
   if (snapshot.version !== undefined) file.version = snapshot.version
   return file
@@ -52996,6 +53190,34 @@ await check('a jar folds into a snapshot through its lang keys, tags and recipe 
   assert(file.recipe_types.join(',') === 'crafting_shapeless', 'the recipe type did not survive the round trip')
 })
 
+await check('entity, enchantment and potion-effect lang keys become their own lists', async () => {
+  const files = new Map([
+    ['version.json', JSON.stringify({ id: '1.21.1' })],
+    ['assets/minecraft/lang/en_us.json', JSON.stringify({
+      'entity.minecraft.zombie': 'Zombie',
+      'entity.minecraft.villager.farmer': 'Farmer',
+      'enchantment.minecraft.sharpness': 'Sharpness',
+      'enchantment.minecraft.sharpness.desc': 'Increases damage',
+      'effect.minecraft.poison': 'Poison',
+      'item.minecraft.tipped_arrow.effect.poison': 'Arrow of Poison',
+      'item.minecraft.stick': 'Stick',
+    })],
+  ])
+  const loaded = await vanillaIds.snapshotFromJar(
+    { entries: [...files.keys()].map((name) => ({ name })), readText: async (name) => files.get(name) },
+    'synthetic client jar',
+  )
+  assert(loaded.ok === true, `the jar was refused: ${loaded.ok === false ? loaded.reason : ''}`)
+  const coverage = vanillaIds.describeCoverage(loaded.snapshot)
+  assert(coverage === 'item, entity, enchantment, potion_effect', `coverage was ${coverage}`)
+  assert([...loaded.snapshot.ids.get('entity')].join(',') === 'zombie', 'the villager profession label leaked into the entity list')
+  assert([...loaded.snapshot.ids.get('enchantment')].join(',') === 'sharpness', 'the .desc label leaked into the enchantment list')
+  assert([...loaded.snapshot.ids.get('potion_effect')].join(',') === 'poison', 'potion effects were not read from effect.minecraft.*')
+  assert(loaded.snapshot.ids.get('item').size === 1, 'a lang suffix leaked into the item list')
+  const file = vanillaIds.snapshotFileFrom(loaded.snapshot)
+  assert(file.entities.join(',') === 'zombie' && file.enchantments.join(',') === 'sharpness' && file.potion_effects.join(',') === 'poison', 'the new lists did not survive the round trip')
+})
+
 await check('a snapshot turns unverified minecraft: ids into findings', async () => {
   const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: vanillaSnapshotPath }))
   const codes = codesOf(report)
@@ -53029,6 +53251,64 @@ await check('a kind the snapshot does not carry is unchecked, not clean', async 
   const vanilla = report.data?.vanilla
   assert(vanilla?.covers.join(',') === 'item', `coverage was ${vanilla?.covers}`)
   assert(vanilla.unknownTags === 0 && vanilla.unknownTypes === 0, 'counters moved for kinds the snapshot cannot answer for')
+})
+
+await check('the ids a tag file lists are checked against the snapshot', async () => {
+  const tagRoot = path.join(base, 'recipe-vanilla-tags')
+  const putTag = async (relative, text) => {
+    const target = path.join(tagRoot, relative)
+    await mkdirp(path.dirname(target))
+    await writeFile(target, text)
+  }
+  await putTag('gradle.properties', 'mod_id=tagged\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.tagged\n')
+  await putTag(
+    'src/main/resources/data/tagged/recipe/known.json',
+    JSON.stringify({ type: 'minecraft:crafting_shaped', pattern: ['#'], key: { '#': { item: 'minecraft:stick' } }, result: { id: 'tagged:demo', count: 1 } }, null, 2),
+  )
+  await putTag(
+    'src/main/resources/data/tagged/tags/entity_type/mobs.json',
+    JSON.stringify({ values: ['minecraft:zombie', 'minecraft:zombie_man', { id: 'minecraft:skeleton', required: false }, '#minecraft:arrows'] }, null, 2),
+  )
+  await putTag(
+    'src/main/resources/data/tagged/tags/enchantment/strong.json',
+    JSON.stringify({ values: ['minecraft:sharpness', 'minecraft:sharpness_ii'] }, null, 2),
+  )
+  await putTag(
+    'src/main/resources/data/tagged/tags/item/food.json',
+    JSON.stringify({ values: ['minecraft:stick', 'minecraft:not_food'] }, null, 2),
+  )
+  const fullPath = path.join(base, 'vanilla-ids-full.json')
+  await writeFile(fullPath, `${JSON.stringify({
+    format: 1,
+    version: '1.21.1',
+    source: 'test fixture (authored by this suite)',
+    items: ['stick'],
+    blocks: ['stone'],
+    tags: ['planks'],
+    recipe_types: ['crafting_shaped'],
+    entities: ['zombie', 'skeleton'],
+    enchantments: ['sharpness'],
+    potion_effects: ['poison'],
+  }, null, 2)}\n`)
+  const report = await forwardRun.runForward(
+    forwardSchema.parseForwardArgs(
+      { mode: 'recipe-audit', root: tagRoot, target: 'neoforge 1.21.1', vanillaIdsPath: fullPath },
+      { cwd: base, enabled: true },
+    ),
+  )
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_TAG_ENTRY'), 'a tag entry vanilla does not have was not flagged')
+  const flagged = report.findings
+    .filter((item) => item.code === 'RECIPE_UNKNOWN_VANILLA_TAG_ENTRY')
+    .map((item) => item.message)
+    .join(' | ')
+  assert(flagged.includes('zombie_man') && flagged.includes('sharpness_ii') && flagged.includes('not_food'), `the unknown tag entries were not named: ${flagged}`)
+  assert(!flagged.includes('minecraft:zombie ') && !flagged.includes('skeleton') && !flagged.includes('minecraft:sharpness ') && !flagged.includes('arrows'), `a known id or a tag reference was flagged: ${flagged}`)
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_ID'), 'the recipe itself was flagged through the tag scan')
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.unknownTagEntries === 3, `expected 3 unknown tag entries, got ${vanilla?.unknownTagEntries}`)
+  assert(vanilla.tagEntries === 7, `expected 7 checked tag entries, got ${vanilla?.tagEntries}`)
+  assert(vanilla.covers.includes('potion_effect'), 'the coverage list dropped the potion-effect kind')
 })
 
 await check('without a snapshot minecraft: ids are reported as unchecked', async () => {

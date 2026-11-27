@@ -53,7 +53,7 @@ export const FORWARD_MODE_SUMMARY: Record<ForwardMode, string> = {
   mkdocs: 'turn Javadoc into a MkDocs site skeleton with mkdocs.yml and per-package pages',
   'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks',
   'cross-platform-precheck': 'flag logic that is likely to break on some matrix targets: loader leaks, moved APIs, Java level',
-  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags, and minecraft: ids against a vanilla snapshot',
+  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags, and minecraft: ids — in recipes and in item/block/entity_type/enchantment tag files — against a vanilla snapshot',
 }
 
 /** Modes owned by the engineering module; `enableEngineering` gates them. */

@@ -263,7 +263,7 @@ dsh-mc-decompiler/
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
-│   ├── features-v110.mjs  # 36 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / recipe-audit + vanilla 快照 / 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
+│   ├── features-v110.mjs  # 38 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / recipe-audit + vanilla 快照（七类 id、标签条目）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -406,11 +406,11 @@ node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
-node test/features-v110.mjs       # 36 项（JiJ 两侧+缓存/refmap 跨 jar 合并/recipe-audit+vanilla 快照/日志轮转/批处理 recover/版权提示/vendor 清单）
+node test/features-v110.mjs       # 38 项（JiJ 两侧+缓存/refmap 跨 jar 合并/recipe-audit+vanilla 快照七类/标签条目/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 687 项检查
-本机实测结果：**687 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 36 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 689 项检查
+本机实测结果：**689 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 38 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1220,7 +1220,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **审计侧合并成一份报告**：payload 的 findings 打上 `sourceJar`（渲染为 `(from META-INF/jars/x.jar)`），由父报告统一算计数、统一按 `reportTier` 导出，不会为每个 payload 各写一套文件。
 - **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
 - **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
-- **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出物品 / 方块 / 标签 / 配方类型四类 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE`（同一条 id 只报一次）。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
+- **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE` / `_TAG_ENTRY`（同一条 id 只报一次）；快照覆盖哪几类见下方 v1.3.0 段。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
 - **`batchAction: "recover"` 会自己把队列跑起来（v1.2.0 修正）**：v1.1.0 只把状态文件里的 failed/cancelled 重置成 pending 并解除暂停，返回的 `jobs` 必须再调一次 `mode: "batch"` 才真跑——「恢复」看上去成功、实际什么都没跑。现在 recover 重置后直接重新挂上 worker 继续推队列，不需要第二次调用；只有无剩余 pending 任务时才不启动（`recovery.started === false`，`recovery.reason` 说明原因）。正在本进程运行的队列仍不能 recover（`E_BAD_ARGUMENT`）。
 - **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
 ### v1.2.0 修正与新增（沿用 v1.1.0 的接口，只加可选参数）
@@ -1230,6 +1230,12 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`batchAction: "recover"` 会自己把队列跑起来**（详见上面的修正条目）：`recovery.started` / `recovery.reason` 说明到底有没有 worker 接手。
 - **JiJ 与任务缓存各自独立**：父 jar 命中缓存时仍会重跑 payload（payload 走自己的缓存键），所以「父源码没变」不会让新加的 payload 被跳过；`cache.hit === true` 与 `nestedJarResults` 同时出现是正常行为。
 - **版权提示的文案可以换**：`copyrightNotice` 为**非空**时，每份报告（反编译 / 审计 / 正向 / 双向 / 工作区）的 `copyrightNotice` 字段换成这段文本，用于换法域、换公司合规口径；留空（默认）时用内建文本。`iOwnTheRights` / `iUnderstandOriginality` 闸门与工具描述里的提醒**不受影响**——换的是报告措辞，不是准入条件。
+### v1.3.0 新增：快照从四类扩到七类，并核对标签文件里的 id
+
+- **快照现在带七类 id**：物品 `item`、方块 `block`、标签 `tag`、配方类型 `recipe_type`、实体 `entity`、附魔 `enchantment`、药水效果 `potion_effect`。后三类同样只从 `assets/minecraft/lang/en_us.json` 的 `entity.minecraft.*` / `enchantment.minecraft.*` / `effect.minecraft.*` 读出；语言文件里挂在同一前缀下的**后缀标签**（`entity.minecraft.villager.farmer`、`enchantment.minecraft.sharpness.desc`、`item.minecraft.tipped_arrow.effect.poison`）不是注册名，按「注册名只含小写字母/数字/下划线」过滤掉，不会混进名单造成误判。
+- **标签文件里的 id 也核对了**：`data/<ns>/tags/{item,items,block,blocks,entity_type,entity_types,enchantment,enchantments}/**` 的 `values` 现在会被读出来（字符串与 `{id, required}` 两种写法都认），`minecraft:` 条目对上快照里**同类**的名单核对；不匹配报 `RECIPE_UNKNOWN_VANILLA_TAG_ENTRY`。`#other:tag` 是标签引用而不是注册名，跳过不查。
+- **药水效果目前只随快照携带、没有检查点**：本模式读的文件类型（配方 JSON 与上述四类标签文件夹）里不会出现效果 id，所以 `potion_effect` 只进快照与覆盖行，**不会据此报任何 finding**——这不是漏查，是没有可查的入口。
+- **只在给了 `vanillaIdsPath` 时生效**：不给快照时以上新增检查一条都不会出现，老用法行为不变。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -1410,7 +1416,7 @@ livedemo/
 | | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
 | | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
 | | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
-| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向）、可选 `vanillaIdsPath` | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id（含原版快照核对）、id 冲突、坏 JSON；输出合成链 Mermaid |
+| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向）、可选 `vanillaIdsPath` | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id（含原版快照核对：配方引用 + item/block/entity_type/enchantment 标签条目，快照可带七类 id）、id 冲突、坏 JSON；输出合成链 Mermaid |
 | `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
 | | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
 | | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
@@ -1579,7 +1585,7 @@ livedemo/
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
 | `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
-| `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对）、1.21 目录单复数、合成链图 |
+| `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对，快照带物品/方块/标签/配方类型/实体/附魔/药水效果七类）、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
 | `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |

@@ -535,6 +535,34 @@ await check('a jar folds into a snapshot through its lang keys, tags and recipe 
   assert(file.recipe_types.join(',') === 'crafting_shapeless', 'the recipe type did not survive the round trip')
 })
 
+await check('entity, enchantment and potion-effect lang keys become their own lists', async () => {
+  const files = new Map([
+    ['version.json', JSON.stringify({ id: '1.21.1' })],
+    ['assets/minecraft/lang/en_us.json', JSON.stringify({
+      'entity.minecraft.zombie': 'Zombie',
+      'entity.minecraft.villager.farmer': 'Farmer',
+      'enchantment.minecraft.sharpness': 'Sharpness',
+      'enchantment.minecraft.sharpness.desc': 'Increases damage',
+      'effect.minecraft.poison': 'Poison',
+      'item.minecraft.tipped_arrow.effect.poison': 'Arrow of Poison',
+      'item.minecraft.stick': 'Stick',
+    })],
+  ])
+  const loaded = await vanillaIds.snapshotFromJar(
+    { entries: [...files.keys()].map((name) => ({ name })), readText: async (name) => files.get(name) },
+    'synthetic client jar',
+  )
+  assert(loaded.ok === true, `the jar was refused: ${loaded.ok === false ? loaded.reason : ''}`)
+  const coverage = vanillaIds.describeCoverage(loaded.snapshot)
+  assert(coverage === 'item, entity, enchantment, potion_effect', `coverage was ${coverage}`)
+  assert([...loaded.snapshot.ids.get('entity')].join(',') === 'zombie', 'the villager profession label leaked into the entity list')
+  assert([...loaded.snapshot.ids.get('enchantment')].join(',') === 'sharpness', 'the .desc label leaked into the enchantment list')
+  assert([...loaded.snapshot.ids.get('potion_effect')].join(',') === 'poison', 'potion effects were not read from effect.minecraft.*')
+  assert(loaded.snapshot.ids.get('item').size === 1, 'a lang suffix leaked into the item list')
+  const file = vanillaIds.snapshotFileFrom(loaded.snapshot)
+  assert(file.entities.join(',') === 'zombie' && file.enchantments.join(',') === 'sharpness' && file.potion_effects.join(',') === 'poison', 'the new lists did not survive the round trip')
+})
+
 await check('a snapshot turns unverified minecraft: ids into findings', async () => {
   const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: vanillaSnapshotPath }))
   const codes = codesOf(report)
@@ -568,6 +596,64 @@ await check('a kind the snapshot does not carry is unchecked, not clean', async 
   const vanilla = report.data?.vanilla
   assert(vanilla?.covers.join(',') === 'item', `coverage was ${vanilla?.covers}`)
   assert(vanilla.unknownTags === 0 && vanilla.unknownTypes === 0, 'counters moved for kinds the snapshot cannot answer for')
+})
+
+await check('the ids a tag file lists are checked against the snapshot', async () => {
+  const tagRoot = path.join(base, 'recipe-vanilla-tags')
+  const putTag = async (relative, text) => {
+    const target = path.join(tagRoot, relative)
+    await mkdirp(path.dirname(target))
+    await writeFile(target, text)
+  }
+  await putTag('gradle.properties', 'mod_id=tagged\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.tagged\n')
+  await putTag(
+    'src/main/resources/data/tagged/recipe/known.json',
+    JSON.stringify({ type: 'minecraft:crafting_shaped', pattern: ['#'], key: { '#': { item: 'minecraft:stick' } }, result: { id: 'tagged:demo', count: 1 } }, null, 2),
+  )
+  await putTag(
+    'src/main/resources/data/tagged/tags/entity_type/mobs.json',
+    JSON.stringify({ values: ['minecraft:zombie', 'minecraft:zombie_man', { id: 'minecraft:skeleton', required: false }, '#minecraft:arrows'] }, null, 2),
+  )
+  await putTag(
+    'src/main/resources/data/tagged/tags/enchantment/strong.json',
+    JSON.stringify({ values: ['minecraft:sharpness', 'minecraft:sharpness_ii'] }, null, 2),
+  )
+  await putTag(
+    'src/main/resources/data/tagged/tags/item/food.json',
+    JSON.stringify({ values: ['minecraft:stick', 'minecraft:not_food'] }, null, 2),
+  )
+  const fullPath = path.join(base, 'vanilla-ids-full.json')
+  await writeFile(fullPath, `${JSON.stringify({
+    format: 1,
+    version: '1.21.1',
+    source: 'test fixture (authored by this suite)',
+    items: ['stick'],
+    blocks: ['stone'],
+    tags: ['planks'],
+    recipe_types: ['crafting_shaped'],
+    entities: ['zombie', 'skeleton'],
+    enchantments: ['sharpness'],
+    potion_effects: ['poison'],
+  }, null, 2)}\n`)
+  const report = await forwardRun.runForward(
+    forwardSchema.parseForwardArgs(
+      { mode: 'recipe-audit', root: tagRoot, target: 'neoforge 1.21.1', vanillaIdsPath: fullPath },
+      { cwd: base, enabled: true },
+    ),
+  )
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_TAG_ENTRY'), 'a tag entry vanilla does not have was not flagged')
+  const flagged = report.findings
+    .filter((item) => item.code === 'RECIPE_UNKNOWN_VANILLA_TAG_ENTRY')
+    .map((item) => item.message)
+    .join(' | ')
+  assert(flagged.includes('zombie_man') && flagged.includes('sharpness_ii') && flagged.includes('not_food'), `the unknown tag entries were not named: ${flagged}`)
+  assert(!flagged.includes('minecraft:zombie ') && !flagged.includes('skeleton') && !flagged.includes('minecraft:sharpness ') && !flagged.includes('arrows'), `a known id or a tag reference was flagged: ${flagged}`)
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_ID'), 'the recipe itself was flagged through the tag scan')
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.unknownTagEntries === 3, `expected 3 unknown tag entries, got ${vanilla?.unknownTagEntries}`)
+  assert(vanilla.tagEntries === 7, `expected 7 checked tag entries, got ${vanilla?.tagEntries}`)
+  assert(vanilla.covers.includes('potion_effect'), 'the coverage list dropped the potion-effect kind')
 })
 
 await check('without a snapshot minecraft: ids are reported as unchecked', async () => {

@@ -20,11 +20,23 @@
 
 import { readFile } from 'node:fs/promises'
 
-/** The vanilla registries a recipe file can name. */
-export type VanillaKind = 'item' | 'block' | 'tag' | 'recipe_type'
+/**
+ * The vanilla registries a data file can name. The first four are what a recipe
+ * reads; the last three are what a tag file reads (an `entity_type` or
+ * `enchantment` tag lists registry ids, not items).
+ */
+export type VanillaKind = 'item' | 'block' | 'tag' | 'recipe_type' | 'entity' | 'enchantment' | 'potion_effect'
 
 /** Kinds in the order coverage is reported. */
-export const VANILLA_KINDS: readonly VanillaKind[] = ['item', 'block', 'tag', 'recipe_type']
+export const VANILLA_KINDS: readonly VanillaKind[] = [
+  'item',
+  'block',
+  'tag',
+  'recipe_type',
+  'entity',
+  'enchantment',
+  'potion_effect',
+]
 
 /** Snapshot key that carries each kind. */
 const KIND_KEYS: Readonly<Record<VanillaKind, string>> = {
@@ -32,10 +44,22 @@ const KIND_KEYS: Readonly<Record<VanillaKind, string>> = {
   block: 'blocks',
   tag: 'tags',
   recipe_type: 'recipe_types',
+  entity: 'entities',
+  enchantment: 'enchantments',
+  potion_effect: 'potion_effects',
 }
 
 /** A bare Minecraft resource name: lowercase letters, digits, `_`, `-`, `.`, `/`. */
 const NAME_PATTERN = /^[a-z0-9_./-]+$/
+
+/**
+ * A registry id has no separators: `zombie`, `sharpness`, `iron_ingot`. The
+ * language file, by contrast, hangs suffixes off the same prefix —
+ * `entity.minecraft.villager.farmer`, `enchantment.minecraft.sharpness.desc`,
+ * `item.minecraft.tipped_arrow.effect.poison` — and those are labels, not ids.
+ * Requiring a bare name keeps that noise out of every list read from the lang file.
+ */
+const REGISTRY_NAME_PATTERN = /^[a-z0-9_]+$/
 
 export interface VanillaSnapshot {
   /** Free-text origin the generator recorded, echoed into the report. */
@@ -159,6 +183,9 @@ export interface VanillaSnapshotFile {
   blocks: string[]
   tags: string[]
   recipe_types: string[]
+  entities: string[]
+  enchantments: string[]
+  potion_effects: string[]
 }
 
 /** Tankard guards: a jar is data, so a hostile or broken one must not stall the generator. */
@@ -167,16 +194,34 @@ const MAX_RECIPE_FILES = 4000
 const TAG_ENTRY = /^data\/minecraft\/tags\/(item|items|block|blocks)\/(.+)\.json$/
 const RECIPE_ENTRY = /^data\/minecraft\/recipes?\/.+\.json$/
 
+/**
+ * Language-file prefixes that stand in for a registry, in the order the kinds are
+ * reported. The lang file is the only complete list of these names inside a
+ * client jar that can be read without starting the game.
+ */
+const LANG_KINDS: ReadonlyArray<{ prefix: string; kind: VanillaKind }> = [
+  { prefix: 'item.minecraft.', kind: 'item' },
+  { prefix: 'block.minecraft.', kind: 'block' },
+  { prefix: 'entity.minecraft.', kind: 'entity' },
+  { prefix: 'enchantment.minecraft.', kind: 'enchantment' },
+  { prefix: 'effect.minecraft.', kind: 'potion_effect' },
+]
+
 function addIfName(set: Set<string>, raw: string): void {
   if (NAME_PATTERN.test(raw)) set.add(raw)
+}
+
+function addRegistryName(set: Set<string>, raw: string): void {
+  if (REGISTRY_NAME_PATTERN.test(raw)) set.add(raw)
 }
 
 /**
  * Fold a vanilla client jar into the id lists a snapshot needs.
  *
- * - items and blocks come from the language file's `item.minecraft.*` and
- *   `block.minecraft.*` keys, the only complete list of vanilla names that
- *   exists in the archive without running the game;
+ * - items, blocks, entities, enchantments and potion effects all come from the
+ *   language file's `item.minecraft.*`, `block.minecraft.*`, `entity.minecraft.*`,
+ *   `enchantment.minecraft.*` and `effect.minecraft.*` keys — the only complete
+ *   list of vanilla names that exists in the archive without running the game;
  * - tags come from the entry names under `data/minecraft/tags/{item,block}/`;
  * - recipe types are read out of the shipped recipe files, which newer versions
  *   no longer carry — an empty list means *not covered*, not "none exist".
@@ -185,8 +230,7 @@ function addIfName(set: Set<string>, raw: string): void {
  * are all that is read.
  */
 export async function snapshotFromJar(jar: VanillaJarReader, label: string): Promise<VanillaSnapshotLoad> {
-  const items = new Set<string>()
-  const blocks = new Set<string>()
+  const langIds = new Map<VanillaKind, Set<string>>()
   const tags = new Set<string>()
   const recipeTypes = new Set<string>()
 
@@ -202,10 +246,16 @@ export async function snapshotFromJar(jar: VanillaJarReader, label: string): Pro
       const parsed: unknown = JSON.parse(lang)
       if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
         for (const key of Object.keys(parsed as Record<string, unknown>)) {
-          const itemMatch = /^item\.minecraft\.(.+)$/.exec(key)
-          if (itemMatch !== null) addIfName(items, itemMatch[1] as string)
-          const blockMatch = /^block\.minecraft\.(.+)$/.exec(key)
-          if (blockMatch !== null) addIfName(blocks, blockMatch[1] as string)
+          for (const { prefix, kind } of LANG_KINDS) {
+            if (!key.startsWith(prefix)) continue
+            let names = langIds.get(kind)
+            if (names === undefined) {
+              names = new Set<string>()
+              langIds.set(kind, names)
+            }
+            addRegistryName(names, key.slice(prefix.length))
+            break
+          }
         }
       }
     } catch {
@@ -245,8 +295,9 @@ export async function snapshotFromJar(jar: VanillaJarReader, label: string): Pro
   }
 
   const ids = new Map<VanillaKind, Set<string>>()
-  if (items.size > 0) ids.set('item', items)
-  if (blocks.size > 0) ids.set('block', blocks)
+  for (const [kind, names] of langIds) {
+    if (names.size > 0) ids.set(kind, names)
+  }
   if (tags.size > 0) ids.set('tag', tags)
   if (recipeTypes.size > 0) ids.set('recipe_type', recipeTypes)
   if (ids.size === 0) {
@@ -269,6 +320,9 @@ export function snapshotFileFrom(snapshot: VanillaSnapshot): VanillaSnapshotFile
     blocks: list('block'),
     tags: list('tag'),
     recipe_types: list('recipe_type'),
+    entities: list('entity'),
+    enchantments: list('enchantment'),
+    potion_effects: list('potion_effect'),
   }
   if (snapshot.version !== undefined) file.version = snapshot.version
   return file

@@ -13,6 +13,11 @@
  * `scripts/gen-vanilla-ids.mjs`) — nothing is downloaded and no client jar is
  * opened here. Without a snapshot those references are reported as *not
  * checked*, which is the difference between "unknown" and "wrong".
+ *
+ * The few tag folders whose contents are registry ids are read too: an
+ * `item`/`block`/`entity_type`/`enchantment` tag lists ids, and a typo there
+ * breaks the tag silently. Entries written as `#other:tag` are tag references,
+ * not registry ids, and are left alone.
  */
 
 import path from 'node:path'
@@ -23,6 +28,7 @@ import { walkFiles, readTextFile } from '../toolkit/javasource.js'
 import { parseJsonLoose, isTable } from '../util/text.js'
 import { detectFlavor, detectModId } from './util.js'
 import {
+  bareVanillaName,
   describeCoverage,
   loadVanillaSnapshot,
   snapshotCovers,
@@ -46,11 +52,22 @@ interface RecipeFile {
   inputs: string[]
 }
 
+/** The tag folders whose `values` are registry ids rather than tag references. */
+type RegistryTagKind = 'item' | 'block' | 'entity' | 'enchantment'
+
+interface TagEntryFile {
+  relative: string
+  kind: RegistryTagKind
+  /** Every value that names a `minecraft:` id; `#tag` references are dropped. */
+  names: string[]
+}
+
 interface RecipeScan {
   recipes: RecipeFile[]
   unparseable: Array<{ relative: string; reason: string }>
   ownedIds: Set<string>
   declaredTags: Set<string>
+  tagEntries: TagEntryFile[]
   scannedJava: number
   scannedRecipes: number
 }
@@ -93,11 +110,53 @@ function collectOwnedIds(sources: ReadonlyArray<string>): Set<string> {
   return ids
 }
 
+const TAG_PATH = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/
+
 /** `data/<ns>/tags/<kind>/<name>.json` → `<ns>:<name>` (kind stripped). */
 function tagKeyOf(relative: string): string | undefined {
-  const match = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/.exec(relative)
+  const match = TAG_PATH.exec(relative)
   if (match === null) return undefined
   return `${match[1]}:${match[3]}`
+}
+
+/**
+ * 1.21 renamed the tag folders to the singular registry name; both spellings are
+ * accepted, because the audit runs against every supported target.
+ */
+const TAG_FOLDER_KINDS: Readonly<Record<string, RegistryTagKind>> = {
+  item: 'item',
+  items: 'item',
+  block: 'block',
+  blocks: 'block',
+  entity_type: 'entity',
+  entity_types: 'entity',
+  enchantment: 'enchantment',
+  enchantments: 'enchantment',
+}
+
+function tagFolderKindOf(relative: string): RegistryTagKind | undefined {
+  const match = TAG_PATH.exec(relative)
+  if (match === null) return undefined
+  return TAG_FOLDER_KINDS[match[2] as string]
+}
+
+/** `values` from a tag file: strings and `{id, required}` objects, nothing else. */
+function collectTagValues(payload: unknown): string[] {
+  if (!isTable(payload)) return []
+  const found: string[] = []
+  const visit = (value: unknown): void => {
+    if (typeof value === 'string') {
+      found.push(value)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
+      return
+    }
+    if (isTable(value) && typeof value.id === 'string') found.push(value.id)
+  }
+  visit(payload.values)
+  return found
 }
 
 function collectStrings(value: unknown, into: string[]): void {
@@ -175,6 +234,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
   const recipes: RecipeFile[] = []
   const unparseable: RecipeScan['unparseable'] = []
   const declaredTags = new Set<string>()
+  const tagEntries: TagEntryFile[] = []
   const javaSources: string[] = []
   for (const relative of files) {
     if (relative.endsWith('.java')) {
@@ -184,6 +244,24 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     }
     const tag = tagKeyOf(relative)
     if (tag !== undefined) declaredTags.add(tag)
+    const tagKind = tagFolderKindOf(relative)
+    if (tagKind !== undefined) {
+      const text = await readTextFile(path.join(root, relative))
+      if (text !== undefined) {
+        let payload: unknown
+        try {
+          payload = parseJsonLoose(text)
+        } catch {
+          // A malformed tag file is already the tag audit's problem, not this one;
+          // it contributes no entries instead of a crash.
+          payload = undefined
+        }
+        const names = collectTagValues(payload)
+          .map((raw) => bareVanillaName(raw))
+          .filter((name): name is string => name !== undefined)
+        if (names.length > 0) tagEntries.push({ relative, kind: tagKind, names })
+      }
+    }
     if (!/\/(recipe|recipes)\//.test(relative)) continue
     const text = await readTextFile(path.join(root, relative))
     if (text === undefined) {
@@ -199,6 +277,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     unparseable,
     ownedIds: collectOwnedIds(javaSources),
     declaredTags,
+    tagEntries,
     scannedJava: javaSources.length,
     scannedRecipes: recipes.length + unparseable.length,
   }
@@ -262,6 +341,8 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   let vanillaUnknownId = 0
   let vanillaUnknownTag = 0
   let vanillaUnknownType = 0
+  let vanillaTagEntries = 0
+  let vanillaUnknownTagEntry = 0
   const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
   const registryKnown = scan.ownedIds.size > 0
   const snapshotLoad = args.vanillaIdsPath === undefined ? undefined : await loadVanillaSnapshot(args.vanillaIdsPath)
@@ -368,6 +449,32 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     }
   }
 
+  // Tag folders whose values are registry ids: an entity_type tag naming
+  // `minecraft:zombie_man` is as broken as a recipe naming a missing item, and
+  // the snapshot can answer for it once it carries the kind.
+  for (const entry of scan.tagEntries) {
+    vanillaTagEntries += entry.names.length
+    if (snapshot === undefined) continue
+    if (!snapshotCovers(snapshot, entry.kind)) continue
+    for (const name of entry.names) {
+      const key = `tag:${entry.kind}:${name}`
+      if (snapshotKnows(snapshot, [entry.kind], name) || vanillaReported.has(key)) continue
+      vanillaReported.add(key)
+      vanillaUnknownTagEntry += 1
+      report.findings.push(
+        finding(
+          'warning',
+          'RECIPE_UNKNOWN_VANILLA_TAG_ENTRY',
+          `${entry.kind} tag entry minecraft:${name} is not in the vanilla ${entry.kind} list of the snapshot (${snapshot.source})`,
+          {
+            file: entry.relative,
+            suggestion: 'Fix the id, or regenerate the snapshot from the jar of the version you build for.',
+          },
+        ),
+      )
+    }
+  }
+
   for (const bad of scan.unparseable) {
     report.findings.push(
       finding('warning', 'RECIPE_UNPARSEABLE', bad.reason, { file: bad.relative, suggestion: 'Fix the JSON; a malformed recipe is dropped silently at runtime.' }),
@@ -389,9 +496,10 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       }),
     )
   }
-  if (snapshot === undefined && vanillaRefs > 0) {
+  if (snapshot === undefined && (vanillaRefs > 0 || vanillaTagEntries > 0)) {
+    const tagged = vanillaTagEntries > 0 ? ` and ${vanillaTagEntries} tag entr(y/ies)` : ''
     report.findings.push(
-      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s) were not checked: no vanilla snapshot was supplied`, {
+      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s)${tagged} were not checked: no vanilla snapshot was supplied`, {
         suggestion: 'Run node scripts/gen-vanilla-ids.mjs <client.jar> and pass the result as vanillaIdsPath to check them.',
       }),
     )
@@ -409,7 +517,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     }
   }
 
-  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType
+  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType + vanillaUnknownTagEntry
   const duplicates = duplicateCount(scan.recipes)
   const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && vanillaUnknown === 0 && duplicates.length === 0
   if (clean && scan.scannedRecipes > 0) {
@@ -448,9 +556,11 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       version: snapshot?.version,
       covers: snapshot === undefined ? [] : snapshot.kinds,
       references: vanillaRefs,
+      tagEntries: vanillaTagEntries,
       unknownIds: vanillaUnknownId,
       unknownTags: vanillaUnknownTag,
       unknownTypes: vanillaUnknownType,
+      unknownTagEntries: vanillaUnknownTagEntry,
       unreadable: snapshotLoad !== undefined && snapshotLoad.ok === false ? snapshotLoad.reason : undefined,
     },
     mermaid: chainMermaid(scan.recipes, modId),

@@ -9,7 +9,8 @@
  * `vanillaIdsPath`.
  *
  * What it reads out of the jar — entry names and three kinds of small JSON only:
- *   - `assets/minecraft/lang/en_us.json`  → `item.minecraft.*` / `block.minecraft.*`
+ *   - `assets/minecraft/lang/en_us.json`  → `item.minecraft.*`, `block.minecraft.*`,
+ *     `entity.minecraft.*`, `enchantment.minecraft.*`, `effect.minecraft.*`
  *   - `data/minecraft/tags/{item,block}/**` → tag ids from the entry names
  *   - `data/minecraft/recipes?/*.json`      → the `type` values they use
  * It does not decompile, extract or redistribute anything: the output holds bare
