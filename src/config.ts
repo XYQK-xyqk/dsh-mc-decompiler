@@ -61,6 +61,8 @@ export interface PluginConfig {
   auditLogMaxMb: number
   /** JSONL file holding one line per finished run (history listing). */
   historyLogPath: string
+  /** Replacement text for the copyright notice in every report. Empty = built-in. */
+  copyrightNotice: string
   /** Authoring module (second tool) toggle. */
   enableAuthoring: boolean
   /** Maintenance toolkit (third tool) toggle. */
@@ -114,6 +116,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   auditLogPath: '',
   auditLogMaxMb: 10,
   historyLogPath: '',
+  copyrightNotice: '',
   enableAuthoring: true,
   enableToolkit: true,
   enableAudit: true,
@@ -226,6 +229,9 @@ export const Config = Schema.object({
     .max(1024)
     .default(10)
     .description('Rotate the compliance log once it passes this size in megabytes; the previous generations are kept as audit.jsonl.1 … .5.'),
+  copyrightNotice: Schema.string()
+    .default('')
+    .description('Replace the copyright notice carried by every report (e.g. your own legal wording). Empty = the built-in notice.'),
   enableAuthoring: Schema.boolean()
     .default(true)
     .description('Register the author_mc_mod_code tool (Forge/NeoForge mod scaffolding, snippets, checks, docs). Set false to disable the authoring module.'),
@@ -338,6 +344,7 @@ export function normalizeConfig(raw: unknown): PluginConfig {
     auditLogPath: asString(source.auditLogPath, DEFAULT_CONFIG.auditLogPath),
     auditLogMaxMb: asNumber(source.auditLogMaxMb, DEFAULT_CONFIG.auditLogMaxMb, 1, 1024),
     historyLogPath: asString(source.historyLogPath, DEFAULT_CONFIG.historyLogPath),
+    copyrightNotice: asString(source.copyrightNotice, DEFAULT_CONFIG.copyrightNotice),
     enableAuthoring: asBoolean(source.enableAuthoring, DEFAULT_CONFIG.enableAuthoring),
     enableToolkit: asBoolean(source.enableToolkit, DEFAULT_CONFIG.enableToolkit),
     enableAudit: asBoolean(source.enableAudit, DEFAULT_CONFIG.enableAudit),

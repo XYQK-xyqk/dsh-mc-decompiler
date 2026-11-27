@@ -263,7 +263,7 @@ dsh-mc-decompiler/
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
-│   ├── features-v110.mjs  # 24 项检查（JiJ 两侧 / refmap 归一 / recipe-audit / 日志轮转 / 批处理 recover / vendor 清单）
+│   ├── features-v110.mjs  # 36 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / recipe-audit + vanilla 快照 / 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -406,11 +406,11 @@ node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
-node test/features-v110.mjs       # 24 项（JiJ 两侧/refmap 归一/recipe-audit/日志轮转/批处理 recover/vendor 清单）
+node test/features-v110.mjs       # 36 项（JiJ 两侧+缓存/refmap 跨 jar 合并/recipe-audit+vanilla 快照/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 675 项检查
-本机实测结果：**675 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 24 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增的 24 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 687 项检查
+本机实测结果：**687 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 36 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -473,6 +473,8 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         auditLogPath: ""        # 空 = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl
         auditLogMaxMb: 10       # 合规日志超过这个大小就轮转（保留 5 代）
         historyLogPath: ""      # 空 = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl
+        # ---- v1.2.0 新增 ----
+        copyrightNotice: ""     # 空 = 内建版权提示；填了就替换每份报告里的版权提示文本
         # ---- v0.5.0 新增 ----
         excludePatterns: []     # 全局黑名单：命中路径的类不反编译、不参与分析
         maxEntryMb: 64          # 单个 jar 条目的解析上限（MB），超出的 class/资源被跳过
@@ -1221,6 +1223,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出物品 / 方块 / 标签 / 配方类型四类 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE`（同一条 id 只报一次）。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
 - **`batchAction: "recover"` 会自己把队列跑起来（v1.2.0 修正）**：v1.1.0 只把状态文件里的 failed/cancelled 重置成 pending 并解除暂停，返回的 `jobs` 必须再调一次 `mode: "batch"` 才真跑——「恢复」看上去成功、实际什么都没跑。现在 recover 重置后直接重新挂上 worker 继续推队列，不需要第二次调用；只有无剩余 pending 任务时才不启动（`recovery.started === false`，`recovery.reason` 说明原因）。正在本进程运行的队列仍不能 recover（`E_BAD_ARGUMENT`）。
 - **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
+### v1.2.0 修正与新增（沿用 v1.1.0 的接口，只加可选参数）
+
+- **跨 jar 的 Mixin 冲突现在真能对上**：v1.1.0 每个 jar 用自己的 refmap 归一自己的 hook 键，所以「A 带 refmap 把 `tick` 归一成 `method_5773`、B 没有 refmap 仍写 `tick`」时两边永远不相等，真正的跨 jar 冲突被漏掉；`byMember` / `byPoint` 桶合并后还会把跨 jar 冲突按「同 jar 警告」报。现在两个 jar 的 refmap 用并查集合并成一张等价类表，两侧再用同一张表重算键，报告里出 `MIXIN_REMAP_MERGED`（含 `data.refmapMerged.tables/crossLinked/pairs`）；`MIXIN_OVERWRITE_CONFLICT` / `MIXIN_OVERWRITE_DUPLICATE` / `MIXIN_REDIRECT_CONFLICT` 的 severity 也改成「跨 jar = error，同 jar = warning」。
+- **`recipe-audit` 的 `minecraft:` id 靠快照核对**（详见上面 v1.1.0 段落的同一句）：不给 `vanillaIdsPath` 时报 `RECIPE_VANILLA_UNCHECKED`，给了却缺某一类 id 时那一类仍算没查——**没查不等于没问题**。
+- **`batchAction: "recover"` 会自己把队列跑起来**（详见上面的修正条目）：`recovery.started` / `recovery.reason` 说明到底有没有 worker 接手。
+- **JiJ 与任务缓存各自独立**：父 jar 命中缓存时仍会重跑 payload（payload 走自己的缓存键），所以「父源码没变」不会让新加的 payload 被跳过；`cache.hit === true` 与 `nestedJarResults` 同时出现是正常行为。
+- **版权提示的文案可以换**：`copyrightNotice` 为**非空**时，每份报告（反编译 / 审计 / 正向 / 双向 / 工作区）的 `copyrightNotice` 字段换成这段文本，用于换法域、换公司合规口径；留空（默认）时用内建文本。`iOwnTheRights` / `iUnderstandOriginality` 闸门与工具描述里的提醒**不受影响**——换的是报告措辞，不是准入条件。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。

@@ -141,7 +141,7 @@
 ```bash
 cd dsh-mc-decompiler
 mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要（工程内已就位时跳过）
-npm test                                                 # 675 checks 目前应全绿
+npm test                                                 # 687 checks 目前应全绿
 ./node_modules/.bin/tsc -p tsconfig.json
 mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依赖
 ```
@@ -275,4 +275,11 @@ v1.1.0 新增的是「只看真实打包方式才暴露」的能力，抽检优�
 - [ ] **`batchAction: "recover"` 的语义**：造一个状态文件含 failed/cancelled/pending 三种 job，调 `batch-control` + `recover` → `recovery.requeued` 等于前两者数量、`jobs` 里没有 failed、状态文件里 `paused` 已清；对正在跑的批次调用 → `E_BAD_ARGUMENT`。
 - [ ] **vendor 清单可核对**：`npm run vendor-check` 退出码 0 并打印 `vendor/ matches the manifest.`；把任一 jar 的字节改一位 → 该条 `mismatch` 且退出码 1（**改完记得还原**）。
 - [ ] **`docs/FULL-SOURCE.md` 与源码同步**：`node scripts/gen-full-source.mjs --check` 退出码 0，文件头版本号等于 `package.json` 的 `version`。
+## 20. v1.2.0 收尾轮新增抽检项（每轮抽检 1–2 项）
+
+- [ ] **跨 jar refmap 合并**：给一个 jar 加 `method_5773()V ↔ tick()V` 的 refmap、另一个同名类 jar 不加，`mixin-conflict` 传两个 jar → key 出现 `method_5773`、finding 有 `MIXIN_REMAP_MERGED`，且冲突是 error（不是同 jar 那种 warning）。
+- [ ] **vanilla 快照三种口径**：不给 `vanillaIdsPath` → `RECIPE_VANILLA_UNCHECKED`；给一份只含 item 的名单 → 物品外的 `minecraft:` 引用仍算未查，不误报；给全量名单 → 缺失 id 逐条报 `RECIPE_UNKNOWN_VANILLA_*`，同一条只报一次。
+- [ ] **recover 真的跑起来**：造一个含 pending 的状态文件，`batch-control` + `recover` → `recovery.started === true`，无需第二次调用状态文件里的 job 变 done；无 pending 时 `started === false` 且 `reason` 说明原因。
+- [ ] **父 jar 命中缓存仍解 payload**：同一 JiJ 包连跑两次（同 `taskCacheDir`）→ 第二次 `cache.hit === true` 且 `nestedJarResults` 仍每条 `ok`，payload 子目录照样写出，缓存目录不新增条目。
+- [ ] **版权提示可换**：配置 `copyrightNotice: "自定义声明"` 后跑任一模式 → 报告 `copyrightNotice` 是自定义文本；留空 → 回到内建文本；`iOwnTheRights` 闸门行为不变。
 - [ ] **踩过的坑仍被看守**：`node test/regressions-v110.mjs` 14 项全绿。任一项变红先读该段注释——每段对应 `procedures/` 里一张卡（文件名 glob、`parseJsonLoose` 抛错、`writeGenerated` 的 `skipped` 双义、行尾混杂、产物新鲜度、计数同步、坏配方不中断、配置夹取、补丁定位）；`[6]`/`[10]` 两段是自维护的：数字从 `types.ts` 的数组长度与 README 里声明的总数现算，不再写死。

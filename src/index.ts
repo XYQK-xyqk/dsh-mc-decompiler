@@ -21,7 +21,7 @@ import { makeBridgeTool, BRIDGE_TOOL_NAME } from './bridge/index.js'
 import { makeWorkspaceTool, WORKSPACE_TOOL_NAME } from './workspace/index.js'
 import { AUTHORING_NOTICE } from './copyright.js'
 import { Config, normalizeConfig, type PluginConfig } from './config.js'
-import { COPYRIGHT_REMINDER } from './copyright.js'
+import { COPYRIGHT_REMINDER, setCopyrightNotice } from './copyright.js'
 import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
 import { executeDecompileTool } from './tool/execute.js'
@@ -162,6 +162,9 @@ function resolveExecutionCwd(exec: ToolExec | undefined, config: PluginConfig): 
 /** Cordis entry point. */
 export function apply(ctx: PluginContext, rawConfig?: unknown): void {
   const config = normalizeConfig(rawConfig)
+  // Before any tool is registered: the notice is read when a report is built,
+  // and the wording is the operator's, not the plugin's.
+  setCopyrightNotice(config.copyrightNotice)
   const pluginRoot = resolvePluginPackageRoot()
 
   if (ctx.tools === undefined) {

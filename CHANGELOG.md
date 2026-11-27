@@ -2,6 +2,32 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.2.0] — 2026-11-27
+
+### 收尾轮：**7 项遗留问题全部落地，无破坏性接口变更**
+
+v1.1.0 交接文档列出的 7 条待办按序做完：补历史测试报告、全库行尾统一、跨 jar refmap 合并、`recipe-audit` 原版 id 快照、`batchAction: "recover"` 自动起 worker、JiJ 与任务缓存交互验证、版权提示可配置。工具名、模式名、既有参数名、错误码、finding 码一个都没改，新增参数 `vanillaIdsPath` / 配置项 `copyrightNotice` 全为可选。详细记录见 `docs/maintenance/2026-11-27.md`。
+
+| 项 | 变更 |
+| --- | --- |
+| 一、历史测试报告 | `docs/reports/` 补 6 份（v0.10.0 / v0.11.0 / v0.12.0 / v1.0.0 / v1.0.1 / v1.1.0），每份照既有六段式，并注明「追溯整理、无法在 v1.1.0 重跑」 |
+| 二、行尾统一 | 58 个受控文本文件由 CRLF 转 LF，新增 `.gitattributes`（`* text=auto eol=lf` + 二进制白名单，vendor 下 jar 有 sha256 清单不得被当文本改写） |
+| 三、跨 jar refmap | `src/core/refmap.ts` 新增 `mergeRefmaps()`（并查集合并两张表的类名/成员名等价类）；`mixin-conflict` 两侧改用同一张合并表重算键，新 finding `MIXIN_REMAP_MERGED`，跨 jar 冲突的 severity 改为 error |
+| 四、原版 id 快照 | 新增 `src/forward/vanilla-ids.ts` + `scripts/gen-vanilla-ids.mjs`；`recipe-audit` 新增可选参数 `vanillaIdsPath`，核对 `minecraft:` 物品/方块/标签/配方类型，新 finding 码 7 个（见下） |
+| 五、批处理 recover | `recoverBatch()` 接受 `executor`，重置队列后直接重新挂上 worker（`BatchRecovery.started` / `reason` 说明结果），不再需要第二次 `mode: "batch"` |
+| 六、JiJ × 缓存 | 不需要改代码：JiJ 步骤在 `executeDecompileCore` 之外，父 jar 命中缓存后 payload 仍会跑、且各有自己的缓存条目。新增 `test/features-v110.mjs` 的 `[2b]` 段把这条行为钉住 |
+| 七、版权提示可配 | `src/copyright.ts` 拆出 `DEFAULT_COPYRIGHT_NOTICE` + 可变的 `COPYRIGHT_NOTICE`（ESM 活绑定，40+ 调用点不改）+ `setCopyrightNotice()` / `currentCopyrightNotice()`；配置项 `copyrightNotice`（默认 `""` = 内建文本），`apply()` 在注册任何工具前生效 |
+
+### 新增 finding 码（全部为新增，未改名未删除）
+
+- refmap 合并：`MIXIN_REMAP_MERGED`（info）。
+- vanilla 快照：`RECIPE_UNKNOWN_VANILLA_ID` / `RECIPE_UNKNOWN_VANILLA_TAG` / `RECIPE_UNKNOWN_VANILLA_TYPE`（warning）、`RECIPE_VANILLA_UNCHECKED` / `RECIPE_VANILLA_COVERAGE` / `RECIPE_VANILLA_SNAPSHOT_STALE` / `RECIPE_VANILLA_SNAPSHOT_UNREADABLE`（info/warning）。
+
+### 计数
+
+- 工具 7 · 模式 **103**（audit 25 / forward 24 / workspace 5 / toolkit 15 / authoring 4 / bridge 6 / decompile 24）· 配置 **39**（新增 `copyrightNotice`）。
+- 测试：**675 → 687 checks**（`features-v110` 24 → 36 项）。
+
 ## [1.1.0] — 2026-11-26
 
 ### 功能升级轮：**新增 1 个模式（102 → 103），无破坏性接口变更**

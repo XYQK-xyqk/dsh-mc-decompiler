@@ -19,12 +19,38 @@ export const COPYRIGHT_REMINDER =
   'Never use it on third-party closed-source mods, never redistribute decompiled sources, and respect the ' +
   'mod\'s own licence (MIT/ARR/etc.).'
 
-/** Full notice embedded in every report. */
-export const COPYRIGHT_NOTICE =
+/**
+ * The built-in report notice: the text every report carries unless the plugin
+ * setting `copyrightNotice` replaces it.
+ */
+export const DEFAULT_COPYRIGHT_NOTICE =
   '⚠️ 版权提示：本工具仅允许用于反编译你自己编写、或你已获得作者明确授权（或相应开源许可证允许）的 Minecraft 模组。' +
   '禁止对他人闭源模组进行逆向、破解、盗版分发；未经许可的反编译可能违反《著作权法》及模组作者的 EULA/开源协议。' +
   '反编译产物仅可用于个人学习与研究，不得重新分发已声明 All Rights Reserved 的代码。' +
   '你已通过 iOwnTheRights=true 声明拥有该 jar 的完整版权或合法授权。'
+
+/**
+ * Full notice embedded in every report.
+ *
+ * Declared as `let` on purpose: the plugin setting `copyrightNotice` lets a
+ * team carrying a different legal notice (another jurisdiction, a corporate
+ * policy, an extra licence clause) replace the wording without forking the
+ * plugin. `setCopyrightNotice` runs once at startup, before any tool is
+ * registered, and every importer reads the live ESM binding — so the constant
+ * stays a plain value at each call site while the text becomes configurable.
+ */
+export let COPYRIGHT_NOTICE = DEFAULT_COPYRIGHT_NOTICE
+
+/** Replace the report notice; blank (or whitespace) restores the built-in text. */
+export function setCopyrightNotice(text: string | undefined): void {
+  const trimmed = (text ?? '').trim()
+  COPYRIGHT_NOTICE = trimmed === '' ? DEFAULT_COPYRIGHT_NOTICE : trimmed
+}
+
+/** The notice currently in force (what a report will carry). */
+export function currentCopyrightNotice(): string {
+  return COPYRIGHT_NOTICE
+}
 
 /** Refusal text returned when the gate is not satisfied. */
 export const OWNERSHIP_DENIED_MESSAGE =

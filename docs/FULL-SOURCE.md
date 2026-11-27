@@ -1,17 +1,18 @@
-# FULL SOURCE — dsh-mc-decompiler v1.1.0
+# FULL SOURCE — dsh-mc-decompiler v1.2.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（184 files，共 55959 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 56983 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 861 |
+| CHANGELOG.md | 887 |
 | LICENSE | 28 |
-| README.md | 1753 |
+| README.md | 1763 |
 | cordis.patch.yml | 60 |
 | package.json | 76 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 101 |
+| scripts/gen-vanilla-ids.mjs | 74 |
 | src/audit/architecture.ts | 277 |
 | src/audit/dataflow.ts | 401 |
 | src/audit/deep/encrypted.ts | 461 |
@@ -23,7 +24,7 @@
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 95 |
 | src/audit/locate.ts | 254 |
-| src/audit/mixin-conflict.ts | 427 |
+| src/audit/mixin-conflict.ts | 484 |
 | src/audit/mixin-trace.ts | 307 |
 | src/audit/modes-core.ts | 619 |
 | src/audit/modes-deep.ts | 298 |
@@ -58,11 +59,11 @@
 | src/common/args.ts | 62 |
 | src/common/module.ts | 244 |
 | src/common/tiers.ts | 145 |
-| src/config.ts | 355 |
-| src/copyright.ts | 46 |
+| src/config.ts | 362 |
+| src/copyright.ts | 72 |
 | src/core/audit.ts | 158 |
 | src/core/backends.ts | 334 |
-| src/core/batch.ts | 414 |
+| src/core/batch.ts | 443 |
 | src/core/bytecode-sim.ts | 809 |
 | src/core/bytecode.ts | 340 |
 | src/core/changelog.ts | 173 |
@@ -88,7 +89,7 @@
 | src/core/packaging.ts | 146 |
 | src/core/preflight.ts | 245 |
 | src/core/preview.ts | 219 |
-| src/core/refmap.ts | 241 |
+| src/core/refmap.ts | 295 |
 | src/core/rename.ts | 867 |
 | src/core/resources.ts | 120 |
 | src/core/risks.ts | 234 |
@@ -122,18 +123,19 @@
 | src/forward/packing.ts | 385 |
 | src/forward/perf.ts | 262 |
 | src/forward/platform.ts | 334 |
-| src/forward/recipes.ts | 388 |
+| src/forward/recipes.ts | 506 |
 | src/forward/registry.ts | 458 |
 | src/forward/run.ts | 91 |
-| src/forward/schema.ts | 218 |
+| src/forward/schema.ts | 226 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
 | src/forward/types.ts | 110 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
-| src/index.ts | 310 |
+| src/forward/vanilla-ids.ts | 276 |
+| src/index.ts | 313 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 2016 |
+| src/tool/execute.ts | 2034 |
 | src/tool/render.ts | 595 |
 | src/tool/schema.ts | 745 |
 | src/toolkit/api.ts | 199 |
@@ -173,7 +175,7 @@
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
 | test/features-v11.mjs | 498 |
-| test/features-v110.mjs | 464 |
+| test/features-v110.mjs | 782 |
 | test/features-v12.mjs | 618 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
@@ -211,6 +213,32 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.2.0] — 2026-11-27
+
+### 收尾轮：**7 项遗留问题全部落地，无破坏性接口变更**
+
+v1.1.0 交接文档列出的 7 条待办按序做完：补历史测试报告、全库行尾统一、跨 jar refmap 合并、`recipe-audit` 原版 id 快照、`batchAction: "recover"` 自动起 worker、JiJ 与任务缓存交互验证、版权提示可配置。工具名、模式名、既有参数名、错误码、finding 码一个都没改，新增参数 `vanillaIdsPath` / 配置项 `copyrightNotice` 全为可选。详细记录见 `docs/maintenance/2026-11-27.md`。
+
+| 项 | 变更 |
+| --- | --- |
+| 一、历史测试报告 | `docs/reports/` 补 6 份（v0.10.0 / v0.11.0 / v0.12.0 / v1.0.0 / v1.0.1 / v1.1.0），每份照既有六段式，并注明「追溯整理、无法在 v1.1.0 重跑」 |
+| 二、行尾统一 | 58 个受控文本文件由 CRLF 转 LF，新增 `.gitattributes`（`* text=auto eol=lf` + 二进制白名单，vendor 下 jar 有 sha256 清单不得被当文本改写） |
+| 三、跨 jar refmap | `src/core/refmap.ts` 新增 `mergeRefmaps()`（并查集合并两张表的类名/成员名等价类）；`mixin-conflict` 两侧改用同一张合并表重算键，新 finding `MIXIN_REMAP_MERGED`，跨 jar 冲突的 severity 改为 error |
+| 四、原版 id 快照 | 新增 `src/forward/vanilla-ids.ts` + `scripts/gen-vanilla-ids.mjs`；`recipe-audit` 新增可选参数 `vanillaIdsPath`，核对 `minecraft:` 物品/方块/标签/配方类型，新 finding 码 7 个（见下） |
+| 五、批处理 recover | `recoverBatch()` 接受 `executor`，重置队列后直接重新挂上 worker（`BatchRecovery.started` / `reason` 说明结果），不再需要第二次 `mode: "batch"` |
+| 六、JiJ × 缓存 | 不需要改代码：JiJ 步骤在 `executeDecompileCore` 之外，父 jar 命中缓存后 payload 仍会跑、且各有自己的缓存条目。新增 `test/features-v110.mjs` 的 `[2b]` 段把这条行为钉住 |
+| 七、版权提示可配 | `src/copyright.ts` 拆出 `DEFAULT_COPYRIGHT_NOTICE` + 可变的 `COPYRIGHT_NOTICE`（ESM 活绑定，40+ 调用点不改）+ `setCopyrightNotice()` / `currentCopyrightNotice()`；配置项 `copyrightNotice`（默认 `""` = 内建文本），`apply()` 在注册任何工具前生效 |
+
+### 新增 finding 码（全部为新增，未改名未删除）
+
+- refmap 合并：`MIXIN_REMAP_MERGED`（info）。
+- vanilla 快照：`RECIPE_UNKNOWN_VANILLA_ID` / `RECIPE_UNKNOWN_VANILLA_TAG` / `RECIPE_UNKNOWN_VANILLA_TYPE`（warning）、`RECIPE_VANILLA_UNCHECKED` / `RECIPE_VANILLA_COVERAGE` / `RECIPE_VANILLA_SNAPSHOT_STALE` / `RECIPE_VANILLA_SNAPSHOT_UNREADABLE`（info/warning）。
+
+### 计数
+
+- 工具 7 · 模式 **103**（audit 25 / forward 24 / workspace 5 / toolkit 15 / authoring 4 / bridge 6 / decompile 24）· 配置 **39**（新增 `copyrightNotice`）。
+- 测试：**675 → 687 checks**（`features-v110` 24 → 36 项）。
 
 ## [1.1.0] — 2026-11-26
 
@@ -1370,7 +1398,7 @@ dsh-mc-decompiler/
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
-│   ├── features-v110.mjs  # 24 项检查（JiJ 两侧 / refmap 归一 / recipe-audit / 日志轮转 / 批处理 recover / vendor 清单）
+│   ├── features-v110.mjs  # 36 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / recipe-audit + vanilla 快照 / 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1513,11 +1541,11 @@ node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
-node test/features-v110.mjs       # 24 项（JiJ 两侧/refmap 归一/recipe-audit/日志轮转/批处理 recover/vendor 清单）
+node test/features-v110.mjs       # 36 项（JiJ 两侧+缓存/refmap 跨 jar 合并/recipe-audit+vanilla 快照/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 675 项检查
-本机实测结果：**675 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 24 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增的 24 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 687 项检查
+本机实测结果：**687 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 36 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1580,6 +1608,8 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         auditLogPath: ""        # 空 = ~/.dsh/logs/dsh-mc-decompiler/audit.jsonl
         auditLogMaxMb: 10       # 合规日志超过这个大小就轮转（保留 5 代）
         historyLogPath: ""      # 空 = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl
+        # ---- v1.2.0 新增 ----
+        copyrightNotice: ""     # 空 = 内建版权提示；填了就替换每份报告里的版权提示文本
         # ---- v0.5.0 新增 ----
         excludePatterns: []     # 全局黑名单：命中路径的类不反编译、不参与分析
         maxEntryMb: 64          # 单个 jar 条目的解析上限（MB），超出的 class/资源被跳过
@@ -1678,7 +1708,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
 | `listOnly` | boolean | `false` | `resources` 模式只列清单、不写文件 |
 | `jobs` | string[] | `[jarPath]` | `batch` 模式的 jar 列表 |
-| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover`（v1.1.0）把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停，但**不启动 worker**，需再调一次 `batch` |
+| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover` 把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停（v1.1.0），v1.2.0 起还会**自动把 worker 重新挂上继续跑**，无需第二次调用 |
 | `batchId` | string | — | `batch-status`/`batch-control` 必填：队列 id（也接受状态文件路径） |
 | `batchConcurrency` | integer 1–4 | 配置值 `1` | `batch` 模式同时跑几个任务 |
 | `auditLogMaxMb` | integer 1–1024 | `10` | v1.1.0：合规日志达到这个大小就轮转成 `audit.jsonl.1`，最多保留 5 代 |
@@ -1935,7 +1965,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 队列在插件进程内后台推进，状态 JSON 落盘；取消后已完成的产物保留。
 
-进程重启后遗留的 `running` 会被标成 failed 并置为 paused。v1.1.0 起可以用 `batchAction: "recover"` 把 failed/cancelled 的 job 重新排成 `pending` 并解除暂停（返回 `recovery.requeued` 与可复用的 `jobs`）；它**不启动 worker**，要真正续跑需再调一次 `mode: "batch"`。
+进程重启后遗留的 `running` 会被标成 failed 并置为 paused。`batchAction: "recover"` 把 failed/cancelled 的 job 重新排成 `pending` 并解除暂停（返回 `recovery.requeued`、可复用的 `jobs` 与 `recovery.started`）；v1.2.0 起它同时**把 worker 重新挂上**，队列自己继续跑——除非没有剩余 pending 任务（`recovery.reason` 会说明），或用了一个没带执行器的调用方（库内部用法），那才退回「只改状态、返回 jobs 让你自己重排」的旧行为。
 
 ### 7.16 缓存与审计
 
@@ -2325,9 +2355,17 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **审计侧合并成一份报告**：payload 的 findings 打上 `sourceJar`（渲染为 `(from META-INF/jars/x.jar)`），由父报告统一算计数、统一按 `reportTier` 导出，不会为每个 payload 各写一套文件。
 - **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
 - **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
-- **`recipe-audit` 的原版 ID 库是空表**：只认①工程自己注册的 id ②一小份常见 vanilla id 名单，所以 `RECIPE_UNKNOWN_ID` 只对本模组命名空间报，且可能仍有误报；1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
-- **`batchAction: "recover"` 不启动 worker**：它只把状态文件里的 failed/cancelled 重置为 pending 并解除暂停，返回的 `jobs` 需要你再调一次 `mode: "batch"` 才会真的跑；正在本进程运行的队列不能 recover（`E_BAD_ARGUMENT`）。
+- **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出物品 / 方块 / 标签 / 配方类型四类 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE`（同一条 id 只报一次）。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
+- **`batchAction: "recover"` 会自己把队列跑起来（v1.2.0 修正）**：v1.1.0 只把状态文件里的 failed/cancelled 重置成 pending 并解除暂停，返回的 `jobs` 必须再调一次 `mode: "batch"` 才真跑——「恢复」看上去成功、实际什么都没跑。现在 recover 重置后直接重新挂上 worker 继续推队列，不需要第二次调用；只有无剩余 pending 任务时才不启动（`recovery.started === false`，`recovery.reason` 说明原因）。正在本进程运行的队列仍不能 recover（`E_BAD_ARGUMENT`）。
 - **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
+### v1.2.0 修正与新增（沿用 v1.1.0 的接口，只加可选参数）
+
+- **跨 jar 的 Mixin 冲突现在真能对上**：v1.1.0 每个 jar 用自己的 refmap 归一自己的 hook 键，所以「A 带 refmap 把 `tick` 归一成 `method_5773`、B 没有 refmap 仍写 `tick`」时两边永远不相等，真正的跨 jar 冲突被漏掉；`byMember` / `byPoint` 桶合并后还会把跨 jar 冲突按「同 jar 警告」报。现在两个 jar 的 refmap 用并查集合并成一张等价类表，两侧再用同一张表重算键，报告里出 `MIXIN_REMAP_MERGED`（含 `data.refmapMerged.tables/crossLinked/pairs`）；`MIXIN_OVERWRITE_CONFLICT` / `MIXIN_OVERWRITE_DUPLICATE` / `MIXIN_REDIRECT_CONFLICT` 的 severity 也改成「跨 jar = error，同 jar = warning」。
+- **`recipe-audit` 的 `minecraft:` id 靠快照核对**（详见上面 v1.1.0 段落的同一句）：不给 `vanillaIdsPath` 时报 `RECIPE_VANILLA_UNCHECKED`，给了却缺某一类 id 时那一类仍算没查——**没查不等于没问题**。
+- **`batchAction: "recover"` 会自己把队列跑起来**（详见上面的修正条目）：`recovery.started` / `recovery.reason` 说明到底有没有 worker 接手。
+- **JiJ 与任务缓存各自独立**：父 jar 命中缓存时仍会重跑 payload（payload 走自己的缓存键），所以「父源码没变」不会让新加的 payload 被跳过；`cache.hit === true` 与 `nestedJarResults` 同时出现是正常行为。
+- **版权提示的文案可以换**：`copyrightNotice` 为**非空**时，每份报告（反编译 / 审计 / 正向 / 双向 / 工作区）的 `copyrightNotice` 字段换成这段文本，用于换法域、换公司合规口径；留空（默认）时用内建文本。`iOwnTheRights` / `iUnderstandOriginality` 闸门与工具描述里的提醒**不受影响**——换的是报告措辞，不是准入条件。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -2507,7 +2545,7 @@ livedemo/
 | | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
 | | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
 | | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
-| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向） | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id、id 冲突、坏 JSON；输出合成链 Mermaid |
+| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向）、可选 `vanillaIdsPath` | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id（含原版快照核对）、id 冲突、坏 JSON；输出合成链 Mermaid |
 | `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
 | | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
 | | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
@@ -2676,7 +2714,7 @@ livedemo/
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
 | `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
-| `mc_mod_forward` | `recipe-audit` | `root` + `target` | 1.20.5 配方字段迁移、未知 tag/id、1.21 目录单复数、合成链图 |
+| `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对）、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
 | `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |
@@ -2928,7 +2966,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3203,6 +3241,84 @@ if (process.argv.includes('--check')) {
 
 await writeFile(target, document)
 console.log(`wrote docs/FULL-SOURCE.md — ${entries.length} files, ${totalLines} lines, v${version}`)
+```
+
+## scripts/gen-vanilla-ids.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * Write a vanilla id snapshot for `mc_mod_forward` mode `recipe-audit`.
+ *
+ * Why a snapshot: the audit can check ids in your own namespace against the
+ * `register("...")` calls it reads, but `minecraft:` ids live in the client jar
+ * that the plugin deliberately never downloads. This script distils the ids out
+ * of a jar you already have, once, into a JSON file you pass back as
+ * `vanillaIdsPath`.
+ *
+ * What it reads out of the jar — entry names and three kinds of small JSON only:
+ *   - `assets/minecraft/lang/en_us.json`  → `item.minecraft.*` / `block.minecraft.*`
+ *   - `data/minecraft/tags/{item,block}/**` → tag ids from the entry names
+ *   - `data/minecraft/recipes?/*.json`      → the `type` values they use
+ * It does not decompile, extract or redistribute anything: the output holds bare
+ * ids, no code and no assets. Keep the jar's own licence in mind all the same —
+ * this reads metadata from a copy you own.
+ *
+ * Usage:
+ *   npm run build                                              # imports lib/
+ *   node scripts/gen-vanilla-ids.mjs <client.jar> [out.json]
+ *
+ * Without `out.json` the snapshot lands next to the jar as
+ * `<jar-name>.vanilla-ids.json`.
+ */
+import { writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const libRoot = join(here, '..', 'lib')
+const libUrl = (relative) => pathToFileURL(join(libRoot, relative)).href
+
+async function loadLib(relative) {
+  try {
+    return await import(libUrl(relative))
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND') {
+      process.stderr.write('lib/ is not built; run `npm run build` first.\n')
+      process.exit(2)
+    }
+    throw error
+  }
+}
+
+const jarPath = process.argv[2]
+if (jarPath === undefined) {
+  process.stderr.write('usage: node scripts/gen-vanilla-ids.mjs <client.jar> [out.json]\n')
+  process.exit(2)
+}
+
+const { ZipArchive } = await loadLib('core/zip.js')
+const { snapshotFromJar, snapshotFileFrom, describeCoverage } = await loadLib('forward/vanilla-ids.js')
+
+const absoluteJar = resolve(jarPath)
+const archive = await ZipArchive.open(absoluteJar)
+try {
+  const label = `${basename(absoluteJar)} (${archive.entries.length} entries)`
+  const loaded = await snapshotFromJar(archive, label)
+  if (loaded.ok === false) {
+    process.stderr.write(`no snapshot written: ${loaded.reason}\n`)
+    process.exit(1)
+  }
+  const file = snapshotFileFrom(loaded.snapshot)
+  const outPath = process.argv[3] === undefined
+    ? join(dirname(absoluteJar), `${basename(absoluteJar)}.vanilla-ids.json`)
+    : resolve(process.argv[3])
+  await writeFile(outPath, `${JSON.stringify(file, null, 2)}\n`)
+  const counts = loaded.snapshot.kinds.map((kind) => `${kind}=${loaded.snapshot.ids.get(kind)?.size ?? 0}`).join(' ')
+  process.stdout.write(`${outPath}\n  ${describeCoverage(loaded.snapshot)}${file.version === undefined ? '' : ` from Minecraft ${file.version}`} · ${counts}\n`)
+} finally {
+  await archive.close()
+}
 ```
 
 ## src/audit/architecture.ts
@@ -7151,7 +7267,7 @@ export async function runLocate(scan: AuditScan, args: AuditToolArgs, signal?: A
  */
 
 import { ZipArchive } from '../core/zip.js'
-import { loadRefmap, normalizeClassName, normalizeMemberName, normalizeReference, type RefmapTable } from '../core/refmap.js'
+import { loadRefmap, mergeRefmaps, normalizeClassName, normalizeMemberName, normalizeReference, type RefmapTable } from '../core/refmap.js'
 
 import { detectLoader, readModMetadata } from '../core/loader.js'
 import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
@@ -7204,6 +7320,31 @@ interface ComboHook {
   priority?: number
 }
 
+/**
+ * Fill every hook's comparison keys from one equivalence table.
+ *
+ * Kept separate from `collect` because the table is not final until every jar
+ * has been read: the jar that carries no refmap has to borrow the other jar's
+ * pairs, which only the merged table can supply.
+ */
+function assignKeys(hooks: ComboHook[], table: RefmapTable): number {
+  let remapped = 0
+  for (const hook of hooks) {
+    const classKey = normalizeClassName(hook.target, table)
+    const memberNameKey = normalizeMemberName(memberName(hook.targetMember), table)
+    // atTarget arrives as `Lowner;member(desc)`; normalising only its member
+    // token would leave the whole reference unmatched, so both halves go through.
+    const atTargetKey = normalizeReference(hook.atTarget, table)
+    const ownKey = normalizeMemberName(hook.member, table)
+    if (classKey.mapped || memberNameKey.mapped || atTargetKey.mapped || ownKey.mapped) remapped += 1
+    hook.targetKey = classKey.value
+    hook.memberKey = memberNameKey.value
+    hook.atTargetKey = atTargetKey.value
+    hook.memberNameKey = ownKey.value
+  }
+  return remapped
+}
+
 interface JarMixins {
   jar: string
   loader: string
@@ -7216,6 +7357,8 @@ interface JarMixins {
   /** How many hook names the refmap let us normalise. */
   remapped: number
   refmapPairs: number
+  /** The jar's own refmap; merged across jars before the comparison keys are final. */
+  table: RefmapTable
 }
 
 async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
@@ -7236,42 +7379,33 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
   // The refmap records which names are the same, so the comparison keys are
   // normalised while the report keeps showing what each jar actually wrote.
   const table: RefmapTable = await loadRefmap(archive, { signal: undefined }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
-  let remapped = 0
   const hooks: ComboHook[] = []
   for (const mixinClass of analysis.classes) {
     for (const hook of mixinClass.hooks) {
       const at = hook.at ?? ''
       if (at === '' && (hook.kind === 'accessor' || hook.kind === 'invoker')) continue
       if (hook.kind === 'shadow') continue
-      const target = (mixinClass.targets[0] ?? '').split('.').join('/')
-      const targetMember = (hook.target ?? (hook.kind === 'overwrite' ? hook.member : '')).trim()
-      const atTarget = hook.atTarget ?? ''
-      const classKey = normalizeClassName(target, table)
-      const memberNameKey = normalizeMemberName(memberName(targetMember), table)
-      // atTarget arrives as `Lowner;member(desc)`; normalising only its member
-      // token would leave the whole reference unmatched, so both halves go through.
-      const atTargetKey = normalizeReference(atTarget, table)
-      const ownKey = normalizeMemberName(hook.member, table)
-      if (classKey.mapped || memberNameKey.mapped || atTargetKey.mapped || ownKey.mapped) remapped += 1
       hooks.push({
         jar,
         mixinClass: mixinClass.className,
         kind: hook.kind,
-        target,
-        targetMember,
+        target: (mixinClass.targets[0] ?? '').split('.').join('/'),
+        targetMember: (hook.target ?? (hook.kind === 'overwrite' ? hook.member : '')).trim(),
         member: hook.member,
         at,
-        atTarget,
-        targetKey: classKey.value,
-        memberKey: memberNameKey.value,
-        atTargetKey: atTargetKey.value,
-        memberNameKey: ownKey.value,
+        atTarget: hook.atTarget ?? '',
+        // Filled in by assignKeys once every jar's refmap is in.
+        targetKey: '',
+        memberKey: '',
+        atTargetKey: '',
+        memberNameKey: '',
         ordinal: hook.ordinal === undefined ? undefined : String(hook.ordinal),
         cancellable: hook.cancellable === true,
         priority: priorityOf(mixinClass.priority),
       })
     }
   }
+  const remapped = assignKeys(hooks, table)
   return {
     jar,
     loader,
@@ -7283,6 +7417,7 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
     warnings: [...analysis.warnings, ...table.warnings],
     remapped,
     refmapPairs: table.pairs,
+    table,
   }
 }
 
@@ -7299,6 +7434,23 @@ function describe(hook: ComboHook): string {
   const into = hook.targetMember === '' ? '' : ` into ${hook.targetMember}`
   const at = hook.at === '' ? '' : ` at ${hook.at}${hook.atTarget === '' ? '' : ` ${hook.atTarget}`}`
   return `${hook.mixinClass} @${hook.kind}${into}${at}`
+}
+
+/**
+ * The first pair drawn from different jars, or undefined when the two groups
+ * only ever meet inside one jar.
+ *
+ * A merged comparison bucket can hold both jars' hooks in any order, so
+ * comparing the first two entries' jars mislabels a real cross-jar clash as
+ * "same jar, intentional". Pairing across jars is what keeps that fatal.
+ */
+function crossJarPair(left: readonly ComboHook[], right: readonly ComboHook[]): [ComboHook, ComboHook] | undefined {
+  for (const a of left) {
+    for (const b of right) {
+      if (a.jar !== b.jar) return [a, b]
+    }
+  }
+  return undefined
 }
 
 export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
@@ -7324,6 +7476,25 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
   if (signal?.aborted === true) {
     if (second !== undefined) await second.close()
     throw new Error('aborted')
+  }
+
+  // Each jar keyed its own hooks with its own refmap, so a jar that carries no
+  // refmap kept its literal names and a clash against the other jar could not be
+  // seen. Fold every table into one and re-key both sides before comparing.
+  const merged = mergeRefmaps(sides.map((side) => side.table))
+  for (const side of sides) {
+    side.remapped = assignKeys(side.hooks, merged)
+    side.refmapPairs = merged.pairs
+  }
+  if (sides.length > 1 && merged.pairs > 0) {
+    const what = merged.crossLinked > 0
+      ? `${merged.crossLinked} name(s) only one jar's refmap knew were re-spelled so both jars meet`
+      : 'every jar was keyed through the merged table, including the jar(s) that carry no refmap'
+    report.findings.push(
+      finding('info', 'MIXIN_REMAP_MERGED', `${what} (${merged.pairs} pair(s) over ${merged.tables} table(s))`, {
+        suggestion: 'Without the merge the jar that carried no refmap would have been compared on its literal names and a cross-jar clash would have been missed.',
+      }),
+    )
   }
 
   try {
@@ -7367,26 +7538,26 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
       if (others.length > 0) {
         // Inside one jar the author owns both hooks and may rely on priority;
         // across two jars neither side can see the other, so it is fatal.
-        const sameJar = overwrites[0].jar === others[0].jar
+        const pair = crossJarPair(overwrites, others)
         conflicts.push({
-          severity: sameJar ? 'warning' : 'error',
+          severity: pair === undefined ? 'warning' : 'error',
           code: 'MIXIN_OVERWRITE_CONFLICT',
           key,
-          left: overwrites[0],
-          right: others[0],
-          detail: sameJar
+          left: pair?.[0] ?? overwrites[0],
+          right: pair?.[1] ?? others[0],
+          detail: pair === undefined
             ? '@Overwrite replaces the whole method body, so these hooks can never run (same jar: intentional?)'
             : '@Overwrite replaces the whole method body, so these hooks can never run',
         })
       }
       if (overwrites.length > 1) {
-        const sameJar = overwrites[0].jar === overwrites[1].jar
+        const pair = crossJarPair(overwrites, overwrites)
         conflicts.push({
-          severity: sameJar ? 'warning' : 'error',
+          severity: pair === undefined ? 'warning' : 'error',
           code: 'MIXIN_OVERWRITE_DUPLICATE',
           key,
-          left: overwrites[0],
-          right: overwrites[1],
+          left: pair?.[0] ?? overwrites[0],
+          right: pair?.[1] ?? overwrites[1],
           detail: 'two @Overwrite hooks on the same method; the survivor depends on priority alone',
         })
       }
@@ -7413,12 +7584,13 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
       if (bucket.length < 2) continue
       const redirects = bucket.filter((hook) => hook.kind === 'redirect')
       if (redirects.length > 1) {
+        const pair = crossJarPair(redirects, redirects)
         conflicts.push({
-          severity: redirects[0].jar === redirects[1].jar ? 'warning' : 'error',
+          severity: pair === undefined ? 'warning' : 'error',
           code: 'MIXIN_REDIRECT_CONFLICT',
           key,
-          left: redirects[0],
-          right: redirects[1],
+          left: pair?.[0] ?? redirects[0],
+          right: pair?.[1] ?? redirects[1],
           detail: 'two @Redirect hooks on the same instruction — the inner one silently disappears',
         })
         continue
@@ -7474,7 +7646,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     // Say whether the comparison had refmap help: matching literal names across
     // jars built against different mapping sets silently misses real clashes.
     const remapped = sides.reduce((sum, side) => sum + side.remapped, 0)
-    const refmapPairs = sides.reduce((sum, side) => sum + side.refmapPairs, 0)
+    const refmapPairs = merged.pairs
     if (remapped > 0) {
       report.findings.push(
         finding('info', 'MIXIN_REMAP_APPLIED', `${remapped} hook name(s) normalised through ${refmapPairs} refmap pair(s) before comparing`, {
@@ -7547,6 +7719,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
       totalTargets,
       remapped,
       refmapPairs,
+      refmapMerged: { tables: merged.tables, crossLinked: merged.crossLinked, pairs: merged.pairs },
       refmap: sides.map((side) => ({ jar: side.jar, pairs: side.refmapPairs, remapped: side.remapped })),
       tables: [
         { title: 'Clashes', headers: ['code', 'target', 'left hook', 'right hook', 'severity'], rows: pairRows },
@@ -16436,6 +16609,8 @@ export interface PluginConfig {
   auditLogMaxMb: number
   /** JSONL file holding one line per finished run (history listing). */
   historyLogPath: string
+  /** Replacement text for the copyright notice in every report. Empty = built-in. */
+  copyrightNotice: string
   /** Authoring module (second tool) toggle. */
   enableAuthoring: boolean
   /** Maintenance toolkit (third tool) toggle. */
@@ -16489,6 +16664,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   auditLogPath: '',
   auditLogMaxMb: 10,
   historyLogPath: '',
+  copyrightNotice: '',
   enableAuthoring: true,
   enableToolkit: true,
   enableAudit: true,
@@ -16601,6 +16777,9 @@ export const Config = Schema.object({
     .max(1024)
     .default(10)
     .description('Rotate the compliance log once it passes this size in megabytes; the previous generations are kept as audit.jsonl.1 … .5.'),
+  copyrightNotice: Schema.string()
+    .default('')
+    .description('Replace the copyright notice carried by every report (e.g. your own legal wording). Empty = the built-in notice.'),
   enableAuthoring: Schema.boolean()
     .default(true)
     .description('Register the author_mc_mod_code tool (Forge/NeoForge mod scaffolding, snippets, checks, docs). Set false to disable the authoring module.'),
@@ -16713,6 +16892,7 @@ export function normalizeConfig(raw: unknown): PluginConfig {
     auditLogPath: asString(source.auditLogPath, DEFAULT_CONFIG.auditLogPath),
     auditLogMaxMb: asNumber(source.auditLogMaxMb, DEFAULT_CONFIG.auditLogMaxMb, 1, 1024),
     historyLogPath: asString(source.historyLogPath, DEFAULT_CONFIG.historyLogPath),
+    copyrightNotice: asString(source.copyrightNotice, DEFAULT_CONFIG.copyrightNotice),
     enableAuthoring: asBoolean(source.enableAuthoring, DEFAULT_CONFIG.enableAuthoring),
     enableToolkit: asBoolean(source.enableToolkit, DEFAULT_CONFIG.enableToolkit),
     enableAudit: asBoolean(source.enableAudit, DEFAULT_CONFIG.enableAudit),
@@ -16753,12 +16933,38 @@ export const COPYRIGHT_REMINDER =
   'Never use it on third-party closed-source mods, never redistribute decompiled sources, and respect the ' +
   'mod\'s own licence (MIT/ARR/etc.).'
 
-/** Full notice embedded in every report. */
-export const COPYRIGHT_NOTICE =
+/**
+ * The built-in report notice: the text every report carries unless the plugin
+ * setting `copyrightNotice` replaces it.
+ */
+export const DEFAULT_COPYRIGHT_NOTICE =
   '⚠️ 版权提示：本工具仅允许用于反编译你自己编写、或你已获得作者明确授权（或相应开源许可证允许）的 Minecraft 模组。' +
   '禁止对他人闭源模组进行逆向、破解、盗版分发；未经许可的反编译可能违反《著作权法》及模组作者的 EULA/开源协议。' +
   '反编译产物仅可用于个人学习与研究，不得重新分发已声明 All Rights Reserved 的代码。' +
   '你已通过 iOwnTheRights=true 声明拥有该 jar 的完整版权或合法授权。'
+
+/**
+ * Full notice embedded in every report.
+ *
+ * Declared as `let` on purpose: the plugin setting `copyrightNotice` lets a
+ * team carrying a different legal notice (another jurisdiction, a corporate
+ * policy, an extra licence clause) replace the wording without forking the
+ * plugin. `setCopyrightNotice` runs once at startup, before any tool is
+ * registered, and every importer reads the live ESM binding — so the constant
+ * stays a plain value at each call site while the text becomes configurable.
+ */
+export let COPYRIGHT_NOTICE = DEFAULT_COPYRIGHT_NOTICE
+
+/** Replace the report notice; blank (or whitespace) restores the built-in text. */
+export function setCopyrightNotice(text: string | undefined): void {
+  const trimmed = (text ?? '').trim()
+  COPYRIGHT_NOTICE = trimmed === '' ? DEFAULT_COPYRIGHT_NOTICE : trimmed
+}
+
+/** The notice currently in force (what a report will carry). */
+export function currentCopyrightNotice(): string {
+  return COPYRIGHT_NOTICE
+}
 
 /** Refusal text returned when the gate is not satisfied. */
 export const OWNERSHIP_DENIED_MESSAGE =
@@ -17652,6 +17858,10 @@ export interface BatchRecovery {
   kept: Array<{ id: string; status: BatchJob['status'] }>
   /** The queue as it now stands, so a fresh `batch` call can be rebuilt from it. */
   jobs: BatchJob[]
+  /** True when this call put a worker back on the queue instead of only rewriting state. */
+  started: boolean
+  /** Why the worker was not started, when `started` is false. */
+  reason?: string
 }
 
 /**
@@ -17659,11 +17869,17 @@ export interface BatchRecovery {
  *
  * `readBatch` already marks jobs left `running` by a dead process as failed; this
  * turns those (and any other failed job) back into `pending`, clears the pause and
- * cancel flags, and drops the stale error text. It does not start a worker: the
- * queue is pumped by the process that created it, so the caller re-queues from the
- * returned job list.
+ * cancel flags, and drops the stale error text.
+ *
+ * When an `executor` is supplied the queue is also pumped again, so the batch
+ * really continues: `recover` used to only rewrite the state file, which left the
+ * caller to re-queue every job by hand. Without an executor (a caller that has no
+ * decompile pipeline at hand) the old behaviour is kept and `started` is false.
  */
-export async function recoverBatch(batchId: string, options: BatchControlOptions): Promise<BatchRecovery> {
+export async function recoverBatch(
+  batchId: string,
+  options: BatchControlOptions & { executor?: BatchExecutor },
+): Promise<BatchRecovery> {
   const statePath = resolveStatePath(batchId, options)
   const state = await readBatch(statePath)
   if (RUNNING.has(statePath)) {
@@ -17687,8 +17903,27 @@ export async function recoverBatch(batchId: string, options: BatchControlOptions
   }
   state.paused = false
   state.cancelled = false
+
+  // Re-arm the queue: without this `recover` would only rewrite the file and the
+  // batch would stay exactly as dead as it was.
+  const pending = state.jobs.some((job) => job.status === 'pending')
+  let started = false
+  let reason: string | undefined
+  if (options.executor === undefined) {
+    reason = 'No executor was supplied, so the queue was requeued but not restarted.'
+  } else if (!pending) {
+    reason = 'Every job is done; there is nothing left to run.'
+  } else {
+    const controller: Controller = { paused: false, cancelled: false, abort: new AbortController() }
+    RUNNING.set(state.statePath, controller)
+    void pump(state, controller, options.executor)
+    started = true
+  }
+
   await persist(state)
-  return { summary: summarize(state), requeued, kept, jobs: state.jobs }
+  return reason === undefined
+    ? { summary: summarize(state), requeued, kept, jobs: state.jobs, started }
+    : { summary: summarize(state), requeued, kept, jobs: state.jobs, started, reason }
 }
 
 /** True when this process is actively pumping the batch. */
@@ -26114,6 +26349,60 @@ export function normalizeReference(raw: string, table: RefmapTable): { value: st
   return { value: `${prefix}${ownerKey.value};${memberKey.value}`, mapped: true }
 }
 
+/** A table folded from several jars, plus what the fold changed. */
+export interface MergedRefmap extends RefmapTable {
+  /** How many tables were folded in. */
+  tables: number
+  /** Names whose representative moved because another jar's refmap knew more. */
+  crossLinked: number
+}
+
+/**
+ * Fold several jars' refmaps into one equivalence relation.
+ *
+ * A jar only knows the pairs its own refmap recorded. Comparing two jars with
+ * each jar's own table therefore leaves a name unmatched the moment one of them
+ * carries no refmap at all: jar A records that `tick` and `method_5773` are the
+ * same member, jar B simply wrote `tick`, and a literal comparison between
+ * `method_5773` and `tick` finds nothing. Normalising both sides through the
+ * merged table is what makes the two meet.
+ *
+ * Only recorded pairs are unioned, so the merge cannot invent an equivalence —
+ * a jar without a refmap contributes nothing and still gains the other jar's
+ * pairs when its names are looked up.
+ */
+export function mergeRefmaps(tables: readonly RefmapTable[]): MergedRefmap {
+  const classes = new Classes()
+  const members = new Classes()
+  const merged: MergedRefmap = { ...emptyRefmap(), tables: tables.length, crossLinked: 0 }
+  const entries = new Set<string>()
+  const warnings = new Set<string>()
+  for (const table of tables) {
+    merged.pairs += table.pairs
+    for (const entry of table.entries) entries.add(entry)
+    for (const warning of table.warnings) warnings.add(warning)
+    for (const [name, representative] of table.classes) classes.union(name, representative)
+    for (const [name, representative] of table.members) members.union(name, representative)
+  }
+  merged.entries = [...entries]
+  merged.warnings = [...warnings]
+  merged.classes = classes.export()
+  merged.members = members.export()
+  // A name that no longer answers to its own table's representative was matched
+  // against another jar's mapping set; that is the merge doing its job.
+  for (const table of tables) {
+    for (const [name, representative] of table.classes) {
+      const result = merged.classes.get(name)
+      if (result !== undefined && result !== representative) merged.crossLinked += 1
+    }
+    for (const [name, representative] of table.members) {
+      const result = merged.members.get(name)
+      if (result !== undefined && result !== representative) merged.crossLinked += 1
+    }
+  }
+  return merged
+}
+
 /** One line for a report note. */
 export function describeRefmap(table: RefmapTable): string {
   if (table.pairs === 0) return 'no refmap name pairs were usable'
@@ -33790,11 +34079,11 @@ export const FORWARD_DESCRIPTION = [
   '  mkdocs           — a MkDocs Material site skeleton generated from Javadoc: one page per exported type, nav grouped by package, mkdocs.yml included.',
   '  refactor-patch   — turns audit findings into a reviewable plan and a unified patch that only inserts TODO annotations — it never rewrites your logic.',
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
-  '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph.',
+  '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch inserts comment lines only: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers, and it has no vanilla id database, so a mistyped `minecraft:` id is reported only if the reference is malformed.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch inserts comment lines only: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid.',
   '',
-  `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
+  `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
 
 function resolveCwd(exec: ToolExec | undefined, config: PluginConfig): string {
@@ -35270,8 +35559,14 @@ export function platformClassName(loader: string): string {
  * Nothing is written and no Gradle task runs: the mode reads
  * `src/main/resources/data/<namespace>/{recipe,recipes}` plus the tag folders,
  * reads the registered ids out of the Java sources, and reports what would fail
- * at runtime. Vanilla ids are *not* validated against a database — there is none
- * offline — so only ids in the project's own namespace are checked for existence.
+ * at runtime.
+ *
+ * Ids in the project's own namespace are checked against the `register("...")`
+ * calls the scan can see. `minecraft:` ids can only be checked against a
+ * vanilla snapshot the user supplies with `vanillaIdsPath` (see
+ * `scripts/gen-vanilla-ids.mjs`) — nothing is downloaded and no client jar is
+ * opened here. Without a snapshot those references are reported as *not
+ * checked*, which is the difference between "unknown" and "wrong".
  */
 
 import path from 'node:path'
@@ -35281,6 +35576,14 @@ import { applyReportTier } from '../common/tiers.js'
 import { walkFiles, readTextFile } from '../toolkit/javasource.js'
 import { parseJsonLoose, isTable } from '../util/text.js'
 import { detectFlavor, detectModId } from './util.js'
+import {
+  describeCoverage,
+  loadVanillaSnapshot,
+  snapshotCovers,
+  snapshotKnows,
+  type VanillaKind,
+  type VanillaSnapshot,
+} from './vanilla-ids.js'
 import { profileFor } from './types.js'
 import type { ForwardToolArgs } from './schema.js'
 
@@ -35509,8 +35812,16 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   let unknownOwn = 0
   let unknownTag = 0
   let legacyFolder = 0
+  let vanillaRefs = 0
+  let vanillaUnknownId = 0
+  let vanillaUnknownTag = 0
+  let vanillaUnknownType = 0
   const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
   const registryKnown = scan.ownedIds.size > 0
+  const snapshotLoad = args.vanillaIdsPath === undefined ? undefined : await loadVanillaSnapshot(args.vanillaIdsPath)
+  const snapshot: VanillaSnapshot | undefined = snapshotLoad?.ok === true ? snapshotLoad.snapshot : undefined
+  /** One finding per missing id, however many recipes name it. */
+  const vanillaReported = new Set<string>()
 
   for (const recipe of scan.recipes) {
     if (floor === 1 && recipe.deprecatedResultItem) {
@@ -35562,6 +35873,52 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
           )
         }
       }
+      if (parsed.namespace !== 'minecraft') continue
+      vanillaRefs += 1
+      if (snapshot === undefined) continue
+      // A tag is checked against the tag list; an item or block reference needs
+      // both lists, because a block id is only legal here as a block item.
+      const kinds: VanillaKind[] = parsed.tag ? ['tag'] : ['item', 'block']
+      const covered = kinds.filter((kind) => snapshotCovers(snapshot, kind))
+      if (covered.length !== kinds.length) continue
+      const key = `${parsed.tag ? '#' : ''}${parsed.name}`
+      if (snapshotKnows(snapshot, covered, parsed.name) || vanillaReported.has(key)) continue
+      vanillaReported.add(key)
+      if (parsed.tag) {
+        vanillaUnknownTag += 1
+        report.findings.push(
+          finding('warning', 'RECIPE_UNKNOWN_VANILLA_TAG', `#minecraft:${parsed.name} is not a tag in the vanilla snapshot (${snapshot.source})`, {
+            file: recipe.relative,
+            suggestion: 'Check the tag name against the version you build for; a tag vanilla does not define makes the recipe unloadable.',
+          }),
+        )
+      } else {
+        vanillaUnknownId += 1
+        report.findings.push(
+          finding('warning', 'RECIPE_UNKNOWN_VANILLA_ID', `minecraft:${parsed.name} is in neither the item nor the block list of the vanilla snapshot (${snapshot.source})`, {
+            file: recipe.relative,
+            suggestion: 'Fix the id, or generate a snapshot from the jar of the version you target.',
+          }),
+        )
+      }
+    }
+    const typeId = parseRecipeId(recipe.type)
+    if (
+      typeId !== undefined &&
+      typeId.namespace === 'minecraft' &&
+      snapshot !== undefined &&
+      snapshotCovers(snapshot, 'recipe_type') &&
+      !snapshotKnows(snapshot, ['recipe_type'], typeId.name) &&
+      !vanillaReported.has(`type:${typeId.name}`)
+    ) {
+      vanillaReported.add(`type:${typeId.name}`)
+      vanillaUnknownType += 1
+      report.findings.push(
+        finding('warning', 'RECIPE_UNKNOWN_VANILLA_TYPE', `recipe type minecraft:${typeId.name} is not in the vanilla snapshot (${snapshot.source})`, {
+          file: recipe.relative,
+          suggestion: 'A recipe type the target version does not register makes the whole file fail to load.',
+        }),
+      )
     }
   }
 
@@ -35579,8 +35936,36 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     )
   }
 
+  if (snapshotLoad !== undefined && snapshotLoad.ok === false) {
+    report.findings.push(
+      finding('warning', 'RECIPE_VANILLA_SNAPSHOT_UNREADABLE', `vanillaIdsPath was ignored: ${snapshotLoad.reason}`, {
+        suggestion: 'Point vanillaIdsPath at the JSON written by node scripts/gen-vanilla-ids.mjs; the rest of the audit still ran.',
+      }),
+    )
+  }
+  if (snapshot === undefined && vanillaRefs > 0) {
+    report.findings.push(
+      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s) were not checked: no vanilla snapshot was supplied`, {
+        suggestion: 'Run node scripts/gen-vanilla-ids.mjs <client.jar> and pass the result as vanillaIdsPath to check them.',
+      }),
+    )
+  }
+  if (snapshot !== undefined) {
+    report.findings.push(
+      finding('info', 'RECIPE_VANILLA_COVERAGE', `vanilla snapshot (${snapshot.source}) covers ${describeCoverage(snapshot)}; other vanilla kinds were not checked`),
+    )
+    if (snapshot.version !== undefined && snapshot.version !== profile.mcVersion) {
+      report.findings.push(
+        finding('info', 'RECIPE_VANILLA_SNAPSHOT_STALE', `the snapshot was taken from Minecraft ${snapshot.version} but the target is ${profile.mcVersion}`, {
+          suggestion: 'Ids move between versions; regenerate the snapshot from the jar you actually build against.',
+        }),
+      )
+    }
+  }
+
+  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType
   const duplicates = duplicateCount(scan.recipes)
-  const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && duplicates.length === 0
+  const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && vanillaUnknown === 0 && duplicates.length === 0
   if (clean && scan.scannedRecipes > 0) {
     report.findings.push(finding('info', 'RECIPE_CLEAN', `${scan.scannedRecipes} recipe file(s) match the ${args.target} format`))
   }
@@ -35599,7 +35984,8 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     )
   }
 
-  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}`
+  const vanillaSummary = snapshot === undefined ? '' : `, ${vanillaUnknown} unknown vanilla id(s) of ${vanillaRefs} checked`
+  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}${vanillaSummary}`
   report.data = {
     target: args.target,
     modId,
@@ -35610,6 +35996,17 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     legacyFolder,
     knownIds: scan.ownedIds.size,
     declaredTags: scan.declaredTags.size,
+    vanilla: {
+      checked: snapshot !== undefined,
+      source: snapshot?.source,
+      version: snapshot?.version,
+      covers: snapshot === undefined ? [] : snapshot.kinds,
+      references: vanillaRefs,
+      unknownIds: vanillaUnknownId,
+      unknownTags: vanillaUnknownTag,
+      unknownTypes: vanillaUnknownType,
+      unreadable: snapshotLoad !== undefined && snapshotLoad.ok === false ? snapshotLoad.reason : undefined,
+    },
     mermaid: chainMermaid(scan.recipes, modId),
     tables: [
       {
@@ -35636,6 +36033,16 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       { label: 'Target format', detail: singular ? '1.21+ (singular folders, result.id)' : '1.20.5 legacy layout allowed', severity: 'info' },
       { label: 'Deprecated fields', detail: `${deprecated} file(s) still use result.item`, severity: deprecated > 0 ? 'warning' : 'info' },
       { label: 'Unresolved ids', detail: `${unknownOwn} id(s) not declared by any register(\"...\") call`, severity: unknownOwn > 0 ? 'warning' : 'info' },
+      {
+        label: 'Vanilla snapshot',
+        detail:
+          snapshot === undefined
+            ? vanillaRefs > 0
+              ? `${vanillaRefs} minecraft: reference(s) not checked`
+              : 'not needed: no minecraft: reference'
+            : `${describeCoverage(snapshot)}${snapshot.version === undefined ? '' : ` from ${snapshot.version}`}, ${vanillaUnknown} unknown`,
+        severity: vanillaUnknown > 0 ? 'warning' : 'info',
+      },
     ],
   }
   report.nextSteps.push(`Re-run after fixing the flagged files; a recipe that fails to parse is skipped at runtime without a visible error.`)
@@ -36287,6 +36694,8 @@ export interface ForwardToolArgs {
   compareWith?: string
   /** refactor-patch: the audit report JSON to turn into suggestions. */
   reportPath?: string
+  /** recipe-audit: a vanilla id snapshot (see `scripts/gen-vanilla-ids.mjs`). */
+  vanillaIdsPath?: string
   /** How much of every report to return. */
   reportTier: ReportTier
 }
@@ -36385,6 +36794,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     moduleName: asString(raw.moduleName),
     compareWith: asString(raw.compareWith),
     reportPath: asString(raw.reportPath),
+    vanillaIdsPath: asString(raw.vanillaIdsPath),
     reportTier: asReportTier(raw.reportTier),
   }
 }
@@ -36428,6 +36838,11 @@ export const forwardParameters = {
     moduleName: { type: 'string', description: 'split-modules: name of the module being planned, when the project does not already declare one.' },
     compareWith: { type: 'string', description: 'api-compat / semver: an older source tree (or jar-free source checkout) to compare the current tree against.' },
     reportPath: { type: 'string', description: 'refactor-patch: the audit report JSON whose findings become refactor suggestions.' },
+  vanillaIdsPath: {
+    type: 'string',
+    description:
+      'recipe-audit: path to a vanilla id snapshot written by scripts/gen-vanilla-ids.mjs. Without it, minecraft: ids are reported as not checked rather than passed silently.',
+  },
     reportTier: { type: 'string', enum: [...REPORT_TIERS], description: 'How much of the report to return: summary, detailed (default) or raw.' },
   },
 } as const
@@ -37023,7 +37438,7 @@ export const FORWARD_MODE_SUMMARY: Record<ForwardMode, string> = {
   mkdocs: 'turn Javadoc into a MkDocs site skeleton with mkdocs.yml and per-package pages',
   'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks',
   'cross-platform-precheck': 'flag logic that is likely to break on some matrix targets: loader leaks, moved APIs, Java level',
-  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags',
+  'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags, and minecraft: ids against a vanilla snapshot',
 }
 
 /** Modes owned by the engineering module; `enableEngineering` gates them. */
@@ -37518,6 +37933,286 @@ export function toPascalCase(value: string): string {
 }
 ```
 
+## src/forward/vanilla-ids.ts
+
+```typescript
+/**
+ * Vanilla id snapshots for `recipe-audit`.
+ *
+ * `recipe-audit` checks ids in the project's own namespace against the
+ * `register("...")` calls it can read. It cannot do the same for `minecraft:`
+ * ids: the vanilla registries live inside the client jar, which is usually not
+ * on the machine running the audit and cannot be downloaded here. A snapshot
+ * distils the ids out of a jar the user already owns — see
+ * `scripts/gen-vanilla-ids.mjs` — so the same check can run against vanilla.
+ *
+ * The snapshot is data, never code: no jar is opened at audit time, nothing is
+ * extracted and nothing is redistributed. Names are stored without a namespace,
+ * because everything in a snapshot is `minecraft:` by definition.
+ *
+ * Coverage is part of the contract. A kind the snapshot does not carry is
+ * reported as *not checked*, never as clean — an empty list is treated as "not
+ * covered" rather than "nothing exists", so a half-built snapshot cannot turn
+ * every vanilla id in a project into a warning.
+ */
+
+import { readFile } from 'node:fs/promises'
+
+/** The vanilla registries a recipe file can name. */
+export type VanillaKind = 'item' | 'block' | 'tag' | 'recipe_type'
+
+/** Kinds in the order coverage is reported. */
+export const VANILLA_KINDS: readonly VanillaKind[] = ['item', 'block', 'tag', 'recipe_type']
+
+/** Snapshot key that carries each kind. */
+const KIND_KEYS: Readonly<Record<VanillaKind, string>> = {
+  item: 'items',
+  block: 'blocks',
+  tag: 'tags',
+  recipe_type: 'recipe_types',
+}
+
+/** A bare Minecraft resource name: lowercase letters, digits, `_`, `-`, `.`, `/`. */
+const NAME_PATTERN = /^[a-z0-9_./-]+$/
+
+export interface VanillaSnapshot {
+  /** Free-text origin the generator recorded, echoed into the report. */
+  source: string
+  /** Minecraft version the ids were taken from, when the generator knew it. */
+  version?: string
+  /** Kinds this snapshot can actually answer for: non-empty id lists only. */
+  kinds: VanillaKind[]
+  /** kind → the bare names it covers. */
+  ids: Map<VanillaKind, Set<string>>
+}
+
+export type VanillaSnapshotLoad = { ok: true; snapshot: VanillaSnapshot } | { ok: false; reason: string }
+
+/** `minecraft:iron_ingot`, `IRON_INGOT` → `iron_ingot`; `mod:thing` → undefined. */
+export function bareVanillaName(raw: string): string | undefined {
+  const trimmed = raw.trim().toLowerCase()
+  if (trimmed.length === 0) return undefined
+  const colon = trimmed.indexOf(':')
+  if (colon >= 0) {
+    if (trimmed.slice(0, colon) !== 'minecraft') return undefined
+    const name = trimmed.slice(colon + 1)
+    return NAME_PATTERN.test(name) ? name : undefined
+  }
+  return NAME_PATTERN.test(trimmed) ? trimmed : undefined
+}
+
+function readKind(payload: Record<string, unknown>, kind: VanillaKind): Set<string> | undefined {
+  const raw = payload[KIND_KEYS[kind]]
+  if (!Array.isArray(raw)) return undefined
+  const names = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const name = bareVanillaName(item)
+    if (name !== undefined) names.add(name)
+  }
+  // An empty list means "the generator found nothing", not "vanilla has none":
+  // treating it as coverage would flag every id in the project.
+  return names.size === 0 ? undefined : names
+}
+
+/** Parse a snapshot file's text. Never throws — a bad snapshot is a finding, not a crash. */
+export function parseVanillaSnapshot(text: string): VanillaSnapshotLoad {
+  let payload: unknown
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    return { ok: false, reason: 'the snapshot is not valid JSON' }
+  }
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { ok: false, reason: 'the snapshot must be a JSON object' }
+  }
+  const table = payload as Record<string, unknown>
+  const ids = new Map<VanillaKind, Set<string>>()
+  for (const kind of VANILLA_KINDS) {
+    const names = readKind(table, kind)
+    if (names !== undefined) ids.set(kind, names)
+  }
+  if (ids.size === 0) {
+    return {
+      ok: false,
+      reason: `the snapshot carries no non-empty id list (expected any of: ${VANILLA_KINDS.map((kind) => KIND_KEYS[kind]).join(', ')})`,
+    }
+  }
+  const source = typeof table.source === 'string' && table.source.trim().length > 0 ? table.source.trim() : 'unknown source'
+  const version = typeof table.version === 'string' && table.version.trim().length > 0 ? table.version.trim() : undefined
+  const kinds = VANILLA_KINDS.filter((kind) => ids.has(kind))
+  return { ok: true, snapshot: { source, version, kinds, ids } }
+}
+
+/** Read `vanillaIdsPath`. A missing or unreadable file is reported, never thrown. */
+export async function loadVanillaSnapshot(filePath: string): Promise<VanillaSnapshotLoad> {
+  let text: string
+  try {
+    text = await readFile(filePath, 'utf8')
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    return { ok: false, reason: `could not read ${filePath}: ${reason}` }
+  }
+  return parseVanillaSnapshot(text)
+}
+
+/** Does the snapshot answer for this kind? */
+export function snapshotCovers(snapshot: VanillaSnapshot, kind: VanillaKind): boolean {
+  return snapshot.ids.has(kind)
+}
+
+/**
+ * Is `name` known to any of `kinds`? Callers only ask about covered kinds, so an
+ * answer of `false` means "covered, and this id is not in it".
+ */
+export function snapshotKnows(snapshot: VanillaSnapshot, kinds: readonly VanillaKind[], name: string): boolean {
+  for (const kind of kinds) {
+    const names = snapshot.ids.get(kind)
+    if (names !== undefined && names.has(name)) return true
+  }
+  return false
+}
+
+/** `item, block` — the coverage line the report prints. */
+export function describeCoverage(snapshot: VanillaSnapshot): string {
+  return snapshot.kinds.join(', ')
+}
+
+/**
+ * The two operations a vanilla jar has to offer to build a snapshot: its entry
+ * names, and the text of one small entry. `ZipArchive` satisfies this, and a
+ * test can satisfy it with a plain map.
+ */
+export interface VanillaJarReader {
+  readonly entries: readonly { name: string; isDirectory?: boolean }[]
+  readText(name: string): Promise<string | undefined>
+}
+
+/** The JSON the generator writes and `vanillaIdsPath` reads. */
+export interface VanillaSnapshotFile {
+  format: 1
+  version?: string
+  source: string
+  items: string[]
+  blocks: string[]
+  tags: string[]
+  recipe_types: string[]
+}
+
+/** Tankard guards: a jar is data, so a hostile or broken one must not stall the generator. */
+const MAX_RECIPE_FILES = 4000
+
+const TAG_ENTRY = /^data\/minecraft\/tags\/(item|items|block|blocks)\/(.+)\.json$/
+const RECIPE_ENTRY = /^data\/minecraft\/recipes?\/.+\.json$/
+
+function addIfName(set: Set<string>, raw: string): void {
+  if (NAME_PATTERN.test(raw)) set.add(raw)
+}
+
+/**
+ * Fold a vanilla client jar into the id lists a snapshot needs.
+ *
+ * - items and blocks come from the language file's `item.minecraft.*` and
+ *   `block.minecraft.*` keys, the only complete list of vanilla names that
+ *   exists in the archive without running the game;
+ * - tags come from the entry names under `data/minecraft/tags/{item,block}/`;
+ * - recipe types are read out of the shipped recipe files, which newer versions
+ *   no longer carry — an empty list means *not covered*, not "none exist".
+ *
+ * Nothing here decompiles anything: entry names and three kinds of small JSON
+ * are all that is read.
+ */
+export async function snapshotFromJar(jar: VanillaJarReader, label: string): Promise<VanillaSnapshotLoad> {
+  const items = new Set<string>()
+  const blocks = new Set<string>()
+  const tags = new Set<string>()
+  const recipeTypes = new Set<string>()
+
+  for (const entry of jar.entries) {
+    if (entry.isDirectory === true) continue
+    const tagMatch = TAG_ENTRY.exec(entry.name)
+    if (tagMatch !== null) addIfName(tags, tagMatch[2] as string)
+  }
+
+  const lang = await jar.readText('assets/minecraft/lang/en_us.json')
+  if (lang !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(lang)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const key of Object.keys(parsed as Record<string, unknown>)) {
+          const itemMatch = /^item\.minecraft\.(.+)$/.exec(key)
+          if (itemMatch !== null) addIfName(items, itemMatch[1] as string)
+          const blockMatch = /^block\.minecraft\.(.+)$/.exec(key)
+          if (blockMatch !== null) addIfName(blocks, blockMatch[1] as string)
+        }
+      }
+    } catch {
+      // A language file that will not parse leaves items/blocks uncovered; the
+      // coverage list in the snapshot says so instead of guessing.
+    }
+  }
+
+  const recipeEntries = jar.entries.filter((entry) => entry.isDirectory !== true && RECIPE_ENTRY.test(entry.name)).slice(0, MAX_RECIPE_FILES)
+  for (const entry of recipeEntries) {
+    const text = await jar.readText(entry.name)
+    if (text === undefined) continue
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue
+      const type = (parsed as Record<string, unknown>).type
+      if (typeof type !== 'string') continue
+      const name = bareVanillaName(type)
+      if (name !== undefined) recipeTypes.add(name)
+    } catch {
+      // Unparseable recipe: it contributes no type, which is the honest outcome.
+    }
+  }
+
+  let version: string | undefined
+  const versionText = await jar.readText('version.json')
+  if (versionText !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(versionText)
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const id = (parsed as Record<string, unknown>).id
+        if (typeof id === 'string' && id.trim().length > 0) version = id.trim()
+      }
+    } catch {
+      // No id: the report will say the snapshot has no version.
+    }
+  }
+
+  const ids = new Map<VanillaKind, Set<string>>()
+  if (items.size > 0) ids.set('item', items)
+  if (blocks.size > 0) ids.set('block', blocks)
+  if (tags.size > 0) ids.set('tag', tags)
+  if (recipeTypes.size > 0) ids.set('recipe_type', recipeTypes)
+  if (ids.size === 0) {
+    return {
+      ok: false,
+      reason: `${label} carries no vanilla ids (no language file, no tag entries and no recipe types) — is it a Minecraft client jar?`,
+    }
+  }
+  const kinds = VANILLA_KINDS.filter((kind) => ids.has(kind))
+  return { ok: true, snapshot: { source: label, version, kinds, ids } }
+}
+
+/** Render a snapshot back to the file shape the generator writes. */
+export function snapshotFileFrom(snapshot: VanillaSnapshot): VanillaSnapshotFile {
+  const list = (kind: VanillaKind): string[] => [...(snapshot.ids.get(kind) ?? [])].sort()
+  const file: VanillaSnapshotFile = {
+    format: 1,
+    source: snapshot.source,
+    items: list('item'),
+    blocks: list('block'),
+    tags: list('tag'),
+    recipe_types: list('recipe_type'),
+  }
+  if (snapshot.version !== undefined) file.version = snapshot.version
+  return file
+}
+```
+
 ## src/index.ts
 
 ```typescript
@@ -37544,7 +38239,7 @@ import { makeBridgeTool, BRIDGE_TOOL_NAME } from './bridge/index.js'
 import { makeWorkspaceTool, WORKSPACE_TOOL_NAME } from './workspace/index.js'
 import { AUTHORING_NOTICE } from './copyright.js'
 import { Config, normalizeConfig, type PluginConfig } from './config.js'
-import { COPYRIGHT_REMINDER } from './copyright.js'
+import { COPYRIGHT_REMINDER, setCopyrightNotice } from './copyright.js'
 import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
 import { executeDecompileTool } from './tool/execute.js'
@@ -37685,6 +38380,9 @@ function resolveExecutionCwd(exec: ToolExec | undefined, config: PluginConfig): 
 /** Cordis entry point. */
 export function apply(ctx: PluginContext, rawConfig?: unknown): void {
   const config = normalizeConfig(rawConfig)
+  // Before any tool is registered: the notice is read when a report is built,
+  // and the wording is the operator's, not the plugin's.
+  setCopyrightNotice(config.copyrightNotice)
   const pluginRoot = resolvePluginPackageRoot()
 
   if (ctx.tools === undefined) {
@@ -37901,6 +38599,7 @@ import path from 'node:path'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { appendAudit, auditLogMaxBytes, configureAuditLog, resolveAuditPath } from '../core/audit.js'
 import { resolveDecompiler } from '../core/backends.js'
+import type { BatchExecutor } from '../core/batch.js'
 import { cancelBatch, createBatch, locateBatchState, readBatch, recoverBatch, setBatchPaused, summarize } from '../core/batch.js'
 import { prepareOutputDirectory, preparePackageDirectories, runBackend } from '../core/decompile.js'
 import { diffSources } from '../core/diff.js'
@@ -39249,6 +39948,29 @@ async function recordAudit(
 /* batch                                                                      */
 /* -------------------------------------------------------------------------- */
 
+/** Run one queued job by handing it to the ordinary decompile path. */
+function batchExecutorFor(args: DecompileToolArgs, context: ExecuteContext): BatchExecutor {
+  return async (job) => {
+    const report = await executeDecompileTool(
+      {
+        iOwnTheRights: true,
+        jarPath: job.jarPath,
+        mode: 'decompile',
+        outputDir: job.outputDir,
+        overwrite: true,
+        decompiler: job.decompiler ?? args.decompiler,
+        mappingsSource: job.mappingsSource ?? args.mappingsSource,
+        mcVersion: job.mcVersion ?? args.mcVersion,
+        threads: args.threads,
+        maxHeapMb: args.maxHeapMb,
+        timeoutMs: args.timeoutMs,
+      },
+      context,
+    )
+    return { filesWritten: report.output?.filesWritten }
+  }
+}
+
 async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, auditPath: string): Promise<DecompileReport> {
   const outputRoot = args.outputDir ?? path.join(context.cwd, 'batches')
   const control = { cwd: context.cwd, outputRoot, batchDir: path.join(outputRoot, '.dsh-batches') }
@@ -39264,25 +39986,7 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       mappingsSource: args.mappingsSource,
       mcVersion: args.mcVersion,
       concurrency: args.batchConcurrency ?? context.config.batchConcurrency,
-      executor: async (job) => {
-        const report = await executeDecompileTool(
-          {
-            iOwnTheRights: true,
-            jarPath: job.jarPath,
-            mode: 'decompile',
-            outputDir: job.outputDir,
-            overwrite: true,
-            decompiler: job.decompiler ?? args.decompiler,
-            mappingsSource: job.mappingsSource ?? args.mappingsSource,
-            mcVersion: job.mcVersion ?? args.mcVersion,
-            threads: args.threads,
-            maxHeapMb: args.maxHeapMb,
-            timeoutMs: args.timeoutMs,
-          },
-          context,
-        )
-        return { filesWritten: report.output?.filesWritten }
-      },
+      executor: batchExecutorFor(args, context),
     })
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -39339,7 +40043,7 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
   }
 
   if (action === 'recover') {
-    const recovery = await recoverBatch(batchId, control)
+    const recovery = await recoverBatch(batchId, { ...control, executor: batchExecutorFor(args, context) })
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
       tool: 'decompile_mc_mod_jar',
@@ -39354,12 +40058,24 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       batch: recovery.summary,
       warnings,
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      recovery: { requeued: recovery.requeued, kept: recovery.kept, jobs: recovery.jobs },
-      nextSteps: [
-        `${recovery.requeued.length} job(s) went back to pending, ${recovery.kept.length} kept their status.`,
-        'This call does not start a worker: re-queue the returned jobs with mode="batch" and the same outputDir to run them.',
-        'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
-      ],
+      recovery: {
+        requeued: recovery.requeued,
+        kept: recovery.kept,
+        jobs: recovery.jobs,
+        started: recovery.started,
+        reason: recovery.reason,
+      },
+      nextSteps: recovery.started
+        ? [
+          `${recovery.requeued.length} job(s) went back to pending and the queue is running again (${recovery.summary.pending} pending, ${recovery.summary.done} done).`,
+          'Poll with mode="batch-status" and this batchId; no second mode="batch" call is needed.',
+          'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
+        ]
+        : [
+          `${recovery.requeued.length} job(s) went back to pending, ${recovery.kept.length} kept their status, but no worker was started: ${recovery.reason ?? 'unknown reason'}.`,
+          'Re-queue the returned jobs with mode="batch" and the same outputDir to run them.',
+          'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
+        ],
     })
   }
 
@@ -51923,6 +52639,70 @@ await check('parse defaults the flag to false and keeps the filter optional', as
   assert(parsed.nestedJarFilter === undefined, 'nestedJarFilter was not optional')
 })
 
+/* ---------------------------------------------- jar-in-jar and the task cache */
+
+process.stdout.write('\n[2b] jar-in-jar and the task cache\n')
+
+// The host carries classes of its own *and* a payload, so both sides can be
+// cached. A cached parent must not swallow the payload run: the JiJ step lives
+// outside the core flow precisely so it always executes.
+const cachedHost = path.join(base, 'jij-cached-host.jar')
+{
+  const source = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-forge.jar')))
+  const entries = []
+  try {
+    for (const entry of source.entries) {
+      if (entry.isDirectory) continue
+      entries.push({ name: entry.name, data: await source.read(entry.name) })
+    }
+  } finally {
+    await source.close()
+  }
+  entries.push({ name: 'META-INF/jars/api-base.jar', data: baseJar })
+  await zipper.writeZip(cachedHost, entries)
+}
+
+const taskCacheDir = path.join(base, 'task-cache')
+const cacheConfig = configModule.normalizeConfig({ taskCacheDir })
+const decompileWithCache = (args) =>
+  toolExecute.executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd: base, pluginRoot, config: cacheConfig })
+
+await check('a cached parent run still decompiles its payloads', async () => {
+  const firstDir = path.join(base, 'jij-cache-1')
+  const first = await decompileWithCache({
+    mode: 'decompile',
+    jarPath: cachedHost,
+    includeNestedJars: true,
+    outputDir: firstDir,
+    overwrite: true,
+  })
+  assert(first.cache?.enabled === true, 'the task cache was not enabled')
+  assert(first.cache.hit === false, 'the first run was served from a cache')
+  const firstPayloads = first.nestedJarResults ?? []
+  assert(firstPayloads.length === 1, `expected 1 payload, got ${firstPayloads.length}`)
+  assert(firstPayloads[0].ok === true, `the payload failed: ${firstPayloads[0].error}`)
+  // One subdirectory per payload, index-prefixed so two same-named payloads
+  // cannot collide.
+  assert(existsSync(path.join(firstDir, '01-api-base')), `the payload sources were not written next to the parent: ${(await readdir(firstDir)).join(', ')}`)
+
+  const secondDir = path.join(base, 'jij-cache-2')
+  const second = await decompileWithCache({
+    mode: 'decompile',
+    jarPath: cachedHost,
+    includeNestedJars: true,
+    outputDir: secondDir,
+    overwrite: true,
+  })
+  assert(second.cache?.hit === true, 'the parent run was not served from the cache')
+  const secondPayloads = second.nestedJarResults ?? []
+  assert(secondPayloads.length === 1, 'a cache hit dropped the payload list')
+  assert(secondPayloads[0].ok === true, `the payload did not run on the cached parent: ${secondPayloads[0].error}`)
+  assert(existsSync(path.join(secondDir, '01-api-base')), 'a cache hit skipped writing the payload sources')
+
+  const keys = (await readdir(taskCacheDir)).filter((item) => /^[0-9a-f]{24}$/.test(item))
+  assert(keys.length === 2, `expected one cache entry per jar, got ${keys.length}: ${keys.join(', ')}`)
+})
+
 /* ------------------------------------------------------ audit tool wiring */
 
 process.stdout.write('\n[3] mc_mod_audit\n')
@@ -52022,6 +52802,37 @@ await check('mixin-trace walks the target through the refmap', async () => {
   assert(!/\(not in this jar\)/.test(JSON.stringify(report.data?.chains ?? [])), 'an in-jar target was still reported as external')
 })
 
+await check('mergeRefmaps folds two jars into one equivalence', async () => {
+  const refmap = await load('core/refmap.js')
+  const table = (members) => ({ entries: ['a.refmap.json'], pairs: 1, warnings: [], classes: new Map(), members: new Map(members) })
+  const merged = refmap.mergeRefmaps([
+    table([['method_5773', 'method_5773'], ['tick', 'method_5773']]),
+    table([['tick', 'tick'], ['tickClient', 'tick']]),
+  ])
+  assert(merged.tables === 2, `expected two tables, got ${merged.tables}`)
+  assert(merged.pairs === 2, `pair counts should add up, got ${merged.pairs}`)
+  assert(merged.entries.length === 1, 'the repeated refmap entry was not deduplicated')
+  const alone = refmap.mergeRefmaps([table([['tickClient', 'tick']])])
+  assert(refmap.normalizeMemberName('tickClient', alone).value === 'tick', 'a single table should stop at its own representative')
+  assert(refmap.normalizeMemberName('tickClient', merged).value === 'method_5773', 'the merged table did not connect the two jars')
+  assert(merged.crossLinked >= 2, `crossLinked should count the re-spelled names, got ${merged.crossLinked}`)
+})
+
+await check('a jar with no refmap is compared through the other jar\'s refmap', async () => {
+  const plainJar = path.join(fixtures, 'demo-mixins.jar')
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: refmapJar, compareJarPath: plainJar }))
+  // A cross-jar clash is fatal, so the report must not claim success.
+  assert(report.ok === false, 'a fatal cross-jar clash was reported as ok')
+  assert(report.findings.some((item) => item.code === 'MIXIN_REMAP_MERGED'), 'no merge note was emitted')
+  const conflicts = report.data?.conflicts ?? []
+  const overwrite = conflicts.find((item) => item.code === 'MIXIN_OVERWRITE_CONFLICT')
+  assert(overwrite !== undefined && overwrite.severity === 'error', `the overwrite clash was not fatal: ${JSON.stringify(overwrite)}`)
+  assert(/method_5773/.test(String(overwrite?.key)), `the overwrite clash key kept a literal name: ${String(overwrite?.key)}`)
+  const points = conflicts.filter((item) => item.code === 'MIXIN_ORDER_RISK' || item.code === 'MIXIN_ORDER_DEPENDENT' || item.code === 'MIXIN_REDIRECT_CONFLICT')
+  assert(points.length === 2, `expected the two merged injection points, got ${points.length}`)
+  assert(points.every((item) => /method_5773/.test(String(item.key))), `a literal name survived in the merged key: ${points.map((item) => String(item.key)).join(' | ')}`)
+})
+
 /* --------------------------------------------------------------- recipes */
 
 process.stdout.write('\n[5] recipe-audit\n')
@@ -52093,6 +52904,159 @@ await check('an empty project reports that it found nothing instead of passing',
     forwardSchema.parseForwardArgs({ mode: 'recipe-audit', root: path.join(base, 'nowhere') }, { cwd: base, enabled: true }),
   )
   assert(report.findings.some((item) => item.code === 'RECIPE_NONE_FOUND'), 'a missing tree passed silently')
+})
+
+/* ----------------------------------------- vanilla id snapshots (recipe-audit) */
+
+process.stdout.write('\n[5b] vanilla id snapshots\n')
+
+const vanillaIds = await load('forward/vanilla-ids.js')
+
+const vanillaRoot = path.join(base, 'recipe-vanilla')
+async function vanillaFile(relative, text) {
+  const target = path.join(vanillaRoot, relative)
+  await mkdirp(path.dirname(target))
+  await writeFile(target, text)
+}
+await vanillaFile('gradle.properties', 'mod_id=vanilla\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.vanilla\n')
+await vanillaFile(
+  'src/main/resources/data/vanilla/recipe/known.json',
+  JSON.stringify({
+    type: 'minecraft:crafting_shaped',
+    pattern: ['#'],
+    key: { '#': { item: 'minecraft:stick' } },
+    result: { id: 'vanilla:demo', count: 1 },
+  }, null, 2),
+)
+await vanillaFile(
+  'src/main/resources/data/vanilla/recipe/unknown.json',
+  JSON.stringify({
+    type: 'minecraft:no_such_type',
+    ingredients: [{ item: 'minecraft:not_a_real_item' }, { tag: '#minecraft:missing_tag' }],
+    result: { id: 'vanilla:demo', count: 1 },
+  }, null, 2),
+)
+
+const vanillaSnapshotPath = path.join(base, 'vanilla-ids.json')
+await writeFile(vanillaSnapshotPath, `${JSON.stringify({
+  format: 1,
+  version: '1.21.1',
+  source: 'test fixture (authored by this suite)',
+  items: ['stick', 'minecraft:iron_ingot'],
+  blocks: ['stone'],
+  tags: ['planks'],
+  recipe_types: ['crafting_shaped'],
+}, null, 2)}\n`)
+
+const vanillaArgs = (raw) =>
+  forwardSchema.parseForwardArgs(
+    { mode: 'recipe-audit', root: vanillaRoot, target: 'neoforge 1.21.1', ...raw },
+    { cwd: base, enabled: true },
+  )
+const codesOf = (report) => new Set(report.findings.map((item) => item.code))
+
+await check('a snapshot that carries no usable id list is refused, not guessed', async () => {
+  assert(vanillaIds.parseVanillaSnapshot('{ not json').ok === false, 'invalid JSON was accepted')
+  assert(vanillaIds.parseVanillaSnapshot(JSON.stringify({ items: [] })).ok === false, 'an empty list was treated as coverage')
+  const loaded = vanillaIds.parseVanillaSnapshot(JSON.stringify({ items: ['minecraft:stick', 'not a name', 'mod:thing'], blocks: ['stone'] }))
+  assert(loaded.ok === true, 'a usable snapshot was refused')
+  assert(loaded.snapshot.kinds.join(',') === 'item,block', `coverage was ${loaded.snapshot.kinds.join(',')}`)
+  assert(loaded.snapshot.ids.get('item').has('stick') === true, 'the namespace was not folded away')
+  assert(loaded.snapshot.ids.get('item').size === 1, 'a foreign namespace or an illegal name leaked into the snapshot')
+})
+
+await check('a jar folds into a snapshot through its lang keys, tags and recipe types', async () => {
+  const files = new Map([
+    ['version.json', JSON.stringify({ id: '1.21.1', name: '1.21.1' })],
+    ['assets/minecraft/lang/en_us.json', JSON.stringify({
+      'item.minecraft.stick': 'Stick',
+      'item.minecraft.iron_ingot': 'Iron Ingot',
+      'block.minecraft.stone': 'Stone',
+      'gui.done': 'Done',
+    })],
+    ['data/minecraft/tags/item/planks.json', '{"values":[]}'],
+    ['data/minecraft/tags/item/flowers/small_flowers.json', '{"values":[]}'],
+    ['data/minecraft/recipes/oak_planks.json', JSON.stringify({ type: 'minecraft:crafting_shapeless' })],
+    ['data/minecraft/recipes/oops.json', '{ not json'],
+  ])
+  const loaded = await vanillaIds.snapshotFromJar(
+    { entries: [...files.keys()].map((name) => ({ name })), readText: async (name) => files.get(name) },
+    'synthetic client jar',
+  )
+  assert(loaded.ok === true, `the jar was refused: ${loaded.ok === false ? loaded.reason : ''}`)
+  assert(loaded.snapshot.version === '1.21.1', `version was ${loaded.snapshot.version}`)
+  assert(vanillaIds.describeCoverage(loaded.snapshot) === 'item, block, tag, recipe_type', `coverage was ${vanillaIds.describeCoverage(loaded.snapshot)}`)
+  assert(loaded.snapshot.ids.get('item').size === 2, 'the lang keys did not become two items')
+  assert(loaded.snapshot.ids.get('block').has('stone') === true, 'blocks were not read from the lang keys')
+  assert(loaded.snapshot.ids.get('tag').has('flowers/small_flowers') === true, 'a nested tag id was lost')
+  assert(loaded.snapshot.ids.get('recipe_type').has('crafting_shapeless') === true, 'the recipe type was not read')
+  const file = vanillaIds.snapshotFileFrom(loaded.snapshot)
+  assert(file.format === 1, 'the written format is not 1')
+  assert(file.items.join(',') === 'iron_ingot,stick', `items were ${file.items.join(',')}`)
+  assert(file.recipe_types.join(',') === 'crafting_shapeless', 'the recipe type did not survive the round trip')
+})
+
+await check('a snapshot turns unverified minecraft: ids into findings', async () => {
+  const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: vanillaSnapshotPath }))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_ID'), 'an item vanilla does not have was not flagged')
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_TAG'), 'a tag vanilla does not define was not flagged')
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_TYPE'), 'an unregistered recipe type was not flagged')
+  const flagged = report.findings
+    .filter((item) => typeof item.code === 'string' && item.code.startsWith('RECIPE_UNKNOWN_VANILLA'))
+    .map((item) => item.message)
+    .join(' | ')
+  assert(flagged.includes('not_a_real_item'), `the unknown item was not named: ${flagged}`)
+  assert(flagged.includes('missing_tag'), `the unknown tag was not named: ${flagged}`)
+  assert(flagged.includes('no_such_type'), `the unknown type was not named: ${flagged}`)
+  assert(!flagged.includes('stick') && !flagged.includes('planks') && !flagged.includes('crafting_shaped'), `a known id was flagged: ${flagged}`)
+  assert(codes.has('RECIPE_VANILLA_COVERAGE'), 'the coverage line was not reported')
+  assert(!codes.has('RECIPE_VANILLA_UNCHECKED'), 'a supplied snapshot was still called unchecked')
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.checked === true, 'the report does not record that vanilla was checked')
+  assert(vanilla.covers.join(',') === 'item,block,tag,recipe_type', `coverage was ${vanilla.covers}`)
+  assert(vanilla.references >= 3, `expected at least 3 minecraft: references, got ${vanilla.references}`)
+  assert(vanilla.unknownIds === 1 && vanilla.unknownTags === 1 && vanilla.unknownTypes === 1, 'the counters do not match the findings')
+})
+
+await check('a kind the snapshot does not carry is unchecked, not clean', async () => {
+  const partialPath = path.join(base, 'vanilla-ids-items-only.json')
+  await writeFile(partialPath, `${JSON.stringify({ format: 1, version: '1.21.1', source: 'items only', items: ['stick'] }, null, 2)}\n`)
+  const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: partialPath }))
+  const codes = codesOf(report)
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_TAG'), 'an uncovered tag kind was flagged anyway')
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_TYPE'), 'an uncovered recipe-type kind was flagged anyway')
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.covers.join(',') === 'item', `coverage was ${vanilla?.covers}`)
+  assert(vanilla.unknownTags === 0 && vanilla.unknownTypes === 0, 'counters moved for kinds the snapshot cannot answer for')
+})
+
+await check('without a snapshot minecraft: ids are reported as unchecked', async () => {
+  const report = await forwardRun.runForward(vanillaArgs({}))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_VANILLA_UNCHECKED'), 'the minecraft: references passed silently')
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_ID'), 'an id was flagged without a snapshot to compare against')
+  assert(report.data?.vanilla.checked === false, 'the report claims vanilla was checked')
+})
+
+await check('an unreadable snapshot path is a finding, not a crash', async () => {
+  const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: path.join(base, 'nope.json') }))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_VANILLA_SNAPSHOT_UNREADABLE'), 'a missing snapshot passed silently')
+  assert(codes.has('RECIPE_VANILLA_UNCHECKED'), 'the audit did not fall back to reporting unchecked')
+  assert(typeof report.data?.vanilla.unreadable === 'string', 'the reason was not recorded')
+})
+
+await check('a snapshot from another Minecraft version says so', async () => {
+  const report = await forwardRun.runForward(
+    forwardSchema.parseForwardArgs(
+      { mode: 'recipe-audit', root: vanillaRoot, target: 'forge 1.20.1', vanillaIdsPath: vanillaSnapshotPath },
+      { cwd: base, enabled: true },
+    ),
+  )
+  const stale = report.findings.find((item) => item.code === 'RECIPE_VANILLA_SNAPSHOT_STALE')
+  assert(stale !== undefined, 'a version mismatch passed silently')
+  assert(stale.message.includes('1.21.1') && stale.message.includes('1.20.1'), `the message does not name both versions: ${stale.message}`)
 })
 
 /* ------------------------------------------------------------ log rotation */
@@ -52173,6 +53137,55 @@ await check('recover puts failed jobs back to pending and clears the pause', asy
   const third = after.jobs.find((job) => job.id === 'job3')
   assert(third.status === 'done', 'a finished job was reset')
   assert(recovery.jobs.length === 3, 'the recovery did not return the queue')
+  assert(recovery.started === false, 'a caller without an executor was promised a worker')
+  assert(typeof recovery.reason === 'string' && recovery.reason.includes('executor'), `the reason was ${recovery.reason}`)
+})
+
+await check('recover with an executor restarts the queue instead of only rewriting state', async () => {
+  const outputRoot = path.join(base, 'batches')
+  const stateDir = path.join(outputRoot, '.dsh-batches')
+  await mkdirp(stateDir)
+  const id = 'batchrecover02'
+  const jarPath = path.join(fixtures, 'demo-forge.jar')
+  const state = {
+    id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    paused: true, cancelled: false, concurrency: 1,
+    jobs: [
+      { id: 'job1', jarPath, outputDir: path.join(outputRoot, 'job1'), status: 'failed', error: 'Interrupted: the process running this batch exited.' },
+      { id: 'job2', jarPath, outputDir: path.join(outputRoot, 'job2'), status: 'pending' },
+    ],
+    statePath: path.join(stateDir, `${id}.json`),
+  }
+  await writeFile(state.statePath, JSON.stringify(state))
+  const ran = []
+  const recovery = await batchModule.recoverBatch(id, {
+    cwd: base,
+    outputRoot,
+    executor: async (job) => {
+      ran.push(job.id)
+      return { filesWritten: 7 }
+    },
+  })
+  assert(recovery.started === true, `the queue was not restarted: ${recovery.reason}`)
+  assert(recovery.reason === undefined, 'a started queue still carried a reason')
+  let after = JSON.parse(await readFile(state.statePath, 'utf8'))
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline && after.jobs.some((job) => job.status !== 'done')) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    after = JSON.parse(await readFile(state.statePath, 'utf8'))
+  }
+  assert(ran.length === 2, `the worker ran ${ran.length} job(s), expected 2`)
+  assert(after.jobs.every((job) => job.status === 'done'), `statuses were ${after.jobs.map((job) => job.status).join(',')}`)
+  assert(after.jobs.every((job) => job.filesWritten === 7), 'the worker result was not recorded')
+  const teardown = Date.now() + 4000
+  while (Date.now() < teardown && batchModule.isBatchLive(state.statePath)) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  assert(batchModule.isBatchLive(state.statePath) === false, 'the queue still claims to be live after finishing')
+
+  const again = await batchModule.recoverBatch(id, { cwd: base, outputRoot, executor: async () => ({}) })
+  assert(again.started === false, 'a finished queue was restarted')
+  assert(typeof again.reason === 'string' && again.reason.includes('done'), `the reason was ${again.reason}`)
 })
 
 await check('batch-control accepts the recover action', async () => {
@@ -52201,6 +53214,27 @@ await check('every jar in vendor/ is listed with its digest', async () => {
     assert(typeof entry.bytes === 'number' && entry.bytes > 0, `${entry.file} has no size`)
   }
 })
+/* --------------------------------------------------------- copyright notice */
+
+process.stdout.write('\n[9] copyright notice\n')
+
+await check('the report notice comes from the plugin setting', async () => {
+  const copyright = await load('copyright.js')
+  assert(copyright.DEFAULT_COPYRIGHT_NOTICE.includes('版权提示'), 'the built-in notice went missing')
+  assert(configModule.normalizeConfig({}).copyrightNotice === '', 'the setting did not default to empty')
+  assert(configModule.normalizeConfig({ copyrightNotice: '自定义声明' }).copyrightNotice === '自定义声明', 'the setting was not read')
+  try {
+    copyright.setCopyrightNotice('内部政策：仅用于已授权 jar 的研究。')
+    const report = await auditRun.runAudit(auditArgs({ mode: 'strings' }))
+    assert(report.copyrightNotice === '内部政策：仅用于已授权 jar 的研究。', `the report carried ${report.copyrightNotice}`)
+    assert(copyright.currentCopyrightNotice() === '内部政策：仅用于已授权 jar 的研究。', 'the active notice was not updated')
+  } finally {
+    copyright.setCopyrightNotice(undefined)
+  }
+  const restored = await auditRun.runAudit(auditArgs({ mode: 'strings' }))
+  assert(restored.copyrightNotice === copyright.DEFAULT_COPYRIGHT_NOTICE, `a blank setting did not restore the built-in notice: ${restored.copyrightNotice}`)
+})
+
 /* ------------------------------------------------------------------ summary */
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)

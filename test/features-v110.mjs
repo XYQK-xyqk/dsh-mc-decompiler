@@ -753,6 +753,27 @@ await check('every jar in vendor/ is listed with its digest', async () => {
     assert(typeof entry.bytes === 'number' && entry.bytes > 0, `${entry.file} has no size`)
   }
 })
+/* --------------------------------------------------------- copyright notice */
+
+process.stdout.write('\n[9] copyright notice\n')
+
+await check('the report notice comes from the plugin setting', async () => {
+  const copyright = await load('copyright.js')
+  assert(copyright.DEFAULT_COPYRIGHT_NOTICE.includes('版权提示'), 'the built-in notice went missing')
+  assert(configModule.normalizeConfig({}).copyrightNotice === '', 'the setting did not default to empty')
+  assert(configModule.normalizeConfig({ copyrightNotice: '自定义声明' }).copyrightNotice === '自定义声明', 'the setting was not read')
+  try {
+    copyright.setCopyrightNotice('内部政策：仅用于已授权 jar 的研究。')
+    const report = await auditRun.runAudit(auditArgs({ mode: 'strings' }))
+    assert(report.copyrightNotice === '内部政策：仅用于已授权 jar 的研究。', `the report carried ${report.copyrightNotice}`)
+    assert(copyright.currentCopyrightNotice() === '内部政策：仅用于已授权 jar 的研究。', 'the active notice was not updated')
+  } finally {
+    copyright.setCopyrightNotice(undefined)
+  }
+  const restored = await auditRun.runAudit(auditArgs({ mode: 'strings' }))
+  assert(restored.copyrightNotice === copyright.DEFAULT_COPYRIGHT_NOTICE, `a blank setting did not restore the built-in notice: ${restored.copyrightNotice}`)
+})
+
 /* ------------------------------------------------------------------ summary */
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
