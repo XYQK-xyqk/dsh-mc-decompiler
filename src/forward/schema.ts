@@ -71,6 +71,8 @@ export interface ForwardToolArgs {
   compareWith?: string
   /** refactor-patch: the audit report JSON to turn into suggestions. */
   reportPath?: string
+  /** recipe-audit: a vanilla id snapshot (see `scripts/gen-vanilla-ids.mjs`). */
+  vanillaIdsPath?: string
   /** How much of every report to return. */
   reportTier: ReportTier
 }
@@ -169,6 +171,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     moduleName: asString(raw.moduleName),
     compareWith: asString(raw.compareWith),
     reportPath: asString(raw.reportPath),
+    vanillaIdsPath: asString(raw.vanillaIdsPath),
     reportTier: asReportTier(raw.reportTier),
   }
 }
@@ -212,6 +215,11 @@ export const forwardParameters = {
     moduleName: { type: 'string', description: 'split-modules: name of the module being planned, when the project does not already declare one.' },
     compareWith: { type: 'string', description: 'api-compat / semver: an older source tree (or jar-free source checkout) to compare the current tree against.' },
     reportPath: { type: 'string', description: 'refactor-patch: the audit report JSON whose findings become refactor suggestions.' },
+  vanillaIdsPath: {
+    type: 'string',
+    description:
+      'recipe-audit: path to a vanilla id snapshot written by scripts/gen-vanilla-ids.mjs. Without it, minecraft: ids are reported as not checked rather than passed silently.',
+  },
     reportTier: { type: 'string', enum: [...REPORT_TIERS], description: 'How much of the report to return: summary, detailed (default) or raw.' },
   },
 } as const

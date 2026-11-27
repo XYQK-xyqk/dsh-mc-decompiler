@@ -1218,7 +1218,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **审计侧合并成一份报告**：payload 的 findings 打上 `sourceJar`（渲染为 `(from META-INF/jars/x.jar)`），由父报告统一算计数、统一按 `reportTier` 导出，不会为每个 payload 各写一套文件。
 - **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
 - **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
-- **`recipe-audit` 的原版 ID 库是空表**：只认①工程自己注册的 id ②一小份常见 vanilla id 名单，所以 `RECIPE_UNKNOWN_ID` 只对本模组命名空间报，且可能仍有误报；1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
+- **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出物品 / 方块 / 标签 / 配方类型四类 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE`（同一条 id 只报一次）。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
 - **`batchAction: "recover"` 不启动 worker**：它只把状态文件里的 failed/cancelled 重置为 pending 并解除暂停，返回的 `jobs` 需要你再调一次 `mode: "batch"` 才会真的跑；正在本进程运行的队列不能 recover（`E_BAD_ARGUMENT`）。
 - **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
@@ -1400,7 +1400,7 @@ livedemo/
 | | `update-check` | `root`、`updateSource`、`target` | 更新检测类源码（HttpClient + Modrinth/GitHub） |
 | | `multiloader` | `root`、`target` | Forge + NeoForge 三工程布局与公共源码 |
 | | `release-check` | `root`、`exportPath` | 9 项发布清单 + Markdown 检查表 |
-| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向） | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id、id 冲突、坏 JSON；输出合成链 Mermaid |
+| | `recipe-audit` | `root`、`target`（决定 1.20.5 前后的字段方向）、可选 `vanillaIdsPath` | 配方/标签审计：`result.item` 未迁移、`result.id` 用在旧版本、1.21 目录单复数、未知 tag/物品 id（含原版快照核对）、id 冲突、坏 JSON；输出合成链 Mermaid |
 | `mc_mod_bridge` | `cleanup` | `sourceDir`、`outputDir`、可选映射参数 | 清理残留后的模板目录（输入树不动） |
 | | `search` | `sourceDir`（反编译库）、`root`（工程）、`query` | 两侧 `file:line` 命中与重叠判定 |
 | | `guard` | `root`、可选 `rulesPath`、`writeRules` | 源码级违规行；`mc-mod-guard-rules.json` |
@@ -1569,7 +1569,7 @@ livedemo/
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
 | `mc_mod_forward` | `perf-scan` | `root` | 主线程 IO / 冗余 tick / 循环内查询等 8 条风险 + 评分等级 |
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
-| `mc_mod_forward` | `recipe-audit` | `root` + `target` | 1.20.5 配方字段迁移、未知 tag/id、1.21 目录单复数、合成链图 |
+| `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对）、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
 | `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |

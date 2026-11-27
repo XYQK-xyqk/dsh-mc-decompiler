@@ -5,8 +5,14 @@
  * Nothing is written and no Gradle task runs: the mode reads
  * `src/main/resources/data/<namespace>/{recipe,recipes}` plus the tag folders,
  * reads the registered ids out of the Java sources, and reports what would fail
- * at runtime. Vanilla ids are *not* validated against a database — there is none
- * offline — so only ids in the project's own namespace are checked for existence.
+ * at runtime.
+ *
+ * Ids in the project's own namespace are checked against the `register("...")`
+ * calls the scan can see. `minecraft:` ids can only be checked against a
+ * vanilla snapshot the user supplies with `vanillaIdsPath` (see
+ * `scripts/gen-vanilla-ids.mjs`) — nothing is downloaded and no client jar is
+ * opened here. Without a snapshot those references are reported as *not
+ * checked*, which is the difference between "unknown" and "wrong".
  */
 
 import path from 'node:path'
@@ -16,6 +22,14 @@ import { applyReportTier } from '../common/tiers.js'
 import { walkFiles, readTextFile } from '../toolkit/javasource.js'
 import { parseJsonLoose, isTable } from '../util/text.js'
 import { detectFlavor, detectModId } from './util.js'
+import {
+  describeCoverage,
+  loadVanillaSnapshot,
+  snapshotCovers,
+  snapshotKnows,
+  type VanillaKind,
+  type VanillaSnapshot,
+} from './vanilla-ids.js'
 import { profileFor } from './types.js'
 import type { ForwardToolArgs } from './schema.js'
 
@@ -244,8 +258,16 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   let unknownOwn = 0
   let unknownTag = 0
   let legacyFolder = 0
+  let vanillaRefs = 0
+  let vanillaUnknownId = 0
+  let vanillaUnknownTag = 0
+  let vanillaUnknownType = 0
   const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
   const registryKnown = scan.ownedIds.size > 0
+  const snapshotLoad = args.vanillaIdsPath === undefined ? undefined : await loadVanillaSnapshot(args.vanillaIdsPath)
+  const snapshot: VanillaSnapshot | undefined = snapshotLoad?.ok === true ? snapshotLoad.snapshot : undefined
+  /** One finding per missing id, however many recipes name it. */
+  const vanillaReported = new Set<string>()
 
   for (const recipe of scan.recipes) {
     if (floor === 1 && recipe.deprecatedResultItem) {
@@ -297,6 +319,52 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
           )
         }
       }
+      if (parsed.namespace !== 'minecraft') continue
+      vanillaRefs += 1
+      if (snapshot === undefined) continue
+      // A tag is checked against the tag list; an item or block reference needs
+      // both lists, because a block id is only legal here as a block item.
+      const kinds: VanillaKind[] = parsed.tag ? ['tag'] : ['item', 'block']
+      const covered = kinds.filter((kind) => snapshotCovers(snapshot, kind))
+      if (covered.length !== kinds.length) continue
+      const key = `${parsed.tag ? '#' : ''}${parsed.name}`
+      if (snapshotKnows(snapshot, covered, parsed.name) || vanillaReported.has(key)) continue
+      vanillaReported.add(key)
+      if (parsed.tag) {
+        vanillaUnknownTag += 1
+        report.findings.push(
+          finding('warning', 'RECIPE_UNKNOWN_VANILLA_TAG', `#minecraft:${parsed.name} is not a tag in the vanilla snapshot (${snapshot.source})`, {
+            file: recipe.relative,
+            suggestion: 'Check the tag name against the version you build for; a tag vanilla does not define makes the recipe unloadable.',
+          }),
+        )
+      } else {
+        vanillaUnknownId += 1
+        report.findings.push(
+          finding('warning', 'RECIPE_UNKNOWN_VANILLA_ID', `minecraft:${parsed.name} is in neither the item nor the block list of the vanilla snapshot (${snapshot.source})`, {
+            file: recipe.relative,
+            suggestion: 'Fix the id, or generate a snapshot from the jar of the version you target.',
+          }),
+        )
+      }
+    }
+    const typeId = parseRecipeId(recipe.type)
+    if (
+      typeId !== undefined &&
+      typeId.namespace === 'minecraft' &&
+      snapshot !== undefined &&
+      snapshotCovers(snapshot, 'recipe_type') &&
+      !snapshotKnows(snapshot, ['recipe_type'], typeId.name) &&
+      !vanillaReported.has(`type:${typeId.name}`)
+    ) {
+      vanillaReported.add(`type:${typeId.name}`)
+      vanillaUnknownType += 1
+      report.findings.push(
+        finding('warning', 'RECIPE_UNKNOWN_VANILLA_TYPE', `recipe type minecraft:${typeId.name} is not in the vanilla snapshot (${snapshot.source})`, {
+          file: recipe.relative,
+          suggestion: 'A recipe type the target version does not register makes the whole file fail to load.',
+        }),
+      )
     }
   }
 
@@ -314,8 +382,36 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     )
   }
 
+  if (snapshotLoad !== undefined && snapshotLoad.ok === false) {
+    report.findings.push(
+      finding('warning', 'RECIPE_VANILLA_SNAPSHOT_UNREADABLE', `vanillaIdsPath was ignored: ${snapshotLoad.reason}`, {
+        suggestion: 'Point vanillaIdsPath at the JSON written by node scripts/gen-vanilla-ids.mjs; the rest of the audit still ran.',
+      }),
+    )
+  }
+  if (snapshot === undefined && vanillaRefs > 0) {
+    report.findings.push(
+      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s) were not checked: no vanilla snapshot was supplied`, {
+        suggestion: 'Run node scripts/gen-vanilla-ids.mjs <client.jar> and pass the result as vanillaIdsPath to check them.',
+      }),
+    )
+  }
+  if (snapshot !== undefined) {
+    report.findings.push(
+      finding('info', 'RECIPE_VANILLA_COVERAGE', `vanilla snapshot (${snapshot.source}) covers ${describeCoverage(snapshot)}; other vanilla kinds were not checked`),
+    )
+    if (snapshot.version !== undefined && snapshot.version !== profile.mcVersion) {
+      report.findings.push(
+        finding('info', 'RECIPE_VANILLA_SNAPSHOT_STALE', `the snapshot was taken from Minecraft ${snapshot.version} but the target is ${profile.mcVersion}`, {
+          suggestion: 'Ids move between versions; regenerate the snapshot from the jar you actually build against.',
+        }),
+      )
+    }
+  }
+
+  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType
   const duplicates = duplicateCount(scan.recipes)
-  const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && duplicates.length === 0
+  const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && vanillaUnknown === 0 && duplicates.length === 0
   if (clean && scan.scannedRecipes > 0) {
     report.findings.push(finding('info', 'RECIPE_CLEAN', `${scan.scannedRecipes} recipe file(s) match the ${args.target} format`))
   }
@@ -334,7 +430,8 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     )
   }
 
-  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}`
+  const vanillaSummary = snapshot === undefined ? '' : `, ${vanillaUnknown} unknown vanilla id(s) of ${vanillaRefs} checked`
+  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}${vanillaSummary}`
   report.data = {
     target: args.target,
     modId,
@@ -345,6 +442,17 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     legacyFolder,
     knownIds: scan.ownedIds.size,
     declaredTags: scan.declaredTags.size,
+    vanilla: {
+      checked: snapshot !== undefined,
+      source: snapshot?.source,
+      version: snapshot?.version,
+      covers: snapshot === undefined ? [] : snapshot.kinds,
+      references: vanillaRefs,
+      unknownIds: vanillaUnknownId,
+      unknownTags: vanillaUnknownTag,
+      unknownTypes: vanillaUnknownType,
+      unreadable: snapshotLoad !== undefined && snapshotLoad.ok === false ? snapshotLoad.reason : undefined,
+    },
     mermaid: chainMermaid(scan.recipes, modId),
     tables: [
       {
@@ -371,6 +479,16 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       { label: 'Target format', detail: singular ? '1.21+ (singular folders, result.id)' : '1.20.5 legacy layout allowed', severity: 'info' },
       { label: 'Deprecated fields', detail: `${deprecated} file(s) still use result.item`, severity: deprecated > 0 ? 'warning' : 'info' },
       { label: 'Unresolved ids', detail: `${unknownOwn} id(s) not declared by any register(\"...\") call`, severity: unknownOwn > 0 ? 'warning' : 'info' },
+      {
+        label: 'Vanilla snapshot',
+        detail:
+          snapshot === undefined
+            ? vanillaRefs > 0
+              ? `${vanillaRefs} minecraft: reference(s) not checked`
+              : 'not needed: no minecraft: reference'
+            : `${describeCoverage(snapshot)}${snapshot.version === undefined ? '' : ` from ${snapshot.version}`}, ${vanillaUnknown} unknown`,
+        severity: vanillaUnknown > 0 ? 'warning' : 'info',
+      },
     ],
   }
   report.nextSteps.push(`Re-run after fixing the flagged files; a recipe that fails to parse is skipped at runtime without a visible error.`)

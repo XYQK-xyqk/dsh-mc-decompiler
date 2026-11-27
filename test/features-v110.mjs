@@ -381,6 +381,159 @@ await check('an empty project reports that it found nothing instead of passing',
   assert(report.findings.some((item) => item.code === 'RECIPE_NONE_FOUND'), 'a missing tree passed silently')
 })
 
+/* ----------------------------------------- vanilla id snapshots (recipe-audit) */
+
+process.stdout.write('\n[5b] vanilla id snapshots\n')
+
+const vanillaIds = await load('forward/vanilla-ids.js')
+
+const vanillaRoot = path.join(base, 'recipe-vanilla')
+async function vanillaFile(relative, text) {
+  const target = path.join(vanillaRoot, relative)
+  await mkdirp(path.dirname(target))
+  await writeFile(target, text)
+}
+await vanillaFile('gradle.properties', 'mod_id=vanilla\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.vanilla\n')
+await vanillaFile(
+  'src/main/resources/data/vanilla/recipe/known.json',
+  JSON.stringify({
+    type: 'minecraft:crafting_shaped',
+    pattern: ['#'],
+    key: { '#': { item: 'minecraft:stick' } },
+    result: { id: 'vanilla:demo', count: 1 },
+  }, null, 2),
+)
+await vanillaFile(
+  'src/main/resources/data/vanilla/recipe/unknown.json',
+  JSON.stringify({
+    type: 'minecraft:no_such_type',
+    ingredients: [{ item: 'minecraft:not_a_real_item' }, { tag: '#minecraft:missing_tag' }],
+    result: { id: 'vanilla:demo', count: 1 },
+  }, null, 2),
+)
+
+const vanillaSnapshotPath = path.join(base, 'vanilla-ids.json')
+await writeFile(vanillaSnapshotPath, `${JSON.stringify({
+  format: 1,
+  version: '1.21.1',
+  source: 'test fixture (authored by this suite)',
+  items: ['stick', 'minecraft:iron_ingot'],
+  blocks: ['stone'],
+  tags: ['planks'],
+  recipe_types: ['crafting_shaped'],
+}, null, 2)}\n`)
+
+const vanillaArgs = (raw) =>
+  forwardSchema.parseForwardArgs(
+    { mode: 'recipe-audit', root: vanillaRoot, target: 'neoforge 1.21.1', ...raw },
+    { cwd: base, enabled: true },
+  )
+const codesOf = (report) => new Set(report.findings.map((item) => item.code))
+
+await check('a snapshot that carries no usable id list is refused, not guessed', async () => {
+  assert(vanillaIds.parseVanillaSnapshot('{ not json').ok === false, 'invalid JSON was accepted')
+  assert(vanillaIds.parseVanillaSnapshot(JSON.stringify({ items: [] })).ok === false, 'an empty list was treated as coverage')
+  const loaded = vanillaIds.parseVanillaSnapshot(JSON.stringify({ items: ['minecraft:stick', 'not a name', 'mod:thing'], blocks: ['stone'] }))
+  assert(loaded.ok === true, 'a usable snapshot was refused')
+  assert(loaded.snapshot.kinds.join(',') === 'item,block', `coverage was ${loaded.snapshot.kinds.join(',')}`)
+  assert(loaded.snapshot.ids.get('item').has('stick') === true, 'the namespace was not folded away')
+  assert(loaded.snapshot.ids.get('item').size === 1, 'a foreign namespace or an illegal name leaked into the snapshot')
+})
+
+await check('a jar folds into a snapshot through its lang keys, tags and recipe types', async () => {
+  const files = new Map([
+    ['version.json', JSON.stringify({ id: '1.21.1', name: '1.21.1' })],
+    ['assets/minecraft/lang/en_us.json', JSON.stringify({
+      'item.minecraft.stick': 'Stick',
+      'item.minecraft.iron_ingot': 'Iron Ingot',
+      'block.minecraft.stone': 'Stone',
+      'gui.done': 'Done',
+    })],
+    ['data/minecraft/tags/item/planks.json', '{"values":[]}'],
+    ['data/minecraft/tags/item/flowers/small_flowers.json', '{"values":[]}'],
+    ['data/minecraft/recipes/oak_planks.json', JSON.stringify({ type: 'minecraft:crafting_shapeless' })],
+    ['data/minecraft/recipes/oops.json', '{ not json'],
+  ])
+  const loaded = await vanillaIds.snapshotFromJar(
+    { entries: [...files.keys()].map((name) => ({ name })), readText: async (name) => files.get(name) },
+    'synthetic client jar',
+  )
+  assert(loaded.ok === true, `the jar was refused: ${loaded.ok === false ? loaded.reason : ''}`)
+  assert(loaded.snapshot.version === '1.21.1', `version was ${loaded.snapshot.version}`)
+  assert(vanillaIds.describeCoverage(loaded.snapshot) === 'item, block, tag, recipe_type', `coverage was ${vanillaIds.describeCoverage(loaded.snapshot)}`)
+  assert(loaded.snapshot.ids.get('item').size === 2, 'the lang keys did not become two items')
+  assert(loaded.snapshot.ids.get('block').has('stone') === true, 'blocks were not read from the lang keys')
+  assert(loaded.snapshot.ids.get('tag').has('flowers/small_flowers') === true, 'a nested tag id was lost')
+  assert(loaded.snapshot.ids.get('recipe_type').has('crafting_shapeless') === true, 'the recipe type was not read')
+  const file = vanillaIds.snapshotFileFrom(loaded.snapshot)
+  assert(file.format === 1, 'the written format is not 1')
+  assert(file.items.join(',') === 'iron_ingot,stick', `items were ${file.items.join(',')}`)
+  assert(file.recipe_types.join(',') === 'crafting_shapeless', 'the recipe type did not survive the round trip')
+})
+
+await check('a snapshot turns unverified minecraft: ids into findings', async () => {
+  const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: vanillaSnapshotPath }))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_ID'), 'an item vanilla does not have was not flagged')
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_TAG'), 'a tag vanilla does not define was not flagged')
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_TYPE'), 'an unregistered recipe type was not flagged')
+  const flagged = report.findings
+    .filter((item) => typeof item.code === 'string' && item.code.startsWith('RECIPE_UNKNOWN_VANILLA'))
+    .map((item) => item.message)
+    .join(' | ')
+  assert(flagged.includes('not_a_real_item'), `the unknown item was not named: ${flagged}`)
+  assert(flagged.includes('missing_tag'), `the unknown tag was not named: ${flagged}`)
+  assert(flagged.includes('no_such_type'), `the unknown type was not named: ${flagged}`)
+  assert(!flagged.includes('stick') && !flagged.includes('planks') && !flagged.includes('crafting_shaped'), `a known id was flagged: ${flagged}`)
+  assert(codes.has('RECIPE_VANILLA_COVERAGE'), 'the coverage line was not reported')
+  assert(!codes.has('RECIPE_VANILLA_UNCHECKED'), 'a supplied snapshot was still called unchecked')
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.checked === true, 'the report does not record that vanilla was checked')
+  assert(vanilla.covers.join(',') === 'item,block,tag,recipe_type', `coverage was ${vanilla.covers}`)
+  assert(vanilla.references >= 3, `expected at least 3 minecraft: references, got ${vanilla.references}`)
+  assert(vanilla.unknownIds === 1 && vanilla.unknownTags === 1 && vanilla.unknownTypes === 1, 'the counters do not match the findings')
+})
+
+await check('a kind the snapshot does not carry is unchecked, not clean', async () => {
+  const partialPath = path.join(base, 'vanilla-ids-items-only.json')
+  await writeFile(partialPath, `${JSON.stringify({ format: 1, version: '1.21.1', source: 'items only', items: ['stick'] }, null, 2)}\n`)
+  const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: partialPath }))
+  const codes = codesOf(report)
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_TAG'), 'an uncovered tag kind was flagged anyway')
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_TYPE'), 'an uncovered recipe-type kind was flagged anyway')
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.covers.join(',') === 'item', `coverage was ${vanilla?.covers}`)
+  assert(vanilla.unknownTags === 0 && vanilla.unknownTypes === 0, 'counters moved for kinds the snapshot cannot answer for')
+})
+
+await check('without a snapshot minecraft: ids are reported as unchecked', async () => {
+  const report = await forwardRun.runForward(vanillaArgs({}))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_VANILLA_UNCHECKED'), 'the minecraft: references passed silently')
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_ID'), 'an id was flagged without a snapshot to compare against')
+  assert(report.data?.vanilla.checked === false, 'the report claims vanilla was checked')
+})
+
+await check('an unreadable snapshot path is a finding, not a crash', async () => {
+  const report = await forwardRun.runForward(vanillaArgs({ vanillaIdsPath: path.join(base, 'nope.json') }))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_VANILLA_SNAPSHOT_UNREADABLE'), 'a missing snapshot passed silently')
+  assert(codes.has('RECIPE_VANILLA_UNCHECKED'), 'the audit did not fall back to reporting unchecked')
+  assert(typeof report.data?.vanilla.unreadable === 'string', 'the reason was not recorded')
+})
+
+await check('a snapshot from another Minecraft version says so', async () => {
+  const report = await forwardRun.runForward(
+    forwardSchema.parseForwardArgs(
+      { mode: 'recipe-audit', root: vanillaRoot, target: 'forge 1.20.1', vanillaIdsPath: vanillaSnapshotPath },
+      { cwd: base, enabled: true },
+    ),
+  )
+  const stale = report.findings.find((item) => item.code === 'RECIPE_VANILLA_SNAPSHOT_STALE')
+  assert(stale !== undefined, 'a version mismatch passed silently')
+  assert(stale.message.includes('1.21.1') && stale.message.includes('1.20.1'), `the message does not name both versions: ${stale.message}`)
+})
+
 /* ------------------------------------------------------------ log rotation */
 
 process.stdout.write('\n[6] compliance log rotation\n')
