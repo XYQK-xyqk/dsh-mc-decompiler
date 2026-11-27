@@ -35365,7 +35365,7 @@ function collectStrings(value: unknown, into: string[]): void {
   }
 }
 
-function describeRecipe(relative: string, text: string, floor: number): RecipeFile | string {
+function describeRecipe(relative: string, text: string): RecipeFile | string {
   // parseJsonLoose is strict about syntax: a truncated file must be reported,
   // not allowed to abort the whole audit.
   let payload: unknown
@@ -35413,7 +35413,7 @@ function describeRecipe(relative: string, text: string, floor: number): RecipeFi
   return { relative, directory, type, resultId, resultCount, deprecatedResultItem, modernResultId, references, inputs }
 }
 
-async function scanProject(root: string, floor: number, maxFiles: number): Promise<RecipeScan> {
+async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> {
   // Registered ids live in src/main/java, recipes in src/main/resources/data,
   // so one walk covers both trees and the predicate decides which is which.
   const files = await walkFiles(
@@ -35441,7 +35441,7 @@ async function scanProject(root: string, floor: number, maxFiles: number): Promi
       unparseable.push({ relative, reason: 'the file could not be read' })
       continue
     }
-    const described = describeRecipe(relative, text, floor)
+    const described = describeRecipe(relative, text)
     if (typeof described === 'string') unparseable.push({ relative, reason: described })
     else recipes.push(described)
   }
@@ -35495,7 +35495,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   if (signal?.aborted === true) throw new Error('Recipe audit was aborted before it started.')
   // 1.20.5 introduced `result.id`; before that the field is `result.item`.
   const floor = profile.mcVersion.localeCompare('1.20.5', undefined, { numeric: true }) >= 0 ? 1 : 0
-  const scan = await scanProject(root, floor, args.maxFiles ?? 20_000)
+  const scan = await scanProject(root, args.maxFiles ?? 20_000)
 
   if (scan.scannedRecipes === 0) {
     report.findings.push(
