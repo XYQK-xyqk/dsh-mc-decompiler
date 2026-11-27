@@ -1,10 +1,10 @@
 # FULL SOURCE — dsh-mc-decompiler v1.1.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（184 files，共 55954 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（184 files，共 55959 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
-| .gitignore | 7 |
+| .gitignore | 12 |
 | CHANGELOG.md | 861 |
 | LICENSE | 28 |
 | README.md | 1753 |
@@ -198,6 +198,11 @@ test/.build/
 test/fixtures/*.jar
 *.log
 .tmp-out/
+.tmp-*
+
+# 本机助手文件：类型检查/编译产物改道时用，不属于发布内容
+tsconfig.check.json
+tsconfig.emit.json
 ```
 
 ## CHANGELOG.md
