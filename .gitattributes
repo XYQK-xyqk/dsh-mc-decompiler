@@ -1,0 +1,18 @@
+# 所有文本文件在仓库里以 LF 存储与检出（2026-11-27 全库统一）。
+# vendor/ 下的反编译器 jar 与测试固件是二进制，不能被当成文本改写——它们有 sha256 清单。
+* text=auto eol=lf
+
+*.jar binary
+*.zip binary
+*.class binary
+*.png binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.so binary
+*.dll binary
+*.dylib binary
