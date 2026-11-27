@@ -178,6 +178,70 @@ await check('parse defaults the flag to false and keeps the filter optional', as
   assert(parsed.nestedJarFilter === undefined, 'nestedJarFilter was not optional')
 })
 
+/* ---------------------------------------------- jar-in-jar and the task cache */
+
+process.stdout.write('\n[2b] jar-in-jar and the task cache\n')
+
+// The host carries classes of its own *and* a payload, so both sides can be
+// cached. A cached parent must not swallow the payload run: the JiJ step lives
+// outside the core flow precisely so it always executes.
+const cachedHost = path.join(base, 'jij-cached-host.jar')
+{
+  const source = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-forge.jar')))
+  const entries = []
+  try {
+    for (const entry of source.entries) {
+      if (entry.isDirectory) continue
+      entries.push({ name: entry.name, data: await source.read(entry.name) })
+    }
+  } finally {
+    await source.close()
+  }
+  entries.push({ name: 'META-INF/jars/api-base.jar', data: baseJar })
+  await zipper.writeZip(cachedHost, entries)
+}
+
+const taskCacheDir = path.join(base, 'task-cache')
+const cacheConfig = configModule.normalizeConfig({ taskCacheDir })
+const decompileWithCache = (args) =>
+  toolExecute.executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd: base, pluginRoot, config: cacheConfig })
+
+await check('a cached parent run still decompiles its payloads', async () => {
+  const firstDir = path.join(base, 'jij-cache-1')
+  const first = await decompileWithCache({
+    mode: 'decompile',
+    jarPath: cachedHost,
+    includeNestedJars: true,
+    outputDir: firstDir,
+    overwrite: true,
+  })
+  assert(first.cache?.enabled === true, 'the task cache was not enabled')
+  assert(first.cache.hit === false, 'the first run was served from a cache')
+  const firstPayloads = first.nestedJarResults ?? []
+  assert(firstPayloads.length === 1, `expected 1 payload, got ${firstPayloads.length}`)
+  assert(firstPayloads[0].ok === true, `the payload failed: ${firstPayloads[0].error}`)
+  // One subdirectory per payload, index-prefixed so two same-named payloads
+  // cannot collide.
+  assert(existsSync(path.join(firstDir, '01-api-base')), `the payload sources were not written next to the parent: ${(await readdir(firstDir)).join(', ')}`)
+
+  const secondDir = path.join(base, 'jij-cache-2')
+  const second = await decompileWithCache({
+    mode: 'decompile',
+    jarPath: cachedHost,
+    includeNestedJars: true,
+    outputDir: secondDir,
+    overwrite: true,
+  })
+  assert(second.cache?.hit === true, 'the parent run was not served from the cache')
+  const secondPayloads = second.nestedJarResults ?? []
+  assert(secondPayloads.length === 1, 'a cache hit dropped the payload list')
+  assert(secondPayloads[0].ok === true, `the payload did not run on the cached parent: ${secondPayloads[0].error}`)
+  assert(existsSync(path.join(secondDir, '01-api-base')), 'a cache hit skipped writing the payload sources')
+
+  const keys = (await readdir(taskCacheDir)).filter((item) => /^[0-9a-f]{24}$/.test(item))
+  assert(keys.length === 2, `expected one cache entry per jar, got ${keys.length}: ${keys.join(', ')}`)
+})
+
 /* ------------------------------------------------------ audit tool wiring */
 
 process.stdout.write('\n[3] mc_mod_audit\n')
