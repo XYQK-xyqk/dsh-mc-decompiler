@@ -368,6 +368,10 @@ export interface BatchRecovery {
   kept: Array<{ id: string; status: BatchJob['status'] }>
   /** The queue as it now stands, so a fresh `batch` call can be rebuilt from it. */
   jobs: BatchJob[]
+  /** True when this call put a worker back on the queue instead of only rewriting state. */
+  started: boolean
+  /** Why the worker was not started, when `started` is false. */
+  reason?: string
 }
 
 /**
@@ -375,11 +379,17 @@ export interface BatchRecovery {
  *
  * `readBatch` already marks jobs left `running` by a dead process as failed; this
  * turns those (and any other failed job) back into `pending`, clears the pause and
- * cancel flags, and drops the stale error text. It does not start a worker: the
- * queue is pumped by the process that created it, so the caller re-queues from the
- * returned job list.
+ * cancel flags, and drops the stale error text.
+ *
+ * When an `executor` is supplied the queue is also pumped again, so the batch
+ * really continues: `recover` used to only rewrite the state file, which left the
+ * caller to re-queue every job by hand. Without an executor (a caller that has no
+ * decompile pipeline at hand) the old behaviour is kept and `started` is false.
  */
-export async function recoverBatch(batchId: string, options: BatchControlOptions): Promise<BatchRecovery> {
+export async function recoverBatch(
+  batchId: string,
+  options: BatchControlOptions & { executor?: BatchExecutor },
+): Promise<BatchRecovery> {
   const statePath = resolveStatePath(batchId, options)
   const state = await readBatch(statePath)
   if (RUNNING.has(statePath)) {
@@ -403,8 +413,27 @@ export async function recoverBatch(batchId: string, options: BatchControlOptions
   }
   state.paused = false
   state.cancelled = false
+
+  // Re-arm the queue: without this `recover` would only rewrite the file and the
+  // batch would stay exactly as dead as it was.
+  const pending = state.jobs.some((job) => job.status === 'pending')
+  let started = false
+  let reason: string | undefined
+  if (options.executor === undefined) {
+    reason = 'No executor was supplied, so the queue was requeued but not restarted.'
+  } else if (!pending) {
+    reason = 'Every job is done; there is nothing left to run.'
+  } else {
+    const controller: Controller = { paused: false, cancelled: false, abort: new AbortController() }
+    RUNNING.set(state.statePath, controller)
+    void pump(state, controller, options.executor)
+    started = true
+  }
+
   await persist(state)
-  return { summary: summarize(state), requeued, kept, jobs: state.jobs }
+  return reason === undefined
+    ? { summary: summarize(state), requeued, kept, jobs: state.jobs, started }
+    : { summary: summarize(state), requeued, kept, jobs: state.jobs, started, reason }
 }
 
 /** True when this process is actively pumping the batch. */

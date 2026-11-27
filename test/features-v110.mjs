@@ -612,6 +612,55 @@ await check('recover puts failed jobs back to pending and clears the pause', asy
   const third = after.jobs.find((job) => job.id === 'job3')
   assert(third.status === 'done', 'a finished job was reset')
   assert(recovery.jobs.length === 3, 'the recovery did not return the queue')
+  assert(recovery.started === false, 'a caller without an executor was promised a worker')
+  assert(typeof recovery.reason === 'string' && recovery.reason.includes('executor'), `the reason was ${recovery.reason}`)
+})
+
+await check('recover with an executor restarts the queue instead of only rewriting state', async () => {
+  const outputRoot = path.join(base, 'batches')
+  const stateDir = path.join(outputRoot, '.dsh-batches')
+  await mkdirp(stateDir)
+  const id = 'batchrecover02'
+  const jarPath = path.join(fixtures, 'demo-forge.jar')
+  const state = {
+    id, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    paused: true, cancelled: false, concurrency: 1,
+    jobs: [
+      { id: 'job1', jarPath, outputDir: path.join(outputRoot, 'job1'), status: 'failed', error: 'Interrupted: the process running this batch exited.' },
+      { id: 'job2', jarPath, outputDir: path.join(outputRoot, 'job2'), status: 'pending' },
+    ],
+    statePath: path.join(stateDir, `${id}.json`),
+  }
+  await writeFile(state.statePath, JSON.stringify(state))
+  const ran = []
+  const recovery = await batchModule.recoverBatch(id, {
+    cwd: base,
+    outputRoot,
+    executor: async (job) => {
+      ran.push(job.id)
+      return { filesWritten: 7 }
+    },
+  })
+  assert(recovery.started === true, `the queue was not restarted: ${recovery.reason}`)
+  assert(recovery.reason === undefined, 'a started queue still carried a reason')
+  let after = JSON.parse(await readFile(state.statePath, 'utf8'))
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline && after.jobs.some((job) => job.status !== 'done')) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    after = JSON.parse(await readFile(state.statePath, 'utf8'))
+  }
+  assert(ran.length === 2, `the worker ran ${ran.length} job(s), expected 2`)
+  assert(after.jobs.every((job) => job.status === 'done'), `statuses were ${after.jobs.map((job) => job.status).join(',')}`)
+  assert(after.jobs.every((job) => job.filesWritten === 7), 'the worker result was not recorded')
+  const teardown = Date.now() + 4000
+  while (Date.now() < teardown && batchModule.isBatchLive(state.statePath)) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  assert(batchModule.isBatchLive(state.statePath) === false, 'the queue still claims to be live after finishing')
+
+  const again = await batchModule.recoverBatch(id, { cwd: base, outputRoot, executor: async () => ({}) })
+  assert(again.started === false, 'a finished queue was restarted')
+  assert(typeof again.reason === 'string' && again.reason.includes('done'), `the reason was ${again.reason}`)
 })
 
 await check('batch-control accepts the recover action', async () => {

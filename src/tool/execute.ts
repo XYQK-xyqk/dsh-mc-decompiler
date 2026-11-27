@@ -20,6 +20,7 @@ import path from 'node:path'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { appendAudit, auditLogMaxBytes, configureAuditLog, resolveAuditPath } from '../core/audit.js'
 import { resolveDecompiler } from '../core/backends.js'
+import type { BatchExecutor } from '../core/batch.js'
 import { cancelBatch, createBatch, locateBatchState, readBatch, recoverBatch, setBatchPaused, summarize } from '../core/batch.js'
 import { prepareOutputDirectory, preparePackageDirectories, runBackend } from '../core/decompile.js'
 import { diffSources } from '../core/diff.js'
@@ -1368,6 +1369,29 @@ async function recordAudit(
 /* batch                                                                      */
 /* -------------------------------------------------------------------------- */
 
+/** Run one queued job by handing it to the ordinary decompile path. */
+function batchExecutorFor(args: DecompileToolArgs, context: ExecuteContext): BatchExecutor {
+  return async (job) => {
+    const report = await executeDecompileTool(
+      {
+        iOwnTheRights: true,
+        jarPath: job.jarPath,
+        mode: 'decompile',
+        outputDir: job.outputDir,
+        overwrite: true,
+        decompiler: job.decompiler ?? args.decompiler,
+        mappingsSource: job.mappingsSource ?? args.mappingsSource,
+        mcVersion: job.mcVersion ?? args.mcVersion,
+        threads: args.threads,
+        maxHeapMb: args.maxHeapMb,
+        timeoutMs: args.timeoutMs,
+      },
+      context,
+    )
+    return { filesWritten: report.output?.filesWritten }
+  }
+}
+
 async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, auditPath: string): Promise<DecompileReport> {
   const outputRoot = args.outputDir ?? path.join(context.cwd, 'batches')
   const control = { cwd: context.cwd, outputRoot, batchDir: path.join(outputRoot, '.dsh-batches') }
@@ -1383,25 +1407,7 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       mappingsSource: args.mappingsSource,
       mcVersion: args.mcVersion,
       concurrency: args.batchConcurrency ?? context.config.batchConcurrency,
-      executor: async (job) => {
-        const report = await executeDecompileTool(
-          {
-            iOwnTheRights: true,
-            jarPath: job.jarPath,
-            mode: 'decompile',
-            outputDir: job.outputDir,
-            overwrite: true,
-            decompiler: job.decompiler ?? args.decompiler,
-            mappingsSource: job.mappingsSource ?? args.mappingsSource,
-            mcVersion: job.mcVersion ?? args.mcVersion,
-            threads: args.threads,
-            maxHeapMb: args.maxHeapMb,
-            timeoutMs: args.timeoutMs,
-          },
-          context,
-        )
-        return { filesWritten: report.output?.filesWritten }
-      },
+      executor: batchExecutorFor(args, context),
     })
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -1458,7 +1464,7 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
   }
 
   if (action === 'recover') {
-    const recovery = await recoverBatch(batchId, control)
+    const recovery = await recoverBatch(batchId, { ...control, executor: batchExecutorFor(args, context) })
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
       tool: 'decompile_mc_mod_jar',
@@ -1473,12 +1479,24 @@ async function handleBatch(args: DecompileToolArgs, context: ExecuteContext, aud
       batch: recovery.summary,
       warnings,
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      recovery: { requeued: recovery.requeued, kept: recovery.kept, jobs: recovery.jobs },
-      nextSteps: [
-        `${recovery.requeued.length} job(s) went back to pending, ${recovery.kept.length} kept their status.`,
-        'This call does not start a worker: re-queue the returned jobs with mode="batch" and the same outputDir to run them.',
-        'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
-      ],
+      recovery: {
+        requeued: recovery.requeued,
+        kept: recovery.kept,
+        jobs: recovery.jobs,
+        started: recovery.started,
+        reason: recovery.reason,
+      },
+      nextSteps: recovery.started
+        ? [
+          `${recovery.requeued.length} job(s) went back to pending and the queue is running again (${recovery.summary.pending} pending, ${recovery.summary.done} done).`,
+          'Poll with mode="batch-status" and this batchId; no second mode="batch" call is needed.',
+          'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
+        ]
+        : [
+          `${recovery.requeued.length} job(s) went back to pending, ${recovery.kept.length} kept their status, but no worker was started: ${recovery.reason ?? 'unknown reason'}.`,
+          'Re-queue the returned jobs with mode="batch" and the same outputDir to run them.',
+          'A job that already produced correct output can be left alone; re-running it overwrites its directory.',
+        ],
     })
   }
 

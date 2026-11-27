@@ -571,7 +571,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
 | `listOnly` | boolean | `false` | `resources` 模式只列清单、不写文件 |
 | `jobs` | string[] | `[jarPath]` | `batch` 模式的 jar 列表 |
-| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover`（v1.1.0）把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停，但**不启动 worker**，需再调一次 `batch` |
+| `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover` 把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停（v1.1.0），v1.2.0 起还会**自动把 worker 重新挂上继续跑**，无需第二次调用 |
 | `batchId` | string | — | `batch-status`/`batch-control` 必填：队列 id（也接受状态文件路径） |
 | `batchConcurrency` | integer 1–4 | 配置值 `1` | `batch` 模式同时跑几个任务 |
 | `auditLogMaxMb` | integer 1–1024 | `10` | v1.1.0：合规日志达到这个大小就轮转成 `audit.jsonl.1`，最多保留 5 代 |
@@ -828,7 +828,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 队列在插件进程内后台推进，状态 JSON 落盘；取消后已完成的产物保留。
 
-进程重启后遗留的 `running` 会被标成 failed 并置为 paused。v1.1.0 起可以用 `batchAction: "recover"` 把 failed/cancelled 的 job 重新排成 `pending` 并解除暂停（返回 `recovery.requeued` 与可复用的 `jobs`）；它**不启动 worker**，要真正续跑需再调一次 `mode: "batch"`。
+进程重启后遗留的 `running` 会被标成 failed 并置为 paused。`batchAction: "recover"` 把 failed/cancelled 的 job 重新排成 `pending` 并解除暂停（返回 `recovery.requeued`、可复用的 `jobs` 与 `recovery.started`）；v1.2.0 起它同时**把 worker 重新挂上**，队列自己继续跑——除非没有剩余 pending 任务（`recovery.reason` 会说明），或用了一个没带执行器的调用方（库内部用法），那才退回「只改状态、返回 jobs 让你自己重排」的旧行为。
 
 ### 7.16 缓存与审计
 
@@ -1219,7 +1219,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **合规日志现在会轮转**：`auditLogMaxMb`（默认 10，范围 1–1024）触发后归档成 `.1`…`.5`（保留 5 代）。轮转失败**不会吞掉当条记录**，日志继续追加。
 - **refmap 只读 jar 内的**：`mixin-conflict` / `mixin-trace` 会加载 jar 里的 `*.refmap.json`（含 `data.<ns>.mappings` 嵌套形状），把混淆类名/成员名归一后比较，并在报告里报 `MIXIN_REMAP_APPLIED` 与实际生效的 pair 数。构建目录里的外部 refmap 不读；两个 jar 各自的 refmap 也不会合并成一张等价类表。
 - **`recipe-audit` 的原版 ID 靠快照核对，不靠内建库**：本模组命名空间的 id 直接对 `register("...")` 核对；`minecraft:` id 只有在传入 `vanillaIdsPath` 时才核对——先用 `node scripts/gen-vanilla-ids.mjs <client.jar>` 从**你自己拥有的客户端 jar** 里抽出物品 / 方块 / 标签 / 配方类型四类 id（只读条目名、语言文件、标签文件与配方文件这三类小 JSON，不解包代码、不联网、不外传，产物只有裸 id），再把生成的 JSON 传回去。不给快照时这类引用报 `RECIPE_VANILLA_UNCHECKED`（「没查」而不是「没问题」）；快照缺某一类 id 时那一类同样算没查，缺失的 id 逐条报 `RECIPE_UNKNOWN_VANILLA_ID` / `_TAG` / `_TYPE`（同一条 id 只报一次）。1.20.5 之前的目标报 `RECIPE_RESULT_ID_UNSUPPORTED` 而不是「字段过时」。
-- **`batchAction: "recover"` 不启动 worker**：它只把状态文件里的 failed/cancelled 重置为 pending 并解除暂停，返回的 `jobs` 需要你再调一次 `mode: "batch"` 才会真的跑；正在本进程运行的队列不能 recover（`E_BAD_ARGUMENT`）。
+- **`batchAction: "recover"` 会自己把队列跑起来（v1.2.0 修正）**：v1.1.0 只把状态文件里的 failed/cancelled 重置成 pending 并解除暂停，返回的 `jobs` 必须再调一次 `mode: "batch"` 才真跑——「恢复」看上去成功、实际什么都没跑。现在 recover 重置后直接重新挂上 worker 继续推队列，不需要第二次调用；只有无剩余 pending 任务时才不启动（`recovery.started === false`，`recovery.reason` 说明原因）。正在本进程运行的队列仍不能 recover（`E_BAD_ARGUMENT`）。
 - **`vendor/manifest.json` 只是记录，不是闸门**：`npm run vendor-check`（`scripts/check-vendor.mjs`）会核对 4 个反编译器 jar 的存在性与 SHA-256，不一致只报 warning，不阻断运行。
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
