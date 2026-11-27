@@ -277,6 +277,37 @@ await check('mixin-trace walks the target through the refmap', async () => {
   assert(!/\(not in this jar\)/.test(JSON.stringify(report.data?.chains ?? [])), 'an in-jar target was still reported as external')
 })
 
+await check('mergeRefmaps folds two jars into one equivalence', async () => {
+  const refmap = await load('core/refmap.js')
+  const table = (members) => ({ entries: ['a.refmap.json'], pairs: 1, warnings: [], classes: new Map(), members: new Map(members) })
+  const merged = refmap.mergeRefmaps([
+    table([['method_5773', 'method_5773'], ['tick', 'method_5773']]),
+    table([['tick', 'tick'], ['tickClient', 'tick']]),
+  ])
+  assert(merged.tables === 2, `expected two tables, got ${merged.tables}`)
+  assert(merged.pairs === 2, `pair counts should add up, got ${merged.pairs}`)
+  assert(merged.entries.length === 1, 'the repeated refmap entry was not deduplicated')
+  const alone = refmap.mergeRefmaps([table([['tickClient', 'tick']])])
+  assert(refmap.normalizeMemberName('tickClient', alone).value === 'tick', 'a single table should stop at its own representative')
+  assert(refmap.normalizeMemberName('tickClient', merged).value === 'method_5773', 'the merged table did not connect the two jars')
+  assert(merged.crossLinked >= 2, `crossLinked should count the re-spelled names, got ${merged.crossLinked}`)
+})
+
+await check('a jar with no refmap is compared through the other jar\'s refmap', async () => {
+  const plainJar = path.join(fixtures, 'demo-mixins.jar')
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: refmapJar, compareJarPath: plainJar }))
+  // A cross-jar clash is fatal, so the report must not claim success.
+  assert(report.ok === false, 'a fatal cross-jar clash was reported as ok')
+  assert(report.findings.some((item) => item.code === 'MIXIN_REMAP_MERGED'), 'no merge note was emitted')
+  const conflicts = report.data?.conflicts ?? []
+  const overwrite = conflicts.find((item) => item.code === 'MIXIN_OVERWRITE_CONFLICT')
+  assert(overwrite !== undefined && overwrite.severity === 'error', `the overwrite clash was not fatal: ${JSON.stringify(overwrite)}`)
+  assert(/method_5773/.test(String(overwrite?.key)), `the overwrite clash key kept a literal name: ${String(overwrite?.key)}`)
+  const points = conflicts.filter((item) => item.code === 'MIXIN_ORDER_RISK' || item.code === 'MIXIN_ORDER_DEPENDENT' || item.code === 'MIXIN_REDIRECT_CONFLICT')
+  assert(points.length === 2, `expected the two merged injection points, got ${points.length}`)
+  assert(points.every((item) => /method_5773/.test(String(item.key))), `a literal name survived in the merged key: ${points.map((item) => String(item.key)).join(' | ')}`)
+})
+
 /* --------------------------------------------------------------- recipes */
 
 process.stdout.write('\n[5] recipe-audit\n')

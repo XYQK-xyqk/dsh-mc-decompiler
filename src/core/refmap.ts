@@ -234,6 +234,60 @@ export function normalizeReference(raw: string, table: RefmapTable): { value: st
   return { value: `${prefix}${ownerKey.value};${memberKey.value}`, mapped: true }
 }
 
+/** A table folded from several jars, plus what the fold changed. */
+export interface MergedRefmap extends RefmapTable {
+  /** How many tables were folded in. */
+  tables: number
+  /** Names whose representative moved because another jar's refmap knew more. */
+  crossLinked: number
+}
+
+/**
+ * Fold several jars' refmaps into one equivalence relation.
+ *
+ * A jar only knows the pairs its own refmap recorded. Comparing two jars with
+ * each jar's own table therefore leaves a name unmatched the moment one of them
+ * carries no refmap at all: jar A records that `tick` and `method_5773` are the
+ * same member, jar B simply wrote `tick`, and a literal comparison between
+ * `method_5773` and `tick` finds nothing. Normalising both sides through the
+ * merged table is what makes the two meet.
+ *
+ * Only recorded pairs are unioned, so the merge cannot invent an equivalence —
+ * a jar without a refmap contributes nothing and still gains the other jar's
+ * pairs when its names are looked up.
+ */
+export function mergeRefmaps(tables: readonly RefmapTable[]): MergedRefmap {
+  const classes = new Classes()
+  const members = new Classes()
+  const merged: MergedRefmap = { ...emptyRefmap(), tables: tables.length, crossLinked: 0 }
+  const entries = new Set<string>()
+  const warnings = new Set<string>()
+  for (const table of tables) {
+    merged.pairs += table.pairs
+    for (const entry of table.entries) entries.add(entry)
+    for (const warning of table.warnings) warnings.add(warning)
+    for (const [name, representative] of table.classes) classes.union(name, representative)
+    for (const [name, representative] of table.members) members.union(name, representative)
+  }
+  merged.entries = [...entries]
+  merged.warnings = [...warnings]
+  merged.classes = classes.export()
+  merged.members = members.export()
+  // A name that no longer answers to its own table's representative was matched
+  // against another jar's mapping set; that is the merge doing its job.
+  for (const table of tables) {
+    for (const [name, representative] of table.classes) {
+      const result = merged.classes.get(name)
+      if (result !== undefined && result !== representative) merged.crossLinked += 1
+    }
+    for (const [name, representative] of table.members) {
+      const result = merged.members.get(name)
+      if (result !== undefined && result !== representative) merged.crossLinked += 1
+    }
+  }
+  return merged
+}
+
 /** One line for a report note. */
 export function describeRefmap(table: RefmapTable): string {
   if (table.pairs === 0) return 'no refmap name pairs were usable'
