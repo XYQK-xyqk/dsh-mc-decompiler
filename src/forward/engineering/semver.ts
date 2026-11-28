@@ -15,7 +15,7 @@ import { makeReport, type ModuleReport } from '../../common/module.js'
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, readJsonFile, readTextFileSafe } from '../util.js'
-import { extractApi, isExported, memberKey, typesDiffer } from './apisurface.js'
+import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources, type ProjectSource } from './shared.js'
 
 interface Declaration {
@@ -267,16 +267,19 @@ function compareSurfaces(
     }
     const currentMembers = new Map(currentType.members.map((member) => [memberKey(member), member]))
     const oldMembers = new Map(oldType.members.map((member) => [memberKey(member), member]))
+    const matched = new Set<string>()
+    const blocked = ambiguousFallbacks(oldMembers, currentMembers)
     for (const [key, oldMember] of oldMembers) {
-      const currentMember = currentMembers.get(key)
+      const currentMember = blocked.has(key) ? undefined : matchMember(currentMembers, oldMember)
       if (currentMember === undefined) {
         removed += 1
         continue
       }
+      matched.add(memberKey(currentMember))
       if (typesDiffer(oldMember.type, currentMember.type)) reshaped += 1
     }
     for (const key of currentMembers.keys()) {
-      if (!oldMembers.has(key)) added += 1
+      if (!oldMembers.has(key) && !matched.has(key)) added += 1
     }
   }
   return {

@@ -123,8 +123,11 @@ const KT_MODIFIERS = new Set([
 const KT_TYPE_DECL =
   /^\s*((?:(?:public|protected|private|internal|open|abstract|sealed|data|value|inline|annotation|inner|override|final)\s+)*)(enum\s+class|class|interface|object)\s+([A-Za-z_]\w*)(.*)$/
 
-const KT_FUN =
-  /^\s*((?:(?:public|protected|private|internal|open|abstract|override|suspend|inline|operator|infix|tailrec|external|final)\s+)*)fun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\(/
+/** The modifiers in front of `fun`. The signature itself comes from a scanner:
+ * a receiver can carry generics (`List<T>.`) or a nullability mark (`Block?.`),
+ * and a single pattern that takes those in also swallows the name. */
+const KT_FUN_START =
+  /^\s*((?:(?:public|protected|private|internal|open|abstract|override|suspend|inline|operator|infix|tailrec|external|final)\s+)*)fun\b/
 
 const KT_PROPERTY =
   /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\s+([A-Za-z_]\w*)\s*(?::\s*([^=]*?))?\s*(?:=\s*(.*))?$/
@@ -463,6 +466,71 @@ function paramsOf(list: string): string[] {
 }
 
 /**
+ * The `(` that opens a Kotlin function's parameter list. A receiver may itself
+ * hold a parenthesised function type (`fun (Int) -> String.ext()`), so a `(`
+ * whose group is followed by `->` belongs to the receiver and is skipped.
+ */
+function kotlinParameterListOpen(text: string, afterFun: number): number {
+  let angle = 0
+  let cursor = afterFun
+  while (cursor < text.length) {
+    const char = text[cursor]
+    if (char === '<') angle += 1
+    else if (char === '>') angle = Math.max(0, angle - 1)
+    else if (char === '(' && angle === 0) {
+      const close = matchingParen(text, cursor)
+      if (close < 0) return -1
+      if (text.slice(close + 1).trimStart().startsWith('->')) {
+        cursor = close + 1
+        continue
+      }
+      return cursor
+    }
+    cursor += 1
+  }
+  return -1
+}
+
+/**
+ * The type parameters a signature declares: `fun <K, V> Map<K, V>.flip()` declares
+ * `K` and `V`. What such a name stands for is decided at the call site, so a type
+ * written as one of them is unknown here rather than a type of its own.
+ */
+function kotlinTypeParameters(source: string): string[] {
+  const match = /^<([^>]*)>/.exec(source.trim())
+  if (match === null) return []
+  return (match[1] ?? '')
+    .split(',')
+    .map((part) => (part.split(':')[0] ?? '').trim())
+    .filter((name) => /^[A-Za-z_]\w*$/.test(name))
+}
+
+/**
+ * Split `Block.reset` into the name and the receiver. Kotlin compiles an
+ * extension into a member whose **first parameter is the receiver**, so
+ * `fun Block.reset(n: Int)` is `reset(Block, int)` to a Java caller; a signature
+ * read without it looks like a changed descriptor.
+ */
+function splitKotlinSignatureHead(head: string): { name: string; receiver: string } | undefined {
+  const trimmed = head.trim()
+  if (trimmed === '') return undefined
+  let angle = 0
+  let paren = 0
+  let dot = -1
+  for (let index = 0; index < trimmed.length; index += 1) {
+    const char = trimmed[index]
+    if (char === '<') angle += 1
+    else if (char === '>') angle = Math.max(0, angle - 1)
+    else if (char === '(') paren += 1
+    else if (char === ')') paren = Math.max(0, paren - 1)
+    else if (char === '.' && angle === 0 && paren === 0) dot = index
+  }
+  const name = (dot < 0 ? trimmed : trimmed.slice(dot + 1)).trim()
+  if (!/^[A-Za-z_]\w*$/.test(name)) return undefined
+  return { name, receiver: dot < 0 ? '' : trimmed.slice(0, dot).trim() }
+}
+
+/**
  * Kotlin parameters are `name: Type` with an optional `= default`, so the type
  * is the part after the colon. Parsing by name is what makes a Kotlin overload
  * set comparable with the Java one it replaces.
@@ -575,33 +643,45 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
   if (text === '') return undefined
   if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(text)) return undefined
 
-  const fun = KT_FUN.exec(text)
+  const fun = KT_FUN_START.exec(text)
   if (fun !== null) {
     const modifiers = (fun[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')
-    const name = fun[2] as string
-    const open = text.indexOf('(', Math.max(0, (fun[0]?.length ?? 1) - 1))
-    const close = open < 0 ? -1 : matchingParen(text, open)
+    const afterFun = (fun[0] ?? '').length
+    const open = kotlinParameterListOpen(text, afterFun)
+    if (open < 0) return undefined
+    const head = text.slice(afterFun, open)
+    const generics = kotlinTypeParameters(head)
+    const withoutGenerics = head.trim().replace(/^<[^>]*>/, '')
+    const signature = splitKotlinSignatureHead(withoutGenerics)
+    if (signature === undefined) return undefined
+    const close = matchingParen(text, open)
     if (close < 0) return undefined
     const after = text.slice(close + 1)
     const returnMatch = /^\s*:\s*([^{=]+)/.exec(after)
     // `text` and `raw` share their offsets, so the expression after `=` is read
     // from `raw`: the comment/string stripper has blanked it in `text`.
     const rawTail = leading.offset + close + 1 < raw.length ? raw.slice(leading.offset + close + 1) : after
-    const params = kotlinParamsOf(text.slice(open + 1, close)).map(resolve)
+    // An extension's receiver is its first parameter on the JVM.
+    const receiver = signature.receiver === '' ? '' : resolve(simpleType(signature.receiver))
+    const declared = kotlinParamsOf(text.slice(open + 1, close)).map(resolve)
+    const params = receiver === '' ? declared : [receiver, ...declared]
     const visibility = kotlinVisibilityOf(modifiers)
+    const declaredReturn = returnMatch?.[1] !== undefined ? simpleType(returnMatch[1]) : undefined
     const type =
-      returnMatch?.[1] !== undefined
-        ? resolve(simpleType(returnMatch[1]))
+      declaredReturn !== undefined
+        ? generics.includes(declaredReturn)
+          ? ''
+          : resolve(declaredReturn)
         : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
     return {
       kind: 'method',
-      name,
+      name: signature.name,
       params,
       type,
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} fun ${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+      text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${signature.name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
       jvmStatic: annotations.includes('JvmStatic') ? true : undefined,
     }
   }
@@ -1176,6 +1256,59 @@ function countBraces(line: string): number {
 /** Stable key: the thing a consumer's call site depends on. */
 export function memberKey(member: ApiMember): string {
   return member.kind === 'method' ? `method:${member.name}(${member.params.join(',')})` : `field:${member.name}`
+}
+
+/**
+ * The member that replaces `oldMember`. An exact signature wins. Otherwise a
+ * single member with the same kind, name and arity whose parameters are the same
+ * types under `comparableType` is taken as the same member written in the other
+ * language — `wrap(Block, int)` against `fun Block.wrap(n: Int)`, where the
+ * receiver is the first parameter on one side and not the other. When two
+ * candidates answer that description the lookup gives up instead of guessing, so
+ * an overload set is never collapsed into one member.
+ */
+export function matchMember(
+  currentMembers: ReadonlyMap<string, ApiMember>,
+  oldMember: ApiMember,
+): ApiMember | undefined {
+  const exact = currentMembers.get(memberKey(oldMember))
+  if (exact !== undefined) return exact
+  const candidates: ApiMember[] = []
+  for (const candidate of currentMembers.values()) {
+    if (candidate.kind !== oldMember.kind || candidate.name !== oldMember.name) continue
+    if (candidate.params.length !== oldMember.params.length) continue
+    const same = candidate.params.every((type, index) => !typesDiffer(oldMember.params[index] ?? '', type))
+    if (same) candidates.push(candidate)
+  }
+  return candidates.length === 1 ? candidates[0] : undefined
+}
+
+/**
+ * Old members that must not be matched by fallback: two of them would land on the
+ * same current member — `f(int)` and `f(Integer)` against a single Kotlin
+ * `f(Int)` — and picking either would hide a removed overload. Both read as
+ * removed instead.
+ */
+export function ambiguousFallbacks(
+  oldMembers: ReadonlyMap<string, ApiMember>,
+  currentMembers: ReadonlyMap<string, ApiMember>,
+): ReadonlySet<string> {
+  const claims = new Map<string, string[]>()
+  for (const [key, oldMember] of oldMembers) {
+    if (currentMembers.has(memberKey(oldMember))) continue
+    const candidate = matchMember(currentMembers, oldMember)
+    if (candidate === undefined) continue
+    const target = memberKey(candidate)
+    const list = claims.get(target)
+    if (list === undefined) claims.set(target, [key])
+    else list.push(key)
+  }
+  const blocked = new Set<string>()
+  for (const list of claims.values()) {
+    if (list.length < 2) continue
+    for (const key of list) blocked.add(key)
+  }
+  return blocked
 }
 
 export function isExported(type: ApiType): boolean {

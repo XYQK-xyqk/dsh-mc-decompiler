@@ -2,6 +2,44 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.10.0] — 2026-11-28
+
+### Kotlin 扩展函数的接收者：它本来就是第一个参数（全部向后兼容）
+
+病根一句话：**接收者是函数的第一个参数，旧解析器却把它当语法装饰丢掉了**。`fun Block.reset(n: Int)` 编译出来是 `reset(Block, int)`；旧正则把接收者写成非捕获组，匹配上了也把 `Block` 丢掉，而接收者带泛型或可空标记时（`List<T>.`、`Block?.`、`Map<String, List<Int>>.`）整条声明根本匹配不上、**静默消失**。两个方向都算错：签名凭空少一个参数，于是「Java 静态方法 → Kotlin 扩展函数」这种等价改写报成 `removed` 并建议升 major。
+
+工具名、模式名、参数名、错误码、finding 码仍然一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.9.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 接收者成为第一个参数 | `KT_FUN` 换成 `KT_FUN_START`（只认修饰符 + `fun`），签名本身改由扫描器读：`kotlinParameterListOpen()` 定位参数列表的左括号（函数类型接收者 `fun (Int) -> String.f()` 里那对括号跟着 `->`，跳过不算），`splitKotlinSignatureHead()` 在 `<>` 与 `()` 之外找最后一个 `.` 切出名字与接收者 |
+| 各种接收者形状 | 简单类型、可空（`Block?` → `Block`，与 Java 参数写法一致）、泛型（`List<T>` → `List`）、嵌套泛型（`Map<String, List<Int>>` → `Map`）、全限定（`demo.Owner` → `Owner`）、函数类型（`(Int) -> String` 原样保留）、经 `typealias` 的接收者都读得出；成员的声明文本也写成 `fun Block.reset(...)`，报告里看得见接收者 |
+| 成员扩展同样处理 | 类里的 `fun Block.wrap(n: Int)` 现在是 `wrap(Block, int)`，与 Java 实例方法可比；它仍不是 `static` |
+| 声明的类型参数算未知 | 新增 `kotlinTypeParameters()`：`fun <T> List<T>.second(): T` 的返回类型写成 `T` 时留空（`T` 由调用点决定）；`<K, V>`、带界 `<T : Comparable<T>>` 同理；`<T> List<T>.f(): Widget` 这类显式类类型照旧读出 |
+| 跨语言成员匹配 | 新增 `matchMember()`：先按 `memberKey` 精确匹配，失败后在同名同 arity、参数逐个 `typesDiffer` 相等的候选里取**唯一**一个 —— 「Java 两个参数」对「Kotlin 接收者 + 一个参数」因此算同一个成员 |
+| 不合并重载 | 新增 `ambiguousFallbacks()`：两个旧成员会落到同一个新成员时（`f(int)` 与 `f(Integer)` 对 `f(Int)`），两个都按 `removed` 报，不猜 |
+| 新增成员不再误报 | `api-compat` 与 `semver` 都记下这一轮被 fallback 匹配到的成员，避免同一成员既算「匹配上」又算「新增」 |
+| 扩展属性仍不读 | `val Block.id` / `var Block.label` 依旧不产生成员（读成 getter/setter 会把属性公开面与 Java 字段写法混在一起），写进 README §10 |
+| 报告与契约文案 | `api-compat` 的 notes 增两条（接收者是第一个参数 / 类型归一表的代价）；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **787 → 814**（新增 `test/features-v1100.mjs` 27 项） |
+
+### 没有新增 finding 码
+
+破坏性判定仍走 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED` 等既有码；这一轮只是让「接收者在一边、不在另一边」的签名对上号。
+
+### 兼容性与边界（写进 README §10）
+
+- 接收者按 JVM 规则当第一个参数：`Block?` 去问号后是 `Block`，泛型参数仍被拍平（`List<T>` 与 `List<Int>` 都是 `List`）。
+- 函数类型接收者原样保留成 `(Int) -> String`；参数列表由扫描器定位，接收者里的括号不会被误认。
+- 声明的类型参数算未知；未知永不报变化，所以 `<T> … : T` 改成别的写法不会被当成破坏。
+- 跨语言匹配只在**唯一**候选时成立；两个旧成员落到同一新成员时，两个都报 `removed`。
+- 类型归一的表是固定的（`int`/`Integer`/`Int` 同一格），因此 Java-only 里只换装箱不换语义的签名变化不报 —— 这是 v1.8.0 起的既有约定，这一轮把它延伸到参数。
+- 扩展属性仍不读：`val Block.id` 不产生成员，`var` 的 setter 也不产生。
+
+### 测试
+
+新增 `test/features-v1100.mjs` 27 项：接收者 10 项（首个参数、可空、泛型、嵌套泛型、全限定、函数类型、普通函数不长参数、成员扩展仍是实例方法、经 typealias、扩展属性仍不读）/ 类型参数 5 项 / 消费者 8 项（Java 静态 ↔ Kotlin 扩展、两参数 ↔ 接收者 + 一参数、成员扩展 ↔ Java 实例方法、换接收者仍报、接收者挪进参数表不算变、泛型扩展对 Java 擦除不报、重载不合并、删扩展仍报）/ 契约 4 项。
+
 ## [1.9.0] — 2026-11-28
 
 ### Kotlin 公开面二轮：顶层声明、同包 typealias、when·if 分支（全部向后兼容）

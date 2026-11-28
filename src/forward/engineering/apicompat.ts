@@ -16,7 +16,7 @@ import { makeReport, type ModuleFinding, type ModuleReport } from '../../common/
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, writeGenerated } from '../util.js'
-import { extractApi, isExported, memberKey, typesDiffer } from './apisurface.js'
+import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
 
 interface Breaking {
@@ -97,8 +97,10 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
 
     const currentMembers = new Map(currentType.members.map((member) => [memberKey(member), member]))
     const oldMembers = new Map(oldType.members.map((member) => [memberKey(member), member]))
+    const matched = new Set<string>()
+    const blocked = ambiguousFallbacks(oldMembers, currentMembers)
     for (const [key, oldMember] of oldMembers) {
-      const currentMember = currentMembers.get(key)
+      const currentMember = blocked.has(key) ? undefined : matchMember(currentMembers, oldMember)
       if (currentMember === undefined) {
         breaking.push({ type: oldType.fqn, member: key, change: 'removed', severity: 'error' })
         findings.push(
@@ -110,6 +112,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
         )
         continue
       }
+      matched.add(memberKey(currentMember))
       if (oldMember.kind === 'method' && typesDiffer(oldMember.type, currentMember.type)) {
         const change = `returns ${oldMember.type} → ${currentMember.type}`
         breaking.push({ type: oldType.fqn, member: key, change, severity: 'error' })
@@ -134,7 +137,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     }
 
     for (const [key, currentMember] of currentMembers) {
-      if (oldMembers.has(key)) continue
+      if (oldMembers.has(key) || matched.has(key)) continue
       added.push(`${oldType.fqn}#${key}`)
       if (oldType.kind === 'interface' && currentMember.kind === 'method' && !currentMember.modifiers.includes('default') && !currentMember.modifiers.includes('static')) {
         breaking.push({ type: oldType.fqn, member: key, change: 'abstract method added', severity: 'error' })
@@ -177,6 +180,8 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'On Kotlin sources a `typealias` is resolved to the type it stands for, `@JvmStatic` (and `const` / `@JvmField`) is also reported on the enclosing type, and an expression body is read for its return type when the body is a literal or a constructor call.',
     'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
+    'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported; a generic type argument is still flattened away.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
