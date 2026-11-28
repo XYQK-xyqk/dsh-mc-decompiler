@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.14.0
+# FULL SOURCE — dsh-mc-decompiler v1.15.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（196 files，共 63912 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（197 files，共 64264 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1316 |
+| CHANGELOG.md | 1353 |
 | LICENSE | 28 |
-| README.md | 1874 |
+| README.md | 1884 |
 | cordis.patch.yml | 60 |
-| package.json | 84 |
+| package.json | 85 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -108,8 +108,8 @@
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
-| src/forward/engineering/apicompat.ts | 236 |
-| src/forward/engineering/apisurface.ts | 1738 |
+| src/forward/engineering/apicompat.ts | 237 |
+| src/forward/engineering/apisurface.ts | 1748 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 347 |
@@ -183,6 +183,7 @@
 | test/features-v1120.mjs | 300 |
 | test/features-v1130.mjs | 234 |
 | test/features-v1140.mjs | 343 |
+| test/features-v1150.mjs | 293 |
 | test/features-v12.mjs | 618 |
 | test/features-v170.mjs | 388 |
 | test/features-v180.mjs | 573 |
@@ -223,6 +224,43 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.15.0] — 2026-11-29
+
+### 空安全标记与多余括号在读到时归一（全部向后兼容）
+
+病根一句话：**可空函数类型必须写成 `((String) -> Unit)?`，剥掉问号之后那对括号还在**。空安全标记本来就在读的时候丢掉（`String?` 读成 `String`，泛型参数里的 `String?` 也一样），所以 `String?` 与 `String`、与 Java 的平台类型一直是同一个类型 —— 唯一的漏洞是函数类型：Kotlin 要给它加一层括号才能挂上问号，于是 `((String) -> Unit)?` 读出来是 `((String) -> Unit)`，与 `(String) -> Unit` 不是同一个字符串，同一个签名被报成 `removed` 并建议升 major。
+
+这一轮把**整串被括号包住的类型脱壳**（任意层数、`()` 保持不动），并把空安全的等价关系用测试钉住，免得以后有人把它改回去。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.14.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 空安全 | 复核后确认标记在读入时就丢掉：参数、返回类型、属性、泛型参数（含嵌套两层）、数组元素、可空接收者、`typealias` 的可空 body 全部读到不带问号，这一轮补测试钉住 |
+| 可空函数类型 | `((String) -> Unit)?` 现在读成 `(String) -> Unit` —— 与不写的那个是同一个类型（改前报 `removed`） |
+| 脱壳规则 | `canonicalType()` 在剥掉问号之后、按 `[]`/泛型分派之前，整串被一对括号包住就脱一层并继续，任意层数；`()` 不脱（它是 Unit 的写法，脱了就成空串） |
+| 函数类型语法 | `(String) -> Unit` 里那对括号是函数类型自身的语法，只有**整串**被包住时才脱壳，所以它不受影响 |
+| 消费者 | `api-compat` / `semver` 都变绿：可空形参 ↔ 非空形参、Java 平台类型 ↔ Kotlin 可空、泛型里可空 ↔ 非空、可空函数类型 ↔ 普通函数类型，全部 0 / patch |
+| 契约文案 | `api-compat` 的 notes 增一条「空安全不是 JVM 描述符的一部分，只改问号不报差异」；`forward` 的 BOUNDARIES 补「可空标记在读到时丢掉、多余括号忽略」 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **930 → 964**（新增 `test/features-v1150.mjs` 34 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`。
+
+### 兼容性与边界（写进 README §10）
+
+- **只改空安全不报差异**：`String?` → `String`（收窄）在 Kotlin 调用方看来是有意义的改动，但 JVM 描述符一样，行级解析器看不出来 —— 这条写进边界，不假装能报。
+- `Int?` 既等价于 `Integer`（JVM 事实）也等价于 `int`（v1.11.0 装箱表的既定代价），空安全继承后者。
+- `suspend (String) -> Unit` 与 `(String) -> Unit` 仍算不同：前者编译后多一个 `Continuation` 参数，行级解析器不去展开。
+- JSr-305 / AndroidX 的空安全注解只是被丢掉，不参与判定。
+- 脱壳只认整串包住：`List<((String) -> Unit)?>` 里内层会被参数递归处理，不会误吞外层的 `List<…>`。
+
+### 测试
+
+- 新增 `test/features-v1150.mjs` 34 项：空安全在读入时丢掉 10 项（参数/返回/属性/泛型参数/嵌套两层/数组元素/可空接收者/别名可空 body/声明类型参数）、括号脱壳 8 项（一层/可空/四层/泛型内/数组内/返回类型/属性/`()` 不动）、消费者 12 项（九条等价 0/patch + 函数类型元素改动/major + 类型改动/major + 泛型参数改动/major + 删成员/major）、契约文案 3 项。
+- 全量 **26 个套件 964 checks / 0 failed**。
 
 ## [1.14.0] — 2026-11-28
 
@@ -1798,7 +1836,7 @@ dsh-mc-decompiler/
 │   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
 │   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
 │   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
-│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状、完全限定写法；api-compat/semver/mkdocs 共用）
+│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状、完全限定写法、空安全与括号；api-compat/semver/mkdocs 共用）
 │   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
 │   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
 │   │   │   ├── refactor.ts# refactor-patch：审计 findings → patch（默认为只插注释；autofix 对可判定行给真 -/+）
@@ -1848,6 +1886,7 @@ dsh-mc-decompiler/
 │   ├── features-v1120.mjs # 25 项检查（v1.12.0：跨包 typealias 按 import 跟随 / 解析顺序与歧义 / 作用域传递）
 │   ├── features-v1130.mjs # 26 项检查（v1.13.0：数组按形状比较到 Array<元素> / 基础类型数组与装箱数组不合并 / vararg 即数组）
 │   ├── features-v1140.mjs # 26 项检查（v1.14.0：完全限定写法解析 typealias / 限定符只看那个包 / 泛型参数内也跟随）
+│   ├── features-v1150.mjs # 34 项检查（v1.15.0：空安全标记在读到时丢掉 / 可空函数类型连着括号一起剥 / 只改空安全不报差异）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1907,7 +1946,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -1999,10 +2038,11 @@ node test/features-v1110.mjs      # 39 项（v1.11.0：泛型参数不再拍平/
 node test/features-v1120.mjs      # 25 项（v1.12.0：跨包 typealias 按 import 跟随/解析顺序与歧义/作用域传递）
 node test/features-v1130.mjs      # 26 项（v1.13.0：数组按形状比较到 Array<元素>/基础类型数组与装箱数组不合并/vararg 即数组）
 node test/features-v1140.mjs      # 26 项（v1.14.0：完全限定写法解析 typealias/限定符只看那个包/泛型参数内也跟随）
+node test/features-v1150.mjs      # 34 项（v1.15.0：空安全标记在读到时丢掉/可空函数类型连着括号一起剥/只改空安全不报差异）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 930 项检查
-本机实测结果：**930 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 964 项检查
+本机实测结果：**964 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2776,7 +2816,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -2915,6 +2955,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **写错包名不猜**：`demo.nowhere.RegistryRef<Block>` 保持未解析；若另一侧解析得出，就会如实报差异。
 - **限定名忽略 import**：同文件即使 `import demo.other.RegistryRef`，写全限定 `demo.types.RegistryRef` 时也只在 `demo.types` 里找。
 - **参数跟随但深度有限**：`List<demo.types.RegistryRef<Block>>` 会解析内层；递归上限 8 跳，环状别名不会死循环。
+
+### v1.15.0 追加限制：空安全与括号
+
+- **空安全不进比较**：`String?`、`String` 与 Java 的平台类型读出来是同一个类型。代价是只改空安全（`String?` → `String` 这种收窄）**不会报差异**，而这在 Kotlin 调用方看来是有意义的改动；要看出来只能读 Kotlin 元数据，那已不是行级解析器能做的事。
+- **`Int?` 与 `Integer` 等价、与 `int` 也等价**：前者是 JVM 事实，后者是 v1.11.0 装箱表的既定代价（`Int`/`Integer`/`int` 在比较期同一格），空安全继承了这个代价。
+- **括号只在整串被包住时剥**：`(String) -> Unit` 里那对括号是函数类型语法的一部分，不会被剥；只有整串形如 `(X)` 才脱壳，`()` 保持为 `()`。
+- **不判 `suspend` 函数类型**：`suspend (String) -> Unit` 与 `(String) -> Unit` 仍被视为不同（Kotlin 编译成多一个 `Continuation` 参数，行级解析器不去展开）。
+- **不读 `@Nullable` 之外的空安全注解**：JSr-305 / AndroidX 的注解只是被丢掉，不参与判定。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -3516,7 +3564,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3545,7 +3593,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3567,6 +3615,7 @@ livedemo/
     "features-v1120": "node test/features-v1120.mjs",
     "features-v1130": "node test/features-v1130.mjs",
     "features-v1140": "node test/features-v1140.mjs",
+    "features-v1150": "node test/features-v1150.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -32761,6 +32810,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Constructors, enum constants and multi-line signatures are read only when they fit the single-line declaration form.',
     'On Kotlin sources a `typealias` is resolved to the type it stands for — in the same file, the same package, through an explicit `import`, through a `.*` import that is the only one offering the name, or when it is written out with its own package qualifier (`demo.types.RegistryRef`), which then names that package alone and ignores imports — `@JvmStatic` (and `const` / `@JvmField`) is also reported on the enclosing type, and an expression body is read for its return type when the body is a literal or a constructor call.',
     'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different.',
+    'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
     'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown.',
@@ -33552,6 +33602,16 @@ export function canonicalType(type: string, box = false): string {
   while (text.endsWith('?')) text = text.slice(0, -1).trim()
   if (text === '') return ''
   if (text.endsWith('...')) text = `${text.slice(0, -3).trim()}[]`
+  // Kotlin lets a type be wrapped in parentheses, and a nullable function type
+  // is normally written that way: `((String) -> Unit)?`. The mark is gone by
+  // now, so strip the wrapper too — otherwise the same type has two spellings.
+  while (text.startsWith('(')) {
+    const close = matchingParen(text, 0)
+    if (close !== text.length - 1) break
+    const inner = text.slice(1, -1).trim()
+    if (inner === '') break
+    text = inner
+  }
   if (box) {
     const folded = canonicalArray(text)
     if (folded !== undefined) return folded
@@ -36907,7 +36967,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -58711,6 +58771,304 @@ await check('the api-compat notes state the qualified rule', async () => {
   const result = await compat(QUALIFIED, QUALIFIED)
   const notes = (result.report.notes ?? []).join(' ')
   assert(notes.includes('qualifier'), 'notes do not mention a package qualifier: ' + notes)
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+```
+
+## test/features-v1150.mjs
+
+```javascript
+/**
+ * v1.15.0 — nullability, and the parentheses that carry it.
+ *
+ * Kotlin's `String?` and `String` are one JVM type, and a Java platform type is
+ * neither: for a reader that compares descriptors they are the same thing, so the
+ * mark is dropped as soon as a type is read. That has been true since 1.8.0 and it
+ * is pinned here so it stays true — a nullable parameter, a nullable return type, a
+ * nullable argument inside a generic, a nullable receiver, and a typealias whose
+ * body carries the mark all read without it.
+ *
+ * The one place the mark survived was a nullable *function* type, because Kotlin
+ * has to wrap one in parentheses to attach it: `((String) -> Unit)?`. Stripping the
+ * mark left `((String) -> Unit)`, which is a different string from
+ * `(String) -> Unit` — so the same signature had two spellings and read as a
+ * removal. A type wrapped in parentheses is now unwrapped, however many layers deep.
+ *
+ * What this reader cannot do is report a change that is *only* a nullability
+ * change. That is stated in the boundary and in the api-compat notes rather than
+ * guessed at: the descriptor does not carry the mark, and a Kotlin-only narrowing
+ * is invisible from here.
+ *
+ * Every project tree here is written by this suite from plain strings; no
+ * third-party source is copied and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v1150-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const shared = await load('forward/engineering/shared.js')
+const forward = await load('forward/index.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(relative, files) {
+  const root = path.join(base, relative)
+  await mkdir(root, { recursive: true })
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+const GRADLE = 'mod_id=demo\nmod_version=1.0.0\n'
+const lines = (...rows) => rows.join('\n')
+
+async function surfaceOf(files) {
+  projectCounter += 1
+  const root = await project('surface-' + String(projectCounter), { 'gradle.properties': GRADLE, ...files })
+  const sources = await shared.projectSources(root, 100, undefined)
+  return apisurface.extractApi(sources)
+}
+
+function typeOf(types, fqn) {
+  const found = types.find((type) => type.fqn === fqn)
+  assert(found !== undefined, 'type ' + fqn + ' was not read (read: ' + types.map((type) => type.fqn).join(', ') + ')')
+  return found
+}
+
+function memberOf(types, fqn, name) {
+  const type = typeOf(types, fqn)
+  const found = type.members.find((entry) => entry.name === name)
+  assert(found !== undefined, 'member ' + fqn + '.' + name + ' was not read (read: ' + type.members.map((entry) => entry.name).join(', ') + ')')
+  return found
+}
+
+async function compat(older, current) {
+  projectCounter += 1
+  const suffix = String(projectCounter)
+  const oldRoot = await project('cmp-' + suffix + '-old', { 'gradle.properties': GRADLE, ...older })
+  const newRoot = await project('cmp-' + suffix + '-new', { 'gradle.properties': GRADLE, ...current })
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const rows = (report.data.tables ?? []).find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, semver, rows, breaking: Number(report.data.breaking ?? 0), next: semver.data.next, bump: semver.data.bump }
+}
+
+const equivalent = (name, older, current) => check(name, async () => {
+  const result = await compat(older, current)
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+const kotlin = (body) => ({
+  'src/main/kotlin/demo/Api.kt': lines('package demo', '', 'class Api {', body, '}', ''),
+})
+
+const java = (body) => ({
+  'src/main/java/demo/Api.java': lines('package demo;', '', 'public class Api {', body, '}', ''),
+})
+
+// ---------------------------------------------------------------------------
+// 1. the mark is dropped when a type is read
+// ---------------------------------------------------------------------------
+
+await check('a nullable parameter is read without the mark', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: String?) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'String', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable return type is read without the mark', async () => {
+  const types = await surfaceOf(kotlin('    fun make(): String? = null'))
+  assert(memberOf(types, 'demo.Api', 'make').type === 'String', 'type is ' + memberOf(types, 'demo.Api', 'make').type)
+})
+
+await check('a nullable property is read without the mark', async () => {
+  const types = await surfaceOf(kotlin('    var name: String? = null'))
+  assert(memberOf(types, 'demo.Api', 'name').type === 'String', 'type is ' + memberOf(types, 'demo.Api', 'name').type)
+})
+
+await check('a nullable argument keeps the rest of the type', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: List<String?>) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'List<String>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable argument nested two levels is dropped', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: Map<String, List<String?>>) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'Map<String,List<String>>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable list of a nullable list is dropped twice', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: List<List<String>?>) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'List<List<String>>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable array element is dropped', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: Array<String?>) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'Array<String>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable receiver is read without the mark', async () => {
+  const types = await surfaceOf(kotlin('    fun String?.shout(): Int = 0'))
+  assert(memberOf(types, 'demo.Api', 'shout').params.join(',') === 'String', 'params are ' + memberOf(types, 'demo.Api', 'shout').params.join(','))
+})
+
+await check('a nullable body in a typealias is dropped', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias MaybeName = String?', ''),
+    'src/main/kotlin/demo/Api.kt': lines('package demo', '', 'class Api {', '    fun take(v: MaybeName) { }', '}', ''),
+  })
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'String', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable type parameter keeps its name', async () => {
+  const types = await surfaceOf(kotlin('    fun <T> id(v: T?): T? { return v }'))
+  const member = memberOf(types, 'demo.Api', 'id')
+  assert(member.params.join(',') === 'T', 'params are ' + member.params.join(','))
+  assert(member.type === '', 'a declared type parameter as a return type should stay unknown, got ' + member.type)
+})
+
+// ---------------------------------------------------------------------------
+// 2. a type wrapped in parentheses is the same type
+// ---------------------------------------------------------------------------
+
+await check('a parenthesised function type is unwrapped', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: ((String) -> Unit)) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === '(String) -> Unit', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable function type loses both the mark and the wrapper', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: ((String) -> Unit)?) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === '(String) -> Unit', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('four layers of parentheses are unwrapped', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: ((((String) -> Unit)))) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === '(String) -> Unit', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a wrapped function type inside a generic is unwrapped', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: List<((String) -> Unit)?>) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'List<(String) -> Unit>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a wrapped function type inside an array is unwrapped', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: Array<((String) -> Unit)?>) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'Array<(String) -> Unit>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a nullable wrapped return type is unwrapped', async () => {
+  const types = await surfaceOf(kotlin('    fun make(): ((String) -> Unit)? = null'))
+  assert(memberOf(types, 'demo.Api', 'make').type === '(String) -> Unit', 'type is ' + memberOf(types, 'demo.Api', 'make').type)
+})
+
+await check('a wrapped property type is unwrapped', async () => {
+  const types = await surfaceOf(kotlin('    var handler: ((String) -> Unit)? = null'))
+  assert(memberOf(types, 'demo.Api', 'handler').type === '(String) -> Unit', 'type is ' + memberOf(types, 'demo.Api', 'handler').type)
+})
+
+await check('empty parentheses stay Unit rather than becoming empty', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: (), other: String) { }'))
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === '(),String', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+// ---------------------------------------------------------------------------
+// 3. the consumers agree, and still report a real change
+// ---------------------------------------------------------------------------
+
+await equivalent('a nullable parameter equals a non-null one', kotlin('    fun take(v: String) { }'), kotlin('    fun take(v: String?) { }'))
+await equivalent('a non-null parameter equals a nullable one', kotlin('    fun take(v: String?) { }'), kotlin('    fun take(v: String) { }'))
+await equivalent('a Java parameter equals a Kotlin nullable one', java('    public void take(String v) { }'), kotlin('    fun take(v: String?) { }'))
+await equivalent('Java @Nullable equals a Kotlin nullable', java('    public void take(@javax.annotation.Nullable String v) { }'), kotlin('    fun take(v: String?) { }'))
+await equivalent('a nullable generic argument equals a non-null one', kotlin('    fun take(v: List<String>) { }'), kotlin('    fun take(v: List<String?>) { }'))
+await equivalent('a Java generic argument equals a Kotlin nullable one', java('    public void take(java.util.List<String> v) { }'), kotlin('    fun take(v: List<String?>) { }'))
+await equivalent('a nullable property equals a non-null one', kotlin('    var name: String = ""'), kotlin('    var name: String? = null'))
+await equivalent('a nullable function type equals a plain one', kotlin('    fun take(v: (String) -> Unit) { }'), kotlin('    fun take(v: ((String) -> Unit)?) { }'))
+await equivalent('a Kotlin nullable Int equals a Java Integer', kotlin('    fun take(v: Int?) { }'), java('    public void take(Integer v) { }'))
+
+await check('a changed element type in a function type is still reported', async () => {
+  const result = await compat(kotlin('    fun take(v: (String) -> Unit) { }'), kotlin('    fun take(v: (Int) -> Unit) { }'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+await check('a changed type is still reported', async () => {
+  const result = await compat(kotlin('    fun take(v: String) { }'), kotlin('    fun take(v: Int) { }'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+await check('a changed generic argument is still reported', async () => {
+  const result = await compat(kotlin('    fun take(v: List<String>) { }'), kotlin('    fun take(v: List<Int>) { }'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking))
+  assert(result.rows.join(' ').includes('List<String>'), 'rows are ' + result.rows.join(' | '))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+await check('a removed member is still reported', async () => {
+  const result = await compat(kotlin('    fun take(v: String?) { }'), kotlin('    fun other(v: String?) { }'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+// ---------------------------------------------------------------------------
+// 4. the contract says what it does
+// ---------------------------------------------------------------------------
+
+await check('the boundary mentions nullability', async () => {
+  const text = String(forward.FORWARD_DESCRIPTION)
+  assert(text.includes('nullable'), 'the boundary does not mention a nullable mark')
+  assert(text.includes('parentheses'), 'the boundary does not mention redundant parentheses')
+})
+
+await check('the api-compat notes state the nullability rule', async () => {
+  const same = kotlin('    fun take(v: String?) { }')
+  const result = await compat(same, same)
+  const notes = (result.report.notes ?? []).join(' ')
+  assert(notes.includes('Nullability'), 'notes do not mention nullability: ' + notes)
+})
+
+await check('nullability is not compared through a declared type parameter', async () => {
+  const types = await surfaceOf(kotlin('    fun <T> id(v: T?) { }'))
+  const member = memberOf(types, 'demo.Api', 'id')
+  assert(member.params.join(',') === 'T', 'params are ' + member.params.join(','))
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')

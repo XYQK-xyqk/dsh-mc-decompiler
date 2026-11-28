@@ -729,6 +729,16 @@ export function canonicalType(type: string, box = false): string {
   while (text.endsWith('?')) text = text.slice(0, -1).trim()
   if (text === '') return ''
   if (text.endsWith('...')) text = `${text.slice(0, -3).trim()}[]`
+  // Kotlin lets a type be wrapped in parentheses, and a nullable function type
+  // is normally written that way: `((String) -> Unit)?`. The mark is gone by
+  // now, so strip the wrapper too — otherwise the same type has two spellings.
+  while (text.startsWith('(')) {
+    const close = matchingParen(text, 0)
+    if (close !== text.length - 1) break
+    const inner = text.slice(1, -1).trim()
+    if (inner === '') break
+    text = inner
+  }
   if (box) {
     const folded = canonicalArray(text)
     if (folded !== undefined) return folded
