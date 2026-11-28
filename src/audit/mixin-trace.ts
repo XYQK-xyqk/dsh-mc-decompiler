@@ -17,10 +17,10 @@ import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
 import { detectLoader, readModMetadata } from '../core/loader.js'
 import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
-import { loadRefmap, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
+import { loadRefmap, mergeRefmaps, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
-import type { AuditScan } from './scan.js'
+import { closeScan, scanJar, type AuditClass, type AuditScan } from './scan.js'
 import type { AuditToolArgs } from './schema.js'
 
 function finding(
@@ -42,7 +42,10 @@ export interface TraceCall {
   name: string
   descriptor: string
   at: number
+  /** Traceable in the scope: present in the audited jar or in the partner jar. */
   internal: boolean
+  /** Present only in the partner jar (compareJarPath). */
+  partner?: boolean
 }
 
 export interface TraceNode {
@@ -72,9 +75,41 @@ export interface MixinTrace {
 
 const INVOKE = /^Method (.+)\.([^.:]+):(.+)$/
 
-function callsOf(scan: AuditScan, className: string, methodName: string, table?: RefmapTable): TraceCall[] {
-  const owner = scan.classes.find((entry) => entry.name === className || entry.internalName === className.split('.').join('/'))
-  if (owner === undefined) return []
+/**
+ * The classes a trace may walk: the audited jar, plus the partner jar when one
+ * was passed. A partner class is traceable — the call did not leave the pair —
+ * but the edge says which side it came from, so "leaves the jar" keeps meaning
+ * "outside both halves".
+ */
+interface TraceScope {
+  byName: Map<string, { cls: AuditClass; partner: boolean }>
+  partnerClasses: number
+}
+
+function buildScope(primary: AuditScan, partner: AuditScan | undefined): TraceScope {
+  const scope: TraceScope = { byName: new Map(), partnerClasses: 0 }
+  const sides: Array<[AuditScan | undefined, boolean]> = [[primary, false], [partner, true]]
+  for (const [scan, isPartner] of sides) {
+    if (scan === undefined) continue
+    for (const cls of scan.classes) {
+      // The audited jar wins a collision: that copy is the one under review.
+      if (scope.byName.has(cls.name)) continue
+      scope.byName.set(cls.name, { cls, partner: isPartner })
+      scope.byName.set(cls.internalName, { cls, partner: isPartner })
+      if (isPartner) scope.partnerClasses += 1
+    }
+  }
+  return scope
+}
+
+function findClass(scope: TraceScope, className: string): { cls: AuditClass; partner: boolean } | undefined {
+  return scope.byName.get(className) ?? scope.byName.get(className.split('.').join('/'))
+}
+
+function callsOf(scope: TraceScope, className: string, methodName: string, table?: RefmapTable): TraceCall[] {
+  const found = findClass(scope, className)
+  if (found === undefined) return []
+  const owner = found.cls
   // A method may be stored under a different name than the hook calls it;
   // compare through the refmap so either spelling finds the same body.
   const wanted = table === undefined ? methodName : normalizeMemberName(methodName, table).value
@@ -83,30 +118,36 @@ function callsOf(scan: AuditScan, className: string, methodName: string, table?:
       || (table !== undefined && normalizeMemberName(candidate.name, table).value === wanted),
   )
   if (method === undefined || method.code === undefined) return []
-  const internal = new Set(scan.classes.map((entry) => entry.name))
   const calls: TraceCall[] = []
   for (const instruction of disassemble(method.code, owner.code.pool).instructions) {
     if (!instruction.mnemonic.startsWith('invoke')) continue
     const match = INVOKE.exec(instruction.comment ?? '')
     if (match === null) continue
-    calls.push({ owner: match[1], name: match[2], descriptor: match[3], at: instruction.offset, internal: internal.has(match[1]) })
+    const target = findClass(scope, match[1])
+    calls.push({
+      owner: match[1],
+      name: match[2],
+      descriptor: match[3],
+      at: instruction.offset,
+      internal: target !== undefined,
+      partner: target?.partner === true,
+    })
   }
   return calls
 }
 
 function traceOne(
-  scan: AuditScan,
+  scope: TraceScope,
   mixin: MixinClassAnalysis,
   hook: MixinClassAnalysis['hooks'][number],
   maxDepth: number,
   table: RefmapTable,
-): MixinTrace & { remapped: boolean } {
+): MixinTrace & { remapped: boolean; partner: string[] } {
   const declaredTarget = mixin.targets[0] ?? 'unknown'
   // The refmap can name the same class in another mapping set; normalise before
   // asking whether the jar contains it, or a local target looks external.
   const classKey = normalizeClassName(declaredTarget, table)
   const targetClass = classKey.value
-  const targetInternal = targetClass.split('.').join('/')
   const targetMethod = (hook.target ?? '').trim()
   const methodKey = normalizeMemberName(targetMethod.split('(')[0], table)
   const handler = hook.member
@@ -114,15 +155,16 @@ function traceOne(
   const edges: TraceEdge[] = []
   const external = new Set<string>()
   const seen = new Set<string>()
+  const partnerCalls = new Set<string>()
 
   const vanillaId = `vanilla:${targetClass}#${targetMethod}`
-  const vanillaInJar = scan.classes.some(
-    (entry) => entry.internalName === targetInternal || entry.name === targetClass,
-  )
+  const targetFound = findClass(scope, targetClass)
+  const vanillaInJar = targetFound !== undefined
+  const place = vanillaInJar ? (targetFound.partner ? ' (in the partner jar)' : '') : ' (not in this jar)'
   nodes.push({
     lane: 'vanilla',
     id: vanillaId,
-    label: `${targetClass.split('/').pop() ?? targetClass}.${targetMethod === '' ? '?' : targetMethod.split('(')[0]}${vanillaInJar ? '' : ' (not in this jar)'}`,
+    label: `${targetClass.split('/').pop() ?? targetClass}.${targetMethod === '' ? '?' : targetMethod.split('(')[0]}${place}`,
   })
 
   const injectId = `inject:${mixin.className}.${handler}`
@@ -132,17 +174,20 @@ function traceOne(
   let depth = 0
   const walk = (className: string, methodName: string, parentId: string, hops: number): void => {
     if (hops > maxDepth) return
-    for (const call of callsOf(scan, className, methodName, table)) {
+    for (const call of callsOf(scope, className, methodName, table)) {
       const id = call.internal ? `logic:${call.owner}.${call.name}` : `ext:${call.owner}.${call.name}`
       if (!seen.has(id)) {
         seen.add(id)
         nodes.push({
           lane: call.internal ? 'logic' : 'external',
           id,
-          label: call.internal ? `${call.owner.split('.').pop() ?? call.owner}.${call.name}` : `${call.owner}.${call.name}`,
+          label: call.internal
+            ? `${call.owner.split('.').pop() ?? call.owner}.${call.name}${call.partner === true ? ' (partner jar)' : ''}`
+            : `${call.owner}.${call.name}`,
         })
       }
-      edges.push({ from: parentId, to: id, label: call.internal ? 'calls' : 'leaves the jar' })
+      edges.push({ from: parentId, to: id, label: call.internal ? (call.partner === true ? 'calls (partner jar)' : 'calls') : 'leaves the jar' })
+      if (call.partner === true) partnerCalls.add(`${call.owner}.${call.name}`)
       if (!call.internal) {
         external.add(`${call.owner}.${call.name}`)
         continue
@@ -164,6 +209,7 @@ function traceOne(
 
   return {
     remapped: classKey.mapped || methodKey.mapped,
+    partner: [...partnerCalls],
     mixinClass: mixin.className,
     targetClass,
     targetMethod,
@@ -226,13 +272,53 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   }
 
   const analysis = await analyzeMixins(scan.archive, configs, { maxHooks: 4000, signal })
-  const table = await loadRefmap(scan.archive, { signal })
+  const tables: RefmapTable[] = [await loadRefmap(scan.archive, { signal })]
+  let partner: AuditScan | undefined
+  const partnerPath = args.compareJarPath
+  if (partnerPath !== undefined && partnerPath !== '') {
+    try {
+      partner = await scanJar(partnerPath, { maxClasses: args.maxClasses, maxClassBytes: args.maxClassBytes, signal })
+      tables.push(await loadRefmap(partner.archive, { signal }))
+    } catch (error) {
+      report.findings.push(
+        finding('warning', 'MIXIN_TRACE_COMPARE_UNREADABLE', `cannot read compareJarPath: ${(error as Error).message}`, {
+          suggestion: 'Point compareJarPath at another mod jar (not a directory); the trace carries on with the audited jar alone.',
+        }),
+      )
+    }
+  }
+  try {
+    return fillTrace(report, analysis, scan, partner, configs, args, tables)
+  } finally {
+    if (partner !== undefined) await closeScan(partner)
+  }
+}
+
+/**
+ * Walk every hook through the merged class index, then shape the report body.
+ * Split out of `runMixinTrace` so the partner archive is closed on both the
+ * normal and the error path without wrapping the whole report builder.
+ */
+function fillTrace(
+  report: ModuleReport,
+  analysis: Awaited<ReturnType<typeof analyzeMixins>>,
+  primary: AuditScan,
+  partner: AuditScan | undefined,
+  configs: string[],
+  args: AuditToolArgs,
+  tables: RefmapTable[],
+): ModuleReport {
+  // One table for both halves: a name either jar spells resolves in the other,
+  // so a hook compiled against the partner's mappings still finds its target.
+  const merged = tables.length > 1 ? mergeRefmaps(tables) : undefined
+  const table: RefmapTable = merged ?? tables[0]
+  const scope = buildScope(primary, partner)
   const maxDepth = args.depth > 0 ? args.depth : 4
-  const traces: MixinTrace[] = []
+  const traces: Array<MixinTrace & { partner: string[] }> = []
   let remapped = 0
   for (const mixin of analysis.classes) {
     for (const hook of mixin.hooks) {
-      const trace = traceOne(scan, mixin, hook, maxDepth, table)
+      const trace = traceOne(scope, mixin, hook, maxDepth, table)
       if (trace.remapped) remapped += 1
       traces.push(trace)
     }
@@ -244,6 +330,16 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
     )
   } else if (table.pairs === 0) {
     report.notes.push('No refmap name pairs were usable, so targets were matched on their literal names.')
+  }
+  if (merged !== undefined && merged.pairs > 0) {
+    report.findings.push(
+      finding('info', 'MIXIN_TRACE_REMAP_MERGED',
+        `${merged.tables} refmap table(s) merged into one: ${merged.pairs} pair(s), ${merged.crossLinked} name(s) re-spelled across the jars`,
+        { suggestion: 'A hook compiled against either jar\'s mappings now resolves in both; on its own each side only knew its own spellings.' }),
+    )
+  }
+  if (partner !== undefined && partner.classes.length === 0) {
+    report.notes.push('The partner jar carried no classes, so only its refmap could be merged; nothing was walked across.')
   }
 
   if (configs.length === 0) {
@@ -257,7 +353,9 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   }
 
   const allExternal = new Set<string>()
+  let partnerCalls = 0
   for (const trace of traces) {
+    partnerCalls += trace.partner.length
     for (const call of trace.external) allExternal.add(call)
     report.findings.push(finding('info', 'TRACE_CHAIN', `${trace.mixinClass} → ${trace.targetClass}#${trace.targetMethod}`, {
       suggestion: `${trace.nodes.filter((node) => node.lane === 'logic').length} mod call(s), ${trace.external.length} external call(s), depth ${trace.depth}`,
@@ -270,12 +368,15 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
     }))
   }
 
-  report.summary = `${traces.length} injection chain(s), ${allExternal.size} external target(s), deepest ${deepest} hop(s)`
+  const across = partner === undefined ? '' : `, ${partnerCalls} call(s) into the partner jar`
+  report.summary = `${traces.length} injection chain(s), ${allExternal.size} external target(s), deepest ${deepest} hop(s)${across}`
   report.data = {
     configs: configs.length,
     traces: traces.length,
     remapped,
     refmapPairs: table.pairs,
+    refmapMerged: merged === undefined ? undefined : { tables: merged.tables, crossLinked: merged.crossLinked, pairs: merged.pairs },
+    partner: partner === undefined ? undefined : { jar: partner.jarPath, classes: scope.partnerClasses, calls: partnerCalls },
     external: allExternal.size,
     deepest,
     externalCalls: [...allExternal].slice(0, 40),
@@ -303,5 +404,8 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   }
   report.nextSteps.push('Anything in the external column is a compatibility cliff: it is the part most likely to break on a game or library update.')
   report.nextSteps.push('Pass a second jar to mixin-conflict when the question is "does this collide", not "what does it reach".')
+  if (partner === undefined) {
+    report.nextSteps.push('Pass compareJarPath to trace through the other half of a mod pair: calls into that jar stop being external.')
+  }
   return finishReport(report)
 }

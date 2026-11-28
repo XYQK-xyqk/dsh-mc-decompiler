@@ -2,6 +2,32 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.4.0] — 2026-11-28
+
+### 追踪跨模组：**`mixin-trace` 也吃 `compareJarPath`，两个 jar 的 refmap 并成一张表**（无破坏性接口变更）
+
+交接文档「可选的下一步」第一条：`mixin-trace` 只看一个 jar，`mergeRefmaps()` 只有 `mixin-conflict` 在用。于是最常见的组合——addon 的 mixin 注入核心模组的类——链路走到 jar 边界就断成 external，refmap 也只认自己那一份拼写。本轮让 `mixin-trace` 复用 `mergeRefmaps()` 并把 `compareJarPath` 接进来；工具名、模式名、参数名、错误码、既有 finding 码一个都没改，不传 `compareJarPath` 时行为与 1.3.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| refmap 合并 | 两侧各自的 `*.refmap.json` 先 `mergeRefmaps()` 成一张等价类表，再用它归一目标类名与成员名——a 说 `tick`、b 说 `method_5773` 现在能相遇；生效时发 `MIXIN_TRACE_REMAP_MERGED`，`data.refmapMerged = { tables, crossLinked, pairs }` |
+| 跨 jar 类索引 | `compareJarPath` 指向的 jar 也扫进来（同一 `maxClasses` / `maxClassBytes` 上限），两个 jar 的类合进一张索引；同名类以被审计的那个 jar 为准，partner 侧只补空缺 |
+| 边标签 | 调用 partner jar 里的类不再标 `leaves the jar`，改标 `calls (partner jar)`，节点名后缀 `(partner jar)`；`leaves the jar` 恢复本义「两个 jar 之外」 |
+| 目标位置 | 目标类只在 partner 里时节点标 `(in the partner jar)`，不再误标 `(not in this jar)` |
+| 报告 | `data.partner = { jar, classes, calls }`；summary 追加「N call(s) into the partner jar」；partner 无可扫类时留一条 note 说明只合并了 refmap |
+| 读不到 partner | `MIXIN_TRACE_COMPARE_UNREADABLE`（warning）后继续用单 jar 追踪，不中断 |
+| 范围 | 只是把第二个 jar 的类并进索引，不解包原版、不合并权限；partner 归档在成功与异常路径都会关闭 |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `MIXIN_TRACE_REMAP_MERGED`（info）：两张 refmap 表被合成一张，附 pair 数与跨 jar 重拼写的名字数。
+- `MIXIN_TRACE_COMPARE_UNREADABLE`（warning）：`compareJarPath` 打不开（例如指到目录），追踪退回单 jar。
+
+### 计数
+
+- 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。
+- 测试：**689 → 691 checks**（`features-v110` 38 → 40 项：新增「目标在另一个 jar 时只标缺失」与「给 partner 后走进去并把 refmap 合并」两条）。
+
 ## [1.3.0] — 2026-11-27
 
 ### 快照扩容：**vanilla 快照 4 类 → 7 类，标签文件里的 id 也核对**（无破坏性接口变更）

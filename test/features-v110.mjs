@@ -341,6 +341,67 @@ await check('mixin-trace walks the target through the refmap', async () => {
   assert(!/\(not in this jar\)/.test(JSON.stringify(report.data?.chains ?? [])), 'an in-jar target was still reported as external')
 })
 
+// The addon / core-mod shape: one jar carries the mixins, the other carries the
+// target class and the refmap that names it. Both halves are built here from the
+// repository's own fixture, so nothing third-party is opened.
+const pairSoloJar = path.join(base, 'trace-solo.jar')
+const pairPartnerJar = path.join(base, 'trace-partner.jar')
+{
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-mixins.jar')))
+  const source = []
+  try {
+    for (const entry of archive.entries) {
+      if (entry.isDirectory) continue
+      source.push({ name: entry.name, data: await archive.read(entry.name) })
+    }
+  } finally {
+    await archive.close()
+  }
+  await zipper.writeZip(pairSoloJar, source.filter((entry) => entry.name !== 'com/example/target/ServerPlayer.class'))
+  await zipper.writeZip(pairPartnerJar, [
+    ...source.filter((entry) => entry.name === 'com/example/target/ServerPlayer.class' || entry.name === 'META-INF/MANIFEST.MF'),
+    {
+      name: 'demo.mixins.refmap.json',
+      data: JSON.stringify({
+        mappings: {},
+        data: {
+          named: {
+            mappings: {
+              'Lcom/example/target/ServerPlayer;method_5773()V': 'Lcom/example/target/ServerPlayer;tick()V',
+              'Lcom/example/target/ServerPlayer;method_9000()V': 'Lcom/example/target/ServerPlayer;onSecond()V',
+            },
+          },
+        },
+      }),
+    },
+  ])
+}
+
+await check('mixin-trace stops at a target that lives in another jar', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar }))
+  assert(report.ok === true, 'the trace report failed')
+  assert(report.data?.partner === undefined, 'no partner was passed but one was reported')
+  assert(Number(report.data?.remapped ?? 0) === 0, 'the solo half has no refmap to resolve anything through')
+  assert(/\(not in this jar\)/.test(String(report.data?.mermaid ?? '')), 'the missing target was not marked in the graph')
+})
+
+await check('mixin-trace walks through the partner jar and merges its refmap', async () => {
+  const report = await auditRun.runAudit(
+    auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar, compareJarPath: pairPartnerJar }),
+  )
+  assert(report.ok === true, 'the trace report failed')
+  const merged = report.data?.refmapMerged
+  assert(merged?.tables === 2, `expected two merged tables, got ${JSON.stringify(merged)}`)
+  assert(merged?.pairs === 2, `expected two pairs in the merged table, got ${merged?.pairs}`)
+  assert(report.findings.some((item) => item.code === 'MIXIN_TRACE_REMAP_MERGED'), 'the merge was not reported')
+  assert(Number(report.data?.remapped ?? 0) > 0, 'the partner refmap resolved nothing')
+  assert(report.data?.partner?.classes === 1, `expected one partner class, got ${JSON.stringify(report.data?.partner)}`)
+  assert(Number(report.data?.partner?.calls ?? 0) > 0, 'no call was traced into the partner jar')
+  const logic = (report.data?.chains ?? []).flatMap((chain) => chain.logic ?? [])
+  assert(logic.includes('com.example.target.ServerPlayer.onSecond'), `the walk did not reach the partner method: ${logic.join(',')}`)
+  assert(!/\(not in this jar\)/.test(String(report.data?.mermaid ?? '')), 'the partner target was still marked as missing')
+})
+
 await check('mergeRefmaps folds two jars into one equivalence', async () => {
   const refmap = await load('core/refmap.js')
   const table = (members) => ({ entries: ['a.refmap.json'], pairs: 1, warnings: [], classes: new Map(), members: new Map(members) })

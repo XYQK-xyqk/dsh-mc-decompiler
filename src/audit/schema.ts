@@ -180,7 +180,7 @@ export const auditParameters = {
     },
     compareJarPath: {
       type: 'string',
-      description: 'bytecode-diff only: the older jar. `jarPath` is the newer side.',
+      description: 'A second jar. bytecode-diff: the older jar (`jarPath` is the newer side). mixin-conflict and mixin-trace: the partner mod, so clashes and call chains are checked across the pair.',
     },
     rulesPath: {
       type: 'string',
