@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.8.0
+# FULL SOURCE — dsh-mc-decompiler v1.9.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（190 files，共 60633 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（191 files，共 61551 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1092 |
+| CHANGELOG.md | 1129 |
 | LICENSE | 28 |
-| README.md | 1808 |
+| README.md | 1821 |
 | cordis.patch.yml | 60 |
-| package.json | 78 |
+| package.json | 79 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -108,8 +108,8 @@
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
-| src/forward/engineering/apicompat.ts | 230 |
-| src/forward/engineering/apisurface.ts | 919 |
+| src/forward/engineering/apicompat.ts | 231 |
+| src/forward/engineering/apisurface.ts | 1237 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 347 |
@@ -180,7 +180,8 @@
 | test/features-v110.mjs | 1077 |
 | test/features-v12.mjs | 618 |
 | test/features-v170.mjs | 388 |
-| test/features-v180.mjs | 560 |
+| test/features-v180.mjs | 573 |
+| test/features-v190.mjs | 535 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -217,6 +218,43 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.9.0] — 2026-11-28
+
+### Kotlin 公开面二轮：顶层声明、同包 typealias、when·if 分支（全部向后兼容）
+
+v1.8.0 修掉「未知被当成已知」之后，还有三类声明是**有承载却没读**：顶层 `fun` / `val`（编译到文件门面类）、别的文件里的 `typealias`、`when` / `if` 的表达式体；另有一处仍在**猜**——属性初始化推断不出时兜成 `Any`。这一轮把四处一起收口。工具名、模式名、参数名、错误码、finding 码仍然一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.8.0 一致。
+
+仍然是一个纯解析轮：只改 `apisurface.ts` 与它的两个消费者（`api-compat`、`semver`）的判定口径。
+
+| 项 | 变更 |
+| --- | --- |
+| 顶层声明按门面类读 | 新增 `fileFacadeName()` / `packageOf()` / `ensureFacade()`：`Utils.kt` 的顶层 `fun` / `val` 归到 `UtilsKt` 的 **static** 成员，包名照 `package` 行拼；`@file:JvmName("X")` 改名；文件里没有顶层声明就不造门面类，避免公开面里多出空类型 |
+| 同包 typealias | 新增 `collectPackageAliases()`：`extractApi` 先按 `package` 把全部 Kotlin 源的别名分组，再交给 `extractKotlin`；同包其他文件的别名可见，跨包不串味，文件内别名优先，链仍最多 8 跳 |
+| when / if 分支体 | `inferExpressionType()` 末尾接 `inferBranchType()`：`when` 的每个 `->` 分支、`if` 的 then 与 else 各过一遍推断，**全部非空且同型**才返回那个类型；分支持续行靠新增的 `spanExpression()`（按 `{}` `()` `[]` 配平吞行，上限 30 行）取全 |
+| 分支解析的保守处 | `splitWhenBranches()` 是字符级状态机：同一行出现第二个 `->`（`1 -> "a" 2 -> "b"`）、分支后跟一个没有箭头的新表达式（`Widget()` 换行 `.build()`）都把整条 `when` 标成读不出；括号内的换行算同一个表达式（`Widget(\n)` 仍能读出） |
+| 不再猜 `Any` | 属性初始化存在但推断不出时，v1.8.0 兜成 `Any`；现在留空（未知），与「未知 ≠ 已知」一致。显式类型（`val x: Widget = build()`）照旧按声明读 |
+| 报告与契约文案 | `api-compat` 的 notes 把「顶层函数不读」换成「顶层声明按门面类读、`when`/`if` 只在全分支同型时读」；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **748 → 787**（新增 `test/features-v190.mjs` 39 项；`features-v180` 的 `when` 检查改写成同型/异型两条 assert，仍是 37 项） |
+
+### 没有新增 finding 码
+
+破坏性判定仍走 `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED` / `API_MEMBER_REMOVED` / `API_TYPE_REMOVED` 等既有码；这一轮只是让它们少报假阳性。
+
+### 兼容性与边界（写进 README §10）
+
+- 门面类名按编译器规则推：`Utils.kt` → `UtilsKt`，非 `[A-Za-z0-9_]` 换 `_`；`@file:JvmName("X")` 只认字符串字面量那一形，写成表达式时按文件名推；默认包也能推。
+- 只在真有顶层声明时造门面类；门面上方法 `['static']`、字段 `['static','final']`。
+- 跨文件别名按 `package` 隔离，同包同名先到先得；跨包、依赖库里的别名仍解析不出。
+- `when` / `if` 只认全分支同型；一个分支不同意、一个分支读不出、或两分支挤在同一行，整条留空。
+- 分支 body 的续行必须是括号内的；`Widget()` 换行接 `.build()` 这种读不出，留空。
+- 表达式跨度最多 30 行，超出放弃。
+- 顶层扩展函数仍不读：接收者在源码里不显式出现，读出来会把签名算错。
+- 泛型参数仍被拍平，`List<String>` 与 `List<Int>` 依旧不可区分。
+
+### 测试
+
+新增 `test/features-v190.mjs` 39 项：顶层声明 11 项（门面名、`@file:JvmName`、static 修饰、默认包、无顶层声明不造门面、可见性）/ 跨文件 `typealias` 7 项（同包可见、跨包隔离、文件内优先、链、环）/ `when`·`if` 9 项（同型、异型、`listOf`、单行双箭头、跨行构造调用、链式调用留空、属性初始化）/ 消费者 12 项（门面名不同算真破坏、`@file:JvmName` 对齐后不破坏、静态字段、别名搬家、`when` 体改类型仍报 `returns`、删顶层函数报 `removed`、改 private 仍报、新增不破坏）。
 
 ## [1.8.0] — 2026-11-28
 
@@ -1568,7 +1606,7 @@ dsh-mc-decompiler/
 │   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
 │   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
 │   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
-│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量；api-compat/semver/mkdocs 共用）
+│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类；api-compat/semver/mkdocs 共用）
 │   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
 │   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
 │   │   │   ├── refactor.ts# refactor-patch：审计 findings → patch（默认为只插注释；autofix 对可判定行给真 -/+）
@@ -1612,6 +1650,7 @@ dsh-mc-decompiler/
 │   ├── features-v110.mjs  # 46 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / mixin-trace 跨 jar 追踪（含 partner 侧钩子） / recipe-audit + vanilla 快照（七类 id、标签条目、药水效果 id）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── features-v170.mjs  # 14 项检查（v1.7.0：Java 跨行签名与 enum 常量 / Kotlin 公开面 / registry 与 config-drift 收 .kt / license-audit 三口径 / workspace pipeline / refactor autofix）
 │   ├── features-v180.mjs  # 37 项检查（v1.8.0：Kotlin 注解与 @JvmStatic 桥接 / 表达式体返回类型 / typealias / Java↔Kotlin 类型归一）
+│   ├── features-v190.mjs  # 39 项检查（v1.9.0：顶层声明与文件门面类 / @file:JvmName / 跨文件 typealias 按包隔离 / when·if 全分支同型）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1671,7 +1710,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、同包 typealias 解析、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -1757,10 +1796,11 @@ node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，�
 node test/features-v110.mjs       # 46 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪含 partner 侧钩子/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/features-v170.mjs       # 14 项（v1.7.0：跨行签名+enum/Kotlin 解析与 registry·drift/kotlin/license-audit 三口径/workspace 流水线/refactor autofix）
 node test/features-v180.mjs       # 37 项（v1.8.0：Kotlin 注解与 @JvmStatic 桥接/表达式体返回类型/typealias/Java↔Kotlin 类型归一）
+node test/features-v190.mjs       # 39 项（v1.9.0：顶层声明与文件门面类/@file:JvmName/跨文件 typealias 按包隔离/when·if 全分支同型）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 748 项检查
-本机实测结果：**748 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 787 项检查
+本机实测结果：**787 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2534,7 +2574,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -2614,11 +2654,22 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### v1.8.0 追加限制：Kotlin 解析补强
 
 - **注解只看声明所在的那几行**：`@JvmStatic` / `@JvmField` / `const` 与声明同行或紧邻上一行都能认；隔了空行、写在别处、或带复杂参数的注解（`@JvmStatic @JvmName("x")`）只取名字，其余参数忽略。
-- **表达式体只认「唯一答案」的形状**：字符串/字符/整型/小数/布尔字面量、三引号字符串、`Foo(...)` 构造调用（含跨行）。`when` / `if` / `listOf(...)` / 链式调用 `Foo().bar()` / 名字引用一律留空，**不猜**——猜错会把重构报成破坏。
-- **`typealias` 只在文件内解析**：别的文件、别的模块、依赖库里定义的别名解析不出来，成员类型保留别名本身；别名链最多跟 8 跳，环状别名停在闭环处。
+- **表达式体只认「唯一答案」的形状**：字符串/字符/整型/小数/布尔字面量、三引号字符串、`Foo(...)` 构造调用（含跨行）。`listOf(...)` / 链式调用 `Foo().bar()` / 名字引用留空，**不猜**——猜错会把重构报成破坏；`when` / `if` 从 v1.9.0 起按「全部分支同型」再判（见下）。
+- **`typealias` 只解析源码里能看到的**：同一包的其他 Kotlin 文件从 v1.9.0 起也认（见下），别的包、依赖库里的别名解析不出来，成员类型保留别名本身；别名链最多跟 8 跳，环状别名停在闭环处。
 - **`@JvmStatic` 桥接只覆盖 companion**：`class X { companion object { … } }` 里的 `@JvmStatic` / `const val` / `@JvmField` 会在 `X` 上补一个 `static` 副本（可见性取成员与 companion 的较窄者）；`object` 自己的成员、顶层函数、`@JvmStatic` 写在非 companion 处都不补。
-- **顶层函数（含顶层扩展函数）不读**：它们没有类承载，公开面里无处安放；需要时请放进 `object` 或 `class`。
+- **顶层声明从 v1.9.0 起按文件门面类读**：`Utils.kt` 的顶层 `fun` / `val` 归到 `UtilsKt` 的 static 成员（见下）；顶层扩展函数仍不读——它的第一个参数（接收者）不在源码里显式出现，读出来会把签名算错。
 - **类型归一是一张固定表**：`int/Integer↔Int`、`long/Long`、`short/Short`、`byte/Byte`、`char/Character↔Char`、`float/Float`、`double/Double`、`boolean/Boolean`、`void/Void↔Unit`、`Any↔Object`，外加去掉结尾的 `?`；数组后缀、泛型参数仍被拍平，`List<String>` 与 `List<Int>` 依旧不可区分。
+
+### v1.9.0 追加限制：Kotlin 承载与分支
+
+- **门面类名按编译器规则推**：`Utils.kt` 的顶层声明归到 `UtilsKt`，包名照源码里的 `package` 拼；文件名里不是 `[A-Za-z0-9_]` 的字符换成 `_`。`@file:JvmName("X")` 会改名（只认字符串字面量那一形），写成变量或常量表达式时按文件名推。默认包（没有 `package` 行）也能推，得到没有前缀的 `UtilsKt`。
+- **只有真有顶层声明才造门面类**：文件里全是类、或只有一个 `@file:` 注解时不造，免得公开面里多出一个空类型。
+- **门面类上的成员是 static**：方法 `['static']`、字段 `['static','final']`，`text` 里也带 `static`，与 Java 调用方看到的形态一致。`@JvmStatic` 之类在顶层没有额外含义，不重复标注。
+- **跨文件别名按包隔离**：同一个 `package` 的 Kotlin 文件共享别名表，两个包各有一个同名别名时互不串味；同一个包内同名别名先到先得（按源文件顺序），文件自己定义的优先于包内其他文件的。
+- **`when` / `if` 只在全分支同型时给类型**：每个分支都过一遍表达式体推断，全部非空且字面量相同才返回那个类型；有一个分支不同意、有一个分支读不出、或两个分支挤在同一行（`1 -> "a" 2 -> "b"` 这种写法本就读不出来）就整条留空。
+- **分支body必须自己带头**：`->` 之后跨行时，续行必须是括号内的（`Widget(\n)` 这样算同一个表达式）；续行若是一个新表达式（例如 `Widget()\n  .build()`），因为读不到下一行的箭头而被判为读不出，留空。
+- **表达式跨度最多 30 行**：从 `=` 往后按 `{}` `()` `[]` 配平吞行，超过 30 行就放弃，留空。
+- **属性初始化推断不出就是空**：v1.8.0 曾经兜成 `Any`，那是猜；v1.9.0 起留空，与「未知 ≠ 已知」一致。写显式类型（`val x: Widget = build()`）仍然照显式类型读。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -3220,7 +3271,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3249,7 +3300,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3265,6 +3316,7 @@ livedemo/
     "features-v110": "node test/features-v110.mjs",
     "features-v170": "node test/features-v170.mjs",
     "features-v180": "node test/features-v180.mjs",
+    "features-v190": "node test/features-v190.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -32455,7 +32507,8 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Annotations and generic arguments are flattened: a change from `List<String>` to `List<Integer>` does not register, and neither does a reordered annotation.',
     'Constructors, enum constants and multi-line signatures are read only when they fit the single-line declaration form.',
     'On Kotlin sources a `typealias` is resolved to the type it stands for, `@JvmStatic` (and `const` / `@JvmField`) is also reported on the enclosing type, and an expression body is read for its return type when the body is a literal or a constructor call.',
-    'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different. A top-level Kotlin function has no enclosing type and is not read at all.',
+    'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different.',
+    'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -32536,9 +32589,19 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * type when the body settles it — a literal or a constructor call. Where the type
  * cannot be known it stays empty, and the comparator treats an empty type as
  * unknown rather than as a change: a signature this reader could not see must
- * never look like a breaking change. A top-level Kotlin function has no enclosing
- * type and is not read at all. `api-compat` states those limits in its report
- * rather than guessing.
+ * never look like a breaking change. `api-compat` states those limits in its
+ * report rather than guessing.
+ *
+ * Since 1.9.0 three more shapes follow the same rule. A top-level declaration is
+ * read on the facade class the compiler gives its file (`Utils.kt` is `UtilsKt`,
+ * and `@file:JvmName("X")` renames it) as a static member, because that is the
+ * owner a Java caller links against. A `typealias` is resolved across the files
+ * of one package, so moving an alias into a `Types.kt` sibling stops reading as a
+ * type change; another package never sees it. A `when` or an `if` is read only
+ * when every branch settles the *same* type — one disagreeing branch, a branch
+ * continued by a call chain, or two branches sharing a line leaves it unknown.
+ * An initializer the reader cannot type is now empty rather than `Any`, which was
+ * the last place this file guessed.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -32676,9 +32739,11 @@ function stripLeadingAnnotations(text: string): { names: string[]; body: string;
  * a Java caller sees that type in the descriptor, so reading it is what keeps
  * `fun name() = "widget"` comparable with `String name()`.
  *
- * A `when`, an `if`, a stdlib factory such as `listOf(...)` or a name reference is
- * left unknown on purpose: inventing a type there would report a refactor as a
- * breaking change, which is the failure this reader is trying to avoid.
+ * A `when` or an `if` is read only when **every branch settles the same type**
+ * (see `inferBranchType`); a stdlib factory such as `listOf(...)`, a name
+ * reference or a branch that disagrees is left unknown on purpose: inventing a
+ * type there would report a refactor as a breaking change, which is the failure
+ * this reader is trying to avoid.
  */
 function inferExpressionType(expression: string): string {
   const body = expression.trim().replace(/;$/, '').trim()
@@ -32703,7 +32768,144 @@ function inferExpressionType(expression: string): string {
     const open = body.indexOf('(', Math.max(0, (construct[0]?.length ?? 1) - 1))
     if (open >= 0 && matchingParen(body, open) === body.length - 1) return construct[1]
   }
+  return inferBranchType(body)
+}
+
+/**
+ * A `when` or an `if` settles nothing on its own — only its branches do, and only
+ * when all of them agree. `when (v) { 1 -> "one"; else -> "many" }` is a String;
+ * a branch returning a Widget next to one returning a String stays unknown, which
+ * is what keeps a branch edit from reading as a changed return type.
+ */
+function inferBranchType(body: string): string {
+  if (/^when\b/.test(body)) {
+    const open = body.indexOf('{')
+    if (open < 0) return ''
+    const close = matchingBrace(body, open)
+    if (close < 0) return ''
+    const branches = splitWhenBranches(body.slice(open + 1, close))
+    if (branches.length === 0) return ''
+    return sameBranchType(branches)
+  }
+  if (/^if\s*\(/.test(body)) {
+    const open = body.indexOf('(')
+    const close = matchingParen(body, open)
+    if (close < 0) return ''
+    const rest = body.slice(close + 1).trim()
+    const otherwise = topLevelElse(rest)
+    if (otherwise < 0) return ''
+    return sameBranchType([rest.slice(0, otherwise), rest.slice(otherwise + 'else'.length)])
+  }
   return ''
+}
+
+function sameBranchType(branches: readonly string[]): string {
+  let settled = ''
+  for (const branch of branches) {
+    const value = inferExpressionType(branch.trim())
+    if (value === '') return ''
+    if (settled !== '' && value !== settled) return ''
+    settled = value
+  }
+  return settled
+}
+
+/**
+ * The branch expressions of a `when` body. A continuation line that is not
+ * inside brackets is a call chain (`Widget()` on one line, `.build()` on the
+ * next) this reader cannot follow, so that branch is left unknown rather than
+ * guessed from its first line.
+ */
+function splitWhenBranches(inner: string): string[] {
+  const branches: string[] = []
+  let depth = 0
+  let expression: string | undefined
+  let poisoned = false
+  const close = (): void => {
+    if (expression === undefined) return
+    branches.push(poisoned ? '' : expression)
+    expression = undefined
+    poisoned = false
+  }
+  for (let index = 0; index < inner.length; index += 1) {
+    const char = inner[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    if (depth === 0 && char === '-' && inner[index + 1] === '>') {
+      if (expression !== undefined) {
+        // Two branches on one line mix a condition into the previous expression,
+        // so neither of them is read.
+        poisoned = true
+        close()
+        expression = ''
+        poisoned = true
+      } else {
+        expression = ''
+      }
+      index += 1
+      continue
+    }
+    if (char === '\n') {
+      // A newline inside brackets is part of the expression, not a branch end.
+      if (depth > 0) {
+        if (expression !== undefined) expression += '\n'
+        continue
+      }
+      if (expression !== undefined) {
+        const rest = inner.slice(index + 1).trimStart()
+        const nextLine = rest.split('\n')[0] ?? ''
+        // A continuation line carries no arrow of its own: a call chain this
+        // reader cannot follow, so the branch is left unknown.
+        if (rest !== '' && topLevelArrow(nextLine, 0) < 0) poisoned = true
+      }
+      close()
+      continue
+    }
+    if (expression !== undefined) expression += char
+  }
+  close()
+  return branches
+}
+
+/** The index of a `->` that belongs to this line, not to a nested expression. */
+function topLevelArrow(line: string, startDepth: number): number {
+  let depth = startDepth
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && char === '-' && line[index + 1] === '>') return index
+  }
+  return -1
+}
+
+/** The `else` that belongs to this `if`, skipping one nested inside brackets. */
+function topLevelElse(text: string): number {
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && text.slice(index, index + 4) === 'else') {
+      const previous = text[index - 1] ?? ' '
+      const next = text[index + 4] ?? ' '
+      if (!/[A-Za-z0-9_$]/.test(previous) && !/[A-Za-z0-9_$]/.test(next)) return index
+    }
+  }
+  return -1
+}
+
+function matchingBrace(text: string, open: number): number {
+  let depth = 0
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '{') depth += 1
+    else if (char === '}') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return -1
 }
 
 /** `= expression` → the type of that expression; anything else is unknown. */
@@ -32926,6 +33128,8 @@ interface KotlinMemberOptions {
   resolve?: (type: string) => string
   /** Annotations written on their own line above this declaration. */
   annotations?: readonly string[]
+  /** The text after `=`, already followed past the line when its brackets stay open. */
+  expression?: string
 }
 
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
@@ -32956,7 +33160,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     const type =
       returnMatch?.[1] !== undefined
         ? resolve(simpleType(returnMatch[1]))
-        : resolve(inferBodyType(rawTail) || inferBodyType(after))
+        : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
     return {
       kind: 'method',
       name,
@@ -32979,13 +33183,19 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     const visibility = kotlinVisibilityOf(modifiers)
     const equals = initializer === undefined ? -1 : text.indexOf('=')
     const rawInitializer =
-      equals >= 0 && leading.offset + equals + 1 < raw.length ? raw.slice(leading.offset + equals + 1) : (initializer ?? '')
+      options.expression === undefined
+        ? equals >= 0 && leading.offset + equals + 1 < raw.length
+          ? raw.slice(leading.offset + equals + 1)
+          : (initializer ?? '')
+        : options.expression.replace(/^\s*=/, '')
+    // An initializer this reader cannot type is unknown, not `Any` — guessing here
+    // turns every unreadable property into a reported type change.
     const type =
       declared !== ''
         ? resolve(simpleType(declared))
         : initializer === undefined
           ? 'Any'
-          : resolve(inferExpressionType(rawInitializer)) || 'Any'
+          : resolve(inferExpressionType(rawInitializer))
     return {
       kind: 'field',
       name,
@@ -32994,7 +33204,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} val ${name}: ${type}`,
+      text: `${visibility} val ${name}${type === '' ? '' : `: ${type}`}`,
       jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
     }
   }
@@ -33056,12 +33266,87 @@ interface TypeScope {
 /** Read every top-level type and its members from a source set. */
 export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
   const types: ApiType[] = []
+  // A `typealias` is visible to the whole package, so the aliases are gathered
+  // across files before any file is read. Packages stay apart: a name aliased in
+  // `demo.api` means nothing in `demo.impl`.
+  const packageAliases = collectPackageAliases(sources)
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
-    if (language === 'kotlin') types.push(...extractKotlin(source))
+    if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases))
     else types.push(...extractJava(source))
   }
   return types
+}
+
+/** Every Kotlin `typealias` in the project, grouped by the package that owns it. */
+function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, Map<string, string>> {
+  const collected = new Map<string, Map<string, string>>()
+  for (const source of sources) {
+    const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
+    if (language !== 'kotlin') continue
+    const lines = source.text.split(/\r?\n/)
+    const aliases = collectTypeAliases(lines, (text: string): string => stripStringsAndComments(text, { inBlockComment: false }))
+    if (aliases.size === 0) continue
+    const packageName = packageOf(lines)
+    const existing = collected.get(packageName)
+    if (existing === undefined) collected.set(packageName, new Map(aliases))
+    else {
+      for (const [alias, target] of aliases) if (!existing.has(alias)) existing.set(alias, target)
+    }
+  }
+  return collected
+}
+
+/** The `package` a Kotlin file declares, or `''` for the default package. */
+function packageOf(lines: readonly string[]): string {
+  for (const line of lines) {
+    const found = /^\s*package\s+([\w.]+)\s*$/.exec(stripStringsAndComments(line, { inBlockComment: false }))
+    if (found?.[1] !== undefined) return found[1]
+  }
+  return ''
+}
+
+/**
+ * The facade class a Kotlin compiler gives this file: `Utils.kt` → `UtilsKt`, and
+ * `@file:JvmName("Checks")` overrides it. Kotlin capitalises the first letter and
+ * replaces characters a class name cannot hold with `_`.
+ */
+function fileFacadeName(relative: string, lines: readonly string[]): string {
+  for (const line of lines) {
+    const named = /^\s*@file\s*:\s*JvmName\s*\(\s*"([^"]+)"\s*\)/.exec(line)
+    if (named?.[1] !== undefined) return named[1]
+  }
+  const base = relative.slice(Math.max(relative.lastIndexOf('/'), relative.lastIndexOf('\\')) + 1)
+  const bare = base.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_]/g, '_')
+  const first = bare.slice(0, 1)
+  return `${first === '' ? 'File' : first.toUpperCase()}${bare.slice(1)}Kt`
+}
+
+/** How many brackets are still open at the end of this text. */
+function bracketBalance(text: string): number {
+  let balance = 0
+  for (const char of text) {
+    if (char === '(' || char === '[' || char === '{') balance += 1
+    else if (char === ')' || char === ']' || char === '}') balance -= 1
+  }
+  return balance
+}
+
+/** The assignment `=` of a declaration, skipping comparison and default values. */
+function topLevelEquals(text: string): number {
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && char === '=') {
+      const next = text[index + 1] ?? ''
+      const previous = text[index - 1] ?? ''
+      if (next === '=' || next === '>' || previous === '=' || previous === '!' || previous === '<' || previous === '>') continue
+      return index
+    }
+  }
+  return -1
 }
 
 function extractJava(source: ProjectSource): ApiType[] {
@@ -33171,18 +33456,96 @@ function extractJava(source: ProjectSource): ApiType[] {
  * body arrives; a header with no brace at all (a bodyless data class) is closed
  * by the next declaration or the end of the file.
  */
-function extractKotlin(source: ProjectSource): ApiType[] {
+function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, string>> = new Map()): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
   const state = { inBlockComment: false }
-  let packageName = ''
+  let packageName = packageOf(lines)
   let depth = 0
   let awaitingBody: ApiType | undefined
   let pendingAnnotations: string[] = []
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
-  const aliases = collectTypeAliases(lines, strip)
-  const resolveAlias = (type: string): string => aliases.get(type) ?? type
+  const fileAliases = collectTypeAliases(lines, strip)
+  const aliasTarget = (type: string): string => fileAliases.get(type) ?? packageAliases.get(packageName)?.get(type) ?? type
+  const resolveAlias = (type: string): string => {
+    let current = type
+    for (let hop = 0; hop < 8; hop += 1) {
+      const next = aliasTarget(current)
+      if (next === current) return current
+      current = next
+    }
+    return current
+  }
+
+  /**
+   * Kotlin puts a top-level `fun` or `val` on a file facade class: `Utils.kt`
+   * becomes `UtilsKt`, and `@file:JvmName("X")` renames it. A Java caller sees
+   * them as static members, so leaving them out reads as removed the moment a
+   * Java helper class is rewritten as top-level Kotlin declarations.
+   */
+  const facadeName = fileFacadeName(source.relative, lines)
+  let facade: ApiType | undefined
+  const ensureFacade = (): ApiType => {
+    if (facade !== undefined) return facade
+    const fqn = packageName === '' ? facadeName : `${packageName}.${facadeName}`
+    facade = {
+      fqn,
+      name: facadeName,
+      kind: 'class',
+      visibility: 'public',
+      modifiers: ['final'],
+      supertypes: [],
+      members: [],
+      line: 1,
+      relative: source.relative,
+    }
+    types.push(facade)
+    return facade
+  }
+
+  /**
+   * The text after `=` may continue past its line — a `when` body opens a brace
+   * that `joinSignature` does not follow. Read forward while brackets stay open,
+   * up to 30 lines, so branch inference sees the whole expression.
+   */
+  const spanExpression = (startLine: number, fromColumn: number): string => {
+    const firstRaw = lines[startLine] as string
+    let text = firstRaw.slice(fromColumn)
+    let stripped = strip(firstRaw).slice(fromColumn)
+    let cursor = startLine
+    while (cursor + 1 < lines.length && bracketBalance(stripped) > 0 && cursor - startLine < 30) {
+      cursor += 1
+      const nextRaw = lines[cursor] as string
+      text = `${text}\n${nextRaw}`
+      stripped = `${stripped}\n${strip(nextRaw)}`
+    }
+    return text
+  }
+
+  /** Parse one declaration line, following its `=` when the expression runs on. */
+  const readMember = (index: number, line: string, raw: string): ApiMember | undefined => {
+    const leading = stripLeadingAnnotations(raw)
+    if (leading.body.trim() === '') return undefined
+    const joined = joinSignature(lines, index, line, strip)
+    const carried = pendingAnnotations
+    pendingAnnotations = []
+    const equals = topLevelEquals(leading.body)
+    // The span starts at `=` so the member reader sees the same shape it sees on
+    // one line (`= expression`), just followed past the line end.
+    const expression = equals < 0 ? undefined : spanExpression(index, leading.offset + equals)
+    return parseKotlinMember(joined, index, { raw, resolve: resolveAlias, annotations: carried, expression })
+  }
+
+  /** The static view a Java caller gets of a top-level declaration. */
+  const asTopLevelMember = (member: ApiMember): ApiMember => ({
+    ...member,
+    modifiers: member.kind === 'method' ? ['static'] : ['static', 'final'],
+    text:
+      member.kind === 'method'
+        ? `${member.visibility} static ${member.name}(${member.params.join(', ')})${member.type === '' ? '' : `: ${member.type}`}`
+        : `${member.visibility} static ${member.type} ${member.name}`,
+  })
 
   /**
    * A member the compiler also emits on the enclosing type. `@JvmStatic fun
@@ -33335,13 +33698,21 @@ function extractKotlin(source: ProjectSource): ApiType[] {
           })
         }
       }
-      const joined = joinSignature(lines, index, line, strip)
-      const carried = pendingAnnotations
-      if (leading.body.trim() !== '') pendingAnnotations = []
-      const member = parseKotlinMember(joined, index, { raw, resolve: resolveAlias, annotations: carried })
+      const member = readMember(index, line, raw)
       if (member !== undefined && (member.visibility === 'public' || member.visibility === 'protected')) {
         scope.type.members.push(member)
         bridgeStaticMember(scope, member)
+      }
+    }
+
+    // A declaration outside every type belongs to the file facade.
+    if (declared === undefined && scope === undefined && depth === 0 && line.trim() !== '' && !line.trim().startsWith('}')) {
+      const topLevel = readMember(index, line, raw)
+      if (topLevel !== undefined && (topLevel.visibility === 'public' || topLevel.visibility === 'protected')) {
+        // A bodyless type kept from the previous line must close first, or the
+        // braces of this body would be taken for its own.
+        flushBodyless()
+        ensureFacade().members.push(asTopLevelMember(topLevel))
       }
     }
 
@@ -35777,7 +36148,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias, an expression-body return type and @JvmStatic are resolved; a top-level function and a type an expression body does not settle stay unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file or a sibling file of the same package), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, and a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it); a branch that disagrees or a body the reader cannot settle stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -57305,8 +57676,9 @@ await check('a constructor call spread over lines is still read', async () => {
   assert(member(types, 'Widget', 'build').type === 'Widget', 'type is ' + member(types, 'Widget', 'build').type)
 })
 
-await check('a when body stays unknown', async () => {
-  const types = await surface(kotlin(lines(
+await check('a when body is read only when its branches agree', async () => {
+  // v1.9.0 reads a branch body; the branches still have to settle one type.
+  const agreeing = await surface(kotlin(lines(
     'package demo',
     '',
     'class Widget {',
@@ -57316,7 +57688,19 @@ await check('a when body stays unknown', async () => {
     '    }',
     '}',
   )))
-  assert(member(types, 'Widget', 'describe').type === '', 'a when body was guessed as ' + member(types, 'Widget', 'describe').type)
+  assert(member(agreeing, 'Widget', 'describe').type === 'String', 'agreeing branches read as ' + member(agreeing, 'Widget', 'describe').type)
+
+  const disagreeing = await surface(kotlin(lines(
+    'package demo',
+    '',
+    'class Widget {',
+    '    fun describe(value: Int) = when (value) {',
+    '        1 -> "one"',
+    '        else -> 2',
+    '    }',
+    '}',
+  )))
+  assert(member(disagreeing, 'Widget', 'describe').type === '', 'disagreeing branches were guessed as ' + member(disagreeing, 'Widget', 'describe').type)
 })
 
 await check('a stdlib factory body stays unknown', async () => {
@@ -57531,6 +57915,546 @@ await check('the breaking-change report states the Kotlin reading', async () => 
 })
 
 /* ------------------------------------------------------------------ summary */
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v190.mjs
+
+```javascript
+/**
+ * v1.9.0 — Kotlin top-level declarations, cross-file typealiases and branch bodies.
+ *
+ * Every project tree here is written by this suite from plain strings; no
+ * third-party source is copied and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v190-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const shared = await load('forward/engineering/shared.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(relative, files) {
+  const root = path.join(base, relative)
+  await mkdir(root, { recursive: true })
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+const GRADLE = 'mod_id=demo\nmod_version=1.0.0\n'
+const lines = (...rows) => rows.join('\n')
+
+/** The surface read from a whole project tree of Kotlin sources. */
+async function surfaceOf(files) {
+  projectCounter += 1
+  const root = await project('surface-' + String(projectCounter), { 'gradle.properties': GRADLE, ...files })
+  const sources = await shared.projectSources(root, 100, undefined)
+  return apisurface.extractApi(sources)
+}
+
+function typeOf(types, fqn) {
+  const found = types.find((type) => type.fqn === fqn)
+  assert(found !== undefined, 'type ' + fqn + ' was not read (read: ' + types.map((type) => type.fqn).join(', ') + ')')
+  return found
+}
+
+function memberOf(types, fqn, name) {
+  const type = typeOf(types, fqn)
+  const found = type.members.find((entry) => entry.name === name)
+  assert(found !== undefined, 'member ' + fqn + '.' + name + ' was not read')
+  return found
+}
+
+function names(types, fqn) {
+  return typeOf(types, fqn).members.map((entry) => entry.name).sort().join(',')
+}
+
+/** api-compat and semver between two written project trees. */
+async function compat(older, current) {
+  projectCounter += 1
+  const suffix = String(projectCounter)
+  const oldRoot = await project('cmp-' + suffix + '-old', { 'gradle.properties': GRADLE, ...older })
+  const newRoot = await project('cmp-' + suffix + '-new', { 'gradle.properties': GRADLE, ...current })
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const rows = (report.data.tables ?? []).find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, semver, rows, breaking: Number(report.data.breaking ?? 0), next: semver.data.next, bump: semver.data.bump }
+}
+
+/* ---------------------------------------- [1] top-level declarations as a facade */
+
+process.stdout.write('\n[1] Kotlin top-level declarations\n')
+
+await check('a top-level function lands on the file facade as a static member', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet(name: String) = "hello"'),
+  })
+  const greet = memberOf(types, 'demo.UtilsKt', 'greet')
+  assert(greet.kind === 'method', 'kind is ' + greet.kind)
+  assert(greet.modifiers.includes('static'), 'modifiers are ' + greet.modifiers.join(','))
+  assert(greet.params.join(',') === 'String', 'params are ' + greet.params.join(','))
+})
+
+await check('a top-level property lands on the facade as a static final field', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'val VERSION = "1.0"'),
+  })
+  const version = memberOf(types, 'demo.UtilsKt', 'VERSION')
+  assert(version.kind === 'field', 'kind is ' + version.kind)
+  assert(version.modifiers.join(',') === 'static,final', 'modifiers are ' + version.modifiers.join(','))
+  assert(version.type === 'String', 'type is ' + version.type)
+})
+
+await check('a top-level function infers its expression body return type', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun count() = 3L'),
+  })
+  assert(memberOf(types, 'demo.UtilsKt', 'count').type === 'Long', 'type is ' + memberOf(types, 'demo.UtilsKt', 'count').type)
+})
+
+await check('a private top-level function is not exported', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun open() = 1', '', 'private fun closed() = 2'),
+  })
+  assert(names(types, 'demo.UtilsKt') === 'open', 'facade exports ' + names(types, 'demo.UtilsKt'))
+})
+
+await check('an internal top-level function is not exported either', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun open() = 1', '', 'internal fun sibling() = 2'),
+  })
+  assert(names(types, 'demo.UtilsKt') === 'open', 'facade exports ' + names(types, 'demo.UtilsKt'))
+})
+
+await check('a file with no top-level declaration makes no facade type', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Only.kt': lines('package demo', '', 'class Only {', '    fun run() = 1', '}'),
+  })
+  assert(types.every((type) => type.name !== 'OnlyKt'), 'a facade was invented: ' + types.map((type) => type.fqn).join(', '))
+})
+
+await check('@file:JvmName renames the facade', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Checks.kt': lines('@file:JvmName("Checks")', 'package demo', '', 'fun validate() = true'),
+  })
+  assert(memberOf(types, 'demo.Checks', 'validate').type === 'Boolean', 'validate was not read under demo.Checks')
+  assert(types.every((type) => type.name !== 'ChecksKt'), 'the default facade name was kept as well')
+})
+
+await check('the facade name is built from the file name and capitalised', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Strings.kt': lines('package demo', '', 'fun empty() = ""'),
+    'src/main/kotlin/demo/Lower.kt': lines('package demo', '', 'fun lower() = 1'),
+  })
+  assert(typeOf(types, 'demo.StringsKt').name === 'StringsKt', 'Strings.kt made ' + typeOf(types, 'demo.StringsKt').name)
+  assert(typeOf(types, 'demo.LowerKt') !== undefined, 'Lower.kt made no LowerKt facade')
+})
+
+await check('each file gets its own facade and its own members', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/One.kt': lines('package demo', '', 'fun one() = 1'),
+    'src/main/kotlin/demo/Two.kt': lines('package demo', '', 'fun two() = 2'),
+  })
+  assert(names(types, 'demo.OneKt') === 'one', 'OneKt exports ' + names(types, 'demo.OneKt'))
+  assert(names(types, 'demo.TwoKt') === 'two', 'TwoKt exports ' + names(types, 'demo.TwoKt'))
+})
+
+await check('a top-level function with a block body is exported with an unknown type', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun helper() {', '    val local = 1', '}'),
+  })
+  const helper = memberOf(types, 'demo.UtilsKt', 'helper')
+  assert(helper.type === '', 'type is ' + helper.type)
+  assert(!names(types, 'demo.UtilsKt').includes('local'), 'a local binding leaked into the facade')
+})
+
+await check('a bodyless class before a top-level function keeps its own body', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Mixed.kt': lines('package demo', '', 'class Data(val x: Int)', '', 'fun helper() {', '    val local = 1', '}'),
+  })
+  assert(names(types, 'demo.Data') === 'x', 'Data exports ' + names(types, 'demo.Data'))
+  assert(names(types, 'demo.MixedKt') === 'helper', 'MixedKt exports ' + names(types, 'demo.MixedKt'))
+})
+
+await check('an explicit return type wins on a top-level function too', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun name(): CharSequence = "widget"'),
+  })
+  assert(memberOf(types, 'demo.UtilsKt', 'name').type === 'CharSequence', 'type is ' + memberOf(types, 'demo.UtilsKt', 'name').type)
+})
+
+/* -------------------------------------------- [2] typealias across a package */
+
+process.stdout.write('\n[2] cross-file typealias\n')
+
+await check('an alias declared in a sibling file of the same package is resolved', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
+    'src/main/kotlin/demo/Holder.kt': lines('package demo', '', 'class Holder {', '    fun get(): RegistryRef<String> = TODO()', '}'),
+  })
+  assert(memberOf(types, 'demo.Holder', 'get').type === 'RegistryObject', 'type is ' + memberOf(types, 'demo.Holder', 'get').type)
+})
+
+await check('an alias does not leak into another package', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/api/Types.kt': lines('package demo.api', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
+    'src/main/kotlin/demo/impl/Other.kt': lines('package demo.impl', '', 'class Other {', '    fun get(): RegistryRef<String> = TODO()', '}'),
+  })
+  assert(memberOf(types, 'demo.impl.Other', 'get').type === 'RegistryRef', 'type is ' + memberOf(types, 'demo.impl.Other', 'get').type)
+})
+
+await check('a file-local alias wins over the package alias', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias Handle = Widget'),
+    'src/main/kotlin/demo/Own.kt': lines('package demo', '', 'typealias Handle = Gadget', '', 'class Own {', '    fun make(): Handle = TODO()', '}'),
+  })
+  assert(memberOf(types, 'demo.Own', 'make').type === 'Gadget', 'type is ' + memberOf(types, 'demo.Own', 'make').type)
+})
+
+await check('an alias chain that crosses files is followed', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Level.kt': lines('package demo', '', 'typealias Level = Depth'),
+    'src/main/kotlin/demo/Depth.kt': lines('package demo', '', 'typealias Depth = Int'),
+    'src/main/kotlin/demo/User.kt': lines('package demo', '', 'class User {', '    fun level(): Level = TODO()', '}'),
+  })
+  assert(memberOf(types, 'demo.User', 'level').type === 'Int', 'type is ' + memberOf(types, 'demo.User', 'level').type)
+})
+
+await check('a cyclical alias across files does not hang', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/A.kt': lines('package demo', '', 'typealias Alpha = Beta'),
+    'src/main/kotlin/demo/B.kt': lines('package demo', '', 'typealias Beta = Alpha'),
+    'src/main/kotlin/demo/User.kt': lines('package demo', '', 'class User {', '    fun one(): Alpha = TODO()', '}'),
+  })
+  const type = memberOf(types, 'demo.User', 'one').type
+  assert(type === 'Alpha' || type === 'Beta', 'cycle settled on ' + type)
+})
+
+await check('an alias used as a supertype is resolved', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias Base = Widget'),
+    'src/main/kotlin/demo/Sub.kt': lines('package demo', '', 'class Sub : Base'),
+  })
+  assert(typeOf(types, 'demo.Sub').supertypes.join(',') === 'Widget', 'supertypes are ' + typeOf(types, 'demo.Sub').supertypes.join(','))
+})
+
+await check('a typealias declaration is not itself a type', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
+  })
+  assert(types.length === 0, 'typealias produced ' + types.map((type) => type.fqn).join(', '))
+})
+
+/* --------------------------------------------------- [3] when and if branches */
+
+process.stdout.write('\n[3] when and if branches\n')
+
+await check('a multi-line when whose branches agree is read', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines(
+      'package demo',
+      '',
+      'class Branch {',
+      '    fun describe(value: Int) = when (value) {',
+      '        1 -> "one"',
+      '        else -> "many"',
+      '    }',
+      '}',
+    ),
+  })
+  assert(memberOf(types, 'demo.Branch', 'describe').type === 'String', 'type is ' + memberOf(types, 'demo.Branch', 'describe').type)
+})
+
+await check('a multi-line when whose branches disagree stays unknown', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines(
+      'package demo',
+      '',
+      'class Branch {',
+      '    fun describe(value: Int) = when (value) {',
+      '        1 -> "one"',
+      '        else -> 2',
+      '    }',
+      '}',
+    ),
+  })
+  assert(memberOf(types, 'demo.Branch', 'describe').type === '', 'type is ' + memberOf(types, 'demo.Branch', 'describe').type)
+})
+
+await check('a when whose branches share one line stays unknown', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines('package demo', '', 'class Branch {', '    fun pick(v: Int) = when (v) { 1 -> Widget() else -> Widget() }', '}'),
+  })
+  assert(memberOf(types, 'demo.Branch', 'pick').type === '', 'type is ' + memberOf(types, 'demo.Branch', 'pick').type)
+})
+
+await check('an if whose branches agree is read', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines('package demo', '', 'class Branch {', '    fun choose(flag: Boolean) = if (flag) "yes" else "no"', '}'),
+  })
+  assert(memberOf(types, 'demo.Branch', 'choose').type === 'String', 'type is ' + memberOf(types, 'demo.Branch', 'choose').type)
+})
+
+await check('an if whose branches disagree stays unknown', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines('package demo', '', 'class Branch {', '    fun choose(flag: Boolean) = if (flag) "yes" else 2', '}'),
+  })
+  assert(memberOf(types, 'demo.Branch', 'choose').type === '', 'type is ' + memberOf(types, 'demo.Branch', 'choose').type)
+})
+
+await check('a branch that calls a stdlib factory stays unknown', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines(
+      'package demo',
+      '',
+      'class Branch {',
+      '    fun items(value: Int) = when (value) {',
+      '        1 -> listOf(1)',
+      '        else -> "many"',
+      '    }',
+      '}',
+    ),
+  })
+  assert(memberOf(types, 'demo.Branch', 'items').type === '', 'type is ' + memberOf(types, 'demo.Branch', 'items').type)
+})
+
+await check('a branch body spread over lines inside brackets is still read', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines(
+      'package demo',
+      '',
+      'class Branch {',
+      '    fun pick(value: Int) = when (value) {',
+      '        1 -> Widget(',
+      '        )',
+      '        else -> Widget()',
+      '    }',
+      '}',
+    ),
+  })
+  assert(memberOf(types, 'demo.Branch', 'pick').type === 'Widget', 'type is ' + memberOf(types, 'demo.Branch', 'pick').type)
+})
+
+await check('a branch that is continued by a call chain stays unknown', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines(
+      'package demo',
+      '',
+      'class Branch {',
+      '    fun pick(value: Int) = when (value) {',
+      '        1 -> Widget()',
+      '            .build()',
+      '        else -> Widget()',
+      '    }',
+      '}',
+    ),
+  })
+  assert(memberOf(types, 'demo.Branch', 'pick').type === '', 'type is ' + memberOf(types, 'demo.Branch', 'pick').type)
+})
+
+await check('a property initialised from an agreeing when is read', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Branch.kt': lines(
+      'package demo',
+      '',
+      'class Branch(val value: Int) {',
+      '    val label = when (value) {',
+      '        1 -> "one"',
+      '        else -> "many"',
+      '    }',
+      '}',
+    ),
+  })
+  assert(memberOf(types, 'demo.Branch', 'label').type === 'String', 'type is ' + memberOf(types, 'demo.Branch', 'label').type)
+})
+
+await check('an initializer that cannot be read is unknown rather than Any', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Prop.kt': lines('package demo', '', 'class Prop {', '    val computed = build()', '    val typed: String = build()', '}'),
+  })
+  assert(memberOf(types, 'demo.Prop', 'computed').type === '', 'type is ' + memberOf(types, 'demo.Prop', 'computed').type)
+  assert(memberOf(types, 'demo.Prop', 'typed').type === 'String', 'declared type is ' + memberOf(types, 'demo.Prop', 'typed').type)
+})
+
+/* -------------------------------------------------------- [4] consumer view */
+
+process.stdout.write('\n[4] consumer view\n')
+
+await check('a Java helper class rewritten as top-level Kotlin changes the owner', async () => {
+  const result = await compat(
+    {
+      'src/main/java/demo/Utils.java': lines(
+        'package demo;',
+        '',
+        'public final class Utils {',
+        '    public static String greet(String name) { return "hello"; }',
+        '}',
+      ),
+    },
+    {
+      'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet(name: String) = "hello"'),
+    },
+  )
+  assert(result.breaking >= 1, 'breaking is ' + result.breaking)
+  assert(result.rows.some((row) => row.join(' ').includes('demo.Utils') && row.join(' ').includes('removed')), 'rows are ' + JSON.stringify(result.rows))
+})
+
+await check('@file:JvmName keeps a Java helper class comparable', async () => {
+  const result = await compat(
+    {
+      'src/main/java/demo/Checks.java': lines(
+        'package demo;',
+        '',
+        'public final class Checks {',
+        '    public static boolean validate() { return true; }',
+        '}',
+      ),
+    },
+    {
+      'src/main/kotlin/demo/Checks.kt': lines('@file:JvmName("Checks")', 'package demo', '', 'fun validate() = true'),
+    },
+  )
+  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+  assert(result.bump === 'patch', 'bump is ' + result.bump)
+})
+
+await check('a static field rewritten as a top-level property stays comparable', async () => {
+  const result = await compat(
+    {
+      'src/main/java/demo/Utils.java': lines(
+        'package demo;',
+        '',
+        'public final class Utils {',
+        '    public static final String VERSION = "1.0";',
+        '}',
+      ),
+    },
+    {
+      'src/main/kotlin/demo/Utils.kt': lines('@file:JvmName("Utils")', 'package demo', '', 'val VERSION = "1.0"'),
+    },
+  )
+  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+})
+
+await check('an alias moved into a sibling file stays comparable', async () => {
+  const result = await compat(
+    {
+      'src/main/java/demo/RegistryObject.java': lines('package demo;', '', 'public class RegistryObject<T> {}'),
+      'src/main/java/demo/Holder.java': lines('package demo;', '', 'public class Holder {', '    public RegistryObject<String> get() { return null; }', '}'),
+    },
+    {
+      'src/main/kotlin/demo/RegistryObject.kt': lines('package demo', '', 'class RegistryObject<T>'),
+      'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
+      'src/main/kotlin/demo/Holder.kt': lines('package demo', '', 'class Holder {', '    fun get(): RegistryRef<String> = TODO()', '}'),
+    },
+  )
+  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+})
+
+await check('a when body that settles the declared type is not a change', async () => {
+  const result = await compat(
+    { 'src/main/kotlin/demo/Label.kt': lines('package demo', '', 'class Label {', '    fun describe(value: Int): String = ""', '}') },
+    {
+      'src/main/kotlin/demo/Label.kt': lines(
+        'package demo',
+        '',
+        'class Label {',
+        '    fun describe(value: Int) = when (value) {',
+        '        1 -> "one"',
+        '        else -> "many"',
+        '    }',
+        '}',
+      ),
+    },
+  )
+  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+  assert(result.bump === 'patch', 'bump is ' + result.bump)
+})
+
+await check('a when body that changes the type is still breaking', async () => {
+  const result = await compat(
+    { 'src/main/kotlin/demo/Label.kt': lines('package demo', '', 'class Label {', '    fun describe(value: Int): String = ""', '}') },
+    { 'src/main/kotlin/demo/Label.kt': lines('package demo', '', 'class Label {', '    fun describe(value: Int) = 3', '}') },
+  )
+  assert(result.breaking >= 1, 'breaking is ' + result.breaking)
+  assert(result.rows.some((row) => row.join(' ').includes('returns')), 'rows are ' + JSON.stringify(result.rows))
+  assert(result.bump === 'major', 'bump is ' + result.bump)
+})
+
+await check('an unreadable initializer is not reported as a type change', async () => {
+  const result = await compat(
+    { 'src/main/kotlin/demo/Prop.kt': lines('package demo', '', 'class Prop {', '    val computed: String = build()', '}') },
+    { 'src/main/kotlin/demo/Prop.kt': lines('package demo', '', 'class Prop {', '    val computed = build()', '}') },
+  )
+  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+})
+
+await check('a removed top-level function is still reported', async () => {
+  const result = await compat(
+    { 'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet() = "hi"', '', 'fun other() = 1') },
+    { 'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet() = "hi"') },
+  )
+  assert(result.breaking >= 1, 'breaking is ' + result.breaking)
+  assert(result.rows.some((row) => row.join(' ').includes('removed')), 'rows are ' + JSON.stringify(result.rows))
+})
+
+await check('a top-level function narrowed to private is still reported', async () => {
+  const result = await compat(
+    { 'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet() = "hi"') },
+    { 'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'private fun greet() = "hi"') },
+  )
+  assert(result.breaking >= 1, 'breaking is ' + result.breaking)
+})
+
+await check('an added top-level function is not breaking', async () => {
+  const result = await compat(
+    { 'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet() = "hi"') },
+    { 'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'fun greet() = "hi"', '', 'fun extra() = 1') },
+  )
+  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+})
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
 if (failed > 0) process.exitCode = 1

@@ -21,9 +21,19 @@
  * type when the body settles it — a literal or a constructor call. Where the type
  * cannot be known it stays empty, and the comparator treats an empty type as
  * unknown rather than as a change: a signature this reader could not see must
- * never look like a breaking change. A top-level Kotlin function has no enclosing
- * type and is not read at all. `api-compat` states those limits in its report
- * rather than guessing.
+ * never look like a breaking change. `api-compat` states those limits in its
+ * report rather than guessing.
+ *
+ * Since 1.9.0 three more shapes follow the same rule. A top-level declaration is
+ * read on the facade class the compiler gives its file (`Utils.kt` is `UtilsKt`,
+ * and `@file:JvmName("X")` renames it) as a static member, because that is the
+ * owner a Java caller links against. A `typealias` is resolved across the files
+ * of one package, so moving an alias into a `Types.kt` sibling stops reading as a
+ * type change; another package never sees it. A `when` or an `if` is read only
+ * when every branch settles the *same* type — one disagreeing branch, a branch
+ * continued by a call chain, or two branches sharing a line leaves it unknown.
+ * An initializer the reader cannot type is now empty rather than `Any`, which was
+ * the last place this file guessed.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -161,9 +171,11 @@ function stripLeadingAnnotations(text: string): { names: string[]; body: string;
  * a Java caller sees that type in the descriptor, so reading it is what keeps
  * `fun name() = "widget"` comparable with `String name()`.
  *
- * A `when`, an `if`, a stdlib factory such as `listOf(...)` or a name reference is
- * left unknown on purpose: inventing a type there would report a refactor as a
- * breaking change, which is the failure this reader is trying to avoid.
+ * A `when` or an `if` is read only when **every branch settles the same type**
+ * (see `inferBranchType`); a stdlib factory such as `listOf(...)`, a name
+ * reference or a branch that disagrees is left unknown on purpose: inventing a
+ * type there would report a refactor as a breaking change, which is the failure
+ * this reader is trying to avoid.
  */
 function inferExpressionType(expression: string): string {
   const body = expression.trim().replace(/;$/, '').trim()
@@ -188,7 +200,144 @@ function inferExpressionType(expression: string): string {
     const open = body.indexOf('(', Math.max(0, (construct[0]?.length ?? 1) - 1))
     if (open >= 0 && matchingParen(body, open) === body.length - 1) return construct[1]
   }
+  return inferBranchType(body)
+}
+
+/**
+ * A `when` or an `if` settles nothing on its own — only its branches do, and only
+ * when all of them agree. `when (v) { 1 -> "one"; else -> "many" }` is a String;
+ * a branch returning a Widget next to one returning a String stays unknown, which
+ * is what keeps a branch edit from reading as a changed return type.
+ */
+function inferBranchType(body: string): string {
+  if (/^when\b/.test(body)) {
+    const open = body.indexOf('{')
+    if (open < 0) return ''
+    const close = matchingBrace(body, open)
+    if (close < 0) return ''
+    const branches = splitWhenBranches(body.slice(open + 1, close))
+    if (branches.length === 0) return ''
+    return sameBranchType(branches)
+  }
+  if (/^if\s*\(/.test(body)) {
+    const open = body.indexOf('(')
+    const close = matchingParen(body, open)
+    if (close < 0) return ''
+    const rest = body.slice(close + 1).trim()
+    const otherwise = topLevelElse(rest)
+    if (otherwise < 0) return ''
+    return sameBranchType([rest.slice(0, otherwise), rest.slice(otherwise + 'else'.length)])
+  }
   return ''
+}
+
+function sameBranchType(branches: readonly string[]): string {
+  let settled = ''
+  for (const branch of branches) {
+    const value = inferExpressionType(branch.trim())
+    if (value === '') return ''
+    if (settled !== '' && value !== settled) return ''
+    settled = value
+  }
+  return settled
+}
+
+/**
+ * The branch expressions of a `when` body. A continuation line that is not
+ * inside brackets is a call chain (`Widget()` on one line, `.build()` on the
+ * next) this reader cannot follow, so that branch is left unknown rather than
+ * guessed from its first line.
+ */
+function splitWhenBranches(inner: string): string[] {
+  const branches: string[] = []
+  let depth = 0
+  let expression: string | undefined
+  let poisoned = false
+  const close = (): void => {
+    if (expression === undefined) return
+    branches.push(poisoned ? '' : expression)
+    expression = undefined
+    poisoned = false
+  }
+  for (let index = 0; index < inner.length; index += 1) {
+    const char = inner[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    if (depth === 0 && char === '-' && inner[index + 1] === '>') {
+      if (expression !== undefined) {
+        // Two branches on one line mix a condition into the previous expression,
+        // so neither of them is read.
+        poisoned = true
+        close()
+        expression = ''
+        poisoned = true
+      } else {
+        expression = ''
+      }
+      index += 1
+      continue
+    }
+    if (char === '\n') {
+      // A newline inside brackets is part of the expression, not a branch end.
+      if (depth > 0) {
+        if (expression !== undefined) expression += '\n'
+        continue
+      }
+      if (expression !== undefined) {
+        const rest = inner.slice(index + 1).trimStart()
+        const nextLine = rest.split('\n')[0] ?? ''
+        // A continuation line carries no arrow of its own: a call chain this
+        // reader cannot follow, so the branch is left unknown.
+        if (rest !== '' && topLevelArrow(nextLine, 0) < 0) poisoned = true
+      }
+      close()
+      continue
+    }
+    if (expression !== undefined) expression += char
+  }
+  close()
+  return branches
+}
+
+/** The index of a `->` that belongs to this line, not to a nested expression. */
+function topLevelArrow(line: string, startDepth: number): number {
+  let depth = startDepth
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && char === '-' && line[index + 1] === '>') return index
+  }
+  return -1
+}
+
+/** The `else` that belongs to this `if`, skipping one nested inside brackets. */
+function topLevelElse(text: string): number {
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && text.slice(index, index + 4) === 'else') {
+      const previous = text[index - 1] ?? ' '
+      const next = text[index + 4] ?? ' '
+      if (!/[A-Za-z0-9_$]/.test(previous) && !/[A-Za-z0-9_$]/.test(next)) return index
+    }
+  }
+  return -1
+}
+
+function matchingBrace(text: string, open: number): number {
+  let depth = 0
+  for (let index = open; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '{') depth += 1
+    else if (char === '}') {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return -1
 }
 
 /** `= expression` → the type of that expression; anything else is unknown. */
@@ -411,6 +560,8 @@ interface KotlinMemberOptions {
   resolve?: (type: string) => string
   /** Annotations written on their own line above this declaration. */
   annotations?: readonly string[]
+  /** The text after `=`, already followed past the line when its brackets stay open. */
+  expression?: string
 }
 
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
@@ -441,7 +592,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     const type =
       returnMatch?.[1] !== undefined
         ? resolve(simpleType(returnMatch[1]))
-        : resolve(inferBodyType(rawTail) || inferBodyType(after))
+        : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
     return {
       kind: 'method',
       name,
@@ -464,13 +615,19 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     const visibility = kotlinVisibilityOf(modifiers)
     const equals = initializer === undefined ? -1 : text.indexOf('=')
     const rawInitializer =
-      equals >= 0 && leading.offset + equals + 1 < raw.length ? raw.slice(leading.offset + equals + 1) : (initializer ?? '')
+      options.expression === undefined
+        ? equals >= 0 && leading.offset + equals + 1 < raw.length
+          ? raw.slice(leading.offset + equals + 1)
+          : (initializer ?? '')
+        : options.expression.replace(/^\s*=/, '')
+    // An initializer this reader cannot type is unknown, not `Any` — guessing here
+    // turns every unreadable property into a reported type change.
     const type =
       declared !== ''
         ? resolve(simpleType(declared))
         : initializer === undefined
           ? 'Any'
-          : resolve(inferExpressionType(rawInitializer)) || 'Any'
+          : resolve(inferExpressionType(rawInitializer))
     return {
       kind: 'field',
       name,
@@ -479,7 +636,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} val ${name}: ${type}`,
+      text: `${visibility} val ${name}${type === '' ? '' : `: ${type}`}`,
       jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
     }
   }
@@ -541,12 +698,87 @@ interface TypeScope {
 /** Read every top-level type and its members from a source set. */
 export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
   const types: ApiType[] = []
+  // A `typealias` is visible to the whole package, so the aliases are gathered
+  // across files before any file is read. Packages stay apart: a name aliased in
+  // `demo.api` means nothing in `demo.impl`.
+  const packageAliases = collectPackageAliases(sources)
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
-    if (language === 'kotlin') types.push(...extractKotlin(source))
+    if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases))
     else types.push(...extractJava(source))
   }
   return types
+}
+
+/** Every Kotlin `typealias` in the project, grouped by the package that owns it. */
+function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, Map<string, string>> {
+  const collected = new Map<string, Map<string, string>>()
+  for (const source of sources) {
+    const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
+    if (language !== 'kotlin') continue
+    const lines = source.text.split(/\r?\n/)
+    const aliases = collectTypeAliases(lines, (text: string): string => stripStringsAndComments(text, { inBlockComment: false }))
+    if (aliases.size === 0) continue
+    const packageName = packageOf(lines)
+    const existing = collected.get(packageName)
+    if (existing === undefined) collected.set(packageName, new Map(aliases))
+    else {
+      for (const [alias, target] of aliases) if (!existing.has(alias)) existing.set(alias, target)
+    }
+  }
+  return collected
+}
+
+/** The `package` a Kotlin file declares, or `''` for the default package. */
+function packageOf(lines: readonly string[]): string {
+  for (const line of lines) {
+    const found = /^\s*package\s+([\w.]+)\s*$/.exec(stripStringsAndComments(line, { inBlockComment: false }))
+    if (found?.[1] !== undefined) return found[1]
+  }
+  return ''
+}
+
+/**
+ * The facade class a Kotlin compiler gives this file: `Utils.kt` → `UtilsKt`, and
+ * `@file:JvmName("Checks")` overrides it. Kotlin capitalises the first letter and
+ * replaces characters a class name cannot hold with `_`.
+ */
+function fileFacadeName(relative: string, lines: readonly string[]): string {
+  for (const line of lines) {
+    const named = /^\s*@file\s*:\s*JvmName\s*\(\s*"([^"]+)"\s*\)/.exec(line)
+    if (named?.[1] !== undefined) return named[1]
+  }
+  const base = relative.slice(Math.max(relative.lastIndexOf('/'), relative.lastIndexOf('\\')) + 1)
+  const bare = base.replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_]/g, '_')
+  const first = bare.slice(0, 1)
+  return `${first === '' ? 'File' : first.toUpperCase()}${bare.slice(1)}Kt`
+}
+
+/** How many brackets are still open at the end of this text. */
+function bracketBalance(text: string): number {
+  let balance = 0
+  for (const char of text) {
+    if (char === '(' || char === '[' || char === '{') balance += 1
+    else if (char === ')' || char === ']' || char === '}') balance -= 1
+  }
+  return balance
+}
+
+/** The assignment `=` of a declaration, skipping comparison and default values. */
+function topLevelEquals(text: string): number {
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] as string
+    if (char === '(' || char === '[' || char === '{') depth += 1
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && char === '=') {
+      const next = text[index + 1] ?? ''
+      const previous = text[index - 1] ?? ''
+      if (next === '=' || next === '>' || previous === '=' || previous === '!' || previous === '<' || previous === '>') continue
+      return index
+    }
+  }
+  return -1
 }
 
 function extractJava(source: ProjectSource): ApiType[] {
@@ -656,18 +888,96 @@ function extractJava(source: ProjectSource): ApiType[] {
  * body arrives; a header with no brace at all (a bodyless data class) is closed
  * by the next declaration or the end of the file.
  */
-function extractKotlin(source: ProjectSource): ApiType[] {
+function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, string>> = new Map()): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
   const state = { inBlockComment: false }
-  let packageName = ''
+  let packageName = packageOf(lines)
   let depth = 0
   let awaitingBody: ApiType | undefined
   let pendingAnnotations: string[] = []
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
-  const aliases = collectTypeAliases(lines, strip)
-  const resolveAlias = (type: string): string => aliases.get(type) ?? type
+  const fileAliases = collectTypeAliases(lines, strip)
+  const aliasTarget = (type: string): string => fileAliases.get(type) ?? packageAliases.get(packageName)?.get(type) ?? type
+  const resolveAlias = (type: string): string => {
+    let current = type
+    for (let hop = 0; hop < 8; hop += 1) {
+      const next = aliasTarget(current)
+      if (next === current) return current
+      current = next
+    }
+    return current
+  }
+
+  /**
+   * Kotlin puts a top-level `fun` or `val` on a file facade class: `Utils.kt`
+   * becomes `UtilsKt`, and `@file:JvmName("X")` renames it. A Java caller sees
+   * them as static members, so leaving them out reads as removed the moment a
+   * Java helper class is rewritten as top-level Kotlin declarations.
+   */
+  const facadeName = fileFacadeName(source.relative, lines)
+  let facade: ApiType | undefined
+  const ensureFacade = (): ApiType => {
+    if (facade !== undefined) return facade
+    const fqn = packageName === '' ? facadeName : `${packageName}.${facadeName}`
+    facade = {
+      fqn,
+      name: facadeName,
+      kind: 'class',
+      visibility: 'public',
+      modifiers: ['final'],
+      supertypes: [],
+      members: [],
+      line: 1,
+      relative: source.relative,
+    }
+    types.push(facade)
+    return facade
+  }
+
+  /**
+   * The text after `=` may continue past its line — a `when` body opens a brace
+   * that `joinSignature` does not follow. Read forward while brackets stay open,
+   * up to 30 lines, so branch inference sees the whole expression.
+   */
+  const spanExpression = (startLine: number, fromColumn: number): string => {
+    const firstRaw = lines[startLine] as string
+    let text = firstRaw.slice(fromColumn)
+    let stripped = strip(firstRaw).slice(fromColumn)
+    let cursor = startLine
+    while (cursor + 1 < lines.length && bracketBalance(stripped) > 0 && cursor - startLine < 30) {
+      cursor += 1
+      const nextRaw = lines[cursor] as string
+      text = `${text}\n${nextRaw}`
+      stripped = `${stripped}\n${strip(nextRaw)}`
+    }
+    return text
+  }
+
+  /** Parse one declaration line, following its `=` when the expression runs on. */
+  const readMember = (index: number, line: string, raw: string): ApiMember | undefined => {
+    const leading = stripLeadingAnnotations(raw)
+    if (leading.body.trim() === '') return undefined
+    const joined = joinSignature(lines, index, line, strip)
+    const carried = pendingAnnotations
+    pendingAnnotations = []
+    const equals = topLevelEquals(leading.body)
+    // The span starts at `=` so the member reader sees the same shape it sees on
+    // one line (`= expression`), just followed past the line end.
+    const expression = equals < 0 ? undefined : spanExpression(index, leading.offset + equals)
+    return parseKotlinMember(joined, index, { raw, resolve: resolveAlias, annotations: carried, expression })
+  }
+
+  /** The static view a Java caller gets of a top-level declaration. */
+  const asTopLevelMember = (member: ApiMember): ApiMember => ({
+    ...member,
+    modifiers: member.kind === 'method' ? ['static'] : ['static', 'final'],
+    text:
+      member.kind === 'method'
+        ? `${member.visibility} static ${member.name}(${member.params.join(', ')})${member.type === '' ? '' : `: ${member.type}`}`
+        : `${member.visibility} static ${member.type} ${member.name}`,
+  })
 
   /**
    * A member the compiler also emits on the enclosing type. `@JvmStatic fun
@@ -820,13 +1130,21 @@ function extractKotlin(source: ProjectSource): ApiType[] {
           })
         }
       }
-      const joined = joinSignature(lines, index, line, strip)
-      const carried = pendingAnnotations
-      if (leading.body.trim() !== '') pendingAnnotations = []
-      const member = parseKotlinMember(joined, index, { raw, resolve: resolveAlias, annotations: carried })
+      const member = readMember(index, line, raw)
       if (member !== undefined && (member.visibility === 'public' || member.visibility === 'protected')) {
         scope.type.members.push(member)
         bridgeStaticMember(scope, member)
+      }
+    }
+
+    // A declaration outside every type belongs to the file facade.
+    if (declared === undefined && scope === undefined && depth === 0 && line.trim() !== '' && !line.trim().startsWith('}')) {
+      const topLevel = readMember(index, line, raw)
+      if (topLevel !== undefined && (topLevel.visibility === 'public' || topLevel.visibility === 'protected')) {
+        // A bodyless type kept from the previous line must close first, or the
+        // braces of this body would be taken for its own.
+        flushBodyless()
+        ensureFacade().members.push(asTopLevelMember(topLevel))
       }
     }
 

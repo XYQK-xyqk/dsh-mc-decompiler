@@ -329,8 +329,9 @@ await check('a constructor call spread over lines is still read', async () => {
   assert(member(types, 'Widget', 'build').type === 'Widget', 'type is ' + member(types, 'Widget', 'build').type)
 })
 
-await check('a when body stays unknown', async () => {
-  const types = await surface(kotlin(lines(
+await check('a when body is read only when its branches agree', async () => {
+  // v1.9.0 reads a branch body; the branches still have to settle one type.
+  const agreeing = await surface(kotlin(lines(
     'package demo',
     '',
     'class Widget {',
@@ -340,7 +341,19 @@ await check('a when body stays unknown', async () => {
     '    }',
     '}',
   )))
-  assert(member(types, 'Widget', 'describe').type === '', 'a when body was guessed as ' + member(types, 'Widget', 'describe').type)
+  assert(member(agreeing, 'Widget', 'describe').type === 'String', 'agreeing branches read as ' + member(agreeing, 'Widget', 'describe').type)
+
+  const disagreeing = await surface(kotlin(lines(
+    'package demo',
+    '',
+    'class Widget {',
+    '    fun describe(value: Int) = when (value) {',
+    '        1 -> "one"',
+    '        else -> 2',
+    '    }',
+    '}',
+  )))
+  assert(member(disagreeing, 'Widget', 'describe').type === '', 'disagreeing branches were guessed as ' + member(disagreeing, 'Widget', 'describe').type)
 })
 
 await check('a stdlib factory body stays unknown', async () => {

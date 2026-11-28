@@ -2,6 +2,43 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.9.0] — 2026-11-28
+
+### Kotlin 公开面二轮：顶层声明、同包 typealias、when·if 分支（全部向后兼容）
+
+v1.8.0 修掉「未知被当成已知」之后，还有三类声明是**有承载却没读**：顶层 `fun` / `val`（编译到文件门面类）、别的文件里的 `typealias`、`when` / `if` 的表达式体；另有一处仍在**猜**——属性初始化推断不出时兜成 `Any`。这一轮把四处一起收口。工具名、模式名、参数名、错误码、finding 码仍然一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.8.0 一致。
+
+仍然是一个纯解析轮：只改 `apisurface.ts` 与它的两个消费者（`api-compat`、`semver`）的判定口径。
+
+| 项 | 变更 |
+| --- | --- |
+| 顶层声明按门面类读 | 新增 `fileFacadeName()` / `packageOf()` / `ensureFacade()`：`Utils.kt` 的顶层 `fun` / `val` 归到 `UtilsKt` 的 **static** 成员，包名照 `package` 行拼；`@file:JvmName("X")` 改名；文件里没有顶层声明就不造门面类，避免公开面里多出空类型 |
+| 同包 typealias | 新增 `collectPackageAliases()`：`extractApi` 先按 `package` 把全部 Kotlin 源的别名分组，再交给 `extractKotlin`；同包其他文件的别名可见，跨包不串味，文件内别名优先，链仍最多 8 跳 |
+| when / if 分支体 | `inferExpressionType()` 末尾接 `inferBranchType()`：`when` 的每个 `->` 分支、`if` 的 then 与 else 各过一遍推断，**全部非空且同型**才返回那个类型；分支持续行靠新增的 `spanExpression()`（按 `{}` `()` `[]` 配平吞行，上限 30 行）取全 |
+| 分支解析的保守处 | `splitWhenBranches()` 是字符级状态机：同一行出现第二个 `->`（`1 -> "a" 2 -> "b"`）、分支后跟一个没有箭头的新表达式（`Widget()` 换行 `.build()`）都把整条 `when` 标成读不出；括号内的换行算同一个表达式（`Widget(\n)` 仍能读出） |
+| 不再猜 `Any` | 属性初始化存在但推断不出时，v1.8.0 兜成 `Any`；现在留空（未知），与「未知 ≠ 已知」一致。显式类型（`val x: Widget = build()`）照旧按声明读 |
+| 报告与契约文案 | `api-compat` 的 notes 把「顶层函数不读」换成「顶层声明按门面类读、`when`/`if` 只在全分支同型时读」；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **748 → 787**（新增 `test/features-v190.mjs` 39 项；`features-v180` 的 `when` 检查改写成同型/异型两条 assert，仍是 37 项） |
+
+### 没有新增 finding 码
+
+破坏性判定仍走 `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED` / `API_MEMBER_REMOVED` / `API_TYPE_REMOVED` 等既有码；这一轮只是让它们少报假阳性。
+
+### 兼容性与边界（写进 README §10）
+
+- 门面类名按编译器规则推：`Utils.kt` → `UtilsKt`，非 `[A-Za-z0-9_]` 换 `_`；`@file:JvmName("X")` 只认字符串字面量那一形，写成表达式时按文件名推；默认包也能推。
+- 只在真有顶层声明时造门面类；门面上方法 `['static']`、字段 `['static','final']`。
+- 跨文件别名按 `package` 隔离，同包同名先到先得；跨包、依赖库里的别名仍解析不出。
+- `when` / `if` 只认全分支同型；一个分支不同意、一个分支读不出、或两分支挤在同一行，整条留空。
+- 分支 body 的续行必须是括号内的；`Widget()` 换行接 `.build()` 这种读不出，留空。
+- 表达式跨度最多 30 行，超出放弃。
+- 顶层扩展函数仍不读：接收者在源码里不显式出现，读出来会把签名算错。
+- 泛型参数仍被拍平，`List<String>` 与 `List<Int>` 依旧不可区分。
+
+### 测试
+
+新增 `test/features-v190.mjs` 39 项：顶层声明 11 项（门面名、`@file:JvmName`、static 修饰、默认包、无顶层声明不造门面、可见性）/ 跨文件 `typealias` 7 项（同包可见、跨包隔离、文件内优先、链、环）/ `when`·`if` 9 项（同型、异型、`listOf`、单行双箭头、跨行构造调用、链式调用留空、属性初始化）/ 消费者 12 项（门面名不同算真破坏、`@file:JvmName` 对齐后不破坏、静态字段、别名搬家、`when` 体改类型仍报 `returns`、删顶层函数报 `removed`、改 private 仍报、新增不破坏）。
+
 ## [1.8.0] — 2026-11-28
 
 ### Kotlin 公开面读得更全：注解、表达式体、typealias、跨语言类型归一（全部向后兼容）

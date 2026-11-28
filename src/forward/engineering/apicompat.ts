@@ -175,7 +175,8 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Annotations and generic arguments are flattened: a change from `List<String>` to `List<Integer>` does not register, and neither does a reordered annotation.',
     'Constructors, enum constants and multi-line signatures are read only when they fit the single-line declaration form.',
     'On Kotlin sources a `typealias` is resolved to the type it stands for, `@JvmStatic` (and `const` / `@JvmField`) is also reported on the enclosing type, and an expression body is read for its return type when the body is a literal or a constructor call.',
-    'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different. A top-level Kotlin function has no enclosing type and is not read at all.',
+    'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different.',
+    'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
