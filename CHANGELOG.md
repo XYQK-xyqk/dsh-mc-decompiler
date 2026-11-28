@@ -2,6 +2,44 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.14.0] — 2026-11-28
+
+### 完全限定写法也能解析 typealias（全部向后兼容）
+
+病根一句话：**别名查找发生在化简之后**。`canonicalType()` 先用最后一段简单名把 `demo.types.RegistryRef<Block>` 变成 `RegistryRef<Block>`，然后才去查别名表 —— 可文件里没有 `import`，查不到，于是这个名字保持未解析。结果是同一个签名的两种写法（`import demo.types.RegistryRef` 后写 `RegistryRef`，或者直接写 `demo.types.RegistryRef`）互相比出差异，`api-compat` 报 `returns RegistryObject<Block> → RegistryRef<Block>` 并建议升 major。
+
+这一轮改成：**先把原文交给解析器，查完再化简**。带包名限定符的名字只在它自己那个包里查，import 完全不参与 —— Kotlin 也是这个语义。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.13.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 保留原文 | `resolve` 现在收到**写下来的类型**（`demo.types.RegistryRef<Block>`），`resolveAlias` 在末尾才调 `simpleType`，所以表面里仍是简单名 |
+| 限定符查找 | `aliasInScope()` 遇到带 `.` 的名字时直接按限定符取包：命中即返回，未命中就是未解析（不回退到 import，也不回退到简单名） |
+| 参数跟随 | 头名不是别名时也进参数递归：`List<demo.types.RegistryRef<Block>>` 现在解析成 `List<RegistryObject<Block>>`（改前内层也不解析） |
+| 参数位置 | `kotlinParamsOf()` 收一个 resolver，参数类型不再在提取时就化简成简单名，所以限定符能一路带到查找处 |
+| 接收者与属性 | 扩展接收者、`val`/`var` 的声明类型同样走「原文进、规范化出」，`fun demo.types.RegistryObject<Block>.each()` 读成 `each(RegistryObject<Block>)` |
+| 嵌套类不当包 | `demo.types.Outer.Inner` 的限定符不是包，查不到别名即保持简单名 `Inner`（与 v1.13.0 一致） |
+| 契约文案 | `api-compat` 的 notes 与 `forward` 的 BOUNDARIES 写上「限定名只看那个包」，README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **904 → 930**（新增 `test/features-v1140.mjs` 26 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`；这一轮只是让同一个别名的两种写法不再互相比出差异。
+
+### 兼容性与边界（写进 README §10）
+
+- 只有**别名**吃这条规则：普通类型（`demo.other.Widget`）照旧读成简单名 `Widget`，报告里的类型串不变。
+- 限定符必须是真的包：`demo.types.Outer.Inner` 里 `Outer` 是类不是包，因此不参与别名查找，结果仍是 `Inner`（嵌套类型本来就只读一层）。
+- 写错包名不猜：`demo.nowhere.RegistryRef<Block>` 保持未解析；若另一侧能解析，就会如实报出差异（宁可报，也不假装相等）。
+- 别名的参数个数对不上时仍按 v1.11.0 的处理取裸目标，限定符不改变这条。
+- 参数递归有深度上限（8 跳），环状别名不会死循环。
+
+### 测试
+
+- 新增 `test/features-v1140.mjs` 26 项：限定名解析 12 项（返回/参数/接收者/属性/泛型内/双参数/同包/未知包/非别名/嵌套/别名链/Java 侧）、限定符与 import 的关系 3 项、消费者 9 项（等价 0/patch、参数改动 1/major、泛型内参数改动、Java 对侧 0、未知包仍报、真改动仍报、删成员仍报、两侧各自无变化）、契约文案 2 项。
+- 全量 **25 个套件 930 checks / 0 failed**。
+
 ## [1.13.0] — 2026-11-28
 
 ### 数组按形状比，不按写法比（全部向后兼容）

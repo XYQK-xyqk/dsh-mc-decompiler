@@ -63,6 +63,14 @@
  * parameterisation, and a declared type parameter matches anything. Boxing lives
  * there and not in the parse because `int` and `Integer` are two distinct
  * parameter types at the call site, and collapsing them would merge overloads.
+ *
+ * Since 1.14.0 a name written out with its package (`demo.types.RegistryRef`) is
+ * resolved in that package, because that is exactly what it names — imports play
+ * no part there. The written text survives until the lookup happens, so the
+ * resolver takes the type as it was typed and canonicalises what comes back; an
+ * argument is followed too, so `List<demo.types.RegistryRef<X>>` resolves too.
+ * A qualifier that is not a package (a nested class) resolves to nothing, which
+ * is why a nested type still reads as its simple name.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -444,7 +452,12 @@ function resolveAliasType(
   const close = open < 0 ? -1 : matchingAngle(type, open)
   const name = (close < 0 ? type : type.slice(0, open)).trim()
   const hit = lookup(name, scope)
-  if (hit === undefined) return type
+  if (hit === undefined) {
+    // Not an alias itself, but an argument may be one: `List<RegistryRef<Block>>`.
+    if (close < 0) return type
+    const nested = splitTopLevel(type.slice(open + 1, close)).map((part) => resolveAliasType(part.trim(), lookup, scope, depth + 1))
+    return `${name}<${nested.join(', ')}>`
+  }
   const alias = hit.alias
   // The body was written in the declaring file, so its names are read there.
   const inner = alias.scope ?? scope
@@ -503,6 +516,15 @@ function aliasInScope(
   scope: AliasScope,
   packages: ReadonlyMap<string, ReadonlyMap<string, TypeAlias>>,
 ): AliasHit | undefined {
+  if (name.includes('.')) {
+    // `demo.types.RegistryRef` names its package, so imports play no part. A
+    // qualifier that is not a package (a nested class) simply does not resolve.
+    const segments = name.split('.')
+    const simple = segments[segments.length - 1] ?? ''
+    const qualifier = segments.slice(0, -1).join('.')
+    const found = packages.get(qualifier)?.get(simple)
+    return found === undefined ? undefined : { alias: found, pkg: qualifier }
+  }
   const own = scope.fileAliases.get(name)
   if (own !== undefined) return { alias: own, pkg: scope.packageName }
   const same = packages.get(scope.packageName)?.get(name)
@@ -821,7 +843,7 @@ function splitKotlinSignatureHead(head: string): { name: string; receiver: strin
  * is the part after the colon. Parsing by name is what makes a Kotlin overload
  * set comparable with the Java one it replaces.
  */
-function kotlinParamsOf(list: string): string[] {
+function kotlinParamsOf(list: string, resolve: (type: string) => string = simpleType): string[] {
   const inner = list.trim()
   if (inner === '') return []
   return splitTopLevel(inner).map((part) => {
@@ -832,7 +854,7 @@ function kotlinParamsOf(list: string): string[] {
     const kept = pieces.filter((piece) => !KT_MODIFIERS.has(piece) && piece !== 'vararg')
     const asArray = (type: string): string => {
       // `vararg rows: String` compiles to `String[]`, exactly like Java's `String...`.
-      const canonical = simpleType(type)
+      const canonical = resolve(type)
       return variadic && canonical !== '' ? canonical + '[]' : canonical
     }
     const colon = kept.findIndex((piece) => piece.endsWith(':'))
@@ -954,14 +976,14 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // from `raw`: the comment/string stripper has blanked it in `text`.
     const rawTail = leading.offset + close + 1 < raw.length ? raw.slice(leading.offset + close + 1) : after
     // An extension's receiver is its first parameter on the JVM.
-    const receiver = signature.receiver === '' ? '' : resolve(simpleType(signature.receiver))
-    const declared = kotlinParamsOf(text.slice(open + 1, close)).map(resolve)
+    const receiver = signature.receiver === '' ? '' : resolve(signature.receiver)
+    const declared = kotlinParamsOf(text.slice(open + 1, close), resolve)
     const params = receiver === '' ? declared : [receiver, ...declared]
     const visibility = kotlinVisibilityOf(modifiers)
-    const declaredReturn = returnMatch?.[1] !== undefined ? simpleType(returnMatch[1]) : undefined
+    const declaredReturn = returnMatch?.[1] !== undefined ? returnMatch[1] : undefined
     const type =
       declaredReturn !== undefined
-        ? generics.includes(declaredReturn)
+        ? generics.includes(simpleType(declaredReturn))
           ? ''
           : resolve(declaredReturn)
         : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
@@ -996,7 +1018,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // turns every unreadable property into a reported type change.
     const type =
       declared !== ''
-        ? resolve(simpleType(declared))
+        ? resolve(declared)
         : initializer === undefined
           ? 'Any'
           : resolve(inferExpressionType(rawInitializer))
@@ -1288,7 +1310,9 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     fileAliases,
   }
   const lookupAlias = (name: string, scope: AliasScope): AliasHit | undefined => aliasInScope(name, scope, packageAliases)
-  const resolveAlias = (type: string): string => resolveAliasType(type, lookupAlias, fileScope)
+  // The written text goes in (a package qualifier survives), a canonical type
+  // comes out: the surface still shows a simple name.
+  const resolveAlias = (type: string): string => simpleType(resolveAliasType(type, lookupAlias, fileScope))
 
   /**
    * Kotlin puts a top-level `fun` or `val` on a file facade class: `Utils.kt`
