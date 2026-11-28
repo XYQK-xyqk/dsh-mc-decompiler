@@ -12,8 +12,18 @@
  * one level deep. Since 1.7.0 it joins a signature that spans several lines
  * (the common one-parameter-per-line style) and it reads Kotlin sources with the
  * same vocabulary, so a Kotlin mod project gets an api-compat and semver answer
- * instead of an empty one. `api-compat` states those limits in its report rather
- * than guessing.
+ * instead of an empty one.
+ *
+ * Since 1.8.0 the Kotlin reading follows what a Java caller actually compiles
+ * against: a `typealias` resolves to the type it stands for, `@JvmStatic` (and
+ * `const` / `@JvmField` in a companion object) also appears on the enclosing type
+ * the way the compiler emits it, and an expression body is read for the return
+ * type when the body settles it — a literal or a constructor call. Where the type
+ * cannot be known it stays empty, and the comparator treats an empty type as
+ * unknown rather than as a change: a signature this reader could not see must
+ * never look like a breaking change. A top-level Kotlin function has no enclosing
+ * type and is not read at all. `api-compat` states those limits in its report
+ * rather than guessing.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -33,6 +43,12 @@ export interface ApiMember {
   line: number
   /** Declaration text, whitespace-collapsed, for messages. */
   text: string
+  /**
+   * A Kotlin member the compiler also emits on the enclosing type: `@JvmStatic`
+   * on a function, `const` or `@JvmField` on a property. The bridge member that
+   * lands on the enclosing type carries the `static` modifier instead.
+   */
+  jvmStatic?: boolean
 }
 
 export interface ApiType {
@@ -101,7 +117,114 @@ const KT_FUN =
   /^\s*((?:(?:public|protected|private|internal|open|abstract|override|suspend|inline|operator|infix|tailrec|external|final)\s+)*)fun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\(/
 
 const KT_PROPERTY =
-  /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\s+([A-Za-z_]\w*)\s*(?::\s*([^=]+))?(?:=|$)/
+  /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\s+([A-Za-z_]\w*)\s*(?::\s*([^=]*?))?\s*(?:=\s*(.*))?$/
+
+/** Kotlin annotations in front of a declaration on the same line. */
+const KT_ANNOTATION = /^@(?:[\w.]+)(?::[\w.]+)?(?:\((?:[^()]|\([^()]*\))*\))?/
+
+/** `Foo(…)`, `Foo<T>(…)` — a constructor call, and the only call shape read as a type. */
+const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
+
+/** `typealias RegistryRef<T> = RegistryObject<T>`, at file level. */
+const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*=\s*([^\n]+)$/
+
+/**
+ * Split the annotations that share a declaration line off the declaration.
+ *
+ * `@JvmStatic fun make(): Api = Api()` is one line in real Kotlin sources, and a
+ * pattern anchored on `fun` cannot see past the annotation — the member was
+ * dropped instead of read. The offset is returned as well, because the text after
+ * it is where string literals have to be recovered from the unstripped line.
+ */
+function stripLeadingAnnotations(text: string): { names: string[]; body: string; offset: number } {
+  const names: string[] = []
+  let cursor = 0
+  while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+  let guard = 0
+  while (cursor < text.length && text[cursor] === '@' && guard < 32) {
+    guard += 1
+    const match = KT_ANNOTATION.exec(text.slice(cursor))
+    if (match === null) break
+    const withoutArguments = match[0].replace(/\(.*$/, '')
+    const parts = withoutArguments.replace(/^@/, '').split(':')
+    const called = (parts[parts.length - 1] ?? '').split('.').pop() ?? ''
+    if (called !== '') names.push(called)
+    cursor += match[0].length
+    while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+  }
+  return { names, body: text.slice(cursor), offset: cursor }
+}
+
+/**
+ * The type an expression evaluates to, for the shapes that have exactly one
+ * answer. A Kotlin expression body carries its return type in the expression, and
+ * a Java caller sees that type in the descriptor, so reading it is what keeps
+ * `fun name() = "widget"` comparable with `String name()`.
+ *
+ * A `when`, an `if`, a stdlib factory such as `listOf(...)` or a name reference is
+ * left unknown on purpose: inventing a type there would report a refactor as a
+ * breaking change, which is the failure this reader is trying to avoid.
+ */
+function inferExpressionType(expression: string): string {
+  const body = expression.trim().replace(/;$/, '').trim()
+  if (body === '') return ''
+  // A triple-quoted body is a String even when the closing quotes are on a later line.
+  if (body.startsWith('"""')) return 'String'
+  if (/^"(?:[^"\\]|\\.)*"$/.test(body)) return 'String'
+  if (/^'(?:[^'\\]|\\.)'$/.test(body)) return 'Char'
+  if (body === 'true' || body === 'false') return 'Boolean'
+  if (/^-?0[xX][0-9a-fA-F_]+L$/.test(body)) return 'Long'
+  if (/^-?0[xX][0-9a-fA-F_]+$/.test(body)) return 'Int'
+  if (/^-?\d[\d_]*L$/.test(body)) return 'Long'
+  if (/^-?\d[\d_]*(?:\.\d[\d_]*)?[eE][-+]?\d+[fF]$/.test(body)) return 'Float'
+  if (/^-?\d[\d_]*(?:\.\d[\d_]*)?[fF]$/.test(body)) return 'Float'
+  if (/^-?\d[\d_]*\.\d[\d_]*(?:[eE][-+]?\d+)?$/.test(body)) return 'Double'
+  if (/^-?\d[\d_]*[eE][-+]?\d+$/.test(body)) return 'Double'
+  if (/^-?\d[\d_]*$/.test(body)) return 'Int'
+  const construct = KT_CONSTRUCTOR_CALL.exec(body)
+  if (construct?.[1] !== undefined) {
+    // Only a constructor call that *is* the expression: `Widget().build()` returns
+    // whatever build returns, not a Widget.
+    const open = body.indexOf('(', Math.max(0, (construct[0]?.length ?? 1) - 1))
+    if (open >= 0 && matchingParen(body, open) === body.length - 1) return construct[1]
+  }
+  return ''
+}
+
+/** `= expression` → the type of that expression; anything else is unknown. */
+function inferBodyType(after: string): string {
+  const trimmed = after.trim()
+  if (!trimmed.startsWith('=') || trimmed.startsWith('==')) return ''
+  return inferExpressionType(trimmed.slice(1))
+}
+
+/**
+ * Resolve the file-local `typealias` names, so a member never carries a name that
+ * only exists in this project. A chain (`typealias A = B`, `typealias B = C`) is
+ * followed, a cycle stops where it closes.
+ */
+function collectTypeAliases(lines: readonly string[], strip: (text: string) => string): Map<string, string> {
+  const direct = new Map<string, string>()
+  for (const raw of lines) {
+    const match = KT_TYPEALIAS.exec(strip(raw))
+    if (match?.[1] === undefined || match[2] === undefined) continue
+    const target = simpleType(match[2].trim())
+    if (target !== '' && target !== match[1]) direct.set(match[1], target)
+  }
+  const resolved = new Map<string, string>()
+  for (const [name, target] of direct) {
+    let current = target
+    const seen = new Set<string>([name])
+    for (let hop = 0; hop < 8; hop += 1) {
+      const next = direct.get(current)
+      if (next === undefined || seen.has(current)) break
+      seen.add(current)
+      current = next
+    }
+    resolved.set(name, current)
+  }
+  return resolved
+}
 
 /** `FOO`, `FOO(1, 2),`, `BAR { … }` — a constant inside an enum body. */
 const ENUM_CONSTANT = /^\s*([A-Za-z_$][\w$]*)\s*(?:\(([^)]*)\))?\s*[,;{]?\s*$/
@@ -154,7 +277,12 @@ export function rawType(type: string): string {
       continue
     }
     if (char === '>') {
-      depth = Math.max(0, depth - 1)
+      if (depth > 0) {
+        depth -= 1
+        continue
+      }
+      // A `>` that closes nothing is part of the type: `(Int) -> String`.
+      out += char
       continue
     }
     if (depth > 0) continue
@@ -276,24 +404,44 @@ function parseMember(line: string, index: number): ApiMember | undefined {
   }
 }
 
-/** A Kotlin `fun`, `val` or `var` at type-body depth. */
-function parseKotlinMember(line: string, index: number): ApiMember | undefined {
-  const trimmed = line.replace(/@[\w.]+(?:\([^)]*\))?/g, ' ').trim()
-  if (trimmed === '') return undefined
-  if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(trimmed)) return undefined
+interface KotlinMemberOptions {
+  /** The unstripped line this member came from — string literals survive there. */
+  raw?: string
+  /** Resolve a file-local `typealias` name to the type it stands for. */
+  resolve?: (type: string) => string
+  /** Annotations written on their own line above this declaration. */
+  annotations?: readonly string[]
+}
 
-  const fun = KT_FUN.exec(line)
+/** A Kotlin `fun`, `val` or `var` at type-body depth. */
+function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember | undefined {
+  const leading = stripLeadingAnnotations(line)
+  const text = leading.body
+  // `@JvmStatic` usually sits on its own line, so the caller carries it down.
+  const annotations = [...(options.annotations ?? []), ...leading.names]
+  const resolve = options.resolve ?? ((type: string): string => type)
+  const raw = options.raw ?? line
+  if (text === '') return undefined
+  if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(text)) return undefined
+
+  const fun = KT_FUN.exec(text)
   if (fun !== null) {
     const modifiers = (fun[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')
     const name = fun[2] as string
-    const open = line.indexOf('(', (fun.index ?? 0) + (fun[0]?.length ?? 0) - 1)
-    const close = open < 0 ? -1 : matchingParen(line, open)
+    const open = text.indexOf('(', Math.max(0, (fun[0]?.length ?? 1) - 1))
+    const close = open < 0 ? -1 : matchingParen(text, open)
     if (close < 0) return undefined
-    const after = line.slice(close + 1)
+    const after = text.slice(close + 1)
     const returnMatch = /^\s*:\s*([^{=]+)/.exec(after)
-    const params = kotlinParamsOf(line.slice(open + 1, close))
+    // `text` and `raw` share their offsets, so the expression after `=` is read
+    // from `raw`: the comment/string stripper has blanked it in `text`.
+    const rawTail = leading.offset + close + 1 < raw.length ? raw.slice(leading.offset + close + 1) : after
+    const params = kotlinParamsOf(text.slice(open + 1, close)).map(resolve)
     const visibility = kotlinVisibilityOf(modifiers)
-    const type = returnMatch?.[1] === undefined ? '' : simpleType(returnMatch[1])
+    const type =
+      returnMatch?.[1] !== undefined
+        ? resolve(simpleType(returnMatch[1]))
+        : resolve(inferBodyType(rawTail) || inferBodyType(after))
     return {
       kind: 'method',
       name,
@@ -303,16 +451,26 @@ function parseKotlinMember(line: string, index: number): ApiMember | undefined {
       modifiers,
       line: index + 1,
       text: `${visibility} fun ${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+      jvmStatic: annotations.includes('JvmStatic') ? true : undefined,
     }
   }
 
-  const property = KT_PROPERTY.exec(line)
+  const property = KT_PROPERTY.exec(text)
   if (property !== null) {
     const modifiers = (property[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')
     const name = property[3] as string
     const declared = (property[4] ?? '').trim()
+    const initializer = property[5]
     const visibility = kotlinVisibilityOf(modifiers)
-    const type = declared === '' ? 'Any' : simpleType(declared)
+    const equals = initializer === undefined ? -1 : text.indexOf('=')
+    const rawInitializer =
+      equals >= 0 && leading.offset + equals + 1 < raw.length ? raw.slice(leading.offset + equals + 1) : (initializer ?? '')
+    const type =
+      declared !== ''
+        ? resolve(simpleType(declared))
+        : initializer === undefined
+          ? 'Any'
+          : resolve(inferExpressionType(rawInitializer)) || 'Any'
     return {
       kind: 'field',
       name,
@@ -322,6 +480,7 @@ function parseKotlinMember(line: string, index: number): ApiMember | undefined {
       modifiers,
       line: index + 1,
       text: `${visibility} val ${name}: ${type}`,
+      jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
     }
   }
   return undefined
@@ -504,8 +663,42 @@ function extractKotlin(source: ProjectSource): ApiType[] {
   let packageName = ''
   let depth = 0
   let awaitingBody: ApiType | undefined
+  let pendingAnnotations: string[] = []
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
+  const aliases = collectTypeAliases(lines, strip)
+  const resolveAlias = (type: string): string => aliases.get(type) ?? type
+
+  /**
+   * A member the compiler also emits on the enclosing type. `@JvmStatic fun
+   * create()` inside `class Api { companion object { … } }` is `Api.create()` to a
+   * Java caller, and `const val` / `@JvmField` properties land there the same way;
+   * without the bridge the member reads as removed the moment a Java class is
+   * rewritten as Kotlin. A narrowed companion narrows the bridge with it, and a
+   * companion consumers cannot see carries no bridge at all.
+   */
+  const bridgeStaticMember = (scope: TypeScope, member: ApiMember): void => {
+    if (member.jvmStatic !== true) return
+    if (!scope.type.modifiers.includes('companion')) return
+    if (!scope.type.fqn.endsWith('.Companion')) return
+    const owner = types.find((candidate) => candidate.fqn === scope.type.fqn.slice(0, -'.Companion'.length))
+    if (owner === undefined) return
+    const visibility = narrowerVisibility(member.visibility, scope.type.visibility)
+    if (visibility !== 'public' && visibility !== 'protected') return
+    owner.members.push({
+      kind: member.kind,
+      name: member.name,
+      params: [...member.params],
+      type: member.type,
+      visibility,
+      modifiers: member.kind === 'method' ? ['static'] : ['static', 'final'],
+      line: member.line,
+      text:
+        member.kind === 'method'
+          ? `${visibility} static ${member.name}(${member.params.join(', ')})${member.type === '' ? '' : `: ${member.type}`}`
+          : `${visibility} static ${member.type} ${member.name}`,
+    })
+  }
 
   const flushBodyless = (): void => {
     if (awaitingBody === undefined) return
@@ -521,14 +714,18 @@ function extractKotlin(source: ProjectSource): ApiType[] {
     const packageMatch = /^\s*package\s+([\w.]+)\s*$/.exec(line)
     if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
 
-    const companion = /^\s*(?:(?:public|private|protected|internal)\s+)?companion\s+object\b/.exec(line)
-    const typeMatch = KT_TYPE_DECL.exec(raw)
+    const leading = stripLeadingAnnotations(raw)
+    // `@JvmStatic` and friends normally sit on the line above the declaration.
+    if (leading.names.length > 0 && leading.body.trim() === '') pendingAnnotations.push(...leading.names)
+
+    const companion = /^\s*((?:(?:public|private|protected|internal)\s+)*)companion\s+object\b/.exec(line)
+    const typeMatch = KT_TYPE_DECL.exec(leading.body)
     let declared: ApiType | undefined
 
     if (typeMatch !== null && typeMatch[3] !== undefined) {
       // Join the header so a primary constructor spread over lines still yields
       // its supertypes, and so the body brace on a later line is seen.
-      let head = raw
+      let head = leading.body
       let cursor = index
       while (!head.includes('{') && cursor + 1 < lines.length) {
         const nextLine = lines[cursor + 1] as string
@@ -548,7 +745,7 @@ function extractKotlin(source: ProjectSource): ApiType[] {
       const supertypes = tail
         .replace(/^\s*:\s*/, '')
         .split(',')
-        .map((part) => simpleType(part.replace(/\bby\b.*$/, '')))
+        .map((part) => resolveAlias(simpleType(part.replace(/\bby\b.*$/, ''))))
         .filter((part) => part !== '' && part !== 'constructor')
       const current = stack[stack.length - 1]
       const ownerPrefix = current === undefined ? packageName : current.type.fqn
@@ -574,11 +771,11 @@ function extractKotlin(source: ProjectSource): ApiType[] {
             kind: 'field',
             name: named[1],
             params: [],
-            type: simpleType(named[2]),
+            type: resolveAlias(simpleType(named[2])),
             visibility: 'public',
             modifiers: ['final'],
             line: index + 1,
-            text: `public val ${named[1]}: ${simpleType(named[2])}`,
+            text: `public val ${named[1]}: ${resolveAlias(simpleType(named[2]))}`,
           })
         }
       }
@@ -589,7 +786,7 @@ function extractKotlin(source: ProjectSource): ApiType[] {
         fqn: ownerPrefix === '' ? 'Companion' : `${ownerPrefix}.Companion`,
         name: 'Companion',
         kind: 'class',
-        visibility: 'public',
+        visibility: kotlinVisibilityOf((companion[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')),
         modifiers: ['companion'],
         supertypes: [],
         members: [],
@@ -601,6 +798,7 @@ function extractKotlin(source: ProjectSource): ApiType[] {
     if (declared !== undefined) {
       flushBodyless()
       awaitingBody = declared
+      pendingAnnotations = []
     }
 
     const delta = countBraces(line)
@@ -623,9 +821,12 @@ function extractKotlin(source: ProjectSource): ApiType[] {
         }
       }
       const joined = joinSignature(lines, index, line, strip)
-      const member = parseKotlinMember(joined, index)
+      const carried = pendingAnnotations
+      if (leading.body.trim() !== '') pendingAnnotations = []
+      const member = parseKotlinMember(joined, index, { raw, resolve: resolveAlias, annotations: carried })
       if (member !== undefined && (member.visibility === 'public' || member.visibility === 'protected')) {
         scope.type.members.push(member)
+        bridgeStaticMember(scope, member)
       }
     }
 
@@ -661,4 +862,57 @@ export function memberKey(member: ApiMember): string {
 
 export function isExported(type: ApiType): boolean {
   return type.visibility === 'public' || type.visibility === 'protected'
+}
+
+const VISIBILITY_ORDER: readonly ApiVisibility[] = ['private', 'package', 'protected', 'public']
+
+/** The narrower of two visibilities: a bridge cannot be wider than what carries it. */
+export function narrowerVisibility(left: ApiVisibility, right: ApiVisibility): ApiVisibility {
+  return VISIBILITY_ORDER.indexOf(left) <= VISIBILITY_ORDER.indexOf(right) ? left : right
+}
+
+/**
+ * Java and Kotlin spell the same type two ways, and a class rewritten in the other
+ * language is not a descriptor change — `int` and `Int` compile to the same one.
+ */
+const TYPE_EQUIVALENTS = new Map<string, string>([
+  ['int', 'Int'],
+  ['Integer', 'Int'],
+  ['long', 'Long'],
+  ['Long', 'Long'],
+  ['short', 'Short'],
+  ['Short', 'Short'],
+  ['byte', 'Byte'],
+  ['Byte', 'Byte'],
+  ['char', 'Char'],
+  ['Character', 'Char'],
+  ['float', 'Float'],
+  ['Float', 'Float'],
+  ['double', 'Double'],
+  ['Double', 'Double'],
+  ['boolean', 'Boolean'],
+  ['Boolean', 'Boolean'],
+  ['void', 'Unit'],
+  ['Void', 'Unit'],
+  ['Unit', 'Unit'],
+  ['Any', 'Object'],
+  ['Object', 'Object'],
+])
+
+export function comparableType(type: string): string {
+  const trimmed = type.trim()
+  return TYPE_EQUIVALENTS.get(trimmed) ?? trimmed
+}
+
+/**
+ * Whether two declarations disagree about the type a consumer compiles against.
+ *
+ * An empty type means *unknown* — this reader could not see one — and neither two
+ * unknowns nor an unknown against a known one is evidence of a change. Reporting
+ * those as breaking is what made a switch from an expression body to a declared
+ * return type look like a major version bump.
+ */
+export function typesDiffer(oldType: string, currentType: string): boolean {
+  if (oldType === '' || currentType === '') return false
+  return comparableType(oldType) !== comparableType(currentType)
 }

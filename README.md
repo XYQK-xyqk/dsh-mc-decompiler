@@ -266,6 +266,8 @@ dsh-mc-decompiler/
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
 │   ├── features-v110.mjs  # 46 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / mixin-trace 跨 jar 追踪（含 partner 侧钩子） / recipe-audit + vanilla 快照（七类 id、标签条目、药水效果 id）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
+│   ├── features-v170.mjs  # 14 项检查（v1.7.0：Java 跨行签名与 enum 常量 / Kotlin 公开面 / registry 与 config-drift 收 .kt / license-audit 三口径 / workspace pipeline / refactor autofix）
+│   ├── features-v180.mjs  # 37 项检查（v1.8.0：Kotlin 注解与 @JvmStatic 桥接 / 表达式体返回类型 / typealias / Java↔Kotlin 类型归一）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -325,7 +327,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java 公开面解析器（行 + 花括号深度），api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -410,10 +412,11 @@ node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
 node test/features-v110.mjs       # 46 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪含 partner 侧钩子/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/features-v170.mjs       # 14 项（v1.7.0：跨行签名+enum/Kotlin 解析与 registry·drift/kotlin/license-audit 三口径/workspace 流水线/refactor autofix）
+node test/features-v180.mjs       # 37 项（v1.8.0：Kotlin 注解与 @JvmStatic 桥接/表达式体返回类型/typealias/Java↔Kotlin 类型归一）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 711 项检查
-本机实测结果：**711 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 748 项检查
+本机实测结果：**748 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1187,7 +1190,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量 Java 解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与「一行写完」的成员签名；注解、泛型被压平成 simple name，多行签名、枚举常量、构造器链只部分可见——所以 `api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -1264,6 +1267,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `jarPath` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
 - **`refactor-patch` 可选 `patchMode: "autofix"`（默认 `comment`，与 v0.12.0 完全一致）**：`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk（`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`），其余仍降级成 `// TODO(refactor):` 注释。**它只写 patch 文件，不在原地改源码**；需要新 import 的行仍要你审一遍。
 - **计数**：工具 7、模式 105（audit 26 / forward 24 / workspace 6 / 其余不变）、检查 697 → **711**。
+### v1.8.0 追加限制：Kotlin 解析补强
+
+- **注解只看声明所在的那几行**：`@JvmStatic` / `@JvmField` / `const` 与声明同行或紧邻上一行都能认；隔了空行、写在别处、或带复杂参数的注解（`@JvmStatic @JvmName("x")`）只取名字，其余参数忽略。
+- **表达式体只认「唯一答案」的形状**：字符串/字符/整型/小数/布尔字面量、三引号字符串、`Foo(...)` 构造调用（含跨行）。`when` / `if` / `listOf(...)` / 链式调用 `Foo().bar()` / 名字引用一律留空，**不猜**——猜错会把重构报成破坏。
+- **`typealias` 只在文件内解析**：别的文件、别的模块、依赖库里定义的别名解析不出来，成员类型保留别名本身；别名链最多跟 8 跳，环状别名停在闭环处。
+- **`@JvmStatic` 桥接只覆盖 companion**：`class X { companion object { … } }` 里的 `@JvmStatic` / `const val` / `@JvmField` 会在 `X` 上补一个 `static` 副本（可见性取成员与 companion 的较窄者）；`object` 自己的成员、顶层函数、`@JvmStatic` 写在非 companion 处都不补。
+- **顶层函数（含顶层扩展函数）不读**：它们没有类承载，公开面里无处安放；需要时请放进 `object` 或 `class`。
+- **类型归一是一张固定表**：`int/Integer↔Int`、`long/Long`、`short/Short`、`byte/Byte`、`char/Character↔Char`、`float/Float`、`double/Double`、`boolean/Boolean`、`void/Void↔Unit`、`Any↔Object`，外加去掉结尾的 `?`；数组后缀、泛型参数仍被拍平，`List<String>` 与 `List<Int>` 依旧不可区分。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。

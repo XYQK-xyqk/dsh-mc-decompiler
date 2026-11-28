@@ -15,7 +15,7 @@ import { makeReport, type ModuleReport } from '../../common/module.js'
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, readJsonFile, readTextFileSafe } from '../util.js'
-import { extractApi, isExported, memberKey } from './apisurface.js'
+import { extractApi, isExported, memberKey, typesDiffer } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources, type ProjectSource } from './shared.js'
 
 interface Declaration {
@@ -273,7 +273,7 @@ function compareSurfaces(
         removed += 1
         continue
       }
-      if (oldMember.type !== currentMember.type) reshaped += 1
+      if (typesDiffer(oldMember.type, currentMember.type)) reshaped += 1
     }
     for (const key of currentMembers.keys()) {
       if (!oldMembers.has(key)) added += 1

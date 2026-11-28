@@ -2,6 +2,45 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.8.0] — 2026-11-28
+
+### Kotlin 公开面读得更全：注解、表达式体、typealias、跨语言类型归一（全部向后兼容）
+
+一个纯解析轮：`apisurface.ts` 与它下游的两个消费者（`api-compat`、`semver`）修掉四处「Kotlin 源码被误判成破坏性变更」的假阳性，并补一个数据丢失 bug。工具名、模式名、参数名、错误码、finding 码**一个都没改**，也没有新增模式（仍是 7 个工具 105 个模式），不传新参数时行为与 v1.7.0 一致。
+
+修的是同一个病根：**未知被当成了已知**。旧解析器读不出 Kotlin 的返回类型时留空串，比较侧又把空串当成一种类型去比，于是「加一个显式返回类型」「用 typealias 起个新名字」「把静态工厂挪进 companion」这类等价改写全部报成 `error` 级破坏并建议升 major。
+
+| 项 | 变更 |
+| --- | --- |
+| 注解不再吃掉成员 | 新增 `stripLeadingAnnotations()`：`@JvmStatic fun make() = Api()` 写在同一行时，旧代码在**带注解的原始行**上跑 `KT_FUN`，匹配不上就把整个成员静默丢掉（`extractJava` 没这问题，它先剥注解）。现在成员解析与类型声明两处都先剥注解，并把注解名收集下来 |
+| 表达式体返回类型 | 新增 `inferExpressionType()` / `inferBodyType()`：`fun name() = "x"` 读出 `String`，`= 3` → `Int`、`= 3L` → `Long`、`= 1.5` → `Double`、`= 1.5f` → `Float`、`= true` → `Boolean`、`= 'c'` → `Char`、三引号字符串 → `String`、`= Foo(...)` → `Foo`（**跨行**也算）。`when` / `if` / `listOf(...)` / 链式调用 / 名字引用一律留空，不猜 |
+| `typealias` | 新增 `collectTypeAliases()`：文件级预扫 + 链式解析（最多 8 跳，环状停在闭环处），返回类型与参数类型都换成别名指向的真类型；别名本身不产出类型 |
+| `@JvmStatic` 桥接 | 新增 `bridgeStaticMember()`：companion 里的 `@JvmStatic` 成员、`const val`、`@JvmField` 属性在**外层类型**上补一个 `static` 副本（可见性取成员与 companion 的较窄者，`private companion` 不补）。这就是 Java `public static Api create()` 改写成 Kotlin 后不再报 `removed` 的原因 |
+| 跨语言类型归一 | 新增 `comparableType()` / `typesDiffer()`（`apisurface.ts` 导出，`apicompat.ts` 与 `semver.ts` 共用）：`int/Integer↔Int`、`long/Long`、`short/Short`、`byte/Byte`、`char/Character↔Char`、`float/Float`、`double/Double`、`boolean/Boolean`、`void/Void↔Unit`、`Any↔Object`，并去掉结尾 `?`；**空类型不参与比较**（未知 ≠ 已知） |
+| 函数类型不再断箭头 | `rawType()` 原来把 depth 0 的 `>` 也当泛型闭合吞掉，`(Int) -> String` 会变成 `(Int) - String`；现在只在 depth > 0 时当闭合，depth 0 保留 |
+| 报告与契约文案 | `api-compat` 的 notes 增两条（Kotlin 读到了什么、空类型不比较、顶层函数不读）；`forward` 工具的 BOUNDARIES 补一句同一口径；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **711 → 748**（新增 `test/features-v180.mjs` 37 项） |
+
+### 没有新增 finding 码
+
+破坏性判定仍走 `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED` / `API_MEMBER_REMOVED` 等既有码；本次只是让它们**少报**假阳性，没有新增、改名或删除任何码。
+
+### 兼容性与边界（写进 README §10）
+
+- 注解只看声明所在的那几行；隔空行或带复杂参数的注解只取名字，参数忽略。
+- 表达式体只认唯一答案的字面量与构造调用形状；`when` / `if` / `listOf` / 链式调用 / 名字引用留空，**不猜**。
+- `typealias` 只在**文件内**解析：跨文件、跨模块、依赖库里的别名解析不出，成员类型保留别名本身；链最多 8 跳。
+- `@JvmStatic` 桥接只覆盖 companion；`object` 自己的成员、顶层函数、非 companion 处的 `@JvmStatic` 都不补。
+- 顶层函数（含顶层扩展函数）不读：没有类承载，公开面里无处安放。
+- 类型归一是一张固定表；泛型参数仍被拍平，`List<String>` 与 `List<Int>` 依旧不可区分。
+- 认不出的类型留空且**不参与比较**，所以真正落在读不出那一侧的类型改动会被漏报——`api-compat` 仍是**保守的破坏清单**（漏报可能，误报较少）。
+
+### 测试
+
+新增 `test/features-v180.mjs` 37 项：注解（同行/上一行/companion 桥接/`const val`/`@JvmField`/可见性/无桥接）/ 表达式体 11 项（含跨行构造调用、链式调用留空、`when` 留空、声明类型优先）/ `typealias` 5 项（返回、参数、链、环、不产出类型）/ 跨语言比较 11 项（等价改写不破坏、真改动仍破坏、`Int`↔`int`、桥接成员的改动仍报、未知不比、函数类型箭头、notes 文案）。
+
+全量 `npm test`：**748 checks, 0 failed**（19 个套件全绿，`features-v10` / `features-v11` / `features-v170` 里既有的 breaking 断言未受影响）。
+
 ## [1.7.0] — 2026-11-28
 
 ### 源码解析打破单行限制（Java 跨行签名 + Kotlin 工程）+ 两个新模式 + refactor autofix（全部向后兼容）
