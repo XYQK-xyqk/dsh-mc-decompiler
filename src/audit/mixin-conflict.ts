@@ -88,7 +88,8 @@ function assignKeys(hooks: ComboHook[], table: RefmapTable): number {
   return remapped
 }
 
-interface JarMixins {
+/** One jar's mixin declarations, in the form the cross-jar comparison needs. */
+export interface JarMixins {
   jar: string
   loader: string
   modId: string
@@ -104,7 +105,21 @@ interface JarMixins {
   table: RefmapTable
 }
 
-async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
+/** Options for {@link collectJarMixins}; the defaults match the conflict detector. */
+export interface MixinCollectOptions {
+  signal?: AbortSignal
+  maxHooks?: number
+}
+
+/**
+ * Read one jar's mixin declarations: loader metadata, every mixin class it names,
+ * that jar's own refmap, and the hook list in comparison form.
+ *
+ * Exported because `mixin-trace` needs the same view of the partner jar — its own
+ * hooks are part of the picture — and a second, parallel reader would let the two
+ * modes drift apart on what counts as a hook.
+ */
+export async function collectJarMixins(archive: ZipArchive, jar: string, options: MixinCollectOptions = {}): Promise<JarMixins> {
   let loader = 'unknown'
   let modId = ''
   let configs: string[] = []
@@ -117,11 +132,11 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
   } catch {
     // A jar without loader metadata can still carry mixin configs; fall through.
   }
-  const analysis = await analyzeMixins(archive, configs, { maxHooks: 4000 })
+  const analysis = await analyzeMixins(archive, configs, { maxHooks: options.maxHooks ?? 4000, signal: options.signal })
   // Two jars can name the same target differently (`method_5773` vs `tick`).
   // The refmap records which names are the same, so the comparison keys are
   // normalised while the report keeps showing what each jar actually wrote.
-  const table: RefmapTable = await loadRefmap(archive, { signal: undefined }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
+  const table: RefmapTable = await loadRefmap(archive, { signal: options.signal }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
   const hooks: ComboHook[] = []
   for (const mixinClass of analysis.classes) {
     for (const hook of mixinClass.hooks) {
@@ -198,14 +213,14 @@ function crossJarPair(left: readonly ComboHook[], right: readonly ComboHook[]): 
 
 export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
   const report = makeReport('mixin-conflict', scan.jarPath, '', COPYRIGHT_NOTICE)
-  const primary = await collect(scan.archive, scan.jarPath)
+  const primary = await collectJarMixins(scan.archive, scan.jarPath, { signal })
   const sides: JarMixins[] = [primary]
 
   let second: ZipArchive | undefined
   if (args.compareJarPath !== undefined && args.compareJarPath !== '') {
     try {
       second = await ZipArchive.open(args.compareJarPath)
-      sides.push(await collect(second, args.compareJarPath))
+      sides.push(await collectJarMixins(second, args.compareJarPath, { signal }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       report.findings.push(

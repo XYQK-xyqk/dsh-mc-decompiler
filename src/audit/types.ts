@@ -74,7 +74,7 @@ export const AUDIT_MODE_SUMMARY: Record<AuditMode, string> = {
   'mixin-conflict': 'find injections that fight each other: same target, same @At, @Overwrite vs everything',
   dataflow: 'follow one constant across methods and classes as a Mermaid chain: literal → argument → parameter',
   'obfuscation-pipeline': 'decompose stacked protections into layers, score the hardening and list the hard points',
-  'mixin-trace': 'walk a mixin hook all the way out: vanilla target → injection → mod logic → calls leaving the jar, through a partner mod when one is passed',
+  'mixin-trace': 'walk a mixin hook all the way out: vanilla target → injection → mod logic → calls leaving the jar, through a partner mod when one is passed, including that mod own hooks',
   interpret: 'statically interpret a simple decryptor to recover string constants; strong protection is marked unsupported',
   'arch-map': 'draw the whole jar as a multi-level Mermaid architecture: packages, nested groups, entry points',
   'semantic-rules': 'match vulnerability patterns that need meaning, not signatures: taint origin, call order, branch count',

@@ -263,7 +263,7 @@ dsh-mc-decompiler/
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
-│   ├── features-v110.mjs  # 44 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / mixin-trace 跨 jar 追踪 / recipe-audit + vanilla 快照（七类 id、标签条目、药水效果 id）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
+│   ├── features-v110.mjs  # 46 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / mixin-trace 跨 jar 追踪（含 partner 侧钩子） / recipe-audit + vanilla 快照（七类 id、标签条目、药水效果 id）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -406,11 +406,11 @@ node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
-node test/features-v110.mjs       # 44 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
+node test/features-v110.mjs       # 46 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪含 partner 侧钩子/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 695 项检查
-本机实测结果：**695 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 44 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 697 项检查
+本机实测结果：**697 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1161,7 +1161,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`dataflow` / `interpret` 共用一个迷你解释器**：long/double 按单栈槽建模（`dup2`/`pop2` 等同 `dup`/`pop`），数组按值拷贝，`ldc` 数字常量在反汇编里是 `constant #n` 因而不模拟；dataflow 遇未建模 opcode 或条件分支就清栈并记 `DATAFLOW_GAPS`（宁可忘记也不留错来源）。
 - **`interpret` 宁拒不猜**：只跑「全 opcode 可建模」的静态方法（参数 ≤2），`athrow`/`monitorenter` 或任何未支持指令立即 `INTERPRET_UNSUPPORTED`；命中 `javax.crypto`/`Cipher`/`AES` 等只标 `INTERPRET_STRONG_PROTECTION`，**绝不脱壳、不解密强保护**。
 - **`obfuscation-pipeline` 的难度分是启发式加权**（各层权重相加后截到 100），用于横向比较「谁更难」，不是可复现的破解成本；水印只认 12 种已知 packer 的字符串/资源名。
-- **`mixin-trace` 的 vanilla 侧只做标签**：目标类不在 jar 里时节点标 `(not in this jar)`，不假装读过原版；`@Overwrite` 没有 `method=` 时成员名可能显示 `?`。给 `compareJarPath`（v1.4.0 起）时另一半 jar 的类会并入同一张索引，调用边标 `(partner jar)`，只有出了两个 jar 才算 external。
+- **`mixin-trace` 的 vanilla 侧只做标签**：目标类不在 jar 里时节点标 `(not in this jar)`，不假装读过原版；`@Overwrite` 没有 `method=` 时成员名可能显示 `?`。给 `compareJarPath`（v1.4.0 起）时另一半 jar 的类会并入同一张索引，调用边标 `(partner jar)`，只有出了两个 jar 才算 external；v1.6.0 起 partner 自己的 mixin 钩子也一起追踪（注入节点标 `(partner jar)`、`TRACE_CHAIN` 前缀 `[partner]`）。
 - **`arch-map` 按包名分组，不是声明模块**：`module-info`、Gradle 子项目边界不参与；引用边只来自常量池里直接出现的类引用。
 - **`semantic-rules` 只推理「值从哪来」**：污点标志来自「该引用的参数含非字面量」；不推理「值变成什么」，也不做路径敏感分析；自定义规则匹配的是 `owner.name` 子串。
 - **`platform-wrapper` 只写 seam**：`IPlatform` + 每个 loader 的实现 + `META-INF/services` 注册 + 文档，不写注册表、不碰网络；合并 source set 的方式取决于你的构建脚本。
@@ -1244,6 +1244,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **对什么比**：只比 `minecraft:` 的效果 id，比的是快照里的 `potion_effect` 一类；本模组自己注册的效果 id 不拿去和原版比。不匹配报 `RECIPE_UNKNOWN_VANILLA_EFFECT`（同一条 id 只报一次，`file` 指向那个药水文件）。
 - **没查 ≠ 没问题**：没有快照、或快照没带 `potion_effect` 一类时，效果 id 计入 `RECIPE_VANILLA_UNCHECKED` 的条数里（文案明写 `potion effect id(s)`），`data.vanilla.effectReferences` 照常计数，`unknownEffects` 保持 0。
 - **报告里多了什么**：`data.vanilla.potionFiles` / `effectReferences` / `unknownEffects`，一张 `Potions` 表（文件 / 效果 id / 未知数），一条 `Potions` highlight；summary 里出现 `N potion file(s) / M effect id(s)`。药水文件 JSON 写坏时报 `RECIPE_UNPARSEABLE`，但**不会**被算进 recipe 计数。
+
+### v1.6.0 新增：partner 自己的 mixin 钩子也参与追踪
+
+- **另一半的钩子进图了**：v1.4.0 给 `mixin-trace` 加 `compareJarPath` 时，只把 partner 的**类**并进同一张索引——它的 mixin 从不参与。于是「addon 把钩子写在另一半、被审计 jar 只有目标类」这种组合里，报告是空的。v1.6.0 起两侧都用 `mixin-conflict` 的同一个收集器（`collectJarMixins`）读，partner 的钩子与本 jar 的钩子一起追踪：注入节点标 `(partner jar)`，`TRACE_CHAIN` 前缀 `[partner]`，`data.chains[].from` 为 `primary` / `partner`，并报 `MIXIN_TRACE_PARTNER_HOOKS`（info）。
+- **重复声明只算一次**：两个 jar 里出现同名 mixin 类的同名钩子（打包时把库又抄了一份）时，按「类名 | kind | target | 成员」去重，只追踪一次；被跳过的条数写在 `MIXIN_TRACE_PARTNER_HOOKS` 的说明里，或单列一条 note。
+- **读不出 partner 的 mixin 不影响类走查**：partner 归档能扫、但它的 mixin 读不了时，报 `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning），类索引照旧合并，只是没有它的钩子。
+- **「没有 mixin 配置」按两侧合计**：只有两侧都没有配置才报 `TRACE_NO_MIXIN_CONFIG`；partner 有配置、被审计 jar 没有时不再误报。
+- **报告字段**：`data.partner` 增 `hooks` / `mixins` / `configs`；summary 追加 `N hook(s) from it`。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -1584,7 +1592,7 @@ livedemo/
 | --- | --- | --- | --- |
 | `mc_mod_audit` | `dataflow` | `jarPath` + `value`（种子常量） | 常量跨方法/类传递的 Mermaid 链路 + `DATAFLOW_GAPS` |
 | `mc_mod_audit` | `obfuscation-pipeline` | `jarPath` | 逐层拆解的混淆栈、0–100 加固评分、band、水印 |
-| `mc_mod_audit` | `mixin-trace` | `jarPath`（+`depth` / `compareJarPath`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图；给 `compareJarPath` 时合作模组的类与 refmap 一并合入 |
+| `mc_mod_audit` | `mixin-trace` | `jarPath`（+`depth` / `compareJarPath`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图；给 `compareJarPath` 时合作模组的类、refmap 与它自己的钩子一并合入 |
 | `mc_mod_audit` | `interpret` | `jarPath` | 静态模拟简单解密器；恢复的字符串；强保护只标记 |
 | `mc_mod_audit` | `arch-map` | `jarPath` | 多层级包/类架构图、入口点、孤立包 |
 | `mc_mod_audit` | `semantic-rules` | `jarPath`（+`rulesPath`/`exportRules`） | 语义级命中（污点来源、调用序列、分支数）；可导出规则 |

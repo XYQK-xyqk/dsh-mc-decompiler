@@ -15,11 +15,11 @@
 
 import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
-import { detectLoader, readModMetadata } from '../core/loader.js'
-import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
-import { loadRefmap, mergeRefmaps, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
+import type { MixinClassAnalysis } from '../core/mixin-analysis.js'
+import { mergeRefmaps, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
+import { collectJarMixins, type JarMixins } from './mixin-conflict.js'
 import { closeScan, scanJar, type AuditClass, type AuditScan } from './scan.js'
 import type { AuditToolArgs } from './schema.js'
 
@@ -71,6 +71,8 @@ export interface MixinTrace {
   /** Deepest internal walk, in hops. */
   depth: number
   external: string[]
+  /** True when the hook itself was declared by the partner jar. */
+  fromPartner?: boolean
 }
 
 const INVOKE = /^Method (.+)\.([^.:]+):(.+)$/
@@ -142,6 +144,7 @@ function traceOne(
   hook: MixinClassAnalysis['hooks'][number],
   maxDepth: number,
   table: RefmapTable,
+  fromPartner = false,
 ): MixinTrace & { remapped: boolean; partner: string[] } {
   const declaredTarget = mixin.targets[0] ?? 'unknown'
   // The refmap can name the same class in another mapping set; normalise before
@@ -168,7 +171,11 @@ function traceOne(
   })
 
   const injectId = `inject:${mixin.className}.${handler}`
-  nodes.push({ lane: 'inject', id: injectId, label: `${mixin.className}.${handler}` })
+  nodes.push({
+    lane: 'inject',
+    id: injectId,
+    label: `${mixin.className}.${handler}${fromPartner ? ' (partner jar)' : ''}`,
+  })
   edges.push({ from: vanillaId, to: injectId, label: `${hook.kind}${hook.at === undefined ? '' : ` @${hook.at}`}` })
 
   let depth = 0
@@ -219,6 +226,7 @@ function traceOne(
     edges,
     depth,
     external: [...external],
+    fromPartner,
   }
 }
 
@@ -262,23 +270,28 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   const report = makeReport('mixin-trace', scan.jarPath, '', COPYRIGHT_NOTICE)
   throwIfAborted(signal, 'The mixin-trace scan')
 
-  let configs: string[] = []
-  try {
-    const loader = await detectLoader(scan.archive)
-    const metadata = await readModMetadata(scan.archive, loader.type)
-    configs = metadata?.declaredMixinConfigs ?? []
-  } catch {
-    configs = []
-  }
-
-  const analysis = await analyzeMixins(scan.archive, configs, { maxHooks: 4000, signal })
-  const tables: RefmapTable[] = [await loadRefmap(scan.archive, { signal })]
+  // The audited jar and its partner go through the same collector, so a hook declared
+  // by the partner is read exactly like one declared here.
+  const primaryMixins = await collectJarMixins(scan.archive, scan.jarPath, { signal })
+  const tables: RefmapTable[] = [primaryMixins.table]
   let partner: AuditScan | undefined
+  let partnerMixins: JarMixins | undefined
   const partnerPath = args.compareJarPath
   if (partnerPath !== undefined && partnerPath !== '') {
     try {
       partner = await scanJar(partnerPath, { maxClasses: args.maxClasses, maxClassBytes: args.maxClassBytes, signal })
-      tables.push(await loadRefmap(partner.archive, { signal }))
+      try {
+        partnerMixins = await collectJarMixins(partner.archive, partner.jarPath, { signal })
+        tables.push(partnerMixins.table)
+      } catch (inner) {
+        // The class walk still works without the partner's hook list; only the hook
+        // half of the picture is lost, and the finding names that half.
+        report.findings.push(
+          finding('warning', 'MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE', `cannot read the partner jar's mixins: ${(inner as Error).message}`, {
+            suggestion: 'The partner classes are still walked; only its own hooks were skipped.',
+          }),
+        )
+      }
     } catch (error) {
       report.findings.push(
         finding('warning', 'MIXIN_TRACE_COMPARE_UNREADABLE', `cannot read compareJarPath: ${(error as Error).message}`, {
@@ -288,7 +301,7 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
     }
   }
   try {
-    return fillTrace(report, analysis, scan, partner, configs, args, tables)
+    return fillTrace(report, primaryMixins, partnerMixins, scan, partner, args, tables)
   } finally {
     if (partner !== undefined) await closeScan(partner)
   }
@@ -301,10 +314,10 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
  */
 function fillTrace(
   report: ModuleReport,
-  analysis: Awaited<ReturnType<typeof analyzeMixins>>,
+  primaryMixins: JarMixins,
+  partnerMixins: JarMixins | undefined,
   primary: AuditScan,
   partner: AuditScan | undefined,
-  configs: string[],
   args: AuditToolArgs,
   tables: RefmapTable[],
 ): ModuleReport {
@@ -316,11 +329,29 @@ function fillTrace(
   const maxDepth = args.depth > 0 ? args.depth : 4
   const traces: Array<MixinTrace & { partner: string[] }> = []
   let remapped = 0
-  for (const mixin of analysis.classes) {
-    for (const hook of mixin.hooks) {
-      const trace = traceOne(scope, mixin, hook, maxDepth, table)
-      if (trace.remapped) remapped += 1
-      traces.push(trace)
+  // Hooks are read from both halves. A hook the partner repeats from the audited jar
+  // is one declaration that happens to sit in two files, so it is traced once.
+  const declared = new Set<string>()
+  let partnerHooks = 0
+  let partnerMixinClasses = 0
+  let repeatedHooks = 0
+  const sides: Array<{ mixins: JarMixins; fromPartner: boolean }> = [{ mixins: primaryMixins, fromPartner: false }]
+  if (partnerMixins !== undefined) sides.push({ mixins: partnerMixins, fromPartner: true })
+  for (const side of sides) {
+    for (const mixin of side.mixins.classes) {
+      if (side.fromPartner) partnerMixinClasses += 1
+      for (const hook of mixin.hooks) {
+        const key = `${mixin.className}|${hook.kind}|${hook.target ?? ''}|${hook.member}`
+        if (declared.has(key)) {
+          if (side.fromPartner) repeatedHooks += 1
+          continue
+        }
+        declared.add(key)
+        const trace = traceOne(scope, mixin, hook, maxDepth, table, side.fromPartner)
+        if (trace.remapped) remapped += 1
+        if (side.fromPartner) partnerHooks += 1
+        traces.push(trace)
+      }
     }
   }
   if (remapped > 0) {
@@ -341,13 +372,26 @@ function fillTrace(
   if (partner !== undefined && partner.classes.length === 0) {
     report.notes.push('The partner jar carried no classes, so only its refmap could be merged; nothing was walked across.')
   }
+  if (partnerHooks > 0) {
+    report.findings.push(
+      finding('info', 'MIXIN_TRACE_PARTNER_HOOKS', `${partnerHooks} hook(s) declared by the partner jar were traced too`, {
+        suggestion: `The partner's own mixins are read with the same collector as this jar's, so their chains sit in this report${repeatedHooks > 0 ? `; ${repeatedHooks} repeated declaration(s) were counted once` : ''}.`,
+      }),
+    )
+  } else if (repeatedHooks > 0) {
+    report.notes.push(`${repeatedHooks} hook(s) in the partner jar repeat a declaration from the audited jar; they were traced once.`)
+  }
+  if (partnerMixins !== undefined && partnerMixins.unresolved.length > 0) {
+    report.notes.push(`${partnerMixins.unresolved.length} mixin entr${partnerMixins.unresolved.length === 1 ? 'y' : 'ies'} in the partner jar could not be resolved; its hooks may be incomplete.`)
+  }
 
-  if (configs.length === 0) {
-    report.findings.push(finding('info', 'TRACE_NO_MIXIN_CONFIG', 'the jar declares no mixin configuration', {
+  const configCount = primaryMixins.configs.length + (partnerMixins?.configs.length ?? 0)
+  if (configCount === 0) {
+    report.findings.push(finding('info', 'TRACE_NO_MIXIN_CONFIG', partner === undefined ? 'the jar declares no mixin configuration' : 'neither jar declares a mixin configuration', {
       suggestion: 'Nothing to trace unless the loader metadata is present (fabric.mod.json or mods.toml with MixinConfigs).',
     }))
   } else if (traces.length === 0) {
-    report.findings.push(finding('info', 'TRACE_NO_HOOKS', `${configs.length} mixin config(s) declared but no hooks were resolved`, {
+    report.findings.push(finding('info', 'TRACE_NO_HOOKS', `${configCount} mixin config(s) declared but no hooks were resolved`, {
       suggestion: 'Check unresolved entries in the mixin report; the config may point at classes that are not in this jar.',
     }))
   }
@@ -357,7 +401,8 @@ function fillTrace(
   for (const trace of traces) {
     partnerCalls += trace.partner.length
     for (const call of trace.external) allExternal.add(call)
-    report.findings.push(finding('info', 'TRACE_CHAIN', `${trace.mixinClass} → ${trace.targetClass}#${trace.targetMethod}`, {
+    const origin = trace.fromPartner === true ? '[partner] ' : ''
+    report.findings.push(finding('info', 'TRACE_CHAIN', `${origin}${trace.mixinClass} → ${trace.targetClass}#${trace.targetMethod}`, {
       suggestion: `${trace.nodes.filter((node) => node.lane === 'logic').length} mod call(s), ${trace.external.length} external call(s), depth ${trace.depth}`,
     }))
   }
@@ -368,19 +413,27 @@ function fillTrace(
     }))
   }
 
-  const across = partner === undefined ? '' : `, ${partnerCalls} call(s) into the partner jar`
+  const across = partner === undefined ? '' : `, ${partnerCalls} call(s) into the partner jar, ${partnerHooks} hook(s) from it`
   report.summary = `${traces.length} injection chain(s), ${allExternal.size} external target(s), deepest ${deepest} hop(s)${across}`
   report.data = {
-    configs: configs.length,
+    configs: primaryMixins.configs.length,
     traces: traces.length,
     remapped,
     refmapPairs: table.pairs,
     refmapMerged: merged === undefined ? undefined : { tables: merged.tables, crossLinked: merged.crossLinked, pairs: merged.pairs },
-    partner: partner === undefined ? undefined : { jar: partner.jarPath, classes: scope.partnerClasses, calls: partnerCalls },
+    partner: partner === undefined ? undefined : {
+      jar: partner.jarPath,
+      classes: scope.partnerClasses,
+      calls: partnerCalls,
+      hooks: partnerHooks,
+      mixins: partnerMixinClasses,
+      configs: partnerMixins?.configs.length ?? 0,
+    },
     external: allExternal.size,
     deepest,
     externalCalls: [...allExternal].slice(0, 40),
     chains: traces.slice(0, 20).map((trace) => ({
+      from: trace.fromPartner === true ? 'partner' : 'primary',
       mixin: trace.mixinClass,
       target: `${trace.targetClass}#${trace.targetMethod}`,
       at: trace.at,
@@ -393,7 +446,7 @@ function fillTrace(
       {
         title: 'Chains',
         headers: ['mixin', 'target', 'injection'],
-        rows: traces.slice(0, 12).map((trace) => [clip(trace.mixinClass, 40), clip(`${trace.targetClass}#${trace.targetMethod}`, 46), clip(`${trace.at || '—'} ${trace.atTarget}`.trim(), 40)]),
+        rows: traces.slice(0, 12).map((trace) => [clip(`${trace.fromPartner === true ? '[partner] ' : ''}${trace.mixinClass}`, 44), clip(`${trace.targetClass}#${trace.targetMethod}`, 46), clip(`${trace.at || '—'} ${trace.atTarget}`.trim(), 40)]),
       },
       {
         title: 'External calls reached',

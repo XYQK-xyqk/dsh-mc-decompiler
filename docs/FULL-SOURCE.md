@@ -1,13 +1,13 @@
-# FULL SOURCE — dsh-mc-decompiler v1.5.0
+# FULL SOURCE — dsh-mc-decompiler v1.6.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57725 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57881 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 977 |
+| CHANGELOG.md | 1002 |
 | LICENSE | 28 |
-| README.md | 1777 |
+| README.md | 1785 |
 | cordis.patch.yml | 60 |
 | package.json | 76 |
 | scripts/check-vendor.mjs | 91 |
@@ -24,8 +24,8 @@
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 95 |
 | src/audit/locate.ts | 254 |
-| src/audit/mixin-conflict.ts | 484 |
-| src/audit/mixin-trace.ts | 411 |
+| src/audit/mixin-conflict.ts | 499 |
+| src/audit/mixin-trace.ts | 464 |
 | src/audit/modes-core.ts | 619 |
 | src/audit/modes-deep.ts | 298 |
 | src/audit/modes-extra.ts | 512 |
@@ -175,7 +175,7 @@
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
 | test/features-v11.mjs | 498 |
-| test/features-v110.mjs | 1022 |
+| test/features-v110.mjs | 1077 |
 | test/features-v12.mjs | 618 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
@@ -213,6 +213,31 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.6.0] — 2026-11-28
+
+### 追踪跨模组（第二刀）：**`mixin-trace` 连 partner jar 自己的 mixin 钩子也一起走**（无破坏性接口变更）
+
+v1.4.0 让 `mixin-trace` 吃 `compareJarPath`，但只把另一半的**类**并进索引——它的 mixin 从不参与。于是「addon 把钩子写在另一半、被审计 jar 只有目标类」这种组合里，报告是空的（0 injection chain），最需要看链路的场景恰好没有链路。本轮让两侧用 `mixin-conflict` 的同一个收集器读；工具名、模式名、参数名、错误码、既有 finding 码一个都没改，不传 `compareJarPath` 时行为与 1.5.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 收集器复用 | `mixin-conflict.ts` 导出 `JarMixins` / `MixinCollectOptions` / `collectJarMixins(archive, jar, options)`；`mixin-conflict` 自己的两处调用也换成它——两个模式对「什么算钩子」只剩一套判定 |
+| 两侧钩子合并 | partner 的 `hooks` 与本 jar 的 hooks 一起追踪；注入节点标 `(partner jar)`，`TRACE_CHAIN` 前缀 `[partner]`，`data.chains[].from` 为 `primary` / `partner` |
+| 重复声明去重 | 按「类名 / kind / target / 成员」去重，同名钩子只追一次；跳过条数写进 `MIXIN_TRACE_PARTNER_HOOKS` 的说明或单列一条 note |
+| 读不出不影响 | partner 归档能扫、mixin 读不了 → `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning），类索引照旧合并，只是没有它的钩子 |
+| 没有配置的口径 | 只有两侧合计 0 才报 `TRACE_NO_MIXIN_CONFIG`（partner 存在时文案 `neither jar declares a mixin configuration`） |
+| 报告 | `data.partner` 增 `hooks` / `mixins` / `configs`（保留 `jar` / `classes` / `calls`）；summary 追加 `N hook(s) from it`；Chains 表首列带 `[partner] ` 前缀 |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `MIXIN_TRACE_PARTNER_HOOKS`（info）：partner jar 声明的钩子也进了追踪，message 里带条数。
+- `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning）：partner 归档的 mixin 读不了，只有它的类被走查。
+
+### 计数
+
+- 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。
+- 测试：**695 → 697 checks**（`features-v110` 44 → 46 项：新增「partner 自己的钩子被追踪」与「partner 没有 mixin 配置就不贡献钩子」两条；夹具从 `demo-mixins.jar` 条目现场拼成 host / addon 一对）。
 
 ## [1.5.0] — 2026-11-28
 
@@ -1488,7 +1513,7 @@ dsh-mc-decompiler/
 │   ├── features-v12.mjs   # 50 项检查（深度分析六模式 / 工程化八模式 / 两开关 / 断点续跑 / 三层导出 / 五 workspace 模式）
 │   ├── regressions-v100.mjs # 47 项回归（常量池稠密性 / 字符串启发式 / 不透明谓词 / 取消语义 / JiJ 提示 / vendor 清单）
 │   ├── regressions-v110.mjs # 14 项回归（procedures 里踩过的坑：文件名 glob / JSON 抛错 / skipped 双义 / 行尾 / 产物新鲜度 / 计数同步 / 坏配方 / 配置夹取 / 补丁定位）
-│   ├── features-v110.mjs  # 44 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / mixin-trace 跨 jar 追踪 / recipe-audit + vanilla 快照（七类 id、标签条目、药水效果 id）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
+│   ├── features-v110.mjs  # 46 项检查（JiJ 两侧与缓存 / refmap 跨 jar 合并 / mixin-trace 跨 jar 追踪（含 partner 侧钩子） / recipe-audit + vanilla 快照（七类 id、标签条目、药水效果 id）/ 日志轮转 / 批处理 recover / 版权提示可配 / vendor 清单）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1631,11 +1656,11 @@ node test/features-v11.mjs        # 41 项（数据流/混淆流水线/Mixin 链
 node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程化八模式/两开关/断点续跑/三层导出/五 workspace）
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
-node test/features-v110.mjs       # 44 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
+node test/features-v110.mjs       # 46 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪含 partner 侧钩子/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 695 项检查
-本机实测结果：**695 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 44 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 697 项检查
+本机实测结果：**697 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2386,7 +2411,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`dataflow` / `interpret` 共用一个迷你解释器**：long/double 按单栈槽建模（`dup2`/`pop2` 等同 `dup`/`pop`），数组按值拷贝，`ldc` 数字常量在反汇编里是 `constant #n` 因而不模拟；dataflow 遇未建模 opcode 或条件分支就清栈并记 `DATAFLOW_GAPS`（宁可忘记也不留错来源）。
 - **`interpret` 宁拒不猜**：只跑「全 opcode 可建模」的静态方法（参数 ≤2），`athrow`/`monitorenter` 或任何未支持指令立即 `INTERPRET_UNSUPPORTED`；命中 `javax.crypto`/`Cipher`/`AES` 等只标 `INTERPRET_STRONG_PROTECTION`，**绝不脱壳、不解密强保护**。
 - **`obfuscation-pipeline` 的难度分是启发式加权**（各层权重相加后截到 100），用于横向比较「谁更难」，不是可复现的破解成本；水印只认 12 种已知 packer 的字符串/资源名。
-- **`mixin-trace` 的 vanilla 侧只做标签**：目标类不在 jar 里时节点标 `(not in this jar)`，不假装读过原版；`@Overwrite` 没有 `method=` 时成员名可能显示 `?`。给 `compareJarPath`（v1.4.0 起）时另一半 jar 的类会并入同一张索引，调用边标 `(partner jar)`，只有出了两个 jar 才算 external。
+- **`mixin-trace` 的 vanilla 侧只做标签**：目标类不在 jar 里时节点标 `(not in this jar)`，不假装读过原版；`@Overwrite` 没有 `method=` 时成员名可能显示 `?`。给 `compareJarPath`（v1.4.0 起）时另一半 jar 的类会并入同一张索引，调用边标 `(partner jar)`，只有出了两个 jar 才算 external；v1.6.0 起 partner 自己的 mixin 钩子也一起追踪（注入节点标 `(partner jar)`、`TRACE_CHAIN` 前缀 `[partner]`）。
 - **`arch-map` 按包名分组，不是声明模块**：`module-info`、Gradle 子项目边界不参与；引用边只来自常量池里直接出现的类引用。
 - **`semantic-rules` 只推理「值从哪来」**：污点标志来自「该引用的参数含非字面量」；不推理「值变成什么」，也不做路径敏感分析；自定义规则匹配的是 `owner.name` 子串。
 - **`platform-wrapper` 只写 seam**：`IPlatform` + 每个 loader 的实现 + `META-INF/services` 注册 + 文档，不写注册表、不碰网络；合并 source set 的方式取决于你的构建脚本。
@@ -2469,6 +2494,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **对什么比**：只比 `minecraft:` 的效果 id，比的是快照里的 `potion_effect` 一类；本模组自己注册的效果 id 不拿去和原版比。不匹配报 `RECIPE_UNKNOWN_VANILLA_EFFECT`（同一条 id 只报一次，`file` 指向那个药水文件）。
 - **没查 ≠ 没问题**：没有快照、或快照没带 `potion_effect` 一类时，效果 id 计入 `RECIPE_VANILLA_UNCHECKED` 的条数里（文案明写 `potion effect id(s)`），`data.vanilla.effectReferences` 照常计数，`unknownEffects` 保持 0。
 - **报告里多了什么**：`data.vanilla.potionFiles` / `effectReferences` / `unknownEffects`，一张 `Potions` 表（文件 / 效果 id / 未知数），一条 `Potions` highlight；summary 里出现 `N potion file(s) / M effect id(s)`。药水文件 JSON 写坏时报 `RECIPE_UNPARSEABLE`，但**不会**被算进 recipe 计数。
+
+### v1.6.0 新增：partner 自己的 mixin 钩子也参与追踪
+
+- **另一半的钩子进图了**：v1.4.0 给 `mixin-trace` 加 `compareJarPath` 时，只把 partner 的**类**并进同一张索引——它的 mixin 从不参与。于是「addon 把钩子写在另一半、被审计 jar 只有目标类」这种组合里，报告是空的。v1.6.0 起两侧都用 `mixin-conflict` 的同一个收集器（`collectJarMixins`）读，partner 的钩子与本 jar 的钩子一起追踪：注入节点标 `(partner jar)`，`TRACE_CHAIN` 前缀 `[partner]`，`data.chains[].from` 为 `primary` / `partner`，并报 `MIXIN_TRACE_PARTNER_HOOKS`（info）。
+- **重复声明只算一次**：两个 jar 里出现同名 mixin 类的同名钩子（打包时把库又抄了一份）时，按「类名 | kind | target | 成员」去重，只追踪一次；被跳过的条数写在 `MIXIN_TRACE_PARTNER_HOOKS` 的说明里，或单列一条 note。
+- **读不出 partner 的 mixin 不影响类走查**：partner 归档能扫、但它的 mixin 读不了时，报 `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning），类索引照旧合并，只是没有它的钩子。
+- **「没有 mixin 配置」按两侧合计**：只有两侧都没有配置才报 `TRACE_NO_MIXIN_CONFIG`；partner 有配置、被审计 jar 没有时不再误报。
+- **报告字段**：`data.partner` 增 `hooks` / `mixins` / `configs`；summary 追加 `N hook(s) from it`。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -2809,7 +2842,7 @@ livedemo/
 | --- | --- | --- | --- |
 | `mc_mod_audit` | `dataflow` | `jarPath` + `value`（种子常量） | 常量跨方法/类传递的 Mermaid 链路 + `DATAFLOW_GAPS` |
 | `mc_mod_audit` | `obfuscation-pipeline` | `jarPath` | 逐层拆解的混淆栈、0–100 加固评分、band、水印 |
-| `mc_mod_audit` | `mixin-trace` | `jarPath`（+`depth` / `compareJarPath`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图；给 `compareJarPath` 时合作模组的类与 refmap 一并合入 |
+| `mc_mod_audit` | `mixin-trace` | `jarPath`（+`depth` / `compareJarPath`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图；给 `compareJarPath` 时合作模组的类、refmap 与它自己的钩子一并合入 |
 | `mc_mod_audit` | `interpret` | `jarPath` | 静态模拟简单解密器；恢复的字符串；强保护只标记 |
 | `mc_mod_audit` | `arch-map` | `jarPath` | 多层级包/类架构图、入口点、孤立包 |
 | `mc_mod_audit` | `semantic-rules` | `jarPath`（+`rulesPath`/`exportRules`） | 语义级命中（污点来源、调用序列、分支数）；可导出规则 |
@@ -3070,7 +3103,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -7049,7 +7082,7 @@ export const AUDIT_DESCRIPTION = [
   '  mixin-conflict — hooks that collide: same target + same @At, @Overwrite shadowing a hook, duplicate @Redirect, class-name collisions across two jars.',
   '  dataflow — follow one literal across methods and classes (literal → argument → parameter) and draw the chain.',
   '  obfuscation-pipeline — split stacked protections into layers, score the hardening 0–100 and list what is hard to undo.',
-  '  mixin-trace — walk a hook outward: vanilla target → injection point → mod logic → calls that leave the jar (pass compareJarPath to trace through a partner mod too).',
+  '  mixin-trace — walk a hook outward: vanilla target → injection point → mod logic → calls that leave the jar (pass compareJarPath to trace through a partner mod, whose own mixin hooks are traced too).',
   '  interpret — statically interpret a simple decryptor with the arguments found at its call sites; strong protection is marked unsupported, never unpacked.',
   '  arch-map — draw the whole jar as nested Mermaid groups by package, plus entry points and orphan groups.',
   '  semantic-rules — rules that need meaning: taint origin, call order, branch count, literal-less arguments. Custom rules load from rulesPath.',
@@ -7062,7 +7095,7 @@ export const AUDIT_DESCRIPTION = [
   '',
   'BOUNDARIES: heuristics are reported with their signals, so a verdict can be checked rather than trusted. Native libraries are reported, not audited. Strong (AES/RC4-grade) string encryption is marked unsupported — this tool does not emulate protectors. cfg and callchain read bytecode only, so a jar with no Code attributes yields nothing; locate matches symbols, not runtime state; mixin-conflict compares declared hooks, so it cannot see a hook added by a third mod at runtime. dataflow tracks one value stack linearly, so it stops (and says so) at an unmodelled opcode or a branch; interpret only runs methods whose every opcode it models, and refuses rather than guessing — it never unpacks an encrypted class; arch-map groups by package name, not by declared module boundaries; semantic-rules matches on reference substrings plus a taint flag, so it reasons about where a value came from, not about what it becomes. taint-flow uses fixed source / sink / sanitizer tables and a linear walk per method, so a custom wrapper around either end needs bytecode-rules; flatten-recover reads only local-variable dispatch — a VM interpreter is reported unsupported and never unpacked; reachability treats an unmodelled opcode as a fall-through edge, so a block it calls dead is dead under that model only; impl-graph sees declared types, not reflection or service loaders; bytecode-rules proves order, not data flow, so the same object between two calls is not verified; encrypted-constants decodes only constants whose values are visible in the instruction stream — a computed key stops recovery and is listed as unresolved.',
   '',
-  `Args: jarPath (required), compareJarPath (bytecode-diff: the older jar; mixin-conflict / mixin-trace: the partner mod), rulesPath (rules, bytecode-rules), outputDir (rules export / report / raw tier), maxClasses, maxClassBytes, minStringLength, className / method (cfg, flatten-recover), value / exact (constants, dataflow), fromClass / toClass / depth (callchain), sample / samplePath (locate), maxNodes, exportRules (rules, bytecode-rules), writeReport, checkpoint / resume (taint-flow), reportTier (summary | detailed | raw), includeNestedJars / nestedJarFilter (Jar-in-Jar), iOwnTheRights (required). Allowed modes: ${AUDIT_MODES.join(', ')}.`,
+  `Args: jarPath (required), compareJarPath (bytecode-diff: the older jar; mixin-conflict / mixin-trace: the partner mod — mixin-trace reads its hooks too), rulesPath (rules, bytecode-rules), outputDir (rules export / report / raw tier), maxClasses, maxClassBytes, minStringLength, className / method (cfg, flatten-recover), value / exact (constants, dataflow), fromClass / toClass / depth (callchain), sample / samplePath (locate), maxNodes, exportRules (rules, bytecode-rules), writeReport, checkpoint / resume (taint-flow), reportTier (summary | detailed | raw), includeNestedJars / nestedJarFilter (Jar-in-Jar), iOwnTheRights (required). Allowed modes: ${AUDIT_MODES.join(', ')}.`,
   'Jar-in-Jar: a Fabric host jar may hold no classes of its own and put everything in META-INF/jars/*.jar. Pass includeNestedJars true to run the same mode over each payload as well; the merged findings carry a sourceJar field naming the payload, and a Nested jars table lists what each one contributed. nestedJarFilter narrows the payloads by glob (for example "fabric-api-*.jar"). A payload that fails is reported, not fatal; only a run where every payload failed drops ok.',
   'Jar-in-Jar boundaries: payloads are extracted one at a time to a scratch directory that is removed afterwards, so nothing is left behind and no result depends on that directory. The parent jar is still audited on its own — includeNestedJars adds payloads, it never replaces the parent scan. Each payload is capped by the same maxClasses / maxClassBytes as the parent, so a payload whose scan was capped says so through SCAN_TRUNCATED.',
 ].join('\n')
@@ -7450,7 +7483,8 @@ function assignKeys(hooks: ComboHook[], table: RefmapTable): number {
   return remapped
 }
 
-interface JarMixins {
+/** One jar's mixin declarations, in the form the cross-jar comparison needs. */
+export interface JarMixins {
   jar: string
   loader: string
   modId: string
@@ -7466,7 +7500,21 @@ interface JarMixins {
   table: RefmapTable
 }
 
-async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
+/** Options for {@link collectJarMixins}; the defaults match the conflict detector. */
+export interface MixinCollectOptions {
+  signal?: AbortSignal
+  maxHooks?: number
+}
+
+/**
+ * Read one jar's mixin declarations: loader metadata, every mixin class it names,
+ * that jar's own refmap, and the hook list in comparison form.
+ *
+ * Exported because `mixin-trace` needs the same view of the partner jar — its own
+ * hooks are part of the picture — and a second, parallel reader would let the two
+ * modes drift apart on what counts as a hook.
+ */
+export async function collectJarMixins(archive: ZipArchive, jar: string, options: MixinCollectOptions = {}): Promise<JarMixins> {
   let loader = 'unknown'
   let modId = ''
   let configs: string[] = []
@@ -7479,11 +7527,11 @@ async function collect(archive: ZipArchive, jar: string): Promise<JarMixins> {
   } catch {
     // A jar without loader metadata can still carry mixin configs; fall through.
   }
-  const analysis = await analyzeMixins(archive, configs, { maxHooks: 4000 })
+  const analysis = await analyzeMixins(archive, configs, { maxHooks: options.maxHooks ?? 4000, signal: options.signal })
   // Two jars can name the same target differently (`method_5773` vs `tick`).
   // The refmap records which names are the same, so the comparison keys are
   // normalised while the report keeps showing what each jar actually wrote.
-  const table: RefmapTable = await loadRefmap(archive, { signal: undefined }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
+  const table: RefmapTable = await loadRefmap(archive, { signal: options.signal }).catch(() => undefined) ?? { entries: [], pairs: 0, warnings: [], classes: new Map(), members: new Map() }
   const hooks: ComboHook[] = []
   for (const mixinClass of analysis.classes) {
     for (const hook of mixinClass.hooks) {
@@ -7560,14 +7608,14 @@ function crossJarPair(left: readonly ComboHook[], right: readonly ComboHook[]): 
 
 export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
   const report = makeReport('mixin-conflict', scan.jarPath, '', COPYRIGHT_NOTICE)
-  const primary = await collect(scan.archive, scan.jarPath)
+  const primary = await collectJarMixins(scan.archive, scan.jarPath, { signal })
   const sides: JarMixins[] = [primary]
 
   let second: ZipArchive | undefined
   if (args.compareJarPath !== undefined && args.compareJarPath !== '') {
     try {
       second = await ZipArchive.open(args.compareJarPath)
-      sides.push(await collect(second, args.compareJarPath))
+      sides.push(await collectJarMixins(second, args.compareJarPath, { signal }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       report.findings.push(
@@ -7866,11 +7914,11 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
 
 import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
-import { detectLoader, readModMetadata } from '../core/loader.js'
-import { analyzeMixins, type MixinClassAnalysis } from '../core/mixin-analysis.js'
-import { loadRefmap, mergeRefmaps, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
+import type { MixinClassAnalysis } from '../core/mixin-analysis.js'
+import { mergeRefmaps, normalizeClassName, normalizeMemberName, type RefmapTable } from '../core/refmap.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
+import { collectJarMixins, type JarMixins } from './mixin-conflict.js'
 import { closeScan, scanJar, type AuditClass, type AuditScan } from './scan.js'
 import type { AuditToolArgs } from './schema.js'
 
@@ -7922,6 +7970,8 @@ export interface MixinTrace {
   /** Deepest internal walk, in hops. */
   depth: number
   external: string[]
+  /** True when the hook itself was declared by the partner jar. */
+  fromPartner?: boolean
 }
 
 const INVOKE = /^Method (.+)\.([^.:]+):(.+)$/
@@ -7993,6 +8043,7 @@ function traceOne(
   hook: MixinClassAnalysis['hooks'][number],
   maxDepth: number,
   table: RefmapTable,
+  fromPartner = false,
 ): MixinTrace & { remapped: boolean; partner: string[] } {
   const declaredTarget = mixin.targets[0] ?? 'unknown'
   // The refmap can name the same class in another mapping set; normalise before
@@ -8019,7 +8070,11 @@ function traceOne(
   })
 
   const injectId = `inject:${mixin.className}.${handler}`
-  nodes.push({ lane: 'inject', id: injectId, label: `${mixin.className}.${handler}` })
+  nodes.push({
+    lane: 'inject',
+    id: injectId,
+    label: `${mixin.className}.${handler}${fromPartner ? ' (partner jar)' : ''}`,
+  })
   edges.push({ from: vanillaId, to: injectId, label: `${hook.kind}${hook.at === undefined ? '' : ` @${hook.at}`}` })
 
   let depth = 0
@@ -8070,6 +8125,7 @@ function traceOne(
     edges,
     depth,
     external: [...external],
+    fromPartner,
   }
 }
 
@@ -8113,23 +8169,28 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
   const report = makeReport('mixin-trace', scan.jarPath, '', COPYRIGHT_NOTICE)
   throwIfAborted(signal, 'The mixin-trace scan')
 
-  let configs: string[] = []
-  try {
-    const loader = await detectLoader(scan.archive)
-    const metadata = await readModMetadata(scan.archive, loader.type)
-    configs = metadata?.declaredMixinConfigs ?? []
-  } catch {
-    configs = []
-  }
-
-  const analysis = await analyzeMixins(scan.archive, configs, { maxHooks: 4000, signal })
-  const tables: RefmapTable[] = [await loadRefmap(scan.archive, { signal })]
+  // The audited jar and its partner go through the same collector, so a hook declared
+  // by the partner is read exactly like one declared here.
+  const primaryMixins = await collectJarMixins(scan.archive, scan.jarPath, { signal })
+  const tables: RefmapTable[] = [primaryMixins.table]
   let partner: AuditScan | undefined
+  let partnerMixins: JarMixins | undefined
   const partnerPath = args.compareJarPath
   if (partnerPath !== undefined && partnerPath !== '') {
     try {
       partner = await scanJar(partnerPath, { maxClasses: args.maxClasses, maxClassBytes: args.maxClassBytes, signal })
-      tables.push(await loadRefmap(partner.archive, { signal }))
+      try {
+        partnerMixins = await collectJarMixins(partner.archive, partner.jarPath, { signal })
+        tables.push(partnerMixins.table)
+      } catch (inner) {
+        // The class walk still works without the partner's hook list; only the hook
+        // half of the picture is lost, and the finding names that half.
+        report.findings.push(
+          finding('warning', 'MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE', `cannot read the partner jar's mixins: ${(inner as Error).message}`, {
+            suggestion: 'The partner classes are still walked; only its own hooks were skipped.',
+          }),
+        )
+      }
     } catch (error) {
       report.findings.push(
         finding('warning', 'MIXIN_TRACE_COMPARE_UNREADABLE', `cannot read compareJarPath: ${(error as Error).message}`, {
@@ -8139,7 +8200,7 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
     }
   }
   try {
-    return fillTrace(report, analysis, scan, partner, configs, args, tables)
+    return fillTrace(report, primaryMixins, partnerMixins, scan, partner, args, tables)
   } finally {
     if (partner !== undefined) await closeScan(partner)
   }
@@ -8152,10 +8213,10 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
  */
 function fillTrace(
   report: ModuleReport,
-  analysis: Awaited<ReturnType<typeof analyzeMixins>>,
+  primaryMixins: JarMixins,
+  partnerMixins: JarMixins | undefined,
   primary: AuditScan,
   partner: AuditScan | undefined,
-  configs: string[],
   args: AuditToolArgs,
   tables: RefmapTable[],
 ): ModuleReport {
@@ -8167,11 +8228,29 @@ function fillTrace(
   const maxDepth = args.depth > 0 ? args.depth : 4
   const traces: Array<MixinTrace & { partner: string[] }> = []
   let remapped = 0
-  for (const mixin of analysis.classes) {
-    for (const hook of mixin.hooks) {
-      const trace = traceOne(scope, mixin, hook, maxDepth, table)
-      if (trace.remapped) remapped += 1
-      traces.push(trace)
+  // Hooks are read from both halves. A hook the partner repeats from the audited jar
+  // is one declaration that happens to sit in two files, so it is traced once.
+  const declared = new Set<string>()
+  let partnerHooks = 0
+  let partnerMixinClasses = 0
+  let repeatedHooks = 0
+  const sides: Array<{ mixins: JarMixins; fromPartner: boolean }> = [{ mixins: primaryMixins, fromPartner: false }]
+  if (partnerMixins !== undefined) sides.push({ mixins: partnerMixins, fromPartner: true })
+  for (const side of sides) {
+    for (const mixin of side.mixins.classes) {
+      if (side.fromPartner) partnerMixinClasses += 1
+      for (const hook of mixin.hooks) {
+        const key = `${mixin.className}|${hook.kind}|${hook.target ?? ''}|${hook.member}`
+        if (declared.has(key)) {
+          if (side.fromPartner) repeatedHooks += 1
+          continue
+        }
+        declared.add(key)
+        const trace = traceOne(scope, mixin, hook, maxDepth, table, side.fromPartner)
+        if (trace.remapped) remapped += 1
+        if (side.fromPartner) partnerHooks += 1
+        traces.push(trace)
+      }
     }
   }
   if (remapped > 0) {
@@ -8192,13 +8271,26 @@ function fillTrace(
   if (partner !== undefined && partner.classes.length === 0) {
     report.notes.push('The partner jar carried no classes, so only its refmap could be merged; nothing was walked across.')
   }
+  if (partnerHooks > 0) {
+    report.findings.push(
+      finding('info', 'MIXIN_TRACE_PARTNER_HOOKS', `${partnerHooks} hook(s) declared by the partner jar were traced too`, {
+        suggestion: `The partner's own mixins are read with the same collector as this jar's, so their chains sit in this report${repeatedHooks > 0 ? `; ${repeatedHooks} repeated declaration(s) were counted once` : ''}.`,
+      }),
+    )
+  } else if (repeatedHooks > 0) {
+    report.notes.push(`${repeatedHooks} hook(s) in the partner jar repeat a declaration from the audited jar; they were traced once.`)
+  }
+  if (partnerMixins !== undefined && partnerMixins.unresolved.length > 0) {
+    report.notes.push(`${partnerMixins.unresolved.length} mixin entr${partnerMixins.unresolved.length === 1 ? 'y' : 'ies'} in the partner jar could not be resolved; its hooks may be incomplete.`)
+  }
 
-  if (configs.length === 0) {
-    report.findings.push(finding('info', 'TRACE_NO_MIXIN_CONFIG', 'the jar declares no mixin configuration', {
+  const configCount = primaryMixins.configs.length + (partnerMixins?.configs.length ?? 0)
+  if (configCount === 0) {
+    report.findings.push(finding('info', 'TRACE_NO_MIXIN_CONFIG', partner === undefined ? 'the jar declares no mixin configuration' : 'neither jar declares a mixin configuration', {
       suggestion: 'Nothing to trace unless the loader metadata is present (fabric.mod.json or mods.toml with MixinConfigs).',
     }))
   } else if (traces.length === 0) {
-    report.findings.push(finding('info', 'TRACE_NO_HOOKS', `${configs.length} mixin config(s) declared but no hooks were resolved`, {
+    report.findings.push(finding('info', 'TRACE_NO_HOOKS', `${configCount} mixin config(s) declared but no hooks were resolved`, {
       suggestion: 'Check unresolved entries in the mixin report; the config may point at classes that are not in this jar.',
     }))
   }
@@ -8208,7 +8300,8 @@ function fillTrace(
   for (const trace of traces) {
     partnerCalls += trace.partner.length
     for (const call of trace.external) allExternal.add(call)
-    report.findings.push(finding('info', 'TRACE_CHAIN', `${trace.mixinClass} → ${trace.targetClass}#${trace.targetMethod}`, {
+    const origin = trace.fromPartner === true ? '[partner] ' : ''
+    report.findings.push(finding('info', 'TRACE_CHAIN', `${origin}${trace.mixinClass} → ${trace.targetClass}#${trace.targetMethod}`, {
       suggestion: `${trace.nodes.filter((node) => node.lane === 'logic').length} mod call(s), ${trace.external.length} external call(s), depth ${trace.depth}`,
     }))
   }
@@ -8219,19 +8312,27 @@ function fillTrace(
     }))
   }
 
-  const across = partner === undefined ? '' : `, ${partnerCalls} call(s) into the partner jar`
+  const across = partner === undefined ? '' : `, ${partnerCalls} call(s) into the partner jar, ${partnerHooks} hook(s) from it`
   report.summary = `${traces.length} injection chain(s), ${allExternal.size} external target(s), deepest ${deepest} hop(s)${across}`
   report.data = {
-    configs: configs.length,
+    configs: primaryMixins.configs.length,
     traces: traces.length,
     remapped,
     refmapPairs: table.pairs,
     refmapMerged: merged === undefined ? undefined : { tables: merged.tables, crossLinked: merged.crossLinked, pairs: merged.pairs },
-    partner: partner === undefined ? undefined : { jar: partner.jarPath, classes: scope.partnerClasses, calls: partnerCalls },
+    partner: partner === undefined ? undefined : {
+      jar: partner.jarPath,
+      classes: scope.partnerClasses,
+      calls: partnerCalls,
+      hooks: partnerHooks,
+      mixins: partnerMixinClasses,
+      configs: partnerMixins?.configs.length ?? 0,
+    },
     external: allExternal.size,
     deepest,
     externalCalls: [...allExternal].slice(0, 40),
     chains: traces.slice(0, 20).map((trace) => ({
+      from: trace.fromPartner === true ? 'partner' : 'primary',
       mixin: trace.mixinClass,
       target: `${trace.targetClass}#${trace.targetMethod}`,
       at: trace.at,
@@ -8244,7 +8345,7 @@ function fillTrace(
       {
         title: 'Chains',
         headers: ['mixin', 'target', 'injection'],
-        rows: traces.slice(0, 12).map((trace) => [clip(trace.mixinClass, 40), clip(`${trace.targetClass}#${trace.targetMethod}`, 46), clip(`${trace.at || '—'} ${trace.atTarget}`.trim(), 40)]),
+        rows: traces.slice(0, 12).map((trace) => [clip(`${trace.fromPartner === true ? '[partner] ' : ''}${trace.mixinClass}`, 44), clip(`${trace.targetClass}#${trace.targetMethod}`, 46), clip(`${trace.at || '—'} ${trace.atTarget}`.trim(), 40)]),
       },
       {
         title: 'External calls reached',
@@ -11508,7 +11609,7 @@ export const auditParameters = {
     },
     compareJarPath: {
       type: 'string',
-      description: 'A second jar. bytecode-diff: the older jar (`jarPath` is the newer side). mixin-conflict and mixin-trace: the partner mod, so clashes and call chains are checked across the pair.',
+      description: 'A second jar. bytecode-diff: the older jar (`jarPath` is the newer side). mixin-conflict and mixin-trace: the partner mod, so clashes and call chains are checked across the pair (mixin-trace also reads and traces the hooks that partner jar declares itself).',
     },
     rulesPath: {
       type: 'string',
@@ -12045,7 +12146,7 @@ export const AUDIT_MODE_SUMMARY: Record<AuditMode, string> = {
   'mixin-conflict': 'find injections that fight each other: same target, same @At, @Overwrite vs everything',
   dataflow: 'follow one constant across methods and classes as a Mermaid chain: literal → argument → parameter',
   'obfuscation-pipeline': 'decompose stacked protections into layers, score the hardening and list the hard points',
-  'mixin-trace': 'walk a mixin hook all the way out: vanilla target → injection → mod logic → calls leaving the jar, through a partner mod when one is passed',
+  'mixin-trace': 'walk a mixin hook all the way out: vanilla target → injection → mod logic → calls leaving the jar, through a partner mod when one is passed, including that mod own hooks',
   interpret: 'statically interpret a simple decryptor to recover string constants; strong protection is marked unsupported',
   'arch-map': 'draw the whole jar as a multi-level Mermaid architecture: packages, nested groups, entry points',
   'semantic-rules': 'match vulnerability patterns that need meaning, not signatures: taint origin, call order, branch count',
@@ -53363,6 +53464,61 @@ await check('mixin-trace walks through the partner jar and merges its refmap', a
   const logic = (report.data?.chains ?? []).flatMap((chain) => chain.logic ?? [])
   assert(logic.includes('com.example.target.ServerPlayer.onSecond'), `the walk did not reach the partner method: ${logic.join(',')}`)
   assert(!/\(not in this jar\)/.test(String(report.data?.mermaid ?? '')), 'the partner target was still marked as missing')
+})
+
+// The addon shape for hooks: the audited jar carries the target and no mixin of its
+// own, the partner carries the hook. Both halves are built from this repository's
+// fixture, so no third-party jar is opened.
+const traceHostJar = path.join(base, 'trace-host.jar')
+const traceAddonJar = path.join(base, 'trace-addon.jar')
+{
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-mixins.jar')))
+  const source = []
+  try {
+    for (const entry of archive.entries) {
+      if (entry.isDirectory) continue
+      source.push({ name: entry.name, data: await archive.read(entry.name) })
+    }
+  } finally {
+    await archive.close()
+  }
+  const pick = (name) => source.find((entry) => entry.name === name)
+  await zipper.writeZip(traceHostJar, [pick('com/example/target/ServerPlayer.class'), pick('META-INF/MANIFEST.MF')])
+  await zipper.writeZip(traceAddonJar, [
+    pick('com/example/mixin/AlphaMixin.class'),
+    pick('META-INF/MANIFEST.MF'),
+    {
+      name: 'addon.mixins.json',
+      data: JSON.stringify({ required: true, package: 'com.example.mixin', compatibilityLevel: 'JAVA_17', mixins: ['AlphaMixin'] }),
+    },
+    {
+      name: 'fabric.mod.json',
+      data: JSON.stringify({ schemaVersion: 1, id: 'demo_addon', version: '1.0.0', name: 'demo_addon fixture', license: 'MIT', environment: '*', mixins: ['addon.mixins.json'], depends: {} }),
+    },
+  ])
+}
+
+await check("mixin-trace traces the partner jar's own hooks", async () => {
+  const alone = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: traceHostJar }))
+  assert(alone.data?.traces === 0, `the host alone should have no hook, got ${alone.data?.traces}`)
+  assert(alone.findings.some((item) => item.code === 'TRACE_NO_MIXIN_CONFIG'), 'a jar without a mixin config should say so')
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: traceHostJar, compareJarPath: traceAddonJar }))
+  assert(report.ok === true, 'the paired trace failed')
+  assert(report.data?.partner?.hooks === 1, `expected one partner hook, got ${JSON.stringify(report.data?.partner)}`)
+  assert(report.data?.partner?.mixins === 1, 'the partner mixin class was not counted')
+  assert(report.data?.traces === 1, `expected exactly one chain, got ${report.data?.traces}`)
+  assert(!report.findings.some((item) => item.code === 'TRACE_NO_MIXIN_CONFIG'), 'the partner config was ignored')
+  assert(report.findings.some((item) => item.code === 'MIXIN_TRACE_PARTNER_HOOKS'), 'the partner hook was not reported')
+  const chain = (report.data?.chains ?? [])[0] ?? {}
+  assert(chain.from === 'partner', `the chain was not marked as the partner's: ${JSON.stringify(chain)}`)
+  assert(String(chain.target).includes('ServerPlayer#tick()V'), `the partner hook lost its target: ${chain.target}`)
+  assert(/\(partner jar\)/.test(String(report.data?.mermaid ?? '')), 'the injection node did not name the partner jar')
+})
+
+await check('a partner without a mixin config contributes no hooks', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar, compareJarPath: pairPartnerJar }))
+  assert(report.data?.partner?.hooks === 0, `expected no partner hooks, got ${JSON.stringify(report.data?.partner)}`)
+  assert(!report.findings.some((item) => item.code === 'MIXIN_TRACE_PARTNER_HOOKS'), 'a partner hook was invented')
 })
 
 await check('mergeRefmaps folds two jars into one equivalence', async () => {

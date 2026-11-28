@@ -402,6 +402,61 @@ await check('mixin-trace walks through the partner jar and merges its refmap', a
   assert(!/\(not in this jar\)/.test(String(report.data?.mermaid ?? '')), 'the partner target was still marked as missing')
 })
 
+// The addon shape for hooks: the audited jar carries the target and no mixin of its
+// own, the partner carries the hook. Both halves are built from this repository's
+// fixture, so no third-party jar is opened.
+const traceHostJar = path.join(base, 'trace-host.jar')
+const traceAddonJar = path.join(base, 'trace-addon.jar')
+{
+  const archive = await load('core/zip.js').then((module) => module.ZipArchive.open(path.join(fixtures, 'demo-mixins.jar')))
+  const source = []
+  try {
+    for (const entry of archive.entries) {
+      if (entry.isDirectory) continue
+      source.push({ name: entry.name, data: await archive.read(entry.name) })
+    }
+  } finally {
+    await archive.close()
+  }
+  const pick = (name) => source.find((entry) => entry.name === name)
+  await zipper.writeZip(traceHostJar, [pick('com/example/target/ServerPlayer.class'), pick('META-INF/MANIFEST.MF')])
+  await zipper.writeZip(traceAddonJar, [
+    pick('com/example/mixin/AlphaMixin.class'),
+    pick('META-INF/MANIFEST.MF'),
+    {
+      name: 'addon.mixins.json',
+      data: JSON.stringify({ required: true, package: 'com.example.mixin', compatibilityLevel: 'JAVA_17', mixins: ['AlphaMixin'] }),
+    },
+    {
+      name: 'fabric.mod.json',
+      data: JSON.stringify({ schemaVersion: 1, id: 'demo_addon', version: '1.0.0', name: 'demo_addon fixture', license: 'MIT', environment: '*', mixins: ['addon.mixins.json'], depends: {} }),
+    },
+  ])
+}
+
+await check("mixin-trace traces the partner jar's own hooks", async () => {
+  const alone = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: traceHostJar }))
+  assert(alone.data?.traces === 0, `the host alone should have no hook, got ${alone.data?.traces}`)
+  assert(alone.findings.some((item) => item.code === 'TRACE_NO_MIXIN_CONFIG'), 'a jar without a mixin config should say so')
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: traceHostJar, compareJarPath: traceAddonJar }))
+  assert(report.ok === true, 'the paired trace failed')
+  assert(report.data?.partner?.hooks === 1, `expected one partner hook, got ${JSON.stringify(report.data?.partner)}`)
+  assert(report.data?.partner?.mixins === 1, 'the partner mixin class was not counted')
+  assert(report.data?.traces === 1, `expected exactly one chain, got ${report.data?.traces}`)
+  assert(!report.findings.some((item) => item.code === 'TRACE_NO_MIXIN_CONFIG'), 'the partner config was ignored')
+  assert(report.findings.some((item) => item.code === 'MIXIN_TRACE_PARTNER_HOOKS'), 'the partner hook was not reported')
+  const chain = (report.data?.chains ?? [])[0] ?? {}
+  assert(chain.from === 'partner', `the chain was not marked as the partner's: ${JSON.stringify(chain)}`)
+  assert(String(chain.target).includes('ServerPlayer#tick()V'), `the partner hook lost its target: ${chain.target}`)
+  assert(/\(partner jar\)/.test(String(report.data?.mermaid ?? '')), 'the injection node did not name the partner jar')
+})
+
+await check('a partner without a mixin config contributes no hooks', async () => {
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar, compareJarPath: pairPartnerJar }))
+  assert(report.data?.partner?.hooks === 0, `expected no partner hooks, got ${JSON.stringify(report.data?.partner)}`)
+  assert(!report.findings.some((item) => item.code === 'MIXIN_TRACE_PARTNER_HOOKS'), 'a partner hook was invented')
+})
+
 await check('mergeRefmaps folds two jars into one equivalence', async () => {
   const refmap = await load('core/refmap.js')
   const table = (members) => ({ entries: ['a.refmap.json'], pairs: 1, warnings: [], classes: new Map(), members: new Map(members) })

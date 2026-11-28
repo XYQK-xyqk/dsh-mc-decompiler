@@ -141,7 +141,7 @@
 ```bash
 cd dsh-mc-decompiler
 mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要（工程内已就位时跳过）
-npm test                                                 # 695 checks 目前应全绿
+npm test                                                 # 697 checks 目前应全绿
 ./node_modules/.bin/tsc -p tsconfig.json
 mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依赖
 ```
@@ -283,5 +283,6 @@ v1.1.0 新增的是「只看真实打包方式才暴露」的能力，抽检优�
 - [ ] **父 jar 命中缓存仍解 payload**：同一 JiJ 包连跑两次（同 `taskCacheDir`）→ 第二次 `cache.hit === true` 且 `nestedJarResults` 仍每条 `ok`，payload 子目录照样写出，缓存目录不新增条目。
 - [ ] **版权提示可换**：配置 `copyrightNotice: "自定义声明"` 后跑任一模式 → 报告 `copyrightNotice` 是自定义文本；留空 → 回到内建文本；`iOwnTheRights` 闸门行为不变。
 - [ ] **mixin-trace 跨 jar**：拿一对「addon 装 mixin、核心模组装目标类 + refmap」的 jar，`mixin-trace` 传 `compareJarPath` → `data.refmapMerged.tables === 2`、`data.partner.calls > 0`、finding 有 `MIXIN_TRACE_REMAP_MERGED`、chains 的 `logic` 里出现 partner 方法；不传时目标标 `(not in this jar)`、`data.partner` 为空。
+- [ ] **partner 自己的钩子被追踪**：造一对「host jar 只有目标类、addon jar 只有 mixin 配置与钩子」的 jar，`mixin-trace` 只传 host → 0 条链且 `TRACE_NO_MIXIN_CONFIG`；再用 `compareJarPath` 传 addon → `data.partner.hooks === 1`、`traces === 1`、finding 有 `MIXIN_TRACE_PARTNER_HOOKS`、chain 的 `from === 'partner'`、mermaid 注入节点带 `(partner jar)`。
 - [ ] **药水效果 id 真能被核对**：在工程里放 `data/<ns>/potion/demo.json`，`custom_effects` 里一条写对（`minecraft:poison`）、一条写错（`minecraft:strength` 当快照只带 poison），`vanillaIdsPath` 给全量名单 → 只报错的那条 `RECIPE_UNKNOWN_VANILLA_EFFECT`、`data.vanilla.effectReferences === 2`、`unknownEffects === 1`；不给 `vanillaIdsPath` → 无该 finding，但 `RECIPE_VANILLA_UNCHECKED` 文案里出现 `potion effect id(s)`。
 - [ ] **踩过的坑仍被看守**：`node test/regressions-v110.mjs` 14 项全绿。任一项变红先读该段注释——每段对应 `procedures/` 里一张卡（文件名 glob、`parseJsonLoose` 抛错、`writeGenerated` 的 `skipped` 双义、行尾混杂、产物新鲜度、计数同步、坏配方不中断、配置夹取、补丁定位）；`[6]`/`[10]` 两段是自维护的：数字从 `types.ts` 的数组长度与 README 里声明的总数现算，不再写死。

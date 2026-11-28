@@ -2,6 +2,31 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.6.0] — 2026-11-28
+
+### 追踪跨模组（第二刀）：**`mixin-trace` 连 partner jar 自己的 mixin 钩子也一起走**（无破坏性接口变更）
+
+v1.4.0 让 `mixin-trace` 吃 `compareJarPath`，但只把另一半的**类**并进索引——它的 mixin 从不参与。于是「addon 把钩子写在另一半、被审计 jar 只有目标类」这种组合里，报告是空的（0 injection chain），最需要看链路的场景恰好没有链路。本轮让两侧用 `mixin-conflict` 的同一个收集器读；工具名、模式名、参数名、错误码、既有 finding 码一个都没改，不传 `compareJarPath` 时行为与 1.5.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 收集器复用 | `mixin-conflict.ts` 导出 `JarMixins` / `MixinCollectOptions` / `collectJarMixins(archive, jar, options)`；`mixin-conflict` 自己的两处调用也换成它——两个模式对「什么算钩子」只剩一套判定 |
+| 两侧钩子合并 | partner 的 `hooks` 与本 jar 的 hooks 一起追踪；注入节点标 `(partner jar)`，`TRACE_CHAIN` 前缀 `[partner]`，`data.chains[].from` 为 `primary` / `partner` |
+| 重复声明去重 | 按「类名 / kind / target / 成员」去重，同名钩子只追一次；跳过条数写进 `MIXIN_TRACE_PARTNER_HOOKS` 的说明或单列一条 note |
+| 读不出不影响 | partner 归档能扫、mixin 读不了 → `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning），类索引照旧合并，只是没有它的钩子 |
+| 没有配置的口径 | 只有两侧合计 0 才报 `TRACE_NO_MIXIN_CONFIG`（partner 存在时文案 `neither jar declares a mixin configuration`） |
+| 报告 | `data.partner` 增 `hooks` / `mixins` / `configs`（保留 `jar` / `classes` / `calls`）；summary 追加 `N hook(s) from it`；Chains 表首列带 `[partner] ` 前缀 |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `MIXIN_TRACE_PARTNER_HOOKS`（info）：partner jar 声明的钩子也进了追踪，message 里带条数。
+- `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning）：partner 归档的 mixin 读不了，只有它的类被走查。
+
+### 计数
+
+- 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。
+- 测试：**695 → 697 checks**（`features-v110` 44 → 46 项：新增「partner 自己的钩子被追踪」与「partner 没有 mixin 配置就不贡献钩子」两条；夹具从 `demo-mixins.jar` 条目现场拼成 host / addon 一对）。
+
 ## [1.5.0] — 2026-11-28
 
 ### 补齐药水效果的真实检查点：**`recipe-audit` 现在读行为数据驱动药水里的效果 id**（只加读取，接口不变）
