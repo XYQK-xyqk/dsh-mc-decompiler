@@ -1,17 +1,17 @@
 # FULL SOURCE — dsh-mc-decompiler v1.6.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57881 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57927 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1002 |
+| CHANGELOG.md | 1008 |
 | LICENSE | 28 |
 | README.md | 1785 |
 | cordis.patch.yml | 60 |
 | package.json | 76 |
 | scripts/check-vendor.mjs | 91 |
-| scripts/gen-full-source.mjs | 101 |
+| scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
 | src/audit/architecture.ts | 277 |
 | src/audit/dataflow.ts | 401 |
@@ -233,6 +233,12 @@ v1.4.0 让 `mixin-trace` 吃 `compareJarPath`，但只把另一半的**类**并�
 
 - `MIXIN_TRACE_PARTNER_HOOKS`（info）：partner jar 声明的钩子也进了追踪，message 里带条数。
 - `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning）：partner 归档的 mixin 读不了，只有它的类被走查。
+
+### 文档与脚本（不影响接口与计数）
+
+- `scripts/gen-full-source.mjs` 现在顺带核对 `docs/reports/README.md` 与 `docs/reports/` 是否一一对应：目录里有报告却没进表格、表格里的链接指向不存在的文件，`--check` 都会 exit 1 并逐条点名；普通运行只告警，不阻塞重生成。起因是这份索引靠手工维护，而 `docs/` 被生成器整目录排除，缺一行没有任何检查会碰它。
+- `docs/reports/README.md` 的 checks 链补到 v1.6.0（… → 687 → 689 → 691 → 695 → 697），并写清「1.2.0 之后没有新报告时这条链怎么用」。
+- `procedures/` 新增两张卡：「TS 文案里插撇号报一串 TS1005」「等长修改被 git stat cache 当成没改」，inbox 里对应条目已转出。
 
 ### 计数
 
@@ -3293,7 +3299,13 @@ process.exitCode = await main()
  *
  * Usage:
  *   node scripts/gen-full-source.mjs           # rewrite docs/FULL-SOURCE.md
- *   node scripts/gen-full-source.mjs --check   # fail when stale
+ *   node scripts/gen-full-source.mjs --check   # fail when stale or the reports index is out of sync
+ *
+ * It also checks `docs/reports/README.md` against `docs/reports/`: that index is the only
+ * map of the report archive, and because `docs/` is excluded from this document nothing
+ * else would notice a report file that was added without a row, or a row whose file is
+ * gone. `--check` fails on either; a plain run only warns, so regenerating mid-round is
+ * never blocked.
  */
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
@@ -3302,6 +3314,8 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
 const target = join(root, 'docs', 'FULL-SOURCE.md')
+const reportsDir = join(root, 'docs', 'reports')
+const reportsIndex = join(reportsDir, 'README.md')
 
 const SKIP_DIRS = new Set(['lib', 'node_modules', 'vendor', 'docs', '.git'])
 const SKIP_EXT = new Set(['.jar', '.class', '.png', '.zip', '.jpg', '.gif', '.ico'])
@@ -3317,6 +3331,31 @@ const LANG = {
   '.toml': 'toml',
   '.txt': '',
   '.gitignore': '',
+}
+
+/**
+ * Rows of `docs/reports/README.md` versus the files actually in `docs/reports/`.
+ * Returns human-readable problems; empty means the two sides agree.
+ */
+async function reportIndexProblems() {
+  const index = await readFile(reportsIndex, 'utf8').catch(() => null)
+  if (index === null) return ['docs/reports/README.md is missing']
+  const linked = [...index.matchAll(/\]\(([^)\s]+\.md)\)/g)]
+    .map((match) => match[1])
+    .filter((link) => !/^[a-z]+:/i.test(link) && !link.startsWith('/'))
+  const files = (await readdir(reportsDir)).filter((name) => name.endsWith('.md') && name !== 'README.md')
+  const problems = []
+  for (const name of files) {
+    if (!linked.includes(name)) {
+      problems.push(`docs/reports/${name} exists but is not linked from docs/reports/README.md`)
+    }
+  }
+  for (const link of linked) {
+    if (!files.includes(link)) {
+      problems.push(`docs/reports/README.md links ${link}, which does not exist`)
+    }
+  }
+  return problems
 }
 
 /** Every tracked file, sorted, as repo-relative POSIX paths. */
@@ -3367,9 +3406,15 @@ ${bodies}
 `
 
 const stale = await readFile(target, 'utf8').catch(() => '')
+const indexProblems = await reportIndexProblems()
 if (process.argv.includes('--check')) {
   if (stale !== document) {
     console.error(`docs/FULL-SOURCE.md is stale: run node scripts/gen-full-source.mjs (expected ${entries.length} files / ${totalLines} lines)`)
+    process.exit(1)
+  }
+  if (indexProblems.length > 0) {
+    for (const problem of indexProblems) console.error(problem)
+    console.error(`docs/reports/README.md is out of sync (${indexProblems.length} problem(s)): fix the table before shipping`)
     process.exit(1)
   }
   console.log(`docs/FULL-SOURCE.md is current (${entries.length} files / ${totalLines} lines)`)
@@ -3378,6 +3423,7 @@ if (process.argv.includes('--check')) {
 
 await writeFile(target, document)
 console.log(`wrote docs/FULL-SOURCE.md — ${entries.length} files, ${totalLines} lines, v${version}`)
+for (const problem of indexProblems) console.warn(problem)
 ```
 
 ## scripts/gen-vanilla-ids.mjs

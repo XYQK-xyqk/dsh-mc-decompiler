@@ -22,6 +22,12 @@ v1.4.0 让 `mixin-trace` 吃 `compareJarPath`，但只把另一半的**类**并�
 - `MIXIN_TRACE_PARTNER_HOOKS`（info）：partner jar 声明的钩子也进了追踪，message 里带条数。
 - `MIXIN_TRACE_PARTNER_MIXINS_UNREADABLE`（warning）：partner 归档的 mixin 读不了，只有它的类被走查。
 
+### 文档与脚本（不影响接口与计数）
+
+- `scripts/gen-full-source.mjs` 现在顺带核对 `docs/reports/README.md` 与 `docs/reports/` 是否一一对应：目录里有报告却没进表格、表格里的链接指向不存在的文件，`--check` 都会 exit 1 并逐条点名；普通运行只告警，不阻塞重生成。起因是这份索引靠手工维护，而 `docs/` 被生成器整目录排除，缺一行没有任何检查会碰它。
+- `docs/reports/README.md` 的 checks 链补到 v1.6.0（… → 687 → 689 → 691 → 695 → 697），并写清「1.2.0 之后没有新报告时这条链怎么用」。
+- `procedures/` 新增两张卡：「TS 文案里插撇号报一串 TS1005」「等长修改被 git stat cache 当成没改」，inbox 里对应条目已转出。
+
 ### 计数
 
 - 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。

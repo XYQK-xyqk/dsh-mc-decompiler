@@ -14,7 +14,13 @@
  *
  * Usage:
  *   node scripts/gen-full-source.mjs           # rewrite docs/FULL-SOURCE.md
- *   node scripts/gen-full-source.mjs --check   # fail when stale
+ *   node scripts/gen-full-source.mjs --check   # fail when stale or the reports index is out of sync
+ *
+ * It also checks `docs/reports/README.md` against `docs/reports/`: that index is the only
+ * map of the report archive, and because `docs/` is excluded from this document nothing
+ * else would notice a report file that was added without a row, or a row whose file is
+ * gone. `--check` fails on either; a plain run only warns, so regenerating mid-round is
+ * never blocked.
  */
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
@@ -23,6 +29,8 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
 const target = join(root, 'docs', 'FULL-SOURCE.md')
+const reportsDir = join(root, 'docs', 'reports')
+const reportsIndex = join(reportsDir, 'README.md')
 
 const SKIP_DIRS = new Set(['lib', 'node_modules', 'vendor', 'docs', '.git'])
 const SKIP_EXT = new Set(['.jar', '.class', '.png', '.zip', '.jpg', '.gif', '.ico'])
@@ -38,6 +46,31 @@ const LANG = {
   '.toml': 'toml',
   '.txt': '',
   '.gitignore': '',
+}
+
+/**
+ * Rows of `docs/reports/README.md` versus the files actually in `docs/reports/`.
+ * Returns human-readable problems; empty means the two sides agree.
+ */
+async function reportIndexProblems() {
+  const index = await readFile(reportsIndex, 'utf8').catch(() => null)
+  if (index === null) return ['docs/reports/README.md is missing']
+  const linked = [...index.matchAll(/\]\(([^)\s]+\.md)\)/g)]
+    .map((match) => match[1])
+    .filter((link) => !/^[a-z]+:/i.test(link) && !link.startsWith('/'))
+  const files = (await readdir(reportsDir)).filter((name) => name.endsWith('.md') && name !== 'README.md')
+  const problems = []
+  for (const name of files) {
+    if (!linked.includes(name)) {
+      problems.push(`docs/reports/${name} exists but is not linked from docs/reports/README.md`)
+    }
+  }
+  for (const link of linked) {
+    if (!files.includes(link)) {
+      problems.push(`docs/reports/README.md links ${link}, which does not exist`)
+    }
+  }
+  return problems
 }
 
 /** Every tracked file, sorted, as repo-relative POSIX paths. */
@@ -88,9 +121,15 @@ ${bodies}
 `
 
 const stale = await readFile(target, 'utf8').catch(() => '')
+const indexProblems = await reportIndexProblems()
 if (process.argv.includes('--check')) {
   if (stale !== document) {
     console.error(`docs/FULL-SOURCE.md is stale: run node scripts/gen-full-source.mjs (expected ${entries.length} files / ${totalLines} lines)`)
+    process.exit(1)
+  }
+  if (indexProblems.length > 0) {
+    for (const problem of indexProblems) console.error(problem)
+    console.error(`docs/reports/README.md is out of sync (${indexProblems.length} problem(s)): fix the table before shipping`)
     process.exit(1)
   }
   console.log(`docs/FULL-SOURCE.md is current (${entries.length} files / ${totalLines} lines)`)
@@ -99,3 +138,4 @@ if (process.argv.includes('--check')) {
 
 await writeFile(target, document)
 console.log(`wrote docs/FULL-SOURCE.md — ${entries.length} files, ${totalLines} lines, v${version}`)
+for (const problem of indexProblems) console.warn(problem)

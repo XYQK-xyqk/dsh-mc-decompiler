@@ -274,7 +274,7 @@ v1.1.0 新增的是「只看真实打包方式才暴露」的能力，抽检优�
 - [ ] **日志轮转保留 5 代且不吃记录**：把 `auditLogMaxMb` 调到 1，反复调用反编译直到超限；`audit.jsonl.1` 出现、当次条目仍在当前文件里、`.6` 之后的代数不存在。
 - [ ] **`batchAction: "recover"` 的语义**：造一个状态文件含 failed/cancelled/pending 三种 job，调 `batch-control` + `recover` → `recovery.requeued` 等于前两者数量、`jobs` 里没有 failed、状态文件里 `paused` 已清；对正在跑的批次调用 → `E_BAD_ARGUMENT`。
 - [ ] **vendor 清单可核对**：`npm run vendor-check` 退出码 0 并打印 `vendor/ matches the manifest.`；把任一 jar 的字节改一位 → 该条 `mismatch` 且退出码 1（**改完记得还原**）。
-- [ ] **`docs/FULL-SOURCE.md` 与源码同步**：`node scripts/gen-full-source.mjs --check` 退出码 0，文件头版本号等于 `package.json` 的 `version`。
+- [ ] **`docs/FULL-SOURCE.md` 与源码同步**：`node scripts/gen-full-source.mjs --check` 退出码 0，文件头版本号等于 `package.json` 的 `version`；同一条命令还会核对 `docs/reports/README.md` 的表格与 `docs/reports/` 目录是否一一对应（缺行 / 死链都会让它失败）。
 ## 20. v1.2.0 收尾轮新增抽检项（每轮抽检 1–2 项）
 
 - [ ] **跨 jar refmap 合并**：给一个 jar 加 `method_5773()V ↔ tick()V` 的 refmap、另一个同名类 jar 不加，`mixin-conflict` 传两个 jar → key 出现 `method_5773`、finding 有 `MIXIN_REMAP_MERGED`，且冲突是 error（不是同 jar 那种 warning）。
