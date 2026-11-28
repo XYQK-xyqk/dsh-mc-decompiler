@@ -57,7 +57,7 @@
 
 - [ ] README：模式一览、参数表、配置项、错误码、限制
 - [ ] `CHANGELOG.md`：本轮新增/变更/修复/测试计数
-- [ ] `docs/maintenance/<日期>.md`：五段式维护记录
+- [ ] `docs/maintenance/<日期>.md`：五段式维护记录（同一窗口里的多轮写进一份，命名 `<起>-to-<止>.md`，别逐日切文件——v1.2.0 → v1.6.0 就是这样并在收尾时合并过）
 - [ ] `docs/reports/<日期>-feature-test-report.md`：功能测试报告（功能轮次才需要）
 - [ ] `docs/FULL-SOURCE.md` 重新生成：`node scripts/gen-full-source.mjs`（`--check` 判过期；生成器已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制固件）
 

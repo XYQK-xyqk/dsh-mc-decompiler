@@ -1,11 +1,11 @@
 # FULL SOURCE — dsh-mc-decompiler v1.6.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57927 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（186 files，共 57928 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1008 |
+| CHANGELOG.md | 1009 |
 | LICENSE | 28 |
 | README.md | 1785 |
 | cordis.patch.yml | 60 |
@@ -239,6 +239,7 @@ v1.4.0 让 `mixin-trace` 吃 `compareJarPath`，但只把另一半的**类**并�
 - `scripts/gen-full-source.mjs` 现在顺带核对 `docs/reports/README.md` 与 `docs/reports/` 是否一一对应：目录里有报告却没进表格、表格里的链接指向不存在的文件，`--check` 都会 exit 1 并逐条点名；普通运行只告警，不阻塞重生成。起因是这份索引靠手工维护，而 `docs/` 被生成器整目录排除，缺一行没有任何检查会碰它。
 - `docs/reports/README.md` 的 checks 链补到 v1.6.0（… → 687 → 689 → 691 → 695 → 697），并写清「1.2.0 之后没有新报告时这条链怎么用」。
 - `procedures/` 新增两张卡：「TS 文案里插撇号报一串 TS1005」「等长修改被 git stat cache 当成没改」，inbox 里对应条目已转出。
+- 维护记录不再逐日切文件：`docs/maintenance/2026-11-27.md` 与 `2026-11-28.md` 合并成 `docs/maintenance/2026-11-27-to-2026-11-28.md`（两天的内容本是一个连续窗口，v1.2.0 的「下一轮重点」逐条被 v1.3.0–v1.6.0 接下）。原文各部分按轮次保留，只改标题层级、补完成状态、把两处「下一轮重点」并到文末。
 
 ### 计数
 
@@ -339,7 +340,7 @@ v1.3.0 把快照扩到七类时，`potion_effect` 是唯一没有检查点的一
 
 ### 收尾轮：**7 项遗留问题全部落地，无破坏性接口变更**
 
-v1.1.0 交接文档列出的 7 条待办按序做完：补历史测试报告、全库行尾统一、跨 jar refmap 合并、`recipe-audit` 原版 id 快照、`batchAction: "recover"` 自动起 worker、JiJ 与任务缓存交互验证、版权提示可配置。工具名、模式名、既有参数名、错误码、finding 码一个都没改，新增参数 `vanillaIdsPath` / 配置项 `copyrightNotice` 全为可选。详细记录见 `docs/maintenance/2026-11-27.md`。
+v1.1.0 交接文档列出的 7 条待办按序做完：补历史测试报告、全库行尾统一、跨 jar refmap 合并、`recipe-audit` 原版 id 快照、`batchAction: "recover"` 自动起 worker、JiJ 与任务缓存交互验证、版权提示可配置。工具名、模式名、既有参数名、错误码、finding 码一个都没改，新增参数 `vanillaIdsPath` / 配置项 `copyrightNotice` 全为可选。详细记录见 `docs/maintenance/2026-11-27-to-2026-11-28.md`。
 
 | 项 | 变更 |
 | --- | --- |
