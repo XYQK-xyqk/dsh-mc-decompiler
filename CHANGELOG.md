@@ -2,6 +2,43 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.12.0] — 2026-11-28
+
+### 跨包 typealias：名字从哪儿来，就回哪儿去查（全部向后兼容）
+
+病根一句话：**别名只在「本文件 + 本包」里找过，`import` 完全没读**。`import demo.types.RegistryRef` 之后写 `RegistryRef<Block>`，解析器照原样留下这个字符串，于是「把 `typealias` 挪到另一个包、import 跟着改」被报成 `returns RegistryObject<Block> → RegistryRef<Block>` 并建议升 major；星号导入的 `Blob`、重命名导入的 `Ref` 同样读不出。
+
+这一轮把 Kotlin 自己的名字解析顺序补上：**本文件 → 本包 → 显式导入 → 唯一提供该名字的 `.*` 导入**。另一件必须一起做对的事是作用域归属：别名的 body 是在**声明它的文件**里写的，跟进去时要用那个文件的 import 表，而不是使用处的 —— 否则跨两层包的别名链会在半路断掉。
+
+工具名、模式名、参数名、错误码、finding 码仍然一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.11.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 文件作用域 | 新增 `AliasScope`（包名 / 显式导入表 / 星号导入表 / 本文件别名表）与 `AliasHit`；`TypeAlias` 增可选 `scope`，记住「这个 body 属于哪个文件」 |
+| 读 import | 新增 `importsOf()`：`import a.b.C` → `C → { pkg: 'a.b', name: 'C' }`，`import a.b.C as R` 把新名字 `R` 绑到同一个目标，`import a.b.*` 进星号表；注释里的 import 不计（先过 `stripStringsAndComments`） |
+| 解析顺序 | 新增 `aliasInScope()`：本文件 → 同包 → 显式导入（按导入前的名字查声明包）→ 遍历星号导入，**恰好一个**提供该名字才采用 |
+| 作用域传递 | `resolveAliasType()` 增加 `scope` 参数，跟进去时用 `alias.scope ?? scope`；raw 回退与参数替换两条递归都带它，所以 `RegistryRef<T> = Names<T>` 且 `Names<T> = List<T>` 的链从第三个包用也收敛到 `List<String>` |
+| 打包 | `collectPackageAliases()` 为每个文件先算 import 与别名，再 `scopeAliases()` 把 scope 贴在别名上，按包存；`extractKotlin()` 建 `fileScope` 并把 `resolveAlias` 绑到它 |
+| 歧义不猜 | 两个 `.*` 导入都提供同名别名时留未解析（Kotlin 本身会拒绝这种调用点）；没有 import 就照原样保留，宁可保守也不把「读不出」当成「没变化」 |
+| 报告与契约文案 | `api-compat` 的 notes 把 typealias 那条扩成「本文件 / 本包 / 显式 import / 唯一 `.*` import」；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **853 → 878**（新增 `test/features-v1120.mjs` 25 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`；这一轮只是让一个名字能落到它真正指的那个类型上。
+
+### 兼容性与边界（写进 README §10）
+
+- 完全限定写法（`fun get(): demo.types.RegistryRef<Block>`）仍读成 `RegistryRef<Block>`：类型在解析期就只留最后一段简单名，限定信息已经丢了，要补就得让 resolve 拿未简化的原文。
+- 跟进去只用**声明文件**的作用域；别名目标若在声明文件里靠它自己的 import 才可见、而那个 import 指向的包又没被使用处导入，那一步就不再往下追（该别名在自己的包里仍然可见）。
+- 两个 `.*` 导入同名时两侧都留未解析，于是跨语言比较会报差异——这是保守方向：宁可让人看一眼，也不猜成等价。
+- 同一包内仍以「本文件别名优先」，与 v1.11.0 一致。
+
+### 测试
+
+- 新增 `test/features-v1120.mjs` 25 项：解析顺序与作用域（14）、跨语言比较与守卫（9）、契约文案（2）。
+- 全量 **23 个套件 878 checks / 0 failed**。
+
 ## [1.11.0] — 2026-11-28
 
 ### 泛型参数：`List<String>` 不再是 `List`（全部向后兼容）

@@ -34,6 +34,15 @@
  * An initializer the reader cannot type is now empty rather than `Any`, which was
  * the last place this file guessed.
  *
+ * Since 1.12.0 an alias also resolves through the file's `import` statements: an
+ * explicit `import a.b.Ref`, a renamed `import a.b.Ref as R`, and a `.*` import
+ * when only one imported package offers that name. The body of an alias is read in
+ * the scope of the file that declares it, so a chain that hops through another
+ * package still lands on a real type. A name with no import behind it stays
+ * unresolved on purpose — guessing there would trade a missed change for a
+ * reported one, and two `.*` imports offering the same name is exactly the case
+ * Kotlin itself refuses to compile.
+ *
  * Since 1.10.0 an extension receiver is the first parameter, because that is the
  * descriptor a Java caller links against: `fun Block.reset(n: Int)` is read as
  * `reset(Block, int)`. A return type written as a declared type parameter is
@@ -371,6 +380,28 @@ function inferBodyType(after: string): string {
 interface TypeAlias {
   readonly params: readonly string[]
   readonly body: string
+  /**
+   * The file that declares it. A name inside the body belongs to *that* file's
+   * scope, not to the file that uses the alias, so following a cross-package
+   * alias has to carry it along.
+   */
+  readonly scope?: AliasScope
+}
+
+/** What a name means in one Kotlin file: its package, its imports, its aliases. */
+interface AliasScope {
+  readonly packageName: string
+  /** Simple names an `import` binds, mapped to the package and name they stand for. */
+  readonly imports: ReadonlyMap<string, { readonly pkg: string; readonly name: string }>
+  /** Packages imported with `.*`. */
+  readonly starImports: readonly string[]
+  readonly fileAliases: ReadonlyMap<string, TypeAlias>
+}
+
+/** Where an alias name resolved to. */
+interface AliasHit {
+  readonly alias: TypeAlias
+  readonly pkg: string
 }
 
 function collectTypeAliases(lines: readonly string[], strip: (text: string) => string): Map<string, TypeAlias> {
@@ -396,28 +427,96 @@ function collectTypeAliases(lines: readonly string[], strip: (text: string) => s
  */
 function resolveAliasType(
   type: string,
-  lookup: (name: string) => TypeAlias | undefined,
+  lookup: (name: string, scope: AliasScope) => AliasHit | undefined,
+  scope: AliasScope,
   depth = 0,
 ): string {
   if (depth >= 8 || type === '') return type
   const open = type.indexOf('<')
   const close = open < 0 ? -1 : matchingAngle(type, open)
   const name = (close < 0 ? type : type.slice(0, open)).trim()
-  const alias = lookup(name)
-  if (alias === undefined) return type
+  const hit = lookup(name, scope)
+  if (hit === undefined) return type
+  const alias = hit.alias
+  // The body was written in the declaring file, so its names are read there.
+  const inner = alias.scope ?? scope
   const args = close < 0 ? [] : splitTopLevel(type.slice(open + 1, close)).map((part) => part.trim())
   if (alias.params.length !== args.length) {
     // Fewer arguments than parameters: the target keeps its parameters, which
     // this reader cannot fill, so only the raw target is knowable.
     const raw = alias.body.replace(/<[^<>]*(?:<[^<>]*>[^<>]*)*>/g, '')
-    return resolveAliasType(raw.trim(), lookup, depth + 1)
+    return resolveAliasType(raw.trim(), lookup, inner, depth + 1)
   }
   let substituted = alias.body
   alias.params.forEach((parameter, index) => {
     const argument = args[index] ?? '?'
     substituted = substituted.replace(new RegExp(`(^|[^A-Za-z0-9_])${parameter}(?![A-Za-z0-9_])`, 'g'), `$1${argument}`)
   })
-  return resolveAliasType(substituted, lookup, depth + 1)
+  return resolveAliasType(substituted, lookup, inner, depth + 1)
+}
+
+/** The `import` statements of one Kotlin file, as a name table and a star list. */
+function importsOf(lines: readonly string[], strip: (text: string) => string): { exact: Map<string, { pkg: string; name: string }>; star: string[] } {
+  const exact = new Map<string, { pkg: string; name: string }>()
+  const star: string[] = []
+  for (const raw of lines) {
+    const line = strip(raw).trim()
+    if (!line.startsWith('import ')) continue
+    let path = line.slice('import '.length).trim()
+    let renamed: string | undefined
+    const asMatch = /\s+as\s+([A-Za-z_]\w*)$/.exec(path)
+    if (asMatch?.[1] !== undefined) {
+      renamed = asMatch[1]
+      path = path.slice(0, asMatch.index).trim()
+    }
+    if (path === '') continue
+    if (path.endsWith('.*')) {
+      const pkg = path.slice(0, -2)
+      if (pkg !== '') star.push(pkg)
+      continue
+    }
+    const segments = path.split('.')
+    const declared = segments[segments.length - 1] ?? ''
+    const simple = renamed ?? declared
+    const pkg = segments.slice(0, -1).join('.')
+    if (simple !== '' && pkg !== '' && declared !== '') exact.set(simple, { pkg, name: declared })
+  }
+  return { exact, star }
+}
+
+/**
+ * Resolve an alias name the way Kotlin does: a declaration in this file wins, then
+ * the file's own package, then an explicit `import`, then a `.*` import that is the
+ * only one offering the name. Two star imports offering it is an ambiguity Kotlin
+ * would reject at the call site, so the name stays unresolved here as well.
+ */
+function aliasInScope(
+  name: string,
+  scope: AliasScope,
+  packages: ReadonlyMap<string, ReadonlyMap<string, TypeAlias>>,
+): AliasHit | undefined {
+  const own = scope.fileAliases.get(name)
+  if (own !== undefined) return { alias: own, pkg: scope.packageName }
+  const same = packages.get(scope.packageName)?.get(name)
+  if (same !== undefined) return { alias: same, pkg: scope.packageName }
+  const imported = scope.imports.get(name)
+  if (imported !== undefined) {
+    const found = packages.get(imported.pkg)?.get(imported.name)
+    if (found !== undefined) return { alias: found, pkg: imported.pkg }
+  }
+  const offered: AliasHit[] = []
+  for (const pkg of scope.starImports) {
+    const found = packages.get(pkg)?.get(name)
+    if (found !== undefined) offered.push({ alias: found, pkg })
+  }
+  return offered.length === 1 ? offered[0] : undefined
+}
+
+/** Attach a file scope to every alias it declares, so a use site can follow it. */
+function scopeAliases(aliases: ReadonlyMap<string, TypeAlias>, scope: AliasScope): Map<string, TypeAlias> {
+  const scoped = new Map<string, TypeAlias>()
+  for (const [name, alias] of aliases) scoped.set(name, alias.scope === undefined ? { ...alias, scope } : alias)
+  return scoped
 }
 
 /** `FOO`, `FOO(1, 2),`, `BAR { … }` — a constant inside an enum body. */
@@ -923,9 +1022,18 @@ function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, M
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
     if (language !== 'kotlin') continue
     const lines = source.text.split(/\r?\n/)
-    const aliases = collectTypeAliases(lines, (text: string): string => stripStringsAndComments(text, { inBlockComment: false }))
-    if (aliases.size === 0) continue
+    const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
+    const plain = collectTypeAliases(lines, strip)
+    if (plain.size === 0) continue
     const packageName = packageOf(lines)
+    const imports = importsOf(lines, strip)
+    const scope: AliasScope = {
+      packageName,
+      imports: imports.exact,
+      starImports: imports.star,
+      fileAliases: plain,
+    }
+    const aliases = scopeAliases(plain, scope)
     const existing = collected.get(packageName)
     if (existing === undefined) collected.set(packageName, new Map(aliases))
     else {
@@ -1105,8 +1213,15 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
   const fileAliases = collectTypeAliases(lines, strip)
-  const lookupAlias = (name: string): TypeAlias | undefined => fileAliases.get(name) ?? packageAliases.get(packageName)?.get(name)
-  const resolveAlias = (type: string): string => resolveAliasType(type, lookupAlias)
+  const fileImports = importsOf(lines, strip)
+  const fileScope: AliasScope = {
+    packageName,
+    imports: fileImports.exact,
+    starImports: fileImports.star,
+    fileAliases,
+  }
+  const lookupAlias = (name: string, scope: AliasScope): AliasHit | undefined => aliasInScope(name, scope, packageAliases)
+  const resolveAlias = (type: string): string => resolveAliasType(type, lookupAlias, fileScope)
 
   /**
    * Kotlin puts a top-level `fun` or `val` on a file facade class: `Utils.kt`
