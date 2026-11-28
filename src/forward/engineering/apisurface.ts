@@ -7,9 +7,8 @@
  * still links. Method bodies are ignored, so a refactor inside a body never shows
  * up as a breaking change.
  *
- * It is a declaration reader, not a compiler front end: annotations are dropped,
- * generic arguments are flattened to their raw type, and nested types are read
- * one level deep. Since 1.7.0 it joins a signature that spans several lines
+ * It is a declaration reader, not a compiler front end: annotations are dropped
+ * and nested types are read one level deep, and a type it cannot name stays empty. Since 1.7.0 it joins a signature that spans several lines
  * (the common one-parameter-per-line style) and it reads Kotlin sources with the
  * same vocabulary, so a Kotlin mod project gets an api-compat and semver answer
  * instead of an empty one.
@@ -34,6 +33,19 @@
  * continued by a call chain, or two branches sharing a line leaves it unknown.
  * An initializer the reader cannot type is now empty rather than `Any`, which was
  * the last place this file guessed.
+ *
+ * Since 1.10.0 an extension receiver is the first parameter, because that is the
+ * descriptor a Java caller links against: `fun Block.reset(n: Int)` is read as
+ * `reset(Block, int)`. A return type written as a declared type parameter is
+ * unknown, and two old members that would land on one current member are both
+ * reported removed rather than merged.
+ *
+ * Since 1.11.0 a generic argument survives the parse (`List<String>` is not
+ * `List`), and the comparison is where JVM equivalence is applied: `Integer` and
+ * `Int` compare equal inside an argument, a raw type and a wildcard accept any
+ * parameterisation, and a declared type parameter matches anything. Boxing lives
+ * there and not in the parse because `int` and `Integer` are two distinct
+ * parameter types at the call site, and collapsing them would merge overloads.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -139,7 +151,7 @@ const KT_ANNOTATION = /^@(?:[\w.]+)(?::[\w.]+)?(?:\((?:[^()]|\([^()]*\))*\))?/
 const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 
 /** `typealias RegistryRef<T> = RegistryObject<T>`, at file level. */
-const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*=\s*([^\n]+)$/
+const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<([^<>]*)>)?\s*=\s*([^\n]+)$/
 
 /**
  * Split the annotations that share a declaration line off the declaration.
@@ -355,27 +367,57 @@ function inferBodyType(after: string): string {
  * only exists in this project. A chain (`typealias A = B`, `typealias B = C`) is
  * followed, a cycle stops where it closes.
  */
-function collectTypeAliases(lines: readonly string[], strip: (text: string) => string): Map<string, string> {
-  const direct = new Map<string, string>()
+/** One `typealias`: its parameters and the type it stands for, as written. */
+interface TypeAlias {
+  readonly params: readonly string[]
+  readonly body: string
+}
+
+function collectTypeAliases(lines: readonly string[], strip: (text: string) => string): Map<string, TypeAlias> {
+  const collected = new Map<string, TypeAlias>()
   for (const raw of lines) {
     const match = KT_TYPEALIAS.exec(strip(raw))
-    if (match?.[1] === undefined || match[2] === undefined) continue
-    const target = simpleType(match[2].trim())
-    if (target !== '' && target !== match[1]) direct.set(match[1], target)
+    if (match?.[1] === undefined || match[3] === undefined) continue
+    const body = (match[3] ?? '').trim()
+    if (body === '' || body === match[1]) continue
+    const params = splitTopLevel(match[2] ?? '')
+      .map((part) => part.trim().split(/\s+/).pop() ?? '')
+      .filter((name) => /^[A-Za-z_]\w*$/.test(name))
+    collected.set(match[1], { params, body })
   }
-  const resolved = new Map<string, string>()
-  for (const [name, target] of direct) {
-    let current = target
-    const seen = new Set<string>([name])
-    for (let hop = 0; hop < 8; hop += 1) {
-      const next = direct.get(current)
-      if (next === undefined || seen.has(current)) break
-      seen.add(current)
-      current = next
-    }
-    resolved.set(name, current)
+  return collected
+}
+
+/**
+ * Follow an alias, substituting its arguments: `RegistryRef<Block>` with
+ * `typealias RegistryRef<T> = RegistryObject<T>` is `RegistryObject<Block>`.
+ * Without the substitution the alias would read as its raw target, so a change
+ * of argument (`RegistryRef<Block>` → `RegistryRef<Item>`) would be invisible.
+ */
+function resolveAliasType(
+  type: string,
+  lookup: (name: string) => TypeAlias | undefined,
+  depth = 0,
+): string {
+  if (depth >= 8 || type === '') return type
+  const open = type.indexOf('<')
+  const close = open < 0 ? -1 : matchingAngle(type, open)
+  const name = (close < 0 ? type : type.slice(0, open)).trim()
+  const alias = lookup(name)
+  if (alias === undefined) return type
+  const args = close < 0 ? [] : splitTopLevel(type.slice(open + 1, close)).map((part) => part.trim())
+  if (alias.params.length !== args.length) {
+    // Fewer arguments than parameters: the target keeps its parameters, which
+    // this reader cannot fill, so only the raw target is knowable.
+    const raw = alias.body.replace(/<[^<>]*(?:<[^<>]*>[^<>]*)*>/g, '')
+    return resolveAliasType(raw.trim(), lookup, depth + 1)
   }
-  return resolved
+  let substituted = alias.body
+  alias.params.forEach((parameter, index) => {
+    const argument = args[index] ?? '?'
+    substituted = substituted.replace(new RegExp(`(^|[^A-Za-z0-9_])${parameter}(?![A-Za-z0-9_])`, 'g'), `$1${argument}`)
+  })
+  return resolveAliasType(substituted, lookup, depth + 1)
 }
 
 /** `FOO`, `FOO(1, 2),`, `BAR { … }` — a constant inside an enum body. */
@@ -443,13 +485,97 @@ export function rawType(type: string): string {
   return out.replace(/\s+/g, ' ').trim()
 }
 
-/** `java.util.List` and `List` compare equal: only the simple name is kept. */
-function simpleType(type: string): string {
-  const raw = rawType(type).replace(/\[\]/g, '[]').replace(/\?\s*$/, '')
-  const bracket = raw.endsWith('[]') ? '[]' : ''
-  const bare = bracket === '' ? raw : raw.slice(0, -2)
+/**
+ * The `>` that closes the `<` at `open`, skipping the `>` of a `->` so a function
+ * type inside a generic argument does not close the argument list.
+ */
+function matchingAngle(text: string, open: number): number {
+  let depth = 0
+  for (let cursor = open; cursor < text.length; cursor += 1) {
+    const char = text[cursor]
+    if (char === '<') depth += 1
+    else if (char === '>' && text[cursor - 1] !== '-') {
+      depth -= 1
+      if (depth === 0) return cursor
+    }
+  }
+  return -1
+}
+
+/**
+ * `java.util.Map` and `Map` are the same type, `int` and `Int` are the same
+ * descriptor. A bare single capital is a type parameter: at a call site it is
+ * whatever the caller passed, so it is not a type this reader can name.
+ */
+function simpleBase(head: string, box: boolean): string {
+  const bare = head.replace(/\?\s*$/, '').trim()
+  if (bare === '') return ''
   const simple = bare.split('.').pop() ?? bare
-  return `${simple}${bracket}`
+  // Boxing is a comparison-time idea only: `int` and `Integer` are two different
+  // overloads of one Java class, so the surface keeps them apart.
+  if (!box) return simple
+  const equivalent = TYPE_EQUIVALENTS.get(simple)
+  if (equivalent !== undefined) return equivalent
+  if (/^[A-Z]$/.test(simple)) return ''
+  return simple
+}
+
+/**
+ * One generic argument. A wildcard, a variance marker, a star projection or a
+ * type parameter all mean "something this reader cannot name"; they are written
+ * as `?` so that a comparison can let them match anything instead of reporting
+ * a change every time a Java wildcard meets a Kotlin type argument.
+ */
+function canonicalArgument(part: string, box: boolean): string {
+  const trimmed = part.trim()
+  if (trimmed === '') return '?'
+  if (/^\?/.test(trimmed) || trimmed === '*') return '?'
+  if (/^(?:in|out)\b/.test(trimmed)) return '?'
+  const canonical = canonicalType(trimmed, box)
+  if (canonical === '') return '?'
+  // A type parameter stands for whatever the caller passed; the same mark as a
+  // wildcard keeps it from ever reading as a change.
+  if (/^[A-Z]$/.test(canonical)) return '?'
+  return canonical
+}
+
+/**
+ * The canonical spelling of one type. `java.util.Map<String, java.util.List<Integer>>`
+ * and `Map<String,List<Int>>` become the same string, a nullable mark is
+ * dropped, and a generic argument is kept — that is the whole point: `List<String>`
+ * and `List<Int>` are different descriptors, so a reader that flattens both to
+ * `List` cannot see a change between them.
+ */
+export function canonicalType(type: string, box = false): string {
+  let text = type.replace(/@\w+(?:\([^)]*\))?/g, ' ').trim()
+  if (text === '') return ''
+  while (text.endsWith('?')) text = text.slice(0, -1).trim()
+  if (text === '') return ''
+  if (text.endsWith('[]')) {
+    const element = canonicalType(text.slice(0, -2), box)
+    return element === '' ? '' : `${element}[]`
+  }
+  if (text.startsWith('(')) {
+    const close = matchingParen(text, 0)
+    if (close > 0 && text.slice(close + 1).trimStart().startsWith('->')) {
+      const parameters = splitTopLevel(text.slice(1, close)).map((part) => canonicalType(part, box))
+      const result = canonicalType(text.slice(close + 1).trimStart().slice(2), box)
+      if (parameters.some((parameter) => parameter === '') || result === '') return ''
+      return `(${parameters.join(',')}) -> ${result}`
+    }
+  }
+  const open = text.indexOf('<')
+  const close = open < 0 ? -1 : matchingAngle(text, open)
+  const head = (close < 0 ? text : text.slice(0, open)).trim()
+  const base = simpleBase(head, box)
+  if (base === '') return ''
+  if (close < 0) return base
+  const args = splitTopLevel(text.slice(open + 1, close)).map((part) => canonicalArgument(part, box))
+  return `${base}<${args.join(',')}>`
+}
+
+function simpleType(type: string): string {
+  return canonicalType(type)
 }
 
 function paramsOf(list: string): string[] {
@@ -791,8 +917,8 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
 }
 
 /** Every Kotlin `typealias` in the project, grouped by the package that owns it. */
-function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, Map<string, string>> {
-  const collected = new Map<string, Map<string, string>>()
+function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, Map<string, TypeAlias>> {
+  const collected = new Map<string, Map<string, TypeAlias>>()
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
     if (language !== 'kotlin') continue
@@ -968,7 +1094,7 @@ function extractJava(source: ProjectSource): ApiType[] {
  * body arrives; a header with no brace at all (a bodyless data class) is closed
  * by the next declaration or the end of the file.
  */
-function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, string>> = new Map()): ApiType[] {
+function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, TypeAlias>> = new Map()): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
   const state = { inBlockComment: false }
@@ -979,16 +1105,8 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
   const fileAliases = collectTypeAliases(lines, strip)
-  const aliasTarget = (type: string): string => fileAliases.get(type) ?? packageAliases.get(packageName)?.get(type) ?? type
-  const resolveAlias = (type: string): string => {
-    let current = type
-    for (let hop = 0; hop < 8; hop += 1) {
-      const next = aliasTarget(current)
-      if (next === current) return current
-      current = next
-    }
-    return current
-  }
+  const lookupAlias = (name: string): TypeAlias | undefined => fileAliases.get(name) ?? packageAliases.get(packageName)?.get(name)
+  const resolveAlias = (type: string): string => resolveAliasType(type, lookupAlias)
 
   /**
    * Kotlin puts a top-level `fun` or `val` on a file facade class: `Utils.kt`
@@ -1351,8 +1469,42 @@ const TYPE_EQUIVALENTS = new Map<string, string>([
 ])
 
 export function comparableType(type: string): string {
-  const trimmed = type.trim()
-  return TYPE_EQUIVALENTS.get(trimmed) ?? trimmed
+  const canonical = canonicalType(type, true)
+  return canonical === '' ? type.trim() : canonical
+}
+
+/** `Map<String,List<Int>>` → `Map`; `String[]` keeps its brackets. */
+function baseOfType(type: string): string {
+  const open = type.indexOf('<')
+  return open < 0 ? type : type.slice(0, open)
+}
+
+function splitCanonical(type: string): { base: string; args: readonly string[] } {
+  const open = type.indexOf('<')
+  const close = open < 0 ? -1 : matchingAngle(type, open)
+  if (close < 0) return { base: type, args: [] }
+  return { base: type.slice(0, open), args: splitTopLevel(type.slice(open + 1, close)) }
+}
+
+/**
+ * Structural equality over canonical types. Two rules keep this from turning
+ * every migration into a major version bump: a raw type takes any
+ * parameterisation of the same base (the descriptor is unchanged and a Java
+ * caller keeps compiling), and `?` — a wildcard, a variance marker or a type
+ * parameter — matches any argument.
+ */
+function sameType(left: string, right: string): boolean {
+  if (left === right) return true
+  const first = splitCanonical(left)
+  const second = splitCanonical(right)
+  if (first.base !== second.base) return false
+  if (first.args.length === 0 || second.args.length === 0) return true
+  if (first.args.length !== second.args.length) return false
+  return first.args.every((argument, index) => {
+    const other = second.args[index] ?? ''
+    if (argument.trim() === '?' || other.trim() === '?') return true
+    return sameType(argument.trim(), other.trim())
+  })
 }
 
 /**
@@ -1365,5 +1517,15 @@ export function comparableType(type: string): string {
  */
 export function typesDiffer(oldType: string, currentType: string): boolean {
   if (oldType === '' || currentType === '') return false
-  return comparableType(oldType) !== comparableType(currentType)
+  const before = canonicalType(oldType, true)
+  const after = canonicalType(currentType, true)
+  // A canvas that resolves to nothing is a type parameter or a shape this reader
+  // cannot name; unknown against known is not evidence of a change.
+  if (before === '' || after === '') return false
+  if (before === after) return false
+  // A raw type and a parameterisation of it are the same descriptor.
+  const beforeBase = baseOfType(before)
+  const afterBase = baseOfType(after)
+  if (beforeBase === afterBase && (before === beforeBase || after === afterBase)) return false
+  return !sameType(before, after)
 }

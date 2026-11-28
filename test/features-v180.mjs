@@ -405,7 +405,7 @@ await check('a typealias in a return type is resolved to what it stands for', as
     '    fun get(): RegistryRef<Block> = RegistryObject.create()',
     '}',
   )))
-  assert(member(types, 'Holder', 'get').type === 'RegistryObject', 'type is ' + member(types, 'Holder', 'get').type)
+  assert(member(types, 'Holder', 'get').type === 'RegistryObject<Block>', 'type is ' + member(types, 'Holder', 'get').type)
 })
 
 await check('a typealias in a parameter type is resolved too', async () => {
@@ -419,7 +419,7 @@ await check('a typealias in a parameter type is resolved too', async () => {
     '}',
   )))
   const entry = member(types, 'Holder', 'put')
-  assert(entry.params[0] === 'RegistryObject', 'parameter is ' + entry.params[0])
+  assert(entry.params[0] === 'RegistryObject<Block>', 'parameter is ' + entry.params[0])
 })
 
 await check('a typealias chain is followed to the final type', async () => {

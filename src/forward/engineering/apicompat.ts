@@ -175,13 +175,13 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
   }
   report.notes.push(
     'Breaking means: removed, reshaped (descriptor changed) or visibility reduced — the things that stop an existing call site from linking.',
-    'Annotations and generic arguments are flattened: a change from `List<String>` to `List<Integer>` does not register, and neither does a reordered annotation.',
+    'Annotations are dropped: reordering or adding one does not register as a change.',
     'Constructors, enum constants and multi-line signatures are read only when they fit the single-line declaration form.',
     'On Kotlin sources a `typealias` is resolved to the type it stands for, `@JvmStatic` (and `const` / `@JvmField`) is also reported on the enclosing type, and an expression body is read for its return type when the body is a literal or a constructor call.',
     'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported; a generic type argument is still flattened away.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)

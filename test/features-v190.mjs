@@ -209,7 +209,7 @@ await check('an alias declared in a sibling file of the same package is resolved
     'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
     'src/main/kotlin/demo/Holder.kt': lines('package demo', '', 'class Holder {', '    fun get(): RegistryRef<String> = TODO()', '}'),
   })
-  assert(memberOf(types, 'demo.Holder', 'get').type === 'RegistryObject', 'type is ' + memberOf(types, 'demo.Holder', 'get').type)
+  assert(memberOf(types, 'demo.Holder', 'get').type === 'RegistryObject<String>', 'type is ' + memberOf(types, 'demo.Holder', 'get').type)
 })
 
 await check('an alias does not leak into another package', async () => {
@@ -217,7 +217,7 @@ await check('an alias does not leak into another package', async () => {
     'src/main/kotlin/demo/api/Types.kt': lines('package demo.api', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
     'src/main/kotlin/demo/impl/Other.kt': lines('package demo.impl', '', 'class Other {', '    fun get(): RegistryRef<String> = TODO()', '}'),
   })
-  assert(memberOf(types, 'demo.impl.Other', 'get').type === 'RegistryRef', 'type is ' + memberOf(types, 'demo.impl.Other', 'get').type)
+  assert(memberOf(types, 'demo.impl.Other', 'get').type === 'RegistryRef<String>', 'type is ' + memberOf(types, 'demo.impl.Other', 'get').type)
 })
 
 await check('a file-local alias wins over the package alias', async () => {

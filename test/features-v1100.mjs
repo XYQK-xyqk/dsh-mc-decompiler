@@ -126,14 +126,14 @@ await check('a generic receiver is read, not dropped', async () => {
     'src/main/kotlin/demo/Ext.kt': lines('package demo', '', 'fun <T> List<T>.second(): T = this[1]'),
   })
   const member = memberOf(types, 'demo.ExtKt', 'second')
-  assert(member.params.join(',') === 'List', 'params are ' + member.params.join(','))
+  assert(member.params.join(',') === 'List<?>', 'params are ' + member.params.join(','))
 })
 
 await check('a nested generic receiver is read too', async () => {
   const types = await surfaceOf({
     'src/main/kotlin/demo/Ext.kt': lines('package demo', '', 'fun Map<String, List<Int>>.depth(): Int = 1'),
   })
-  assert(memberOf(types, 'demo.ExtKt', 'depth').params.join(',') === 'Map', 'params are ' + memberOf(types, 'demo.ExtKt', 'depth').params.join(','))
+  assert(memberOf(types, 'demo.ExtKt', 'depth').params.join(',') === 'Map<String,List<Int>>', 'params are ' + memberOf(types, 'demo.ExtKt', 'depth').params.join(','))
 })
 
 await check('a fully qualified receiver keeps only its simple name', async () => {
@@ -219,7 +219,7 @@ await check('a type parameter does not leak into the receiver parameter', async 
   const types = await surfaceOf({
     'src/main/kotlin/demo/Ext.kt': lines('package demo', '', 'fun <T> List<T>.second(): T = this[1]'),
   })
-  assert(memberOf(types, 'demo.ExtKt', 'second').params.join(',') === 'List', 'params are ' + memberOf(types, 'demo.ExtKt', 'second').params.join(','))
+  assert(memberOf(types, 'demo.ExtKt', 'second').params.join(',') === 'List<?>', 'params are ' + memberOf(types, 'demo.ExtKt', 'second').params.join(','))
 })
 
 /* ------------------------------------------- [3] what a consumer sees */

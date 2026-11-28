@@ -2,6 +2,43 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.11.0] — 2026-11-28
+
+### 泛型参数：`List<String>` 不再是 `List`（全部向后兼容）
+
+病根一句话：**解析器在记录类型的同一行里把 `<...>` 删掉了**，于是 `List<String>`、`List<Int>`、`List<Integer>`、`Map<String, List<Int>>` 全部落到 `List` / `Map`。这既让真改动失明（元素类型从 `String` 换成 `Int` 报 0 个破坏），又让 `typealias RegistryRef<T> = RegistryObject<T>` 在使用处丢掉 `T`。修法必须同时照顾两头：parse 期保留参数，比较期才知道哪些差异不算差异（JVM 上 `List<Integer>` 与 `List<Int>` 是同一个类）。
+
+工具名、模式名、参数名、错误码、finding 码仍然一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.10.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 泛型参数进表面 | `simpleType()` 改为 `canonicalType()` 的别名：不再先 `rawType()` 删掉参数，而是拆出 `base` 与 `args` 后拼回；`matchingAngle()` 负责匹配尖括号，`>` 前一个字符是 `-` 时跳过，函数类型里的 `->` 不会被当闭合 |
+| 参数本身的规范化 | `canonicalArgument()` 把空、`?…`、`*`、`in`/`out` 投影、单个大写字母（声明类型参数）统一记作 `?`，比较时匹配任何参数；`List<? extends Number>` 因此是 `List<?>`，raw `List` 仍是 `List` |
+| 装箱只在比较期 | 第一版让解析期也装箱，Java 的 `f(int)` 与 `f(Integer)` 立刻得到同一个 `memberKey`，v1.10.0 刚立的「两个真重载不合并」当场失效。改成解析期照写（`int`、`Integer` 各自成 key），`comparableType()`（`box = true`）才走归一表 |
+| 比较规则 | `typesDiffer()` 加 `sameType()`：base 相同、任一侧没有参数（raw）就算等价、`?` 匹配任何、否则逐个递归；两侧都归一成空串（未知名/类型参数）直接判「不构成改动」 |
+| typealias 带参数替换 | `KT_TYPEALIAS` 改成三捕获组（名字/参数表/目标），`collectTypeAliases()` 存原始目标文本与参数名，`resolveAliasType()` 按 `(^|[^A-Za-z0-9_])P(?![A-Za-z0-9_])` 逐个替换后递归；最多 8 跳，参数个数对不上就退回归一化掉参数的目标，环状别名停在原地 |
+| 跨包别名按包共享 | `collectPackageAliases()` 让 `extractApi()` 先扫全部 Kotlin 源、按 package 建别名表，`extractKotlin()` 用「文件内别名优先、其次同包」的查找；把 `typealias` 挪到同包的兄弟文件不再算类型变化 |
+| 报告与契约文案 | `api-compat` 的 notes 改写两条（注解仍丢弃 / 泛型参数改为比较，raw 与通配符等价、类型参数未知）；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **814 → 853**（新增 `test/features-v1110.mjs` 39 项） |
+
+### 没有新增 finding 码
+
+判定仍走 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`；这一轮只是让类型串带上了参数，并让比较知道哪些参数差异在 JVM 上不存在。
+
+### 兼容性与边界（写进 README §10）
+
+- 报告里的类型串变长了（`List<String>` 而不是 `List`），这是**行为变化中最显眼的一处**：字段文案与 markdown 表格会照此显示。
+- 解析期不装箱，所以 `int` 与 `Integer` 仍是两个不同的签名；跨语言等价只在比较期成立。
+- raw 与通配符一律「都接受」，所以「从 raw 收紧成 `List<String>`」不报破坏——这是保守方向的取舍，反过来「`List<String>` 放松成 raw」也不报。
+- 泛型变型与上下界不参与比较；`List<String>[]` 只保留一层方括号；嵌套别名超过 8 跳放弃。
+- 声明类型参数 `T` 在参数与返回值里都算未知，与 v1.10.0 的返回值规则一致。
+
+### 测试
+
+- 新增 `test/features-v1110.mjs` 39 项：解析期保留（11）、比较期归一与 raw·通配符（10）、typealias 参数替换与链式·环（5）、消费者含守卫（11）、契约文案（2）。
+- 既有四个套件按新类型串更新断言（项数不变）：`features-v170` 14 项、`features-v180` 37 项、`features-v190` 39 项、`features-v1100` 27 项。
+- 全量 **22 个套件 853 checks / 0 failed**。
+
 ## [1.10.0] — 2026-11-28
 
 ### Kotlin 扩展函数的接收者：它本来就是第一个参数（全部向后兼容）
