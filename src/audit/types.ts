@@ -31,6 +31,7 @@ export const AUDIT_MODES = [
   'impl-graph',
   'bytecode-rules',
   'encrypted-constants',
+  'license-audit',
 ] as const
 
 export type AuditMode = (typeof AUDIT_MODES)[number]
@@ -84,4 +85,5 @@ export const AUDIT_MODE_SUMMARY: Record<AuditMode, string> = {
   'impl-graph': 'interface / abstract-class implementation map across the jar, splitting in-jar types from external library contracts',
   'bytecode-rules': 'match user-defined multi-step bytecode call sequences from a JSON rule file, with a working baseline',
   'encrypted-constants': 'recover constants hidden by array split, xor or segmented base64; computed keys are reported as unresolved, never guessed',
+  'license-audit': 'read the licence of the mod and of every embedded Jar-in-Jar payload, classify it and flag a bundle that cannot ship',
 }

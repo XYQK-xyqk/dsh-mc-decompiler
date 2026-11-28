@@ -537,7 +537,7 @@ await check('the three tools are registered with distinct names and modes', asyn
   assert.equal(AUDIT_TOOL_NAME, 'mc_mod_audit')
   assert.equal(FORWARD_TOOL_NAME, 'mc_mod_forward')
   assert.equal(BRIDGE_TOOL_NAME, 'mc_mod_bridge')
-  assert.equal(AUDIT_MODES.length, 25)
+  assert.equal(AUDIT_MODES.length, 26)
   assert.equal(FORWARD_MODES.length, 24)
   assert.equal(BRIDGE_MODES.length, 6)
 })

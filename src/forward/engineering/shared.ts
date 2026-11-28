@@ -68,26 +68,47 @@ export interface ProjectSource {
   relative: string
   absolute: string
   text: string
+  /**
+   * Which reader should parse this file. Optional so an existing caller that
+   * builds a source object by hand keeps working; when omitted the extension
+   * decides.
+   */
+  language?: 'java' | 'kotlin'
 }
 
-/** Every `.java` file under `src/main/java`, in walk order. */
+/** Source roots scanned for API surface: Java first, then Kotlin (1.7.0). */
+export const SOURCE_ROOTS = [
+  { language: 'java' as const, directory: path.join('src', 'main', 'java'), extension: '.java' },
+  { language: 'kotlin' as const, directory: path.join('src', 'main', 'kotlin'), extension: '.kt' },
+]
+
+/**
+ * Every Java and Kotlin file under `src/main/java` and `src/main/kotlin`, in
+ * walk order; Java first so a mixed project keeps a stable type order. A pure
+ * Java project walks exactly the files it walked before 1.7.0.
+ */
 export async function projectSources(
   root: string,
   maxFiles: number | undefined,
   signal?: AbortSignal,
 ): Promise<ProjectSource[]> {
-  const sourceRoot = path.join(root, 'src', 'main', 'java')
-  const relatives = await walkFiles(sourceRoot, (relative) => relative.toLowerCase().endsWith('.java'), {
-    maxFiles: maxFiles ?? 20_000,
-    ...(signal === undefined ? {} : { signal }),
-  })
   const out: ProjectSource[] = []
-  for (const relative of relatives) {
-    if (signal?.aborted === true) break
-    const absolute = path.join(sourceRoot, relative)
-    const text = await readTextFile(absolute)
-    if (text === undefined) continue
-    out.push({ relative, absolute, text })
+  const budget = maxFiles ?? 20_000
+  for (const sourceRoot of SOURCE_ROOTS) {
+    if (out.length >= budget) break
+    const directory = path.join(root, sourceRoot.directory)
+    const relatives = await walkFiles(directory, (relative) => relative.toLowerCase().endsWith(sourceRoot.extension), {
+      maxFiles: budget - out.length,
+      ...(signal === undefined ? {} : { signal }),
+    })
+    for (const relative of relatives) {
+      if (signal?.aborted === true) return out
+      if (out.length >= budget) return out
+      const absolute = path.join(directory, relative)
+      const text = await readTextFile(absolute)
+      if (text === undefined) continue
+      out.push({ relative, absolute, text, language: sourceRoot.language })
+    }
   }
   return out
 }

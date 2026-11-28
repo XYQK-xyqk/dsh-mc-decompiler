@@ -449,10 +449,10 @@ await check('the workspace tool can be switched off', async () => {
 process.stdout.write('\n[5] wiring — mode counts, config, rendering\n')
 
 await check('the seven tools expose the documented mode counts', async () => {
-  assert(AUDIT_MODES.length === 25, `audit modes = ${AUDIT_MODES.length}`)
+  assert(AUDIT_MODES.length === 26, `audit modes = ${AUDIT_MODES.length}`)
   assert(FORWARD_MODES.length === 24, `forward modes = ${FORWARD_MODES.length}`)
   assert(BRIDGE_MODES.length === 6, `bridge modes = ${BRIDGE_MODES.length}`)
-  assert(WORKSPACE_MODES.length === 5, `workspace modes = ${WORKSPACE_MODES.length}`)
+  assert(WORKSPACE_MODES.length === 6, `workspace modes = ${WORKSPACE_MODES.length}`)
   assert(WORKSPACE_TOOL_NAME === 'mc_mod_workspace', `tool name was ${WORKSPACE_TOOL_NAME}`)
 })
 

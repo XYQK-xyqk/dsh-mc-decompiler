@@ -1,12 +1,13 @@
 /**
  * `mc_mod_workspace` — the seventh tool: the memory the other six do not have.
  *
- * Five modes, all of them about carrying context between calls:
+ * Six modes, all of them about carrying context between calls:
  *   workspace  — create / switch / list / delete named workspaces, attach reports and drafts
  *   context    — the arguments the next call should use, read back from the active workspace
  *   explain    — a failure sample in, a reasoning chain of hypotheses and checks out
  *   checkpoint — list / show / clear the resumable state a long deep sweep left behind
  *   reports    — list the attached reports, and re-export one as summary / detailed / raw
+ *   pipeline   — run a preset chain of read-only stages and merge them into one overview
  *
  * The store is a JSON index plus a directory per workspace under the DSH home; nothing
  * is read from it except by these modes.
@@ -39,10 +40,11 @@ export const WORKSPACE_DESCRIPTION = [
   '  explain   — a crash sample, log path or E_* code in, a reasoning chain out: what the shape means, what to hypothesise, what to check first, and which of the other tools settles it. Also looks up where the failing symbol appears in your sources.',
   '  checkpoint — the resumable state of long deep analyses: which entries a sweep already finished, how far it got, and how to delete it. `list` needs nothing, `show` and `clear` take a `key`. Resuming itself happens in mc_mod_audit (`checkpoint` + `resume`); this mode is the read-only window onto it.',
   '  reports   — `list` shows the reports attached to the active workspace; `export` takes the path of any report JSON and writes three files next to it: `.summary.md` for a chat answer, `.detailed.md` for a review, `.raw.json` for a diff or a dashboard.',
+  '  pipeline  — one call runs a preset chain of read-only stages over a jar or a project root, merges every stage summary and finding into one overview, and attaches that overview to the active workspace. `preset="audit-full"` takes `jarPath` and chains preflight → obfuscation-pipeline → risk-report → license-audit; `preset="release-full"` takes `root` and chains dependency-check → recipe-audit → cross-platform-precheck → release-check. A stage that fails is reported as a failed stage; a module disabled in the config is listed as skipped.',
   '',
   'BOUNDARIES: this tool never reads or writes your mod — `create` detects flavour from build files and stops there. Workspaces are keyed by name, so two projects never share context, and `delete` removes the store copy, not your project. `explain` matches known failure shapes: an unknown shape gets the generic triage chain, not a guess, and it does not run your project, read a crash log it was not given, or claim a root cause it cannot check. `checkpoint` only ever sees names of finished entries — never bytecode or findings. `reports export` re-renders a saved report; it does not re-run the analysis, so an old report stays an old report.',
   '',
-  'Args: mode, action, name, root, kind (project|library), loader, mcVersion, modId, path (a report to attach / a log to read / the report JSON to export), label, note, error (the failure text), question, key (checkpoint), outputDir (export target), dryRun, maxFiles.',
+  'Args: mode, action, name, root, kind (project|library), loader, mcVersion, modId, path (a report to attach / a log to read / the report JSON to export), label, note, error (the failure text), question, key (checkpoint), outputDir (export target), preset (pipeline: audit-full | release-full), jarPath (pipeline audit-full), iOwnTheRights (pipeline audit-full), dryRun, maxFiles.',
   `Allowed modes: ${WORKSPACE_MODES.join(', ')}.`,
   '',
   'Example: mode="workspace" action="create" name="my-mod" root="D:/mods/my-mod" — then mode="context" returns target="neoforge 1.21.1" so later calls can omit it.',
@@ -67,7 +69,11 @@ export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd()): To
       // The store touches the filesystem, so an aborted call must not write: the three
       // runners honour dryRun, and this is the cheapest place to add the same guard.
       if (context.signal?.aborted === true) args.dryRun = true
-      const report = await runWorkspace(args)
+      const report = await runWorkspace(args, {
+        signal: context?.signal,
+        auditEnabled: config.enableAudit,
+        forwardEnabled: config.enableForward,
+      })
       return toLossless(report)
     },
   }

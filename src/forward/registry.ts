@@ -90,6 +90,9 @@ const TYPE_KINDS: Array<[RegExp, string]> = [
 /** A field/constant declaration whose initialiser may reference other ids. */
 const DECLARATION = /(?:^|\n)[ \t]*(?:(?:public|private|protected|static|final|transient|volatile)[ \t]+)*(?:@[\w.]+(?:\([^)]*\))?[ \t]*)*[\w$.<>\[\], ?]+?[ \t]+([A-Z][A-Z0-9_]+)[ \t]*=\s*([\s\S]*?);/g
 
+/** `val RUBY_BLOCK = BLOCKS.register("ruby_block") { … }` — Kotlin has no semicolon to stop at. */
+const KT_DECLARATION = /(?:^|\n)[ \t]*(?:(?:public|private|protected|internal|override|lateinit|const|open|final)[ \t]+)*val[ \t]+([A-Za-z_$][\w$]*)[ \t]*(?::[^=\n]+)?(?:by|=)[ \t]*([^\n]*)/g
+
 export function kindOfRegistry(expression: string): string {
   for (const [pattern, kind] of REGISTRY_KINDS) {
     if (pattern.test(expression)) return kind
@@ -103,7 +106,11 @@ export function kindOfRegistry(expression: string): string {
  */
 export function kindFromDeclaration(text: string, at: number): string {
   const before = text.slice(0, at)
-  const match = /DeferredRegister\s*<\s*([\w$.,\s<>\[\]]+?)\s*>\s*[A-Za-z_$][\w$]*\s*=\s*$/.exec(before)
+  const java = /DeferredRegister\s*<\s*([\w$.,\s<>\[\]]+?)\s*>\s*[A-Za-z_$][\w$]*\s*=\s*$/.exec(before)
+  // Kotlin puts the name first: `val BLOCKS: DeferredRegister<Block> = DeferredRegister.create(...)`
+  // or delegates it: `val BLOCKS by DeferredRegister.create(...)`.
+  const kotlin = /(?:val|var)\s+[A-Za-z_$][\w$]*\s*:\s*DeferredRegister\s*<\s*([\w$.,\s<>\[\]]+?)\s*>\s*(?:by|=)\s*$/.exec(before)
+  const match = java ?? kotlin
   if (match === null) return 'other'
   const type = match[1].split(/[<>,]/).map((part) => part.trim()).filter((part) => part !== '').pop() ?? ''
   const simple = (type.split('.').pop() ?? '').trim()
@@ -112,6 +119,21 @@ export function kindFromDeclaration(text: string, at: number): string {
     if (pattern.test(simple)) return kind
   }
   return 'other'
+}
+
+/**
+ * The field or property that owns the expression starting at `at`.
+ *
+ * Java is `DeferredRegister<Block> BLOCKS = …`; Kotlin is `val BLOCKS: DeferredRegister<Block> =`
+ * or `val BLOCKS by …`. Kotlin is checked first because its pattern is the more
+ * specific one and a Java capture would otherwise never fire on it.
+ */
+export function declaredFieldBefore(text: string, at: number): string | undefined {
+  const window = text.slice(Math.max(0, at - 200), at)
+  const kotlin = /(?:val|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[^=\n]+?)?(?:by|=)\s*$/.exec(window)
+  if (kotlin?.[1] !== undefined) return kotlin[1]
+  const java = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(window)
+  return java?.[1]
 }
 
 export function registryKindForFile(file: string): string {
@@ -138,7 +160,12 @@ interface ScanResult {
 }
 
 async function scanRegistrations(root: string, modId: string, maxFiles: number, signal?: AbortSignal): Promise<ScanResult> {
-  const files = await walkFiles(root, (relative) => relative.endsWith('.java') && !relative.includes('build' + '/') && !relative.includes('build' + '\\'), { maxFiles, signal })
+  const files = await walkFiles(
+    root,
+    (relative) =>
+      (relative.endsWith('.java') || relative.endsWith('.kt')) && !relative.includes('build' + '/') && !relative.includes('build' + '\\'),
+    { maxFiles, signal },
+  )
   const nodes: RegistrationNode[] = []
   const registries: ScanResult['registries'] = []
   const byId = new Map<string, RegistrationNode>()
@@ -160,8 +187,7 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
     while (deferred !== null) {
       const kind = kindOfRegistry(deferred[1]) === 'other' ? kindFromDeclaration(text, deferred.index) : kindOfRegistry(deferred[1])
       const line = text.slice(0, deferred.index).split('\n').length
-      const fieldMatch = /([A-Za-z_$][\w$]*)\s*=\s*$/.exec(text.slice(Math.max(0, deferred.index - 120), deferred.index))
-      const field = fieldMatch?.[1] ?? 'REGISTER'
+      const field = declaredFieldBefore(text, deferred.index) ?? 'REGISTER'
       localRegistries.set(field, kind)
       registries.push({ field, kind, file: normalized, line })
       deferred = DEFERRED.exec(text)
@@ -226,25 +252,33 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
       continue
     }
     const localFields = nodes.filter((node) => node.file === normalized).map((node) => node.field)
+    const link = (name: string, body: string): void => {
+      const target = fieldToNode.get(name)?.find((node) => node.file === normalized)
+      if (target === undefined) return
+      for (const other of localFields) {
+        if (other === name) continue
+        if (!new RegExp(`\\b${other}\\b`).test(body)) continue
+        for (const node of fieldToNode.get(other) ?? []) {
+          if (node.file !== normalized) continue
+          if (target.outgoing.includes(node.id)) continue
+          target.outgoing.push(node.id)
+          node.incoming.push(target.id)
+        }
+      }
+    }
     DECLARATION.lastIndex = 0
     let declaration = DECLARATION.exec(text)
     while (declaration !== null) {
-      const name = declaration[1]
-      const body = declaration[2]
-      const target = fieldToNode.get(name)?.find((node) => node.file === normalized)
-      if (target !== undefined) {
-        for (const other of localFields) {
-          if (other === name) continue
-          if (!new RegExp(`\\b${other}\\b`).test(body)) continue
-          for (const node of fieldToNode.get(other) ?? []) {
-            if (node.file !== normalized) continue
-            if (target.outgoing.includes(node.id)) continue
-            target.outgoing.push(node.id)
-            node.incoming.push(target.id)
-          }
-        }
-      }
+      link(declaration[1], declaration[2])
       declaration = DECLARATION.exec(text)
+    }
+    // Kotlin declarations have no trailing semicolon, so the Java pattern above
+    // never matches them; the same edge is rebuilt from one line instead.
+    KT_DECLARATION.lastIndex = 0
+    let kotlinDeclaration = KT_DECLARATION.exec(text)
+    while (kotlinDeclaration !== null) {
+      link(kotlinDeclaration[1], kotlinDeclaration[2])
+      kotlinDeclaration = KT_DECLARATION.exec(text)
     }
   }
 

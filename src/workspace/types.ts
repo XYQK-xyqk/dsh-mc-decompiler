@@ -1,6 +1,6 @@
 /** Mode list for `mc_mod_workspace` (seventh tool). */
 
-export const WORKSPACE_MODES = ['workspace', 'context', 'explain', 'checkpoint', 'reports'] as const
+export const WORKSPACE_MODES = ['workspace', 'context', 'explain', 'checkpoint', 'reports', 'pipeline'] as const
 
 export type WorkspaceMode = (typeof WORKSPACE_MODES)[number]
 
@@ -10,6 +10,7 @@ export const WORKSPACE_MODE_SUMMARY: Record<WorkspaceMode, string> = {
   explain: 'turn an error sample into a ranked, step-by-step root-cause chain with a check and a fix per step',
   checkpoint: 'list, inspect or clear the resumable-analysis checkpoints a long deep sweep left behind',
   reports: 'list the reports attached to the active workspace, and re-export one as summary / detailed / raw tiers',
+  pipeline: 'run a preset chain of read-only stages (audit-full or release-full), merge them into one overview and attach it',
 }
 
 export const WORKSPACE_ACTIONS = [

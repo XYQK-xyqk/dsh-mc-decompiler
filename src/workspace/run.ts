@@ -22,6 +22,7 @@ import {
   type WorkspaceIndex,
   type WorkspaceRecord,
 } from './store.js'
+import { runPipeline, type PipelineContext } from './pipeline.js'
 import type { WorkspaceToolArgs } from './schema.js'
 
 function finding(
@@ -709,7 +710,14 @@ async function runReportsMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
   return finishReport(report)
 }
 
-export async function runWorkspace(args: WorkspaceToolArgs): Promise<ModuleReport> {
+export async function runWorkspace(args: WorkspaceToolArgs, context: Partial<PipelineContext> = {}): Promise<ModuleReport> {
+  if (args.mode === 'pipeline') {
+    return runPipeline(args, {
+      signal: context.signal,
+      auditEnabled: context.auditEnabled ?? true,
+      forwardEnabled: context.forwardEnabled ?? true,
+    })
+  }
   if (args.mode === 'workspace') return runWorkspaceMode(args)
   if (args.mode === 'context') return runContextMode(args)
   if (args.mode === 'checkpoint') return runCheckpointMode(args)

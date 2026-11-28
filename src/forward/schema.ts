@@ -71,6 +71,11 @@ export interface ForwardToolArgs {
   compareWith?: string
   /** refactor-patch: the audit report JSON to turn into suggestions. */
   reportPath?: string
+  /**
+   * refactor-patch: `comment` (default) only annotates; `autofix` also emits
+   * real -/+ hunks for rewrites decided by the source line itself.
+   */
+  patchMode: 'comment' | 'autofix'
   /** recipe-audit: a vanilla id snapshot (see `scripts/gen-vanilla-ids.mjs`). */
   vanillaIdsPath?: string
   /** How much of every report to return. */
@@ -171,6 +176,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     moduleName: asString(raw.moduleName),
     compareWith: asString(raw.compareWith),
     reportPath: asString(raw.reportPath),
+    patchMode: oneOf(raw, 'patchMode', ['comment', 'autofix'] as const, 'comment') as ForwardToolArgs['patchMode'],
     vanillaIdsPath: asString(raw.vanillaIdsPath),
     reportTier: asReportTier(raw.reportTier),
   }
@@ -215,6 +221,12 @@ export const forwardParameters = {
     moduleName: { type: 'string', description: 'split-modules: name of the module being planned, when the project does not already declare one.' },
     compareWith: { type: 'string', description: 'api-compat / semver: an older source tree (or jar-free source checkout) to compare the current tree against.' },
     reportPath: { type: 'string', description: 'refactor-patch: the audit report JSON whose findings become refactor suggestions.' },
+    patchMode: {
+      type: 'string',
+      enum: ['comment', 'autofix'],
+      description:
+        'refactor-patch: comment (default) only inserts TODO lines; autofix also emits real -/+ hunks for rewrites the source line decides by itself, and still falls back to TODO for the rest.',
+    },
   vanillaIdsPath: {
     type: 'string',
     description:

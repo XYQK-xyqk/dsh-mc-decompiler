@@ -241,7 +241,10 @@ function typeOfSample(value: string): CodeKey['type'] {
 async function findConfigSources(root: string, maxFiles: number, signal?: AbortSignal): Promise<string[]> {
   const files = await walkFiles(
     root,
-    (relative) => relative.endsWith('.java') && !/[\\/]build[\\/]/.test(relative),
+    (relative) =>
+      // Kotlin config objects use the same ForgeConfigSpec / ModConfigSpec builder
+      // calls, so the text reader below works on .kt unchanged.
+      (relative.endsWith('.java') || relative.endsWith('.kt')) && !/[\\/]build[\\/]/.test(relative),
     { maxFiles, signal },
   )
   const matches: string[] = []

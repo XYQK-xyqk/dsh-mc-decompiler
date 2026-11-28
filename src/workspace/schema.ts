@@ -1,5 +1,6 @@
 /** Argument parsing for `mc_mod_workspace` (seventh tool). */
 
+import { COPYRIGHT_REMINDER } from '../copyright.js'
 import { DecompileError } from '../core/errors.js'
 import { asBoolean, asNumber, asString, oneOf } from '../common/args.js'
 import { WORKSPACE_ACTIONS, WORKSPACE_MODES, type WorkspaceAction, type WorkspaceMode } from './types.js'
@@ -32,6 +33,12 @@ export interface WorkspaceToolArgs {
   key?: string
   /** reports export: where the three tier files go (default: next to the source report). */
   outputDir?: string
+  /** pipeline: which preset chain to run. */
+  preset: 'audit-full' | 'release-full'
+  /** pipeline audit-full: the jar to audit. */
+  jarPath?: string
+  /** pipeline audit-full: ownership confirmation, required by the audit stages. */
+  iOwnTheRights?: boolean
   dryRun: boolean
   maxFiles: number
 }
@@ -67,6 +74,9 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     question: asString(raw.question),
     key: asString(raw.key),
     outputDir: asString(raw.outputDir),
+    preset: oneOf(raw, 'preset', ['audit-full', 'release-full'] as const, 'audit-full') === 'release-full' ? 'release-full' : 'audit-full',
+    jarPath: asString(raw.jarPath),
+    iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
     dryRun: asBoolean(raw.dryRun, false),
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
@@ -95,6 +105,25 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     if (action === 'forget' && (args.label ?? '').trim() === '') {
       throw new DecompileError('E_BAD_ARGUMENT', 'workspace forget needs `label`', {
         hint: 'Pass the fact key to drop, e.g. label="goal".',
+      })
+    }
+  }
+
+  if (mode === 'pipeline') {
+    if (args.preset === 'audit-full') {
+      if ((args.jarPath ?? '').trim() === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', 'pipeline audit-full needs `jarPath` (the jar to audit)', {
+          hint: 'Pass the mod jar, e.g. jarPath="build/libs/my-mod-1.0.0.jar". release-full takes `root` instead.',
+        })
+      }
+      if (args.iOwnTheRights !== true) {
+        throw new DecompileError('E_OWNERSHIP_NOT_CONFIRMED', COPYRIGHT_REMINDER, {
+          hint: 'Pass iOwnTheRights: true only for jars you wrote or are licensed to analyse.',
+        })
+      }
+    } else if ((args.root ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'pipeline release-full needs `root` (the mod project directory)', {
+        hint: 'Pass the project root, e.g. root="D:/mods/my-mod".',
       })
     }
   }
@@ -139,7 +168,7 @@ export const workspaceParameters = {
   additionalProperties: false,
   required: ['mode'],
   properties: {
-    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers.' },
+    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers; pipeline = run a preset chain of stages and merge the overview.' },
     action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export.' },
     name: { type: 'string', description: 'Workspace name or slug. Defaults to the active workspace.' },
     root: { type: 'string', description: 'create: the project (or jar library) directory this workspace points at.' },
@@ -154,6 +183,9 @@ export const workspaceParameters = {
     question: { type: 'string', description: 'explain: what you were trying to do, to focus the chain.' },
     key: { type: 'string', description: 'checkpoint: the saved sweep key, as printed by action="list".' },
     outputDir: { type: 'string', description: 'reports export: directory for the three tier files (default: next to the source report).' },
+    preset: { type: 'string', enum: ['audit-full', 'release-full'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root. Default audit-full.' },
+    jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
+    iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store.' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
   },

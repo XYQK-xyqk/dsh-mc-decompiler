@@ -141,7 +141,7 @@
 ```bash
 cd dsh-mc-decompiler
 mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要（工程内已就位时跳过）
-npm test                                                 # 697 checks 目前应全绿
+npm test                                                 # 711 checks 目前应全绿
 ./node_modules/.bin/tsc -p tsconfig.json
 mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依赖
 ```
@@ -285,4 +285,8 @@ v1.1.0 新增的是「只看真实打包方式才暴露」的能力，抽检优�
 - [ ] **mixin-trace 跨 jar**：拿一对「addon 装 mixin、核心模组装目标类 + refmap」的 jar，`mixin-trace` 传 `compareJarPath` → `data.refmapMerged.tables === 2`、`data.partner.calls > 0`、finding 有 `MIXIN_TRACE_REMAP_MERGED`、chains 的 `logic` 里出现 partner 方法；不传时目标标 `(not in this jar)`、`data.partner` 为空。
 - [ ] **partner 自己的钩子被追踪**：造一对「host jar 只有目标类、addon jar 只有 mixin 配置与钩子」的 jar，`mixin-trace` 只传 host → 0 条链且 `TRACE_NO_MIXIN_CONFIG`；再用 `compareJarPath` 传 addon → `data.partner.hooks === 1`、`traces === 1`、finding 有 `MIXIN_TRACE_PARTNER_HOOKS`、chain 的 `from === 'partner'`、mermaid 注入节点带 `(partner jar)`。
 - [ ] **药水效果 id 真能被核对**：在工程里放 `data/<ns>/potion/demo.json`，`custom_effects` 里一条写对（`minecraft:poison`）、一条写错（`minecraft:strength` 当快照只带 poison），`vanillaIdsPath` 给全量名单 → 只报错的那条 `RECIPE_UNKNOWN_VANILLA_EFFECT`、`data.vanilla.effectReferences === 2`、`unknownEffects === 1`；不给 `vanillaIdsPath` → 无该 finding，但 `RECIPE_VANILLA_UNCHECKED` 文案里出现 `potion effect id(s)`。
+- [ ] **跨行签名与 Kotlin 工程真被读到**：Java 工程里写一个 `public int compute(\n  String a,\n  int b) {` 的多行方法 + 一个 `enum` 带构造参数的常量 → `api-compat` 的 Breaking/API 表把它当**一个**成员（不是丢掉）；Kotlin 工程里放 `class` + `object` + `fun` + 私有 `fun` → `extractApi` 只出公开成员、`registry-graph` 认出 `val X by DeferredRegister.create(...)`、`config-drift` 认出 `.kt` 里的 `define` / `defineInRange`。
+- [ ] **license-audit 三个口径**：① 主 jar 声明 MIT + 一个 payload 声明 GPL-3.0 → 一条 error `LICENSE_CONFLICT`；② 一个 payload 声明 All Rights Reserved → 一条 error `LICENSE_ARR_EMBEDDED`，矩阵里该行 verdict 为 `no`；③ 主 jar 只有 `LICENSE` 正文、元数据没写 → `data.mainLicense` 从正文读出（如 `Apache-2.0`），不是 `none`。
+- [ ] **pipeline 串联与闸门**：`preset: "audit-full"` + 一个 jar → `data.stages` 4 条都 ran、`attached.file` 在该工作区 `reports/` 下真实存在；同一个调用去掉 `iOwnTheRights` → 抛 `E_OWNERSHIP_NOT_CONFIRMED`（不是静默跳过）。
+- [ ] **refactor autofix 生成真 diff**：同一份审计报告分别用默认与 `patchMode: "autofix"` 跑 → 后者 patch 里同时出现 `-new ResourceLocation("demo", "ruby")` 与 `+ResourceLocation.fromNamespaceAndPath("demo", "ruby")`、`data.autofixed >= 1`、finding 有 `PATCH_AUTOFIXED`；默认模式的 patch 里不出现 `fromNamespaceAndPath`（仍只有 `+// TODO(refactor):`）。
 - [ ] **踩过的坑仍被看守**：`node test/regressions-v110.mjs` 14 项全绿。任一项变红先读该段注释——每段对应 `procedures/` 里一张卡（文件名 glob、`parseJsonLoose` 抛错、`writeGenerated` 的 `skipped` 双义、行尾混杂、产物新鲜度、计数同步、坏配方不中断、配置夹取、补丁定位）；`[6]`/`[10]` 两段是自维护的：数字从 `types.ts` 的数组长度与 README 里声明的总数现算，不再写死。

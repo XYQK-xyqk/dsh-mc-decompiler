@@ -2,6 +2,50 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.7.0] — 2026-11-28
+
+### 源码解析打破单行限制（Java 跨行签名 + Kotlin 工程）+ 两个新模式 + refactor autofix（全部向后兼容）
+
+四件独立的事一起交付：解析器能读跨行 Java 签名与 Kotlin 工程；`mc_mod_audit` 多一个 `license-audit`；`mc_mod_workspace` 多一个 `pipeline`；`refactor-patch` 多一个可选 `patchMode: "autofix"`。工具名、模式名、既有参数名、错误码、既有 finding 码一个都没改，新增参数与字段全部可选，不传时行为与 v1.6.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| Java 跨行签名 | `apisurface.ts` 原来一行一个成员，`public int compute(` 后面几行参数会被整条丢掉；新增 `joinSignature()` + `parenBalance()`，按圆括号/泛型层级把后续行接到括号平衡为止（最多 40 行），多行方法/构造器签名与 `enum` 常量声明（`RED,` / `GREEN(1, 2)`）都可读 |
+| Kotlin 公开面 | 新增 `parseKotlinMember()` / `kotlinParamsOf()` / `kotlinVisibilityOf()` 与 `extractKotlin()`：认 `class` / `object` / `interface` / `enum class` / `fun` / `val` / `var` 与可见性（默认 public，识别 private / internal / protected）；`projectSources` 同时收 `src/main/kotlin/**/*.kt` 并标 `language` |
+| Kotlin 注册与配置 | `registry.ts` 认 `val BLOCKS: DeferredRegister<T> = DeferredRegister.create(...)` 与 `val X by DeferredRegister.create(...)`（新增 `KT_DECLARATION` 与 `declaredFieldBefore()`）；`drift.ts` 的 `walkFiles` 也收 `.kt`（Kotlin 用同一套 ForgeConfigSpec / ModConfigSpec builder，文本正则原样适用） |
+| `license-audit`（audit 25 → 26） | 新文件 `src/audit/license.ts`：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，归档内 `LICENSE*` / `COPYING*` / `UNLICENSE*` / `COPYRIGHT*`，单文件上限 96 KiB），主 jar 与每个 JiJ payload 分别判定，出兼容矩阵；不反编译、不读 class |
+| `pipeline`（workspace 5 → 6） | 新文件 `src/workspace/pipeline.ts`：`preset: "audit-full"` 跑 preflight → obfuscation-pipeline → risk-report → license-audit，`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check；各阶段走同一套解析器与 runner，合并成一份总览（分阶段 highlights + 带 `[stage]` 前缀的 findings）并自动挂进当前工作区 `reports` |
+| `refactor-patch` autofix | 新增可选 `patchMode: "comment" \| "autofix"`（默认 `comment`，与 v0.12.0 完全一致）。`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk：`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`；其余仍降级成 `// TODO(refactor):` 注释，仍只写 patch 文件、不原地改源码 |
+| 计数 | 工具 7 · 模式 **103 → 105**（audit 26 / forward 24 / workspace 6 / toolkit 15 / author 1 / bridge 6 / 其余不变）· 配置 39 不变 · 测试 **697 → 711** |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `LICENSE_AUDIT`（info）：许可证审计总览，message 带上主模组许可与 payload 条数。
+- `LICENSE_UNKNOWN`（warning）：主模组没有可识别许可，或某个 payload 识别不出（`custom` / `unknown` / 无许可）。
+- `LICENSE_ARR_EMBEDDED`（error）：把一个 All Rights Reserved / proprietary 的 payload 打进自己的包（带 `sourceJar`）。
+- `LICENSE_CONFLICT`（error）：传染性冲突——payload 是 strong copyleft 而主模组不是（例如 MIT 主体内嵌 GPL 子包）。
+- `LICENSE_REVIEW`（info）：弱传染（LGPL / MPL）需要人读一遍，不算错误。
+- `LICENSE_ATTRIBUTION`（info）：宽松许可的 payload 落在闭源包里，需要保留声明。
+- `PIPELINE_STAGE_FAILED`（error）：流水线某阶段抛错，记下 `code: message`，其余阶段继续。
+- `PIPELINE_TARGET_MISSING`（error）：`audit-full` 没给 `jarPath`、`release-full` 没给 `root`。
+- `PATCH_AUTOFIXED`（info）/ `PATCH_AUTOFIX_EMPTY`（info）：本轮改写了 N 行 / 开了 autofix 但一行都没匹配上。
+
+### 兼容性与边界（写进 README §10）
+
+- `license-audit` 的判定来自一张策略表（proprietary → no；strong copyleft 进非 strong → no；双方 strong → review；weak → review；unknown → unknown），**不是法律意见**，也不校验 `LICENSE` 正文与声明的版本是否真的一致。
+- `pipeline` 不新增任何能力，只是把已有模式按固定顺序跑一遍；`audit-full` 走审计闸门（要 `iOwnTheRights: true`，否则 `E_OWNERSHIP_NOT_CONFIRMED`），`release-full` 只要 `root`。dry-run 时报告照样生成，只是不落盘。
+- `refactor autofix` 只处理「这一行本身就能判定」的重写；需要配 import 或跨行改造的仍只插 TODO。生成的 patch 是建议，不自动应用。
+- Kotlin 解析仍是轻量文本解析：注解丢弃、泛型拍平、表达式体（`fun x() = ...`）的返回类型取自源码文本，不解析 Kotlin 语法树。
+
+### 测试
+
+- 新增 `test/features-v170.mjs` 14 项：跨行签名合成一个成员 / api-compat 把被删的多行方法报 breaking / Kotlin `class`+`object`+`fun`+`val` 且 private 不外泄 / semver 把 Kotlin 成员新增判 minor / mkdocs 为 Kotlin 包写页 / `registry-graph` 读 Kotlin `DeferredRegister` / `config-drift` 读 Kotlin `define`·`defineInRange` / license-audit 的 GPL 冲突与 ARR payload 与 LICENSE 正文回退 / pipeline 端到端串联与工作区落盘 / 无 `iOwnTheRights` 被闸门拦住 / refactor autofix 真 `-`/`+` / 默认 `comment` 模式不出现 autofix 行。
+- 计数断言同步：`features-v9` / `features-v10` / `features-v11` / `features-v12` 的 audit 25 → 26、workspace 5 → 6（`features-v12` 另有 Set 去重断言同步）。
+
+### 踩过的坑（写进 procedures/inbox）
+
+- 往模板字符串里嵌反引号（`` lines.push(`${'- '}...`) `` 那种写法）会把字符串提前截断，报错点落在后面几十行；改回字符串拼接才过。
+- 探针里的 `workspace create` 要求 `root` 目录**已存在**（用 `/tmp/xxx` 这种临时路径会报 `root missing`），要么先建目录，要么换成真实工程路径。
 ## [1.6.0] — 2026-11-28
 
 ### 追踪跨模组（第二刀）：**`mixin-trace` 连 partner jar 自己的 mixin 钩子也一起走**（无破坏性接口变更）

@@ -51,7 +51,7 @@ export const FORWARD_MODE_SUMMARY: Record<ForwardMode, string> = {
   'split-modules': 'propose a submodule split for a monolith and generate settings.gradle plus per-module build scripts',
   'api-compat': 'diff the public API of two source trees and list the breaking changes',
   mkdocs: 'turn Javadoc into a MkDocs site skeleton with mkdocs.yml and per-package pages',
-  'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks',
+  'refactor-patch': 'turn audit findings into reviewable refactor suggestions with unified-diff hunks, rewriting the decidable lines with patchMode autofix',
   'cross-platform-precheck': 'flag logic that is likely to break on some matrix targets: loader leaks, moved APIs, Java level',
   'recipe-audit': 'check every recipe JSON against the selected target: pre-1.20.5 fields, folder renaming, unknown ids and tags, and minecraft: ids — in recipes, in item/block/entity_type/enchantment tag files, and in data-driven potion effect ids — against a vanilla snapshot',
 }

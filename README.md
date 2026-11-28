@@ -2,17 +2,17 @@
 
 DSH / Cordis 工具插件：反编译 **Minecraft Java 版模组 jar**，反编译器用 [Vineflower](https://vineflower.org) 1.12.0，支持 Fabric / Quilt / Forge / NeoForge 元数据与 Mixin 提取。
 
-v1.1.0 起共注册 **7 个工具、103 个模式**（各自独立开关，可只开需要的）。v1.0.0 / v1.0.1 是维护轮（**不新增模式**，只做缺陷修复、版本适配与文档校准）；v1.1.0 是功能升级轮，新增 1 个模式（`recipe-audit`）并为反编译与审计加了 Jar-in-Jar 联合分析、为 Mixin 两个模式加了 refmap 归一（详见 CHANGELOG 的 `[1.1.0]` 段）。
+v1.1.0 起共注册 **7 个工具、105 个模式**（各自独立开关，可只开需要的）。v1.0.0 / v1.0.1 是维护轮（**不新增模式**，只做缺陷修复、版本适配与文档校准）；v1.1.0 是功能升级轮，新增 1 个模式（`recipe-audit`）并为反编译与审计加了 Jar-in-Jar 联合分析、为 Mixin 两个模式加了 refmap 归一（详见 CHANGELOG 的 `[1.1.0]` 段）。
 
 | # | 工具 | 模式数 | 干什么 | 章节 |
 | --- | --- | --- | --- | --- |
 | 1 | `decompile_mc_mod_jar` | 24 | 反编译、预检、结构/字节码/字符串/风险/Mixin/签名审计、资源与打包、批量 | §6 / §7 |
 | 2 | `author_mc_mod_code` | 4 | 生成 Forge / NeoForge 工程骨架与组件片段，静态检查与文档 | §11 |
 | 3 | `mc_mod_toolkit` | 15 | 迁移、拆分合并、JUnit、日志诊断、资产/材质、改名、文案审计、包架构、发布预检 | §12 |
-| 4 | `mc_mod_audit` | 25 | 混淆识别与分层、字符串加密、native、反射链、规则库、字节码 diff、分级报告、ClassLoader、CFG、样本定位、常量追踪、调用链、Mixin 冲突、数据流图、Mixin 全链路、字节码解释器、包类架构图、语义规则，以及**深度静态分析六项**（污点传播、控制流平坦化还原、可达性/死代码、实现关系图谱、字节码序列 DSL、加密常量识别） | §13 / §14 / §15 / §16 |
+| 4 | `mc_mod_audit` | 26 | 混淆识别与分层、字符串加密、native、反射链、规则库、字节码 diff、分级报告、ClassLoader、CFG、样本定位、常量追踪、调用链、Mixin 冲突、数据流图、Mixin 全链路、字节码解释器、包类架构图、语义规则、**许可证审计**，以及**深度静态分析六项**（污点传播、控制流平坦化还原、可达性/死代码、实现关系图谱、字节码序列 DSL、加密常量识别） | §13 / §14 / §15 / §16 |
 | 5 | `mc_mod_forward` | 23 | 批量翻译、JEI/EMI、数据包、配置与界面、依赖预检、更新检测、多加载器、发布检查、注册表依赖图、配置漂移、平台 Wrapper、语义迁移、分支 JUnit、性能扫描、资源打包优化，以及**大型工程化八项**（构建矩阵、CI 流水线、SemVer、子模块拆分、API 兼容、MkDocs、重构补丁、跨平台预检） | §13 / §14 / §15 / §16 |
 | 6 | `mc_mod_bridge` | 6 | 反编译产物清洗成模板、跨库检索、审计规则同步为源码 lint、多版本签名对比、授权源码提炼、语义级比对 | §13 / §14 / §15 |
-| 7 | `mc_mod_workspace` | 5 | 命名工作区（项目/库/报告/草稿）、解析调用上下文、失败根因推理链、**分析断点续跑**、**报告三层导出** | §15 / §16 |
+| 7 | `mc_mod_workspace` | 6 | 命名工作区（项目/库/报告/草稿）、解析调用上下文、失败根因推理链、**分析断点续跑**、**报告三层导出**、**预设流水线（audit-full / release-full）** | §15 / §16 |
 
 > # ⚠️ 版权与合规（请先读）
 >
@@ -185,7 +185,7 @@ dsh-mc-decompiler/
 │   │   ├── module.ts      # 三个扩展工具共用的报告结构 + Markdown 渲染 + 报告 schema
 │   │   ├── tiers.ts       # v0.12.0：报告三层导出（summary / detailed / raw）的裁剪与落盘
 │   │   └── args.ts        # 参数强制转换（严格校验留在各工具自己的 schema.ts）
-│   ├── audit/             # mc_mod_audit：25 个模式（19 个 v0.11 及以前的逆向/结构模式 + 6 个 v0.12.0 深度静态分析模式）
+│   ├── audit/             # mc_mod_audit：26 个模式（19 个 v0.11 及以前的逆向/结构模式 + 6 个 v0.12.0 深度静态分析模式 + v1.7.0 的 license-audit）
 │   │   ├── scan.ts        # jar 扫描：ClassCode 汇总、资源清单、限额与截断
 │   │   ├── modes-core.ts  # 模式 1–4（混淆、字符串加密、native、反射链）
 │   │   ├── modes-extra.ts # 模式 5–8（规则库、字节码 diff、分级报告、ClassLoader）
@@ -198,6 +198,7 @@ dsh-mc-decompiler/
 │   │   ├── modes-deep.ts  # 模式 14/17 的运行器（dataflow、interpret）
 │   │   ├── architecture.ts# 模式 18（包类多层级架构图）
 │   │   ├── semantic.ts    # 模式 19（语义规则：污点/调用顺序/分支数）
+│   │   ├── license.ts     # v1.7.0：许可证审计——主 jar 与每个 JiJ payload 的声明/许可文本 + 兼容矩阵
 │   │   ├── nested.ts      # v1.1.0：JiJ 合并——逐 payload 跑同一模式，findings 打 sourceJar
 │   │   ├── deep/          # v0.12.0：6 个深度静态分析模式（共享 ir.ts 指令视图）
 │   │   │   ├── ir.ts      # 指令级共享层：后继/栈效果/常量取用，未建模即 undefined
@@ -223,10 +224,10 @@ dsh-mc-decompiler/
 │   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
 │   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
 │   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
-│   │   │   ├── apisurface.ts # 轻量 Java 公开面解析器（api-compat/semver/mkdocs 共用）
+│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量；api-compat/semver/mkdocs 共用）
 │   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
 │   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
-│   │   │   ├── refactor.ts# refactor-patch：审计 findings → 只插注释的 patch
+│   │   │   ├── refactor.ts# refactor-patch：审计 findings → patch（默认为只插注释；autofix 对可判定行给真 -/+）
 │   │   │   └── compat.ts  # cross-platform-precheck：10 条跨版本/跨加载器规则
 │   │   ├── schema.ts · run.ts · index.ts
 │   ├── bridge/            # mc_mod_bridge：6 个模式（清洗 / 跨库检索 / 规则同步 / 签名对比 / 逻辑提炼 / 语义比对）
@@ -237,8 +238,9 @@ dsh-mc-decompiler/
 │   │   ├── extract-logic.ts # 授权源码 → 剥离平台胶水后的抽象模板（附强版权头）
 │   │   ├── semanticdiff.ts# 形状级比对：重写 / 改写 / 逻辑变更
 │   │   └── schema.ts · run.ts · index.ts
-│   ├── workspace/         # mc_mod_workspace：第 7 个工具（5 模式：工作区 / 上下文 / 失败推理链 / 断点续跑 / 三层导出）
+│   ├── workspace/         # mc_mod_workspace：第 7 个工具（6 模式：工作区 / 上下文 / 失败推理链 / 断点续跑 / 三层导出 / 流水线）
 │   │   ├── store.ts       # 索引与文件仓库（`MC_WORKSPACE_HOME` 可重定向，测试用）
+│   │   ├── pipeline.ts    # v1.7.0：预设流水线——按顺序跑只读阶段，合并成一份总览并挂进工作区
 │   │   ├── explain.ts     # 14 条失败模式知识库 → 分步推理链
 │   │   ├── types.ts · schema.ts · run.ts · index.ts
 ├── lib/                   # 构建产物（tsc 生成，进包）
@@ -407,10 +409,11 @@ node test/features-v12.mjs        # 50 项（深度静态分析六模式/工程�
 node test/regressions-v100.mjs    # 47 项回归（常量池/字符串启发式/谓词/取消/JiJ 提示）
 node test/regressions-v110.mjs    # 14 项回归（踩过的坑逐条钉住，见 procedures/）
 node test/features-v110.mjs       # 46 项（JiJ 两侧+缓存/refmap 跨 jar 合并/mixin-trace 跨 jar 追踪含 partner 侧钩子/recipe-audit+vanilla 快照七类/标签条目/药水效果 id/日志轮转/批处理 recover/版权提示/vendor 清单）
+node test/features-v170.mjs       # 14 项（v1.7.0：跨行签名+enum/Kotlin 解析与 registry·drift/kotlin/license-audit 三口径/workspace 流水线/refactor autofix）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 697 项检查
-本机实测结果：**697 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 711 项检查
+本机实测结果：**711 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项，`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -483,7 +486,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         # ---- v0.9.0 新增：三个扩展工具的开关 ----
         enableAuthoring: true   # author_mc_mod_code（v0.6.0 起）
         enableToolkit: true     # mc_mod_toolkit（v0.7.0 起）
-        enableAudit: true       # mc_mod_audit   —— 逆向审计 25 模式（含 v0.10/v0.11 深挖 + v0.12 深度分析）
+        enableAudit: true       # mc_mod_audit   —— 逆向审计 26 模式（含 v0.10/v0.11 深挖 + v0.12 深度分析 + v1.7.0 许可证审计）
         enableForward: true     # mc_mod_forward —— 正向开发 23 模式（含 v0.12 工程化）
         enableBridge: true      # mc_mod_bridge  —— 双向联动 6 模式
         enableWorkspace: true   # mc_mod_workspace —— 工作区 / 上下文 / 失败推理链 / 断点 / 三层导出（v0.11.0+）
@@ -1253,6 +1256,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **「没有 mixin 配置」按两侧合计**：只有两侧都没有配置才报 `TRACE_NO_MIXIN_CONFIG`；partner 有配置、被审计 jar 没有时不再误报。
 - **报告字段**：`data.partner` 增 `hooks` / `mixins` / `configs`；summary 追加 `N hook(s) from it`。
 
+### v1.7.0 新增：跨行签名、Kotlin 工程、许可证审计、流水线与 autofix
+
+- **Java 签名跨行也算一个成员**：`apisurface.ts` 原来一行一个成员，`public int compute(` 后面两行参数会被整条丢掉；现在按圆括号/泛型层级把后续行接到括号平衡为止（最多 40 行），多行方法/构造器签名、`enum` 常量声明（`RED,` / `GREEN(1, 2)`）都读得出来。
+- **Kotlin 工程能答 api-compat / semver / mkdocs**：`projectSources` 同时收 `src/main/kotlin/**/*.kt`，解析器认 `class` / `object` / `interface` / `enum class` / `fun` / `val` / `var` 与 `public`（默认）/ `private` / `internal` / `protected`；`registry-graph` 认 `val BLOCKS: DeferredRegister<T> = DeferredRegister.create(...)` 与 `val X by DeferredRegister.create(...)`，`config-drift` 对 `.kt` 里的 `define` / `defineInRange` 使用同一套文本规则。
+- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
+- **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `jarPath` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
+- **`refactor-patch` 可选 `patchMode: "autofix"`（默认 `comment`，与 v0.12.0 完全一致）**：`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk（`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`），其余仍降级成 `// TODO(refactor):` 注释。**它只写 patch 文件，不在原地改源码**；需要新 import 的行仍要你审一遍。
+- **计数**：工具 7、模式 105（audit 26 / forward 24 / workspace 6 / 其余不变）、检查 697 → **711**。
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。

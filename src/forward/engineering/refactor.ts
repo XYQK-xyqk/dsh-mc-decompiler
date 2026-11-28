@@ -6,9 +6,16 @@
  *
  * 1. `docs/refactor-plan.md` — every finding grouped by rule, with the concrete
  *    change to make and where to make it.
- * 2. `patches/refactor-suggestions.patch` — a unified diff that only *annotates*:
- *    it inserts a `// TODO(refactor): …` line above the located line, so it
- *    applies cleanly with `git apply` and cannot break the build.
+ * 2. `patches/refactor-suggestions.patch` — a unified diff. By default it only
+ *    *annotates*: it inserts a `// TODO(refactor): …` line above the located
+ *    line, so it applies cleanly with `git apply` and cannot break the build.
+ *
+ * `patchMode: "autofix"` adds real `-`/`+` hunks for the handful of rewrites
+ * that are decidable from the source line alone (`new ResourceLocation(a, b)`
+ * → `ResourceLocation.fromNamespaceAndPath(a, b)`, `getOrCreateTag()` → the
+ * DataComponents form). Anything not matched by an autofix rule still falls
+ * back to the TODO annotation, because a wrong rewrite is worse than a note.
+ * Nothing is applied in place: the result is a patch, reviewed before it lands.
  */
 
 import path from 'node:path'
@@ -108,6 +115,35 @@ const FALLBACK: Recipe = {
   change: 'Read the reported class and offset, decide whether the behaviour is intended, then either fix it or record why it is fine.',
 }
 
+/** One rewrite the tool can decide from a single source line. */
+interface AutoFixRule {
+  id: string
+  summary: string
+  /** Non-global: one rewrite per line keeps the diff unambiguous. */
+  pattern: RegExp
+  replacement: string
+}
+
+/**
+ * Only patterns whose replacement is forced by the pattern itself belong here.
+ * If a rule would need to know a variable type, a method overload or an import
+ * graph, it must not be a rule — the TODO fallback is the honest answer.
+ */
+const AUTOFIX_RULES: readonly AutoFixRule[] = [
+  {
+    id: 'RESOURCE_LOCATION_FACTORY',
+    summary: 'new ResourceLocation(namespace, path) is deprecated on 1.21+; the two-argument factory replaces it',
+    pattern: /new\s+ResourceLocation\(\s*([^(),]+?)\s*,\s*([^(),]+?)\s*\)/,
+    replacement: 'ResourceLocation.fromNamespaceAndPath($1, $2)',
+  },
+  {
+    id: 'CUSTOM_DATA',
+    summary: 'getOrCreateTag() no longer exists on 1.20.5+; CUSTOM_DATA is the replacement',
+    pattern: /\.getOrCreateTag\(\)/,
+    replacement: '.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()',
+  },
+]
+
 export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
   const context = await engineeringContext(args)
   const report = makeReport('refactor-patch', context.root, '', COPYRIGHT_NOTICE)
@@ -158,27 +194,47 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
     hunks.push(annotationHunk(located, entry, recipe))
   }
 
-  const plan = planMarkdown(reportPath, findings, groups, hunks.length, unmapped.length)
+  const autoHunks = args.patchMode === 'autofix' ? collectAutofixHunks(sources) : []
+  const allHunks = [...autoHunks, ...hunks]
+  const plan = planMarkdown(reportPath, findings, groups, hunks.length, unmapped.length, autoHunks)
   const planFile = await writeGenerated(path.join(context.root, 'docs', 'refactor-plan.md'), plan, {
     dryRun: args.dryRun,
     overwrite: true,
   })
   report.files.push(planFile)
-  const patchFile = await writeGenerated(path.join(context.root, 'patches', 'refactor-suggestions.patch'), patchText(hunks), {
+  const patchFile = await writeGenerated(path.join(context.root, 'patches', 'refactor-suggestions.patch'), patchText(allHunks, args.patchMode === 'autofix'), {
     dryRun: args.dryRun,
     overwrite: true,
   })
   report.files.push(patchFile)
 
   const hard = findings.filter((entry) => entry.severity === 'error').length
-  report.summary = `${findings.length} finding(s) in ${groups.size} rule(s): ${hunks.length} located, ${unmapped.length} left as plan items`
+  report.summary =
+    `${findings.length} finding(s) in ${groups.size} rule(s): ${hunks.length} located, ${unmapped.length} left as plan items` +
+    (args.patchMode === 'autofix' ? `, ${autoHunks.length} line(s) rewritten by autofix` : '')
   report.findings.push(
     finding('info', 'PATCH_PLAN_WRITTEN', `${report.files.length} file(s) ${args.dryRun ? 'planned' : 'written'}`, {
       suggestion: args.dryRun ? 'Review the plan, then re-run with `dryRun: false`.' : 'Review the plan and apply the annotation patch with `git apply`.',
     }),
   )
+  if (autoHunks.length > 0) {
+    report.findings.push(
+      finding('info', 'PATCH_AUTOFIXED', `${autoHunks.length} source line(s) have a real rewrite in the patch`, {
+        suggestion: 'Review the -/+ hunks before applying: they change code, and an import may be needed.',
+      }),
+    )
+  }
+  if (args.patchMode === 'autofix' && autoHunks.length === 0) {
+    report.findings.push(
+      finding('info', 'PATCH_AUTOFIX_EMPTY', 'no line matched an autofix rule; the patch is annotation-only', {
+        suggestion: 'That is the honest outcome: only rewrites decidable from one line are automated.',
+      }),
+    )
+  }
   report.notes.push(
-    'The patch only inserts `// TODO(refactor): …` comments: it is a checklist inside the code, not a rewrite.',
+    args.patchMode === 'autofix'
+      ? 'Autofix hunks replace the matched line; every other located finding still gets a `// TODO(refactor): …` annotation.'
+      : 'The patch only inserts `// TODO(refactor): …` comments: it is a checklist inside the code, not a rewrite.',
     'Provenance matters: a finding names a class and an offset from the audited jar, so a match to your source tree is by class name and may land in a different overload.',
     `${hard} of the findings are errors; the plan orders them first.`,
     'Nothing here is applied automatically, and no source file is edited in place.',
@@ -210,7 +266,9 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
       severity: 'info' as const,
     })),
     findings: findings.length,
+    patchMode: args.patchMode ?? 'comment',
     located: hunks.length,
+    autofixed: autoHunks.length,
     unmapped: unmapped.length,
     planPath: planFile.path,
     patchPath: patchFile.path,
@@ -280,6 +338,8 @@ interface PatchHunk {
   contextBefore: string[]
   contextAfter: string[]
   target: string
+  /** Set by an autofix rule: the line is replaced instead of annotated. */
+  replacement?: string
 }
 
 function annotationHunk(located: Located, entry: AuditFinding, recipe: Recipe): PatchHunk {
@@ -300,7 +360,50 @@ function annotationHunk(located: Located, entry: AuditFinding, recipe: Recipe): 
   }
 }
 
-function patchText(hunks: readonly PatchHunk[]): string {
+/** Up to `count` lines before (`-1`) or after (`+1`) `line` (1-based). */
+function contextLines(lines: readonly string[], line: number, direction: -1 | 1, count: number): string[] {
+  const out: string[] = []
+  for (let step = 1; step <= count; step += 1) {
+    const wanted = line + direction * step
+    if (wanted < 1 || wanted > lines.length) break
+    out.push(lines[wanted - 1] ?? '')
+  }
+  return direction === -1 ? out.reverse() : out
+}
+
+/**
+ * Rewrites decidable from the source itself, independent of where a finding
+ * pointed: the pattern is the evidence. A finding that cannot be matched stays
+ * a TODO annotation, which is why this runs in addition to the located hunks.
+ */
+function collectAutofixHunks(sources: readonly ProjectSource[]): PatchHunk[] {
+  const out: PatchHunk[] = []
+  for (const source of sources) {
+    const lines = source.text.split(/\r?\n/)
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index] ?? ''
+      for (const rule of AUTOFIX_RULES) {
+        if (!rule.pattern.test(line)) continue
+        const replacement = line.replace(rule.pattern, rule.replacement)
+        if (replacement === line) continue
+        out.push({
+          file: source.relative,
+          line: index + 1,
+          todo: `AUTOFIX(${rule.id}): ${rule.summary}`,
+          indent: /^\s*/.exec(line)?.[0] ?? '',
+          contextBefore: contextLines(lines, index + 1, -1, 3),
+          contextAfter: contextLines(lines, index + 1, 1, 3),
+          target: line,
+          replacement,
+        })
+        break
+      }
+    }
+  }
+  return out
+}
+
+function patchText(hunks: readonly PatchHunk[], autofix = false): string {
   if (hunks.length === 0) return '# No finding could be located in this source tree.\n'
   const byFile = new Map<string, PatchHunk[]>()
   for (const hunk of hunks) {
@@ -308,16 +411,28 @@ function patchText(hunks: readonly PatchHunk[]): string {
     bucket.push(hunk)
     byFile.set(hunk.file, bucket)
   }
-  const out: string[] = ['# Generated by mc_mod_forward (refactor-patch): annotation-only patch.', '# Apply with: git apply patches/refactor-suggestions.patch', '']
+  const out: string[] = [
+    autofix
+      ? '# Generated by mc_mod_forward (refactor-patch, patchMode: autofix): rewrites plus TODO annotations.'
+      : '# Generated by mc_mod_forward (refactor-patch): annotation-only patch.',
+    '# Apply with: git apply patches/refactor-suggestions.patch',
+    '',
+  ]
   for (const [file, bucket] of byFile) {
     out.push(`--- a/${file}`, `+++ b/${file}`)
+    bucket.sort((left, right) => left.line - right.line)
     for (const hunk of bucket) {
       const start = Math.max(1, hunk.line - hunk.contextBefore.length)
       const oldCount = hunk.contextBefore.length + 1 + hunk.contextAfter.length
-      out.push(`@@ -${start},${oldCount} +${start},${oldCount + 1} @@`)
+      const newCount = hunk.replacement === undefined ? oldCount + 1 : oldCount
+      out.push(`@@ -${start},${oldCount} +${start},${newCount} @@`)
       for (const line of hunk.contextBefore) out.push(` ${line}`)
-      out.push(`+${hunk.indent}// ${hunk.todo}`)
-      out.push(` ${hunk.target}`)
+      if (hunk.replacement === undefined) {
+        out.push(`+${hunk.indent}// ${hunk.todo}`)
+        out.push(` ${hunk.target}`)
+      } else {
+        out.push(`-${hunk.target}`, `+${hunk.replacement}`)
+      }
       for (const line of hunk.contextAfter) out.push(` ${line}`)
     }
     out.push('')
@@ -331,6 +446,7 @@ function planMarkdown(
   groups: ReadonlyMap<string, AuditFinding[]>,
   located: number,
   unmapped: number,
+  autofix: readonly PatchHunk[] = [],
 ): string {
   const lines = [
     '# Refactor plan',
@@ -342,6 +458,17 @@ function planMarkdown(
     'The companion patch `patches/refactor-suggestions.patch` inserts a `TODO(refactor)` comment above each located line. It never changes behaviour.',
     '',
   ]
+  if (autofix.length > 0) {
+    lines.push('## Autofixed lines', '', `${autofix.length} line(s) match a rewrite whose result is decided by the pattern itself.`, '')
+    for (const hunk of autofix.slice(0, 20)) {
+      lines.push('  - ' + hunk.file + ':' + String(hunk.line) + ' — ' + hunk.todo)
+      lines.push('    - ' + hunk.target.trim())
+      lines.push('    - ' + (hunk.replacement ?? '').trim())
+    }
+    if (autofix.length > 20) lines.push(`- …and ${autofix.length - 20} more.`)
+    lines.push('')
+  }
+
   const ordered = [...groups.entries()].sort((left, right) => right[1].length - left[1].length)
   for (const [code, bucket] of ordered) {
     const recipe = recipeFor(code)

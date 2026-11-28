@@ -30,6 +30,7 @@ import { runReachability } from './deep/reach.js'
 import { runImplGraph } from './deep/implgraph.js'
 import { runBytecodeRules } from './deep/rulesdsl.js'
 import { runEncryptedConstants } from './deep/encrypted.js'
+import { runLicenseAudit } from './license.js'
 import { collectNestedAudit, type NestedAuditMerge } from './nested.js'
 import type { AuditToolArgs } from './schema.js'
 
@@ -111,7 +112,9 @@ export async function runAudit(args: AuditToolArgs, context: RunAuditContext = {
   const signal = context.signal
   throwIfAborted(signal, 'The audit run')
   let report = await runAuditCore(args, signal)
-  if (args.includeNestedJars === true) report = await mergeNestedAudit(args, signal, report)
+  // license-audit reads the payloads itself to build one matrix, so the generic
+  // per-payload merge would audit the same jars twice.
+  if (args.includeNestedJars === true && args.mode !== 'license-audit') report = await mergeNestedAudit(args, signal, report)
   return await finishAudit(report, args)
 }
 
@@ -247,6 +250,8 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runBytecodeRules(scan, args, signal))
     case 'encrypted-constants':
       return await withScan(args, signal, (scan) => runEncryptedConstants(scan, args, signal))
+    case 'license-audit':
+      return await runLicenseAudit(args, signal, remember)
     case 'risk-report': {
       const scan = await scanJar(args.jarPath, { maxClasses: args.maxClasses, maxClassBytes: args.maxClassBytes, signal })
       remember(scan)

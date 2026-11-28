@@ -424,7 +424,7 @@ await check('version-diff reports a tree without sources', async () => {
 console.log('\nwiring')
 
 await check('mode tables and report schemas cover the new modes', async () => {
-  assert.equal(AUDIT_MODES.length, 25)
+  assert.equal(AUDIT_MODES.length, 26)
   assert.equal(FORWARD_MODES.length, 24)
   assert.equal(BRIDGE_MODES.length, 6)
   for (const mode of ['cfg', 'locate', 'constants', 'callchain', 'mixin-conflict']) {

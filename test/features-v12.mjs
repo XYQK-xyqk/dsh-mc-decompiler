@@ -96,11 +96,11 @@ async function writeTree(root, files) {
 process.stdout.write('[1] mode surface\n')
 
 await check('audit exposes 25 modes including the six deep ones', () => {
-  assert(auditTypes.AUDIT_MODES.length === 25, `got ${auditTypes.AUDIT_MODES.length}`)
+  assert(auditTypes.AUDIT_MODES.length === 26, `got ${auditTypes.AUDIT_MODES.length}`)
   for (const mode of ['taint-flow', 'flatten-recover', 'reachability', 'impl-graph', 'bytecode-rules', 'encrypted-constants']) {
     assert(auditTypes.AUDIT_MODES.includes(mode), `missing ${mode}`)
   }
-  assert(new Set(auditTypes.AUDIT_MODES).size === 25, 'duplicate mode name')
+  assert(new Set(auditTypes.AUDIT_MODES).size === 26, 'duplicate mode name')
 })
 
 await check('DEEP_MODES matches the six additions and isDeepMode agrees', () => {
@@ -127,7 +127,7 @@ await check('forward exposes 23 modes including the eight engineering ones', () 
 })
 
 await check('workspace exposes five modes and the two new actions', () => {
-  assert(workspaceTypes.WORKSPACE_MODES.length === 5, `got ${workspaceTypes.WORKSPACE_MODES.length}`)
+  assert(workspaceTypes.WORKSPACE_MODES.length === 6, `got ${workspaceTypes.WORKSPACE_MODES.length}`)
   assert(workspaceTypes.WORKSPACE_MODES.includes('checkpoint'), 'checkpoint missing')
   assert(workspaceTypes.WORKSPACE_MODES.includes('reports'), 'reports missing')
   assert(workspaceTypes.WORKSPACE_ACTIONS.includes('clear'), 'clear missing')
