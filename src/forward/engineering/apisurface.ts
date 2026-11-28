@@ -43,6 +43,14 @@
  * reported one, and two `.*` imports offering the same name is exactly the case
  * Kotlin itself refuses to compile.
  *
+ * Since 1.13.0 an array is compared by its shape rather than by its spelling.
+ * `ByteArray` and Java's `byte[]` are one descriptor, `Array<String>` is
+ * `String[]`, a Kotlin `Array<Int>` is `Integer[]` while `IntArray` is `int[]`,
+ * and a `vararg` is an array — so a signature that only crossed the language
+ * boundary no longer reads as a change, and a primitive array never collapses
+ * onto its boxed counterpart. The surface itself still shows the spelling that
+ * was written; the folding happens at comparison time, like boxing does.
+ *
  * Since 1.10.0 an extension receiver is the first parameter, because that is the
  * descriptor a Java caller links against: `fun Block.reset(n: Int)` is read as
  * `reset(Block, int)`. A return type written as a declared type parameter is
@@ -638,6 +646,54 @@ function canonicalArgument(part: string, box: boolean): string {
   return canonical
 }
 
+/** The Kotlin spelling of a JVM primitive array: `ByteArray` is `byte[]`. */
+const PRIMITIVE_ARRAYS = new Map<string, string>([
+  ['ByteArray', 'byte'],
+  ['ShortArray', 'short'],
+  ['IntArray', 'int'],
+  ['LongArray', 'long'],
+  ['FloatArray', 'float'],
+  ['DoubleArray', 'double'],
+  ['CharArray', 'char'],
+  ['BooleanArray', 'boolean'],
+])
+
+/** The primitive spellings Java writes, which are never boxed inside an array. */
+const JAVA_PRIMITIVES = new Set(['byte', 'short', 'int', 'long', 'float', 'double', 'char', 'boolean'])
+
+/**
+ * Fold an array spelling onto `Array<element>` at comparison time.
+ *
+ * `ByteArray`, `byte[]` and `Array<Byte>`… are three different things to read but
+ * only two descriptors: `IntArray` is `int[]`, `Array<Int>` is `Integer[]`, and a
+ * Kotlin `Array<String>` is a Java `String[]`. Writing all of them as `Array<…>`
+ * lets the ordinary structural comparison decide, so the element type still has to
+ * match and a primitive array never collapses onto its boxed counterpart.
+ *
+ * Returns undefined when the spelling is not an array, so the caller falls through.
+ */
+function canonicalArray(text: string): string | undefined {
+  let element: string | undefined
+  if (text.endsWith('[]')) element = text.slice(0, -2)
+  else {
+    const open = text.indexOf('<')
+    const close = open < 0 ? -1 : matchingAngle(text, open)
+    const head = (close < 0 ? text : text.slice(0, open)).trim()
+    const name = head.split('.').pop() ?? head
+    const primitive = PRIMITIVE_ARRAYS.get(name)
+    if (primitive !== undefined && close < 0) return `Array<${primitive}>`
+    if (name !== 'Array' || close < 0) return undefined
+    const inner = text.slice(open + 1, close).trim()
+    if (inner === '' || inner === '*' || /^(?:in|out)\b/.test(inner)) return 'Array<?>'
+    element = inner
+  }
+  if (element === undefined) return undefined
+  const trimmed = element.trim()
+  if (JAVA_PRIMITIVES.has(trimmed)) return `Array<${trimmed}>`
+  const canonical = canonicalType(trimmed, true)
+  return canonical === '' ? 'Array<?>' : `Array<${canonical}>`
+}
+
 /**
  * The canonical spelling of one type. `java.util.Map<String, java.util.List<Integer>>`
  * and `Map<String,List<Int>>` become the same string, a nullable mark is
@@ -650,6 +706,11 @@ export function canonicalType(type: string, box = false): string {
   if (text === '') return ''
   while (text.endsWith('?')) text = text.slice(0, -1).trim()
   if (text === '') return ''
+  if (text.endsWith('...')) text = `${text.slice(0, -3).trim()}[]`
+  if (box) {
+    const folded = canonicalArray(text)
+    if (folded !== undefined) return folded
+  }
   if (text.endsWith('[]')) {
     const element = canonicalType(text.slice(0, -2), box)
     return element === '' ? '' : `${element}[]`
@@ -767,18 +828,24 @@ function kotlinParamsOf(list: string): string[] {
     const withoutDefault = part.split('=')[0] ?? part
     const withoutAnnotations = withoutDefault.replace(/@\w+(?:\([^)]*\))?/g, ' ')
     const pieces = withoutAnnotations.trim().split(/\s+/).filter((piece) => piece !== '')
+    const variadic = pieces.includes('vararg')
     const kept = pieces.filter((piece) => !KT_MODIFIERS.has(piece) && piece !== 'vararg')
+    const asArray = (type: string): string => {
+      // `vararg rows: String` compiles to `String[]`, exactly like Java's `String...`.
+      const canonical = simpleType(type)
+      return variadic && canonical !== '' ? canonical + '[]' : canonical
+    }
     const colon = kept.findIndex((piece) => piece.endsWith(':'))
     if (colon >= 0) {
       // Everything after the colon is the type; the words before it are the
       // parameter name (and, in a lambda-heavy signature, nothing at all).
       const rest = kept.slice(colon + 1)
-      if (rest.length > 0) return simpleType(rest.join(' '))
-      return simpleType((kept[colon] as string).slice(0, -1))
+      if (rest.length > 0) return asArray(rest.join(' '))
+      return asArray((kept[colon] as string).slice(0, -1))
     }
     const cleaned = kept.map((piece) => piece.replace(/:$/, '')).filter((piece) => piece !== '')
     const type = cleaned.length >= 2 ? cleaned.slice(1).join(' ') : cleaned.join(' ')
-    return simpleType(type)
+    return asArray(type)
   })
 }
 

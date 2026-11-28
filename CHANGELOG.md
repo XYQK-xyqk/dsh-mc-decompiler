@@ -2,6 +2,43 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.13.0] — 2026-11-28
+
+### 数组按形状比，不按写法比（全部向后兼容）
+
+病根一句话：**两边写法不同，描述符却相同**。Kotlin 的 `ByteArray` 就是 JVM 的 `byte[]`，`Array<String>` 就是 `String[]`，`Array<Int>` 是 `Integer[]`；而 `IntArray` 是 `int[]`、`Array<Int>` 是 `Integer[]`，这两个必须分开。改前比较的是**写下来的字符串**，于是同一份 API 从 Java 迁到 Kotlin（或反过来）时，六个等价改写全部报成 `returns byte[] → ByteArray` 并建议升 major。
+
+这一轮顺着 v1.11.0 定下的老规矩办：**解析期照写，比较期才折叠**。表面里仍然是 `ByteArray` / `byte[]` / `Array<String>`，报告也照写显示；只有 `typesDiffer` 那一侧把它们折成 `Array<元素>` 再按 v1.11.0 的结构比较（元素仍要判等、raw 与 `?` 仍放宽），因此 `IntArray` 与 `Array<Int>` 依然是两个类型。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.12.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 折叠函数 | 新增 `canonicalArray()`（只在 `box === true` 时启用）：`X[]`、`X...`、`ByteArray…BooleanArray`、`Array<元素>` 四种写法一律折成 `Array<元素>` |
+| 基础类型表 | 新增 `PRIMITIVE_ARRAYS`（8 个 Kotlin 数组名 → JVM 基础类型）与 `JAVA_PRIMITIVES`：基础类型元素不装箱，所以 `IntArray` 折成 `Array<int>`、`Array<Int>` 折成 `Array<Int>`，两者**不相等** |
+| 变长参数 | `vararg rows: String` 与 Java 的 `String...` 都读成 `String[]`：Kotlin 侧 `kotlinParamsOf()` 记住 `vararg` 再补方括号，Java 侧 `canonicalType()` 把结尾 `...` 当 `[]`。改前 Java 的 `String...` 整个沉成空串（`split('.')` 把 `String...` 切成空段），等于这一位从来没人比过 |
+| 嵌套与泛型内 | 递归折叠：`Array<Array<Double>>` 与 `Double[][]` 同形、`Array<IntArray>` 与 `int[][]` 同形、`List<ByteArray>` 与 `List<byte[]>` 同形 |
+| 投影 | `Array<*>`、`Array<out Foo>` 折成 `Array<?>`，与 v1.11.0 的通配符规则一致（匹配任何元素）；裸 `Array` 仍按 raw 规则接受任何参数化 |
+| 报告与契约文案 | `api-compat` 的 notes 增一条数组形状规则；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **878 → 904**（新增 `test/features-v1130.mjs` 26 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`；这一轮只是让同一个描述符的两种写法不再互相报破坏。
+
+### 兼容性与边界（写进 README §10）
+
+- 报告里的类型串没变（仍是 `ByteArray` / `byte[]`），折叠只发生在比较期——和 v1.11.0 的装箱规则同一处理。
+- **基础类型数组与装箱数组不合并**：`IntArray`（`int[]`）与 `Array<Int>`（`Integer[]`）是不同描述符，互相替换仍然报破坏。
+- 无符号数组（`UByteArray` 等）不折：它们是实验性内联类，读出来仍是各自的类型名，与任何 Java 写法都不等价（宁可报出来，也不猜）。
+- `Array<out T>` / `Array<*>` 折成 `Array<?>`，因此「从 `Array<String>` 改成 `Array<*>`」不会报——与通配符规则同源，属保守取舍。
+- 嵌套深度不受限（递归折叠）；只有「元素本身读不出」时才退化成 `Array<?>`。
+
+### 测试
+
+- 新增 `test/features-v1130.mjs` 26 项：解析期照写（5）、比较期折叠与 raw·投影（9）、跨语言等价与三条守卫（10）、契约文案（2）。
+- 全量 **24 个套件 904 checks / 0 failed**。
+
 ## [1.12.0] — 2026-11-28
 
 ### 跨包 typealias：名字从哪儿来，就回哪儿去查（全部向后兼容）

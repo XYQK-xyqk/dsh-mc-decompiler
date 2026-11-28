@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.12.0
+# FULL SOURCE — dsh-mc-decompiler v1.13.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（194 files，共 63147 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（195 files，共 63496 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1241 |
+| CHANGELOG.md | 1278 |
 | LICENSE | 28 |
-| README.md | 1854 |
+| README.md | 1864 |
 | cordis.patch.yml | 60 |
-| package.json | 82 |
+| package.json | 83 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -109,7 +109,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 236 |
-| src/forward/engineering/apisurface.ts | 1647 |
+| src/forward/engineering/apisurface.ts | 1714 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 347 |
@@ -181,6 +181,7 @@
 | test/features-v1100.mjs | 331 |
 | test/features-v1110.mjs | 399 |
 | test/features-v1120.mjs | 300 |
+| test/features-v1130.mjs | 234 |
 | test/features-v12.mjs | 618 |
 | test/features-v170.mjs | 388 |
 | test/features-v180.mjs | 573 |
@@ -221,6 +222,43 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.13.0] — 2026-11-28
+
+### 数组按形状比，不按写法比（全部向后兼容）
+
+病根一句话：**两边写法不同，描述符却相同**。Kotlin 的 `ByteArray` 就是 JVM 的 `byte[]`，`Array<String>` 就是 `String[]`，`Array<Int>` 是 `Integer[]`；而 `IntArray` 是 `int[]`、`Array<Int>` 是 `Integer[]`，这两个必须分开。改前比较的是**写下来的字符串**，于是同一份 API 从 Java 迁到 Kotlin（或反过来）时，六个等价改写全部报成 `returns byte[] → ByteArray` 并建议升 major。
+
+这一轮顺着 v1.11.0 定下的老规矩办：**解析期照写，比较期才折叠**。表面里仍然是 `ByteArray` / `byte[]` / `Array<String>`，报告也照写显示；只有 `typesDiffer` 那一侧把它们折成 `Array<元素>` 再按 v1.11.0 的结构比较（元素仍要判等、raw 与 `?` 仍放宽），因此 `IntArray` 与 `Array<Int>` 依然是两个类型。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.12.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 折叠函数 | 新增 `canonicalArray()`（只在 `box === true` 时启用）：`X[]`、`X...`、`ByteArray…BooleanArray`、`Array<元素>` 四种写法一律折成 `Array<元素>` |
+| 基础类型表 | 新增 `PRIMITIVE_ARRAYS`（8 个 Kotlin 数组名 → JVM 基础类型）与 `JAVA_PRIMITIVES`：基础类型元素不装箱，所以 `IntArray` 折成 `Array<int>`、`Array<Int>` 折成 `Array<Int>`，两者**不相等** |
+| 变长参数 | `vararg rows: String` 与 Java 的 `String...` 都读成 `String[]`：Kotlin 侧 `kotlinParamsOf()` 记住 `vararg` 再补方括号，Java 侧 `canonicalType()` 把结尾 `...` 当 `[]`。改前 Java 的 `String...` 整个沉成空串（`split('.')` 把 `String...` 切成空段），等于这一位从来没人比过 |
+| 嵌套与泛型内 | 递归折叠：`Array<Array<Double>>` 与 `Double[][]` 同形、`Array<IntArray>` 与 `int[][]` 同形、`List<ByteArray>` 与 `List<byte[]>` 同形 |
+| 投影 | `Array<*>`、`Array<out Foo>` 折成 `Array<?>`，与 v1.11.0 的通配符规则一致（匹配任何元素）；裸 `Array` 仍按 raw 规则接受任何参数化 |
+| 报告与契约文案 | `api-compat` 的 notes 增一条数组形状规则；`forward` 的 BOUNDARIES 同步；README §2 / §10 与 `docs/FULL-SOURCE.md` 同步 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **878 → 904**（新增 `test/features-v1130.mjs` 26 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`；这一轮只是让同一个描述符的两种写法不再互相报破坏。
+
+### 兼容性与边界（写进 README §10）
+
+- 报告里的类型串没变（仍是 `ByteArray` / `byte[]`），折叠只发生在比较期——和 v1.11.0 的装箱规则同一处理。
+- **基础类型数组与装箱数组不合并**：`IntArray`（`int[]`）与 `Array<Int>`（`Integer[]`）是不同描述符，互相替换仍然报破坏。
+- 无符号数组（`UByteArray` 等）不折：它们是实验性内联类，读出来仍是各自的类型名，与任何 Java 写法都不等价（宁可报出来，也不猜）。
+- `Array<out T>` / `Array<*>` 折成 `Array<?>`，因此「从 `Array<String>` 改成 `Array<*>`」不会报——与通配符规则同源，属保守取舍。
+- 嵌套深度不受限（递归折叠）；只有「元素本身读不出」时才退化成 `Array<?>`。
+
+### 测试
+
+- 新增 `test/features-v1130.mjs` 26 项：解析期照写（5）、比较期折叠与 raw·投影（9）、跨语言等价与三条守卫（10）、契约文案（2）。
+- 全量 **24 个套件 904 checks / 0 failed**。
 
 ## [1.12.0] — 2026-11-28
 
@@ -1721,7 +1759,7 @@ dsh-mc-decompiler/
 │   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
 │   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
 │   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
-│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名；api-compat/semver/mkdocs 共用）
+│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状；api-compat/semver/mkdocs 共用）
 │   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
 │   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
 │   │   │   ├── refactor.ts# refactor-patch：审计 findings → patch（默认为只插注释；autofix 对可判定行给真 -/+）
@@ -1769,6 +1807,7 @@ dsh-mc-decompiler/
 │   ├── features-v1100.mjs # 27 项检查（v1.10.0：扩展函数接收者成为第一个参数 / 声明类型参数算未知 / 跨语言成员匹配与重载不合并）
 │   ├── features-v1110.mjs # 39 项检查（v1.11.0：泛型参数不再拍平 / 装箱与 raw·通配符按等价比较 / typealias 参数替换）
 │   ├── features-v1120.mjs # 25 项检查（v1.12.0：跨包 typealias 按 import 跟随 / 解析顺序与歧义 / 作用域传递）
+│   ├── features-v1130.mjs # 26 项检查（v1.13.0：数组按形状比较到 Array<元素> / 基础类型数组与装箱数组不合并 / vararg 即数组）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -1828,7 +1867,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -1918,10 +1957,11 @@ node test/features-v190.mjs       # 39 项（v1.9.0：顶层声明与文件门�
 node test/features-v1100.mjs      # 27 项（v1.10.0：扩展函数接收者作为第一个参数/声明类型参数算未知/跨语言成员匹配与重载不合并）
 node test/features-v1110.mjs      # 39 项（v1.11.0：泛型参数不再拍平/装箱与 raw·通配符按等价比较/typealias 参数替换）
 node test/features-v1120.mjs      # 25 项（v1.12.0：跨包 typealias 按 import 跟随/解析顺序与歧义/作用域传递）
+node test/features-v1130.mjs      # 26 项（v1.13.0：数组按形状比较到 Array<元素>/基础类型数组与装箱数组不合并/vararg 即数组）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 878 项检查
-本机实测结果：**878 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 904 项检查
+本机实测结果：**904 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2695,7 +2735,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -2818,6 +2858,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **两个 `.*` 导入同名就留未解析**：Kotlin 本身会拒绝这种调用点，这里不猜；代价是跨语言比较会把这一侧当作不同名而报差异（保守方向）。
 - **没有 import 就不解析**：同包以外、又没有显式导入的名字照原样保留，`api-compat` 于是看不到「这是同一个类型」——宁可漏一点，也不把猜的结果写成等价。
 - **同包内仍以本文件优先**：`typealias` 在同文件与同包各有一份时取本文件那份，与 v1.11.0 一致。
+
+### v1.13.0 追加限制：数组
+
+- **只在比较期折叠**：表面里仍是写下来的写法（`ByteArray`、`byte[]`、`Array<String>`），折叠成 `Array<元素>` 只发生在 `typesDiffer` 内部，与 v1.11.0 的装箱同一处理。
+- **基础类型数组 ≠ 装箱数组**：`IntArray` 折成 `Array<int>`、`Array<Int>` 折成 `Array<Int>`，两者不相等；Java 的 `int[]` 与 `Integer[]` 同理。
+- **vararg / `...` 都是数组**：`fun take(vararg rows: String)` 与 `void take(String... rows)` 都读成 `String[]`；改前 Java 的 `String...` 沉成空串，等于这一位从未参与比较。
+- **无符号数组不折**：`UByteArray` 等实验性内联类保留原名，与任何 Java 写法都不等价（宁可报也不猜）。
+- **投影与 raw**：`Array<*>` / `Array<out Foo>` 折成 `Array<?>`（匹配任何元素），裸 `Array` 按 raw 规则接受任何参数化。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -3419,7 +3467,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3448,7 +3496,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3468,6 +3516,7 @@ livedemo/
     "features-v1100": "node test/features-v1100.mjs",
     "features-v1110": "node test/features-v1110.mjs",
     "features-v1120": "node test/features-v1120.mjs",
+    "features-v1130": "node test/features-v1130.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -32664,7 +32713,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'A type this reader could not see is empty, and an empty type is never reported as a change: unknown is not different.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -32766,6 +32815,14 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * unresolved on purpose — guessing there would trade a missed change for a
  * reported one, and two `.*` imports offering the same name is exactly the case
  * Kotlin itself refuses to compile.
+ *
+ * Since 1.13.0 an array is compared by its shape rather than by its spelling.
+ * `ByteArray` and Java's `byte[]` are one descriptor, `Array<String>` is
+ * `String[]`, a Kotlin `Array<Int>` is `Integer[]` while `IntArray` is `int[]`,
+ * and a `vararg` is an array — so a signature that only crossed the language
+ * boundary no longer reads as a change, and a primitive array never collapses
+ * onto its boxed counterpart. The surface itself still shows the spelling that
+ * was written; the folding happens at comparison time, like boxing does.
  *
  * Since 1.10.0 an extension receiver is the first parameter, because that is the
  * descriptor a Java caller links against: `fun Block.reset(n: Int)` is read as
@@ -33362,6 +33419,54 @@ function canonicalArgument(part: string, box: boolean): string {
   return canonical
 }
 
+/** The Kotlin spelling of a JVM primitive array: `ByteArray` is `byte[]`. */
+const PRIMITIVE_ARRAYS = new Map<string, string>([
+  ['ByteArray', 'byte'],
+  ['ShortArray', 'short'],
+  ['IntArray', 'int'],
+  ['LongArray', 'long'],
+  ['FloatArray', 'float'],
+  ['DoubleArray', 'double'],
+  ['CharArray', 'char'],
+  ['BooleanArray', 'boolean'],
+])
+
+/** The primitive spellings Java writes, which are never boxed inside an array. */
+const JAVA_PRIMITIVES = new Set(['byte', 'short', 'int', 'long', 'float', 'double', 'char', 'boolean'])
+
+/**
+ * Fold an array spelling onto `Array<element>` at comparison time.
+ *
+ * `ByteArray`, `byte[]` and `Array<Byte>`… are three different things to read but
+ * only two descriptors: `IntArray` is `int[]`, `Array<Int>` is `Integer[]`, and a
+ * Kotlin `Array<String>` is a Java `String[]`. Writing all of them as `Array<…>`
+ * lets the ordinary structural comparison decide, so the element type still has to
+ * match and a primitive array never collapses onto its boxed counterpart.
+ *
+ * Returns undefined when the spelling is not an array, so the caller falls through.
+ */
+function canonicalArray(text: string): string | undefined {
+  let element: string | undefined
+  if (text.endsWith('[]')) element = text.slice(0, -2)
+  else {
+    const open = text.indexOf('<')
+    const close = open < 0 ? -1 : matchingAngle(text, open)
+    const head = (close < 0 ? text : text.slice(0, open)).trim()
+    const name = head.split('.').pop() ?? head
+    const primitive = PRIMITIVE_ARRAYS.get(name)
+    if (primitive !== undefined && close < 0) return `Array<${primitive}>`
+    if (name !== 'Array' || close < 0) return undefined
+    const inner = text.slice(open + 1, close).trim()
+    if (inner === '' || inner === '*' || /^(?:in|out)\b/.test(inner)) return 'Array<?>'
+    element = inner
+  }
+  if (element === undefined) return undefined
+  const trimmed = element.trim()
+  if (JAVA_PRIMITIVES.has(trimmed)) return `Array<${trimmed}>`
+  const canonical = canonicalType(trimmed, true)
+  return canonical === '' ? 'Array<?>' : `Array<${canonical}>`
+}
+
 /**
  * The canonical spelling of one type. `java.util.Map<String, java.util.List<Integer>>`
  * and `Map<String,List<Int>>` become the same string, a nullable mark is
@@ -33374,6 +33479,11 @@ export function canonicalType(type: string, box = false): string {
   if (text === '') return ''
   while (text.endsWith('?')) text = text.slice(0, -1).trim()
   if (text === '') return ''
+  if (text.endsWith('...')) text = `${text.slice(0, -3).trim()}[]`
+  if (box) {
+    const folded = canonicalArray(text)
+    if (folded !== undefined) return folded
+  }
   if (text.endsWith('[]')) {
     const element = canonicalType(text.slice(0, -2), box)
     return element === '' ? '' : `${element}[]`
@@ -33491,18 +33601,24 @@ function kotlinParamsOf(list: string): string[] {
     const withoutDefault = part.split('=')[0] ?? part
     const withoutAnnotations = withoutDefault.replace(/@\w+(?:\([^)]*\))?/g, ' ')
     const pieces = withoutAnnotations.trim().split(/\s+/).filter((piece) => piece !== '')
+    const variadic = pieces.includes('vararg')
     const kept = pieces.filter((piece) => !KT_MODIFIERS.has(piece) && piece !== 'vararg')
+    const asArray = (type: string): string => {
+      // `vararg rows: String` compiles to `String[]`, exactly like Java's `String...`.
+      const canonical = simpleType(type)
+      return variadic && canonical !== '' ? canonical + '[]' : canonical
+    }
     const colon = kept.findIndex((piece) => piece.endsWith(':'))
     if (colon >= 0) {
       // Everything after the colon is the type; the words before it are the
       // parameter name (and, in a lambda-heavy signature, nothing at all).
       const rest = kept.slice(colon + 1)
-      if (rest.length > 0) return simpleType(rest.join(' '))
-      return simpleType((kept[colon] as string).slice(0, -1))
+      if (rest.length > 0) return asArray(rest.join(' '))
+      return asArray((kept[colon] as string).slice(0, -1))
     }
     const cleaned = kept.map((piece) => piece.replace(/:$/, '')).filter((piece) => piece !== '')
     const type = cleaned.length >= 2 ? cleaned.slice(1).join(' ') : cleaned.join(' ')
-    return simpleType(type)
+    return asArray(type)
   })
 }
 
@@ -36717,7 +36833,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, or a package the file imports by name or by .*), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, and a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, or a package the file imports by name or by .*), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -57934,6 +58050,244 @@ await check('the api-compat notes state where aliases are looked up', async () =
   const result = await compat({ ...registryTypes, ...kotlinApi(['class Api {', '    fun get(): RegistryRef<Block> = TODO()', '}'], ['demo.types.RegistryRef']) }, { ...registryTypes, ...kotlinApi(['class Api {', '    fun get(): RegistryRef<Block> = TODO()', '}'], ['demo.types.RegistryRef']) })
   const notes = (result.report.notes ?? []).join(' ')
   assert(notes.includes('import'), 'notes are ' + notes)
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exit(1)
+```
+
+## test/features-v1130.mjs
+
+```javascript
+/**
+ * v1.13.0 — the two spellings of one array descriptor.
+ *
+ * A Kotlin `ByteArray` and a Java `byte[]` are the same `[B`; `Array<String>` is
+ * `String[]`; `Array<Int>` is `Integer[]` but `IntArray` is `int[]`, which is a
+ * different descriptor and must stay reported when it changes. Until 1.13.0 the
+ * reader compared the written spellings, so every one of those equivalences read as
+ * a breaking change and a major bump.
+ *
+ * Every project tree here is written by this suite from plain strings; no
+ * third-party source is copied and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v1130-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const shared = await load('forward/engineering/shared.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(relative, files) {
+  const root = path.join(base, relative)
+  await mkdir(root, { recursive: true })
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+const GRADLE = 'mod_id=demo\nmod_version=1.0.0\n'
+const lines = (...rows) => rows.join('\n')
+
+async function surfaceOf(files) {
+  projectCounter += 1
+  const root = await project('surface-' + String(projectCounter), { 'gradle.properties': GRADLE, ...files })
+  const sources = await shared.projectSources(root, 100, undefined)
+  return apisurface.extractApi(sources)
+}
+
+function typeOf(types, fqn) {
+  const found = types.find((type) => type.fqn === fqn)
+  assert(found !== undefined, 'type ' + fqn + ' was not read (read: ' + types.map((type) => type.fqn).join(', ') + ')')
+  return found
+}
+
+function memberOf(types, fqn, name) {
+  const type = typeOf(types, fqn)
+  const found = type.members.find((entry) => entry.name === name)
+  assert(found !== undefined, 'member ' + fqn + '.' + name + ' was not read (read: ' + type.members.map((entry) => entry.name).join(', ') + ')')
+  return found
+}
+
+async function compat(older, current) {
+  projectCounter += 1
+  const suffix = String(projectCounter)
+  const oldRoot = await project('cmp-' + suffix + '-old', { 'gradle.properties': GRADLE, ...older })
+  const newRoot = await project('cmp-' + suffix + '-new', { 'gradle.properties': GRADLE, ...current })
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const rows = (report.data.tables ?? []).find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, semver, rows, breaking: Number(report.data.breaking ?? 0), next: semver.data.next, bump: semver.data.bump }
+}
+
+const javaHolder = (body) => ({ 'src/main/java/demo/Holder.java': lines('package demo;', '', 'public class Holder {', body, '}') })
+const kotlinHolder = (body) => ({ 'src/main/kotlin/demo/Holder.kt': lines('package demo', '', 'class Holder {', body, '}') })
+const equivalent = (name, older, current) => check(name, async () => {
+  const result = await compat(older, current)
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+// ---------------------------------------------------------------------------
+// 1. the parse keeps what was written
+// ---------------------------------------------------------------------------
+
+await check('a Java array keeps its brackets', async () => {
+  const types = await surfaceOf(javaHolder('    public byte[] blob() { return null; }'))
+  assert(memberOf(types, 'demo.Holder', 'blob').type === 'byte[]', 'type is ' + memberOf(types, 'demo.Holder', 'blob').type)
+})
+
+await check('a Kotlin primitive array keeps its name', async () => {
+  const types = await surfaceOf(kotlinHolder('    fun blob(): ByteArray = TODO()'))
+  assert(memberOf(types, 'demo.Holder', 'blob').type === 'ByteArray', 'type is ' + memberOf(types, 'demo.Holder', 'blob').type)
+})
+
+await check('a Kotlin generic array keeps its argument', async () => {
+  const types = await surfaceOf(kotlinHolder('    fun names(): Array<String> = TODO()'))
+  assert(memberOf(types, 'demo.Holder', 'names').type === 'Array<String>', 'type is ' + memberOf(types, 'demo.Holder', 'names').type)
+})
+
+await check('a Kotlin vararg is read as an array', async () => {
+  const types = await surfaceOf(kotlinHolder('    fun take(vararg rows: String) {}'))
+  assert(memberOf(types, 'demo.Holder', 'take').params.join(',') === 'String[]', 'params are ' + memberOf(types, 'demo.Holder', 'take').params.join(','))
+})
+
+await check('a Java varargs is read as an array', async () => {
+  const types = await surfaceOf(javaHolder('    public void take(String... rows) {}'))
+  assert(memberOf(types, 'demo.Holder', 'take').params.join(',') === 'String[]', 'params are ' + memberOf(types, 'demo.Holder', 'take').params.join(','))
+})
+
+// ---------------------------------------------------------------------------
+// 2. the comparison folds both spellings onto one shape
+// ---------------------------------------------------------------------------
+
+await check('a primitive array folds onto Array<primitive>', async () => {
+  assert(apisurface.comparableType('ByteArray') === apisurface.comparableType('byte[]'), 'ByteArray is ' + apisurface.comparableType('ByteArray'))
+  assert(apisurface.comparableType('ByteArray') === 'Array<byte>', 'ByteArray is ' + apisurface.comparableType('ByteArray'))
+  assert(apisurface.comparableType('IntArray') === apisurface.comparableType('int[]'), 'IntArray is ' + apisurface.comparableType('IntArray'))
+})
+
+await check('a boxed array folds onto the boxed element', async () => {
+  assert(apisurface.comparableType('Array<Int>') === apisurface.comparableType('Integer[]'), 'Array<Int> is ' + apisurface.comparableType('Array<Int>') + ' / Integer[] is ' + apisurface.comparableType('Integer[]'))
+  assert(apisurface.comparableType('Array<Int>') === 'Array<Int>', 'Array<Int> is ' + apisurface.comparableType('Array<Int>'))
+})
+
+await check('a primitive array and its boxed counterpart stay different', async () => {
+  assert(apisurface.comparableType('IntArray') !== apisurface.comparableType('Array<Int>'), 'both folded onto ' + apisurface.comparableType('IntArray'))
+})
+
+await check('a generic array folds onto a plain array spelling', async () => {
+  assert(apisurface.comparableType('Array<String>') === apisurface.comparableType('String[]'), 'Array<String> is ' + apisurface.comparableType('Array<String>'))
+})
+
+await check('nested arrays fold all the way down', async () => {
+  assert(apisurface.comparableType('Array<Array<Double>>') === apisurface.comparableType('Double[][]'), 'Array<Array<Double>> is ' + apisurface.comparableType('Array<Array<Double>>'))
+  assert(apisurface.comparableType('Array<IntArray>') === apisurface.comparableType('int[][]'), 'Array<IntArray> is ' + apisurface.comparableType('Array<IntArray>'))
+})
+
+await check('an array inside a generic argument folds too', async () => {
+  assert(apisurface.comparableType('List<ByteArray>') === apisurface.comparableType('List<byte[]>'), 'List<ByteArray> is ' + apisurface.comparableType('List<ByteArray>'))
+})
+
+await check('a star projection and a variance marker stay unknown', async () => {
+  assert(apisurface.comparableType('Array<*>') === 'Array<?>', 'Array<*> is ' + apisurface.comparableType('Array<*>'))
+  assert(apisurface.comparableType('Array<out Foo>') === 'Array<?>', 'Array<out Foo> is ' + apisurface.comparableType('Array<out Foo>'))
+})
+
+await check('a raw Array still accepts any parameterisation', async () => {
+  assert(apisurface.comparableType('Array') === 'Array', 'Array is ' + apisurface.comparableType('Array'))
+  assert(!apisurface.typesDiffer('Array', 'Array<String>'), 'a raw Array was reported as changed')
+})
+
+// ---------------------------------------------------------------------------
+// 3. what a caller sees
+// ---------------------------------------------------------------------------
+
+await equivalent('a ByteArray return is not a change from byte[]', javaHolder('    public byte[] blob() { return null; }'), kotlinHolder('    fun blob(): ByteArray = TODO()'))
+await equivalent('an IntArray return is not a change from int[]', javaHolder('    public int[] ints() { return null; }'), kotlinHolder('    fun ints(): IntArray = TODO()'))
+await equivalent('an Array<String> is not a change from String[]', javaHolder('    public String[] names() { return null; }'), kotlinHolder('    fun names(): Array<String> = TODO()'))
+await equivalent('an Array<Int> is not a change from Integer[]', javaHolder('    public Integer[] boxes() { return null; }'), kotlinHolder('    fun boxes(): Array<Int> = TODO()'))
+await equivalent('a byte[] parameter is not a change from ByteArray', javaHolder('    public void put(byte[] values) {}'), kotlinHolder('    fun put(values: ByteArray) {}'))
+await equivalent('a Java varargs is not a change from a Kotlin vararg', javaHolder('    public void take(String... rows) {}'), kotlinHolder('    fun take(vararg rows: String) {}'))
+await equivalent('a nested array is not a change from the same shape', javaHolder('    public int[][] grid() { return null; }'), kotlinHolder('    fun grid(): Array<IntArray> = TODO()'))
+
+await check('a primitive array is not equivalent to its boxed counterpart', async () => {
+  const result = await compat(javaHolder('    public Integer[] ints() { return null; }'), kotlinHolder('    fun ints(): IntArray = TODO()'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+await check('a changed element type still breaks', async () => {
+  const result = await compat(kotlinHolder('    fun data(): ByteArray = TODO()'), kotlinHolder('    fun data(): IntArray = TODO()'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+  const row = result.rows.join(' ')
+  assert(row.includes('ByteArray') && row.includes('IntArray'), 'the row does not name both types: ' + row)
+})
+
+await check('an array that is not an array at all still breaks', async () => {
+  const result = await compat(javaHolder('    public String blob() { return null; }'), kotlinHolder('    fun blob(): ByteArray = TODO()'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+})
+
+await check('a removed member behind an array type is still reported', async () => {
+  const result = await compat(kotlinHolder('    fun gone(): ByteArray = TODO()'), kotlinHolder(''))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+  assert(result.rows.join(' ').includes('removed'), 'the row does not say removed: ' + result.rows.join(' | '))
+})
+
+// ---------------------------------------------------------------------------
+// 4. the contract states the new rule
+// ---------------------------------------------------------------------------
+
+await check('the boundary mentions the array shape', async () => {
+  const { FORWARD_DESCRIPTION } = await load('forward/index.js')
+  const description = String(FORWARD_DESCRIPTION)
+  assert(description.includes('array') || description.includes('Array'), 'the boundary does not mention arrays: ' + description.slice(0, 200))
+})
+
+await check('the api-compat notes state the array rule', async () => {
+  const result = await compat(javaHolder('    public byte[] blob() { return null; }'), kotlinHolder('    fun blob(): ByteArray = TODO()'))
+  const notes = (result.report.notes ?? []).join(' ')
+  assert(notes.includes('array') || notes.includes('Array'), 'notes are ' + notes)
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
