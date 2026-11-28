@@ -747,6 +747,99 @@ await check('a snapshot from another Minecraft version says so', async () => {
 
 /* ------------------------------------------------------------ log rotation */
 
+/* ----------------------------------------- potion effect ids (recipe-audit) */
+
+process.stdout.write('\n[5c] potion effect ids\n')
+
+const potionRoot = path.join(base, 'recipe-potions')
+async function potionFile(relative, text) {
+  const target = path.join(potionRoot, relative)
+  await mkdirp(path.dirname(target))
+  await writeFile(target, text)
+}
+await potionFile('gradle.properties', 'mod_id=potions\nminecraft_version=1.21.1\nmod_version=1.0.0\nmod_group_id=com.example.potions\n')
+await potionFile(
+  'src/main/resources/data/potions/recipe/known.json',
+  JSON.stringify({ type: 'minecraft:crafting_shaped', pattern: ['#'], key: { '#': { item: 'minecraft:stick' } }, result: { id: 'potions:demo', count: 1 } }, null, 2),
+)
+await potionFile(
+  'src/main/resources/data/potions/potion/strength.json',
+  JSON.stringify({
+    custom_effects: [
+      { id: 'minecraft:strength', duration: 3600, amplifier: 0 },
+      { id: 'minecraft:poison', duration: 200 },
+      { id: 'potions:own_effect' },
+    ],
+    name: 'minecraft:not_an_effect_reference',
+  }, null, 2),
+)
+await potionFile('src/main/resources/data/potions/potion/broken.json', '{ not json')
+
+const potionSnapshotPath = path.join(base, 'vanilla-ids-potions.json')
+await writeFile(potionSnapshotPath, `${JSON.stringify({
+  format: 1,
+  version: '1.21.1',
+  source: 'test fixture (authored by this suite)',
+  items: ['stick'],
+  blocks: ['stone'],
+  tags: ['planks'],
+  recipe_types: ['crafting_shaped'],
+  entities: ['zombie'],
+  enchantments: ['sharpness'],
+  potion_effects: ['poison'],
+}, null, 2)}\n`)
+
+const potionArgs = (raw) =>
+  forwardSchema.parseForwardArgs(
+    { mode: 'recipe-audit', root: potionRoot, target: 'neoforge 1.21.1', ...raw },
+    { cwd: base, enabled: true },
+  )
+
+await check('a potion file is read for effect ids, and only those ids', async () => {
+  const report = await forwardRun.runForward(potionArgs({ vanillaIdsPath: potionSnapshotPath }))
+  const codes = codesOf(report)
+  assert(codes.has('RECIPE_UNKNOWN_VANILLA_EFFECT'), 'an effect vanilla does not have was not flagged')
+  const flagged = report.findings
+    .filter((item) => item.code === 'RECIPE_UNKNOWN_VANILLA_EFFECT')
+    .map((item) => item.message)
+    .join(' | ')
+  assert(flagged.includes('strength'), `the unknown effect was not named: ${flagged}`)
+  assert(!flagged.includes('poison '), `a known effect was flagged: ${flagged}`)
+  assert(!flagged.includes('own_effect'), `a mod-owned effect id was checked against vanilla: ${flagged}`)
+  assert(!flagged.includes('not_an_effect_reference'), `a plain string was read as an effect id: ${flagged}`)
+  const vanilla = report.data?.vanilla
+  assert(vanilla?.potionFiles === 1, `expected 1 readable potion file, got ${vanilla?.potionFiles}`)
+  assert(vanilla.effectReferences === 2, `expected 2 minecraft: effect ids, got ${vanilla.effectReferences}`)
+  assert(vanilla.unknownEffects === 1, `expected 1 unknown effect, got ${vanilla.unknownEffects}`)
+  const tables = report.data?.tables ?? []
+  assert(tables.some((table) => table.title === 'Potions'), 'the potion table was not rendered')
+})
+
+await check('a malformed potion file is reported without inflating the recipe count', async () => {
+  const report = await forwardRun.runForward(potionArgs({ vanillaIdsPath: potionSnapshotPath }))
+  const broken = report.findings.filter((item) => item.code === 'RECIPE_UNPARSEABLE' && String(item.file ?? '').includes('potion/broken.json'))
+  assert(broken.length === 1, 'the unparseable potion file was not reported')
+  assert(report.data?.recipes === 1, `the recipe count moved to ${report.data?.recipes}`)
+})
+
+await check('without a snapshot the effect ids are counted as unchecked, not as clean', async () => {
+  const report = await forwardRun.runForward(potionArgs({}))
+  const codes = codesOf(report)
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_EFFECT'), 'an effect was flagged without a snapshot')
+  const unchecked = report.findings.find((item) => item.code === 'RECIPE_VANILLA_UNCHECKED')
+  assert(unchecked !== undefined, 'the minecraft: effect ids passed silently')
+  assert(unchecked.message.includes('potion effect'), `the unchecked line does not name the effects: ${unchecked.message}`)
+  assert(report.data?.vanilla.effectReferences === 2, 'the effect references were not counted')
+})
+
+await check('a snapshot without the potion_effect kind leaves the effects unchecked', async () => {
+  const report = await forwardRun.runForward(potionArgs({ vanillaIdsPath: vanillaSnapshotPath }))
+  const codes = codesOf(report)
+  assert(!codes.has('RECIPE_UNKNOWN_VANILLA_EFFECT'), 'an uncovered kind was flagged anyway')
+  assert(report.data?.vanilla.unknownEffects === 0, 'the unknown-effect counter moved for an uncovered kind')
+  assert(report.data?.vanilla.effectReferences === 2, 'the effect references stopped being counted')
+})
+
 process.stdout.write('\n[6] compliance log rotation\n')
 
 const auditLogModule = await load('core/audit.js')

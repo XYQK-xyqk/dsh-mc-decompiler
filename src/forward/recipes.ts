@@ -18,6 +18,12 @@
  * `item`/`block`/`entity_type`/`enchantment` tag lists ids, and a typo there
  * breaks the tag silently. Entries written as `#other:tag` are tag references,
  * not registry ids, and are left alone.
+ *
+ * Data-driven potions (`data/<namespace>/potion/*.json`) are read for the effect
+ * ids they name, because a potion is the one place outside recipes where a mod
+ * writes a `minecraft:` registry id the vanilla snapshot can answer for. Only the
+ * ids are read: the shape of the file belongs to the target version, not to this
+ * audit.
  */
 
 import path from 'node:path'
@@ -62,12 +68,22 @@ interface TagEntryFile {
   names: string[]
 }
 
+/** A `data/<namespace>/potion/*.json` file, reduced to the effect ids it names. */
+interface PotionFile {
+  relative: string
+  /** Bare `minecraft:` effect names; a mod's own effect ids are not checked here. */
+  effectIds: string[]
+}
+
 interface RecipeScan {
   recipes: RecipeFile[]
   unparseable: Array<{ relative: string; reason: string }>
   ownedIds: Set<string>
   declaredTags: Set<string>
   tagEntries: TagEntryFile[]
+  potions: PotionFile[]
+  /** Potion files that would not parse, kept apart from the recipe count. */
+  potionUnparseable: Array<{ relative: string; reason: string }>
   scannedJava: number
   scannedRecipes: number
 }
@@ -138,6 +154,30 @@ function tagFolderKindOf(relative: string): RegistryTagKind | undefined {
   const match = TAG_PATH.exec(relative)
   if (match === null) return undefined
   return TAG_FOLDER_KINDS[match[2] as string]
+}
+
+const POTION_PATH = /^src\/main\/resources\/data\/([^/]+)\/potion\/(.+)\.json$/
+
+/**
+ * The only keys an effect id hides behind: `id` in the list form, and `effect` /
+ * `hidden_effect` in the older map form. Every other string in a potion file is a
+ * name or a model path, and treating those as registry ids would invent findings.
+ */
+const EFFECT_KEYS: ReadonlySet<string> = new Set(['id', 'effect', 'hidden_effect'])
+
+function collectEffectIds(value: unknown, into: string[]): void {
+  if (Array.isArray(value)) {
+    for (const item of value) collectEffectIds(item, into)
+    return
+  }
+  if (!isTable(value)) return
+  for (const [key, item] of Object.entries(value)) {
+    if (EFFECT_KEYS.has(key) && typeof item === 'string') {
+      into.push(item)
+      continue
+    }
+    collectEffectIds(item, into)
+  }
 }
 
 /** `values` from a tag file: strings and `{id, required}` objects, nothing else. */
@@ -235,6 +275,8 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
   const unparseable: RecipeScan['unparseable'] = []
   const declaredTags = new Set<string>()
   const tagEntries: TagEntryFile[] = []
+  const potions: PotionFile[] = []
+  const potionUnparseable: RecipeScan['potionUnparseable'] = []
   const javaSources: string[] = []
   for (const relative of files) {
     if (relative.endsWith('.java')) {
@@ -262,6 +304,31 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
         if (names.length > 0) tagEntries.push({ relative, kind: tagKind, names })
       }
     }
+    if (POTION_PATH.test(relative)) {
+      const potionText = await readTextFile(path.join(root, relative))
+      if (potionText === undefined) {
+        potionUnparseable.push({ relative, reason: 'the file could not be read' })
+        continue
+      }
+      let payload: unknown
+      try {
+        payload = parseJsonLoose(potionText)
+      } catch (error) {
+        potionUnparseable.push({ relative, reason: `the file is not valid JSON: ${(error as Error).message}` })
+        continue
+      }
+      const named: string[] = []
+      collectEffectIds(payload, named)
+      const effectIds = [
+        ...new Set(
+          named
+            .map((raw) => bareVanillaName(raw))
+            .filter((name): name is string => name !== undefined),
+        ),
+      ]
+      if (effectIds.length > 0) potions.push({ relative, effectIds })
+      continue
+    }
     if (!/\/(recipe|recipes)\//.test(relative)) continue
     const text = await readTextFile(path.join(root, relative))
     if (text === undefined) {
@@ -278,6 +345,8 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     ownedIds: collectOwnedIds(javaSources),
     declaredTags,
     tagEntries,
+    potions,
+    potionUnparseable,
     scannedJava: javaSources.length,
     scannedRecipes: recipes.length + unparseable.length,
   }
@@ -343,6 +412,8 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   let vanillaUnknownType = 0
   let vanillaTagEntries = 0
   let vanillaUnknownTagEntry = 0
+  let vanillaEffectRefs = 0
+  let vanillaUnknownEffect = 0
   const singular = profile.mcVersion.localeCompare('1.21', undefined, { numeric: true }) >= 0
   const registryKnown = scan.ownedIds.size > 0
   const snapshotLoad = args.vanillaIdsPath === undefined ? undefined : await loadVanillaSnapshot(args.vanillaIdsPath)
@@ -475,9 +546,35 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     }
   }
 
-  for (const bad of scan.unparseable) {
+  // Potions are the second place a mod writes a vanilla registry id. Only the
+  // effect ids are checked; a potion that names no id (one built from a base
+  // potion alone) contributes nothing and is not an error.
+  for (const potion of scan.potions) {
+    for (const name of potion.effectIds) {
+      vanillaEffectRefs += 1
+      if (snapshot === undefined) continue
+      if (!snapshotCovers(snapshot, 'potion_effect')) continue
+      const key = `effect:${name}`
+      if (snapshotKnows(snapshot, ['potion_effect'], name) || vanillaReported.has(key)) continue
+      vanillaReported.add(key)
+      vanillaUnknownEffect += 1
+      report.findings.push(
+        finding(
+          'warning',
+          'RECIPE_UNKNOWN_VANILLA_EFFECT',
+          `potion effect minecraft:${name} is not in the potion_effect list of the vanilla snapshot (${snapshot.source})`,
+          {
+            file: potion.relative,
+            suggestion: 'Fix the effect id; a potion that names an effect the target does not register fails to load.',
+          },
+        ),
+      )
+    }
+  }
+
+  for (const bad of [...scan.unparseable, ...scan.potionUnparseable]) {
     report.findings.push(
-      finding('warning', 'RECIPE_UNPARSEABLE', bad.reason, { file: bad.relative, suggestion: 'Fix the JSON; a malformed recipe is dropped silently at runtime.' }),
+      finding('warning', 'RECIPE_UNPARSEABLE', bad.reason, { file: bad.relative, suggestion: 'Fix the JSON; a malformed recipe or potion is dropped silently at runtime.' }),
     )
   }
 
@@ -496,10 +593,11 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       }),
     )
   }
-  if (snapshot === undefined && (vanillaRefs > 0 || vanillaTagEntries > 0)) {
+  if (snapshot === undefined && (vanillaRefs > 0 || vanillaTagEntries > 0 || vanillaEffectRefs > 0)) {
     const tagged = vanillaTagEntries > 0 ? ` and ${vanillaTagEntries} tag entr(y/ies)` : ''
+    const effects = vanillaEffectRefs > 0 ? ` and ${vanillaEffectRefs} potion effect id(s)` : ''
     report.findings.push(
-      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s)${tagged} were not checked: no vanilla snapshot was supplied`, {
+      finding('info', 'RECIPE_VANILLA_UNCHECKED', `${vanillaRefs} minecraft: reference(s)${tagged}${effects} were not checked: no vanilla snapshot was supplied`, {
         suggestion: 'Run node scripts/gen-vanilla-ids.mjs <client.jar> and pass the result as vanillaIdsPath to check them.',
       }),
     )
@@ -517,7 +615,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
     }
   }
 
-  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType + vanillaUnknownTagEntry
+  const vanillaUnknown = vanillaUnknownId + vanillaUnknownTag + vanillaUnknownType + vanillaUnknownTagEntry + vanillaUnknownEffect
   const duplicates = duplicateCount(scan.recipes)
   const clean = deprecated === 0 && unknownOwn === 0 && unknownTag === 0 && vanillaUnknown === 0 && duplicates.length === 0
   if (clean && scan.scannedRecipes > 0) {
@@ -539,7 +637,8 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
   }
 
   const vanillaSummary = snapshot === undefined ? '' : `, ${vanillaUnknown} unknown vanilla id(s) of ${vanillaRefs} checked`
-  report.summary = `${scan.scannedRecipes} recipe file(s), ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}${vanillaSummary}`
+  const potionSummary = scan.potions.length > 0 || vanillaEffectRefs > 0 ? `, ${scan.potions.length} potion file(s) / ${vanillaEffectRefs} effect id(s)` : ''
+  report.summary = `${scan.scannedRecipes} recipe file(s)${potionSummary}, ${deprecated} pre-1.20.5 result field(s), ${unknownOwn} unknown id(s), ${unknownTag} unknown tag(s) for ${args.target}${vanillaSummary}`
   report.data = {
     target: args.target,
     modId,
@@ -557,10 +656,13 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
       covers: snapshot === undefined ? [] : snapshot.kinds,
       references: vanillaRefs,
       tagEntries: vanillaTagEntries,
+      potionFiles: scan.potions.length,
+      effectReferences: vanillaEffectRefs,
       unknownIds: vanillaUnknownId,
       unknownTags: vanillaUnknownTag,
       unknownTypes: vanillaUnknownType,
       unknownTagEntries: vanillaUnknownTagEntry,
+      unknownEffects: vanillaUnknownEffect,
       unreadable: snapshotLoad !== undefined && snapshotLoad.ok === false ? snapshotLoad.reason : undefined,
     },
     mermaid: chainMermaid(scan.recipes, modId),
@@ -584,6 +686,21 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
             return [reference, scan.declaredTags.has(key) ? 'yes' : 'no']
           }),
       },
+      ...(scan.potions.length === 0
+        ? []
+        : [
+            {
+              title: 'Potions',
+              headers: ['File', 'Effect ids', 'Unknown'],
+              rows: scan.potions.slice(0, 40).map((potion) => {
+                const unknown =
+                  snapshot === undefined || !snapshotCovers(snapshot, 'potion_effect')
+                    ? '-'
+                    : String(potion.effectIds.filter((name) => !snapshotKnows(snapshot, ['potion_effect'], name)).length)
+                return [potion.relative.replace(RESOURCE_PREFIX, ''), potion.effectIds.join(', '), unknown]
+              }),
+            },
+          ]),
     ],
     highlights: [
       { label: 'Target format', detail: singular ? '1.21+ (singular folders, result.id)' : '1.20.5 legacy layout allowed', severity: 'info' },
@@ -599,6 +716,18 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
             : `${describeCoverage(snapshot)}${snapshot.version === undefined ? '' : ` from ${snapshot.version}`}, ${vanillaUnknown} unknown`,
         severity: vanillaUnknown > 0 ? 'warning' : 'info',
       },
+      ...(scan.potions.length === 0 && vanillaEffectRefs === 0
+        ? []
+        : [
+            {
+              label: 'Potions',
+              detail:
+                snapshot === undefined
+                  ? `${scan.potions.length} file(s), ${vanillaEffectRefs} effect id(s) not checked`
+                  : `${scan.potions.length} file(s), ${vanillaEffectRefs} effect id(s), ${vanillaUnknownEffect} unknown`,
+              severity: vanillaUnknownEffect > 0 ? 'warning' : 'info',
+            },
+          ]),
     ],
   }
   report.nextSteps.push(`Re-run after fixing the flagged files; a recipe that fails to parse is skipped at runtime without a visible error.`)

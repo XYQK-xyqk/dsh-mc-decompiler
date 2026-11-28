@@ -2,6 +2,30 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.5.0] — 2026-11-28
+
+### 补齐药水效果的真实检查点：**`recipe-audit` 现在读行为数据驱动药水里的效果 id**（只加读取，接口不变）
+
+v1.3.0 把快照扩到七类时，`potion_effect` 是唯一没有检查点的一类：本模式当时读的文件（配方 JSON、四类标签文件夹）里不会出现效果 id，所以它只进快照与覆盖行。1.21.2 起药水是数据驱动的——效果写在 `data/<namespace>/potion/*.json` 里——于是这一类终于有了可以核对的地方。工具名、模式名、参数名、错误码、既有 finding 码一个都没改，不给 `vanillaIdsPath` 时行为与 1.4.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 读哪些文件 | `src/main/resources/data/<namespace>/potion/*.json`，与配方同一次遍历 |
+| 只读 id，不验形状 | 只认三类键：`id`（列表写法）、`effect` / `hidden_effect`（旧写法）。文件其余字符串（`name`、模型路径等）不会被当成注册名，字段结构也不校验——形状属于目标版本 |
+| 对什么比 | 只比 `minecraft:` 的效果 id，比快照里的 `potion_effect` 一类；本模组自己注册的效果 id 不拿去和原版比；同一条 id 只报一次 |
+| 没查 ≠ 没问题 | 无快照或快照缺 `potion_effect` 时，效果 id 计入 `RECIPE_VANILLA_UNCHECKED` 的条数（文案明写 `potion effect id(s)`），`unknownEffects` 保持 0 |
+| 报告 | `data.vanilla.potionFiles` / `effectReferences` / `unknownEffects`；`Potions` 表（文件 / 效果 id / 未知数）与 `Potions` highlight；summary 出现 `N potion file(s) / M effect id(s)` |
+| 坏文件 | 药水 JSON 写坏报 `RECIPE_UNPARSEABLE`（`file` 指向药水文件），**不**被算进 recipe 计数 |
+
+### 新增 finding 码（新增，未改名未删除）
+
+- `RECIPE_UNKNOWN_VANILLA_EFFECT`（warning）：药水文件里的 `minecraft:` 效果 id 不在快照的 `potion_effect` 名单里。
+
+### 计数
+
+- 工具 7 · 模式 **103** 不变 · 配置 **39** 不变。
+- 测试：**691 → 695 checks**（`features-v110` 40 → 44 项：新增 `[5c] potion effect ids` 四条——只读效果 id 且不误判、坏药水文件不计入配方数、无快照计入未查、快照缺该类仍算未查）。
+
 ## [1.4.0] — 2026-11-28
 
 ### 追踪跨模组：**`mixin-trace` 也吃 `compareJarPath`，两个 jar 的 refmap 并成一张表**（无破坏性接口变更）
