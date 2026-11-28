@@ -10,7 +10,9 @@
 | 新增夹具 | `test/fixtures/demo-encoded.jar`（真实 base64 blob + `decode()`）、`demo-nested.jar`（只含 `inner.jar`）、`demo-deep.jar` 增 `LiteralShapes`（Integer 常量 / 长驼峰标识符 / SHA-1 摘要 / 长度守卫 / lambda） |
 | 真实模组（不进 CI） | AppleSkin 47KB / Mod Menu 721KB / JEI 6.6MB / Create 19.2MB |
 
-> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[1.0.1]` 段与 `docs/maintenance/2026-11-24.md` 整理；仓库当前在 v1.1.0，数值为当时记录值。
+> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[1.0.1]` 段与 `docs/maintenance/2026-11-24.md` 整理，撰写于仓库 v1.1.0 时期；数值为当时记录值。
+>
+> 复核（2026-11-28）：在 git 首个快照 `d6f9392`（v1.0.1）的 worktree 里重跑 `tsc` 与 15 套件，**637 / 0 完全复现**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 47 + 24 + 25）。
 
 ## 2. 本轮的方法论
 

@@ -1,0 +1,65 @@
+# 测试报告索引
+
+本目录存放每一轮交付的功能测试报告。每份报告回答同一个问题：**这一版交付了什么、怎么证明它是好的、还有哪些没覆盖**。
+
+## 1. 报告结构（六段式）
+
+| 段 | 内容 |
+| --- | --- |
+| 1. 测试环境 | 机器、Node / Java 版本、夹具来源、测试入口 |
+| 2. 需求 → 模式对照 | 这一版的需求点，各自落到哪个工具 / 模式 / 文件 |
+| 3. 覆盖矩阵 | 需求 × 测试套件，标出「直接覆盖 / 间接覆盖 / 未覆盖」 |
+| 4. 首跑踩坑 | 第一遍跑红的原因与修法（写给下一轮看） |
+| 5. 全量结果 | 逐套件 checks 与全量合计、`tsc` 结果、FULL-SOURCE 状态 |
+| 6. 已知未覆盖 | 明确写出没测到的部分，不写「应该没问题」 |
+
+## 2. 索引
+
+checks 一列是该版本全量 `npm test` 的合计；「复核」一列是 2026-11-28 那次回看的结论。
+
+| 日期 | 报告 | 版本 | checks | 复核 |
+| --- | --- | --- | --- | --- |
+| 2026-11-15 | [feature-test-report](2026-11-15-feature-test-report.md) | v0.3.0 | 236 | 历史实测，未重跑 |
+| 2026-11-15 | [v040-feature-test-report](2026-11-15-v040-feature-test-report.md) | v0.4.0 | 278 | 历史实测，未重跑 |
+| 2026-11-16 | [v050-feature-test-report](2026-11-16-v050-feature-test-report.md) | v0.5.0 | 326 | 历史实测，未重跑 |
+| 2026-11-16 | [v060-authoring-test-report](2026-11-16-v060-authoring-test-report.md) | v0.6.0 | 362 | 历史实测，未重跑 |
+| 2026-11-17 | [v070-toolkit-test-report](2026-11-17-v070-toolkit-test-report.md) | v0.7.0 | 397 | 历史实测，未重跑 |
+| 2026-11-18 | [v080-toolkit-test-report](2026-11-18-v080-toolkit-test-report.md) | v0.8.0 | 426 | 历史实测，未重跑 |
+| 2026-11-18 | [v090-extension-test-report](2026-11-18-v090-extension-test-report.md) | v0.9.0 | 467 | 历史实测，未重跑 |
+| 2026-11-19 | [v0100-structure-test-report](2026-11-19-v0100-structure-test-report.md) | v0.10.0 | 498 | 追溯报告：无 git 历史，已对齐 CHANGELOG 分解式 |
+| 2026-11-20 | [v0110-deep-workspace-test-report](2026-11-20-v0110-deep-workspace-test-report.md) | v0.11.0 | 540 | 追溯报告：无 git 历史，已对齐 CHANGELOG 分解式 |
+| 2026-11-20 | [v0120-extension-test-report](2026-11-20-v0120-extension-test-report.md) | v0.12.0 | 590（推算） | 追溯报告：当时沙箱 `spawn java` 被拦，实跑 277；590 = 540 + 50 已复算 |
+| 2026-11-20 | [v100-maintenance-test-report](2026-11-20-v100-maintenance-test-report.md) | v1.0.0 | 614 | 追溯报告：无 git 历史，已对齐 CHANGELOG 分解式 |
+| 2026-11-24 | [v101-maintenance-test-report](2026-11-24-v101-maintenance-test-report.md) | v1.0.1 | 637 | **已重跑复现**（`d6f9392` worktree，637 / 0） |
+| 2026-11-26 | [v110-feature-test-report](2026-11-26-v110-feature-test-report.md) | v1.1.0 | 675 | **已重跑复现**（tag `v1.1.0` worktree，675 / 0 + FULL-SOURCE 184 files / 55959 lines） |
+
+v0.1.0 / v0.2.0 / v0.5.1 / v0.6.1 / v0.9.1 没有单独报告：它们是补丁版或附属在本目录相邻两版之间，改动记在 `CHANGELOG.md` 与 `docs/maintenance/` 里。v1.2.0 之后的各轮同样只有 `docs/maintenance/` 记录，没有新开功能测试报告。
+
+## 3. checks 链（用来交叉验算）
+
+```
+236 → 278 → 326 → 362 → 397 → 426 → 467 → 498 → 540 → 590 → 614 → 637 → 675 → 687 → 689 → 691
+0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0 0.11.0 0.12.0 1.0.0  1.0.1  1.1.0  1.2.0  1.3.0  1.4.0
+```
+
+两处容易看错的地方，写在这里省下一次重算：
+
+- **0.12.0 的 590 是推算值**，不是实测值。当时只有 `features-v6`–`features-v12` 与 `load` 能跑（277 项），其余套件因为沙箱拦住 `spawn java` 跑不了。590 = 540 + 50（新增 `features-v12` 的 50 项）。
+- **1.0.0 的 614、1.0.1 的 637 都包含 `regressions-v100`**（24 → 47 项），不是「上一次 + 新套件」那么简单。
+
+## 4. 这份目录的纪律
+
+1. **能重跑的重跑，不能重跑的标注清楚。** 报告里每个数字要么是本次实测，要么明确写「依据 CHANGELOG / maintenance 整理，无法重跑」。不把记录值写成实测值。
+2. **不美化覆盖率。** 没测到的写进第 6 段，不写「应该没问题」。
+3. **新增报告要同时更新本索引**的表格、checks 链和日期。
+4. **推荐的重跑方式**（`test/fixtures/*.jar` 与 `node_modules/` 都不进 git）：
+
+```bash
+git worktree add /tmp/verify <ref>
+cd /tmp/verify && npm run fixtures && ln -s "$OLDPWD/node_modules" node_modules
+npm run build && npx tsc -p tsconfig.json --noEmit
+node scripts/gen-full-source.mjs --check
+npm test
+```
+
+Windows 上 `ln -s` 建不出可用链接（MSYS 会把 `mklink /J` 起成交互式 cmd），用 `node -e "require('fs').symlinkSync(src, dst, 'junction')"` 建 junction；另外 `npm run build 2>&1 | tail -3` 会把失败吞掉（管道退出码为 0），要看 tsc 自己的 exit code。

@@ -12,6 +12,8 @@
 | 网络 | **无外网**（`maven.neoforged.net`、Modrinth 不可达），版本适配只做仓库内部一致性校验 |
 
 > 追溯说明：本报告与工程同期产出（v1.1.0 交付时），数值为交付前实测值。
+>
+> 复核（2026-11-28）：在 tag `v1.1.0` 的 worktree 里重跑 `tsc` 与 17 套件，**675 / 0 逐套件复现**（37 / 92 / 70 / 42 / 48 / 28 / 32 / 29 / 41 / 31 / 41 / 50 / 24 / 14 / 47 / 24 / 25）；`node scripts/gen-full-source.mjs --check` 打印 `current (184 files / 55959 lines)`，与 §5 一致。
 
 ## 2. 需求 → 变更 对照
 
@@ -20,7 +22,7 @@
 | 任务 | 变更 | 检查点 |
 | --- | --- | --- |
 | 一、JiJ | `decompile_mc_mod_jar` 与 `mc_mod_audit` 新增可选 `includeNestedJars`（默认 false）+ `nestedJarFilter`（glob）；`META-INF/jars/*.jar` 与 `META-INF/jarjar/*.jar` 解到受控 scratch 目录后逐个分析，结果按 payload 汇总，审计 finding 带 `sourceJar` | 关闭时 v1.0.1 的手动提示原样保留；payload 失败只记 `nestedJarResults` 不致命；全部 payload 失败才 `ok:false` |
-| 二、refmap + 配方 | `mixin-conflict` / `mixin-trace` 在比对 `@Inject`/`@Redirect`/`@Overwrite` 目标前用 refmap 把混淆名归一，并报 `MIXIN_REMAP_APPLIED`；新增第 103 个模式 `mc_mod_forward` · `recipe-audit`（扫 `data/*/recipe(s)/`，查 1.20.5+ 的 `result.item` 未迁移、未知 tag/物品 id、1.21 目录单复数，输出合成链 Mermaid） | `recipe-audit` 12 个 finding 码（见 §5）；坏 JSON 只报 `RECIPE_UNPARSEABLE` 不中断整轮 |
+| 二、refmap + 配方 | `mixin-conflict` / `mixin-trace` 在比对 `@Inject`/`@Redirect`/`@Overwrite` 目标前用 refmap 把混淆名归一，并报 `MIXIN_REMAP_APPLIED`；新增第 103 个模式 `mc_mod_forward` · `recipe-audit`（扫 `data/*/recipe(s)/`，查 1.20.5+ 的 `result.item` 未迁移、未知 tag/物品 id、1.21 目录单复数，输出合成链 Mermaid） | `recipe-audit` 11 个 `RECIPE_*` finding 码（§5 的 14 个新码还含 2 个 `NESTED_JAR_*` 与 `MIXIN_REMAP_APPLIED`）；坏 JSON 只报 `RECIPE_UNPARSEABLE` 不中断整轮 |
 | 三、运维 | 合规日志按新配置 `auditLogMaxMb`（默认 10 MB，1–1024）轮转并保留 5 代；`vendor/manifest.json` 记录 4 个反编译器 jar 的版本与 SHA-256，`scripts/check-vendor.mjs`（`npm run vendor-check`）做完整性核对；`batch-control` 新增 `batchAction:"recover"` | `vendor-check` 四 jar 全 `ok`；`recover` 只重置状态、之后仍需重新 `mode:"batch"` 起跑（已在文档写明） |
 | 四、测试与文档 | 新增两个套件；模式数断言 102 → 103、forward 23 → 24；`docs/FULL-SOURCE.md` 重新生成 | 见 §4 / §5 |
 

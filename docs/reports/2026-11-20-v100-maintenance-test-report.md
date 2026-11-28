@@ -8,9 +8,11 @@
 | Node / TypeScript | v26.10.0 / 5.7.3 |
 | 依赖组合 | dsh-tools 0.1.0-rc.8 / cordis 4.0.0-rc.12 / schemastery 3.19.0；运行期依赖仍为零 |
 | 测试入口 | `test/regressions-v100.mjs`（新，24 checks）、`npm test`（15 套件） |
-| 夹具 | 既有六个 + 新增 `demo-encoded` 之前的既有集合；另做手工探针（1200 类大 jar、损坏 jar、空 jar、非 zip） |
+| 夹具 | 既有六个夹具（`demo-forge.jar` / `demo-mixins*.jar` 等），**本轮无新增夹具**（`demo-encoded.jar` 与 `demo-nested.jar` 是 v1.0.1 才加的）；另做手工探针（1200 类大 jar、损坏 jar、空 jar、非 zip） |
 
-> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[1.0.0]` 段与 `docs/maintenance/2026-11-20-v100.md` 整理；仓库当前在 v1.1.0，数值为当时记录值。
+> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[1.0.0]` 段与 `docs/maintenance/2026-11-20-v100.md` 整理，撰写于仓库 v1.1.0 时期；数值为当时记录值。
+>
+> 复核（2026-11-28）：该版本早于 git 首次纳管，**无法重跑**；已对齐 CHANGELOG 的 614 = 540 + 50 + 24 分解式、13 项修复表与 24 项新增回归，无出入。
 
 ## 2. 巡检范围（7 类任务）
 

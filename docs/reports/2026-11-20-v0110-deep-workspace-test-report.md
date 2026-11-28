@@ -9,7 +9,9 @@
 | 测试入口 | `test/features-v11.mjs`（新）、`npm test`（13 套件） |
 | 夹具 | `test/fixtures/demo-deep.jar`（本轮新增，自研）：`com.example.demo.deep.Secrets`，`decode` 用 `StringBuilder` 逐字符 +1、`bootstrap` 调用它、`runDangerous` 调 `Runtime.exec` |
 
-> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[0.11.0]` 段与 `docs/maintenance/2026-11-20-v0110.md` 整理；仓库当前在 v1.1.0，数值为当时记录值。
+> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[0.11.0]` 段与 `docs/maintenance/2026-11-20-v0110.md` 整理，撰写于仓库 v1.1.0 时期；数值为当时记录值。
+>
+> 复核（2026-11-28）：该版本早于 git 首次纳管，**无法重跑**；已对齐 CHANGELOG 的 540 checks 分解式（13 套件）与 `features-v11` 41 项、`load` 25 项（0.10.0 的 24 → 25）的变化，无出入。
 
 ## 2. 需求 → 模式 对照
 

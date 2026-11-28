@@ -10,11 +10,13 @@
 | 夹具 | `demo-deep.jar`（v0.11.0 引入，本轮扩建）、`demo-mixins*.jar`；工程化八个模式用 `mkdtemp` 现造临时工程 |
 | **环境限制** | 本轮测试跑在**受限沙箱**里：`spawnSync('java')` 为 `EPERM`，凡依赖 java 子进程的套件跑不了（详见 §5） |
 
-> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[0.12.0]` 段与 `docs/maintenance/2026-11-20-v0120.md` 整理；仓库当前在 v1.1.0，数值为当时记录值。
+> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[0.12.0]` 段与 `docs/maintenance/2026-11-20-v0120.md` 整理，撰写于仓库 v1.1.0 时期；数值为当时记录值。
+>
+> 复核（2026-11-28）：该版本早于 git 首次纳管，**无法重跑**；已对齐 CHANGELOG 的「本机可跑部分」清单（v6–v12 + load）与 590 = 540 + 50 的推算，并核对 242 与 277 的差额来源（见 §5），无出入。
 
 ## 2. 需求 → 模式 对照
 
-模式数 86 → 102（audit 19 → 25、forward 23、workspace 5）。16 项按「输入是什么」落到三个已有工具：**jar → `mc_mod_audit`**、**工程目录 → `mc_mod_forward`**、**分析状态 → `mc_mod_workspace`**。没有新增工具、没有新增 section（order 115–121 不变）；新增两个**分组开关** `enableDeepAnalysis`（管 audit 的 6 个深度模式）与 `enableEngineering`（管 forward 的 8 个工程化模式），都是二级闸门——关掉时只有对应分组抛 `E_DEEP_ANALYSIS_DISABLED` / `E_ENGINEERING_DISABLED`。
+模式数 86 → 102（audit 19 → 25、forward 15 → 23、workspace 3 → 5）。16 项按「输入是什么」落到三个已有工具：**jar → `mc_mod_audit`**、**工程目录 → `mc_mod_forward`**、**分析状态 → `mc_mod_workspace`**。没有新增工具、没有新增 section（order 115–121 不变）；新增两个**分组开关** `enableDeepAnalysis`（管 audit 的 6 个深度模式）与 `enableEngineering`（管 forward 的 8 个工程化模式），都是二级闸门——关掉时只有对应分组抛 `E_DEEP_ANALYSIS_DISABLED` / `E_ENGINEERING_DISABLED`。
 
 | # | 需求 | 工具 · 模式 | 检查点 |
 | --- | --- | --- | --- |
@@ -66,7 +68,7 @@
 ```
 v6 28 | v7 32 | v8 29 | v9 41 | v10 31 | v11 41 | v12 50 | load 25
 = 277 checks, 0 failed
-（维护记录 §4 写作 242，是漏加 load 的 25；逐项加总为 277）
+（维护记录 §3 写的是 242，算法为「v6–v12 求和 252 − 10 重复计」且未加 load 的 25；但这 10 项「重复计」实际不存在——各套件互不相交——逐项加总就是 252 + 25 = 277）
 ```
 
 **未跑**：`smoke` / `features` / `features-advanced` / `v4` / `v5` / `maintenance` —— 都依赖 `spawn java`，在本轮沙箱内 `EPERM`。

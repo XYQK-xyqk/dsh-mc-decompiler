@@ -9,7 +9,9 @@
 | 测试入口 | `test/features-v10.mjs`（新）、`npm test`（12 套件） |
 | 夹具 | `test/fixtures/demo-mixins.jar`、`demo-mixins-b.jar`（本轮新增：10 个 stub 注解 + 4 个 mixin 类，两 jar 类名相同以便测碰撞）；`demo-forge.jar` 等既有夹具 |
 
-> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[0.10.0]` 段与 `docs/maintenance/2026-11-19-v0100.md` 整理。仓库当前在 v1.1.0，无法回到该版本重跑，下列数值为**当时记录值**，非本次实测。
+> 追溯说明：本报告依据 `CHANGELOG.md` 的 `[0.10.0]` 段与 `docs/maintenance/2026-11-19-v0100.md` 整理，撰写于仓库 v1.1.0 时期；下列数值为**当时记录值**，不是撰写时实测。
+>
+> 复核（2026-11-28）：该版本早于 git 首次纳管（历史起点是 v1.0.1 快照），**无法重跑**；已逐项对齐 CHANGELOG 的 498 checks 分解式与 31 项新增分布（audit 17 / forward 6 / bridge 4 / wiring 4），无出入。
 
 ## 2. 需求 → 模式 对照
 
