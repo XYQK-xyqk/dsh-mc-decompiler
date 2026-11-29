@@ -34,7 +34,7 @@ export interface WorkspaceToolArgs {
   /** reports export: where the three tier files go (default: next to the source report). */
   outputDir?: string
   /** pipeline: which preset chain to run. */
-  preset: 'audit-full' | 'release-full'
+  preset: 'audit-full' | 'release-full' | 'fix-loop'
   /** pipeline audit-full: the jar to audit. */
   jarPath?: string
   /** pipeline audit-full: ownership confirmation, required by the audit stages. */
@@ -74,7 +74,7 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     question: asString(raw.question),
     key: asString(raw.key),
     outputDir: asString(raw.outputDir),
-    preset: oneOf(raw, 'preset', ['audit-full', 'release-full'] as const, 'audit-full') === 'release-full' ? 'release-full' : 'audit-full',
+    preset: oneOf(raw, 'preset', ['audit-full', 'release-full', 'fix-loop'] as const, 'audit-full'),
     jarPath: asString(raw.jarPath),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
     dryRun: asBoolean(raw.dryRun, false),
@@ -148,14 +148,16 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   }
 
   if (mode === 'reports') {
-    if (action !== 'list' && action !== 'export') {
+    if (action !== 'list' && action !== 'export' && action !== 'sarif') {
       throw new DecompileError('E_BAD_ARGUMENT', `reports does not support action "${action}"`, {
-        hint: 'reports takes action="list" or action="export" (needs path to a report JSON).',
+        hint: 'reports takes action="list", action="export" (three tiers) or action="sarif" (one SARIF 2.1.0 log); the last two need path to a report JSON.',
       })
     }
-    if (action === 'export' && (args.path ?? '').trim() === '') {
-      throw new DecompileError('E_BAD_ARGUMENT', 'reports export needs `path` (the report JSON to split into tiers)', {
-        hint: 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON.',
+    if (action !== 'list' && (args.path ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', `reports ${action} needs \`path\` (the report JSON to convert)`, {
+        hint: action === 'sarif'
+          ? 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON; the log lands as <name>.sarif.'
+          : 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON.',
       })
     }
   }
@@ -168,22 +170,22 @@ export const workspaceParameters = {
   additionalProperties: false,
   required: ['mode'],
   properties: {
-    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers; pipeline = run a preset chain of stages and merge the overview.' },
-    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export.' },
+    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers or as one SARIF log; pipeline = run a preset chain of stages and merge the overview.' },
+    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export | sarif.' },
     name: { type: 'string', description: 'Workspace name or slug. Defaults to the active workspace.' },
     root: { type: 'string', description: 'create: the project (or jar library) directory this workspace points at.' },
     kind: { type: 'string', enum: ['project', 'library'], description: 'create: is this a mod project or a directory of jars?' },
     loader: { type: 'string', description: 'create: forge | neoforge | fabric. Detected from gradle.properties / build files when omitted.' },
     mcVersion: { type: 'string', description: 'create: Minecraft version. Detected when omitted.' },
     modId: { type: 'string', description: 'create: mod id. Detected when omitted.' },
-    path: { type: 'string', description: 'add-report / add-draft: file to attach. explain: a log file to read as the sample.' },
+    path: { type: 'string', description: 'add-report / add-draft: file to attach. explain: a log file to read as the sample. reports export / sarif: the report JSON to convert.' },
     label: { type: 'string', description: 'remember: the fact key. add-draft: the draft file name. forget: the key to drop.' },
     note: { type: 'string', description: 'remember: the fact value. add-draft: inline draft text (used when path is omitted).' },
     error: { type: 'string', description: 'explain: the error text, stack trace or crash excerpt.' },
     question: { type: 'string', description: 'explain: what you were trying to do, to focus the chain.' },
     key: { type: 'string', description: 'checkpoint: the saved sweep key, as printed by action="list".' },
     outputDir: { type: 'string', description: 'reports export: directory for the three tier files (default: next to the source report).' },
-    preset: { type: 'string', enum: ['audit-full', 'release-full'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root. Default audit-full.' },
+    preset: { type: 'string', enum: ['audit-full', 'release-full', 'fix-loop'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. Default audit-full.' },
     jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
     iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store.' },

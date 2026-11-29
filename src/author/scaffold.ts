@@ -58,6 +58,7 @@ function javaFile(pkg: string, name: string, body: string, options: ScaffoldOpti
 }
 
 function mainClass(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricMainClass(options)
   const forge = options.target.loader === 'forge'
   const imports = forge
     ? `import com.mojang.logging.LogUtils;
@@ -93,6 +94,7 @@ public final class ${options.className} {
 }
 
 function registryClass(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricRegistryClass(options)
   const forge = options.target.loader === 'forge'
   const base = options.packageName
   const imports = forge
@@ -160,6 +162,7 @@ public final class ModRegistry {
 }
 
 function toml(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricMetadata(options)
   const target = options.target
   const dependencyId = target.loader === 'forge' ? 'forge' : 'neoforge'
   const mcRange = target.loader === 'forge' ? `[${target.mcVersion},1.21)` : `[${target.mcVersion},)`
@@ -194,8 +197,10 @@ side="BOTH"
 }
 
 function gradleBuild(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricGradleBuild(options)
   const target = options.target
   const forge = target.loader === 'forge'
+  const moddev = target.gradleDsl === 'moddev'
   const pluginBlock = forge
     ? `plugins {
     id 'eclipse'
@@ -203,7 +208,14 @@ function gradleBuild(options: ScaffoldOptions): { path: string; content: string 
     id 'maven-publish'
     id 'net.minecraftforge.gradle' version '${target.gradlePluginVersion}'
 }`
-    : `plugins {
+    : moddev
+      ? `plugins {
+    id 'java-library'
+    id 'eclipse'
+    id 'idea'
+    id 'net.neoforged.moddev' version '${target.gradlePluginVersion}'
+}`
+      : `plugins {
     id 'java-library'
     id 'eclipse'
     id 'idea'
@@ -211,7 +223,7 @@ function gradleBuild(options: ScaffoldOptions): { path: string; content: string 
 }`
   const minecraftBlock = forge
     ? `minecraft {
-    mappings channel: 'official', version: minecraft_version
+    mappings channel: 'official', version = minecraft_version
 
     runs {
         client {
@@ -222,13 +234,23 @@ function gradleBuild(options: ScaffoldOptions): { path: string; content: string 
         }
     }
 }`
-    : `// NeoGradle creates the client/server run configurations from the plugin itself.
+    : moddev
+      ? `// ModDevGradle reads the NeoForge version from neo_version and creates the run
+// configurations itself. Run them with: ./gradlew runClient / ./gradlew runServer
+neoForge {
+    version = neo_version
+}`
+      : `// NeoGradle creates the client/server run configurations from the plugin itself.
 // Run them with: ./gradlew runClient / ./gradlew runServer`
   const dependencyBlock = forge
     ? `dependencies {
     minecraft "net.minecraftforge:forge:\${minecraft_version}-\${forge_version}"
 }`
-    : `dependencies {
+    : moddev
+      ? `// ModDevGradle puts NeoForge on the compile classpath from neoForge.version above.
+dependencies {
+}`
+      : `dependencies {
     implementation "net.neoforged:neoforge:\${neo_version}"
 }`
   const content = `${pluginBlock}
@@ -261,6 +283,18 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 function gradleSettings(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') {
+    const fabric = `pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { name = 'FabricMC'; url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+rootProject.name = '${MOD_ID}'
+`
+    return { path: 'settings.gradle', content: subs(fabric, options) }
+  }
   const content = `pluginManagement {
     repositories {
         gradlePluginPortal()
@@ -275,6 +309,30 @@ rootProject.name = '${MOD_ID}'
 }
 
 function gradleProperties(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') {
+    const target = options.target
+    const fabric = `# Gradle
+org.gradle.jvmargs=-Xmx3G
+org.gradle.daemon=false
+
+# Mod metadata (read by build.gradle)
+mod_id=${MOD_ID}
+mod_name=${options.modName}
+mod_license=${options.license}
+mod_version=${options.version}
+mod_group_id=${options.group}
+mod_authors=you
+mod_description=A mod scaffolded for ${target.label}
+
+# Minecraft / loader
+minecraft_version=${target.mcVersion}
+loader_version=${target.loaderVersion}
+fabric_api_version=0.110.0+${target.mcVersion}
+yarn_mappings=${target.mcVersion}+build.1
+java_version=${target.javaVersion}
+`
+    return { path: 'gradle.properties', content: subs(fabric, options) }
+  }
   const target = options.target
   const loaderLine =
     target.loader === 'forge' ? `forge_version=${target.loaderVersion}` : `neo_version=${target.loaderVersion}`
@@ -386,6 +444,317 @@ Target: ${options.target.label}. Ids are namespaced by \`${options.modId}\` thro
   return { path: 'docs/REGISTRY.md', content }
 }
 
+/** `ResourceLocation` constructor vs factory — the 1.21 boundary, not the loader boundary. */
+function fabricId(target: { resourceLocationFactory: boolean }, field: string): string {
+  return target.resourceLocationFactory
+    ? `ResourceLocation.fromNamespaceAndPath(MOD_ID, "${field}")`
+    : `new ResourceLocation(MOD_ID, "${field}")`
+}
+
+function fabricMainClass(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import com.mojang.logging.LogUtils;
+import net.fabricmc.api.ModInitializer;
+import org.slf4j.Logger;
+
+/**
+ * Mod entry point for ${options.modName}.
+ *
+ * <p>Target: ${options.target.label}. Fabric calls {@link #onInitialize()} once,
+ * on the main thread, before any registry is frozen; everything that must exist
+ * in a registry is registered here (eagerly, through {@code Registry.register}).</p>
+ */
+public final class ${options.className} implements ModInitializer {
+
+    public static final String MOD_ID = "${MOD_ID}";
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    @Override
+    public void onInitialize() {
+        ${options.packageName}.registry.ModRegistry.register();
+        ${options.packageName}.event.FabricEvents.register();
+        ${options.packageName}.network.FabricNetwork.registerServer();
+        LOGGER.info("{} initialised for ${options.target.label}", MOD_ID);
+    }
+}`
+  return javaFile(options.packageName, options.className, body, options)
+}
+
+function fabricRegistryClass(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import com.mojang.logging.LogUtils;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import org.slf4j.Logger;
+
+/**
+ * Central registry for ${options.modName}.
+ *
+ * <p>Fabric has no DeferredRegister of its own: every entry is registered
+ * eagerly while {@code onInitialize()} runs. Keep one {@code Registry.register}
+ * call per entry and give each of them a namespaced id.</p>
+ */
+public final class ModRegistry {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** Example block — replace it with your own. */
+    public static final Block EXAMPLE_BLOCK =
+            Registry.register(Registries.BLOCK, ${fabricId(options.target, 'example_block')}, new Block(BlockBehaviour.Properties.of().strength(3.0F)));
+
+    /** Example item. */
+    public static final Item EXAMPLE_ITEM =
+            Registry.register(Registries.ITEM, ${fabricId(options.target, 'example_item')}, new Item(new Item.Properties()));
+
+    /** Block item for the example block, so it can be held and dropped. */
+    public static final Item EXAMPLE_BLOCK_ITEM =
+            Registry.register(Registries.ITEM, ${fabricId(options.target, 'example_block')}, new BlockItem(EXAMPLE_BLOCK, new Item.Properties()));
+
+    private ModRegistry() {
+    }
+
+    public static void register() {
+        LOGGER.info("registered example_block and example_item for {}", ${options.className}.MOD_ID);
+    }
+}`
+  return javaFile(`${options.packageName}.registry`, 'ModRegistry', body, options)
+}
+
+function fabricMetadata(options: ScaffoldOptions): { path: string; content: string } {
+  const target = options.target
+  const content = `{
+  "schemaVersion": 1,
+  "id": "${MOD_ID}",
+  "version": "\${version}",
+  "name": "${options.modName}",
+  "description": "A mod scaffolded for ${target.label}.",
+  "authors": [
+    "you"
+  ],
+  "license": "${options.license}",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "${options.packageName}.${options.className}"
+    ],
+    "fabric-datagen": [
+      "${options.packageName}.datagen.FabricDatagen"
+    ]
+  },
+  "mixins": [],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~${target.mcVersion}",
+    "java": ">=${target.javaVersion}",
+    "fabric-api": "*"
+  }
+}
+`
+  return { path: `src/main/resources/${target.tomlFile}`, content: subs(content, options) }
+}
+
+function fabricGradleBuild(options: ScaffoldOptions): { path: string; content: string } {
+  const target = options.target
+  const content = `plugins {
+    id 'fabric-loom' version '${target.gradlePluginVersion}'
+    id 'maven-publish'
+}
+
+version = mod_version
+group = mod_group_id
+base {
+    archivesName = mod_id
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(${target.javaVersion})
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'FabricMC'
+        url = 'https://maven.fabricmc.net/'
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:\${minecraft_version}"
+    mappings "net.fabricmc:yarn:\${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:\${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+`
+  return { path: 'build.gradle', content: subs(content, options) }
+}
+
+function fabricEvents(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import org.slf4j.Logger;
+
+/**
+ * Fabric event callbacks.
+ *
+ * <p>Fabric has no event bus to post to: the Fabric API exposes each callback as
+ * a static registry. Registering here is the whole wiring — the callbacks fire on
+ * the server thread, so keep them short and hand long work to an executor.</p>
+ */
+public final class FabricEvents {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private FabricEvents() {
+    }
+
+    public static void register() {
+        ServerLifecycleEvents.SERVER_STARTED.register(server ->
+                LOGGER.info("{} server started", ${options.className}.MOD_ID));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server ->
+                LOGGER.info("{} server stopped", ${options.className}.MOD_ID));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                LOGGER.info("{} joined", handler.getPlayer().getName().getString()));
+    }
+}`
+  return javaFile(`${options.packageName}.event`, 'FabricEvents', body, options)
+}
+
+function fabricNetwork(options: ScaffoldOptions): { path: string; content: string } {
+  const modern = options.target.resourceLocationFactory
+  const body = modern
+    ? `import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.protocol.common.custom.CustomPayload;
+import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+
+/**
+ * A server-bound custom payload.
+ *
+ * <p>The 1.20.5+ networking API registers a payload *type* once (both sides) and
+ * then a receiver. The codec is hand-written instead of a {@code StreamCodec}
+ * record so this file needs no codec bootstrapping; replace it with a real codec
+ * when the payload grows fields.</p>
+ */
+public final class FabricNetwork {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** {@code modid:hello} — the id a client sends. */
+    public static final CustomPayload.Id<HelloPayload> HELLO =
+            new CustomPayload.Id<>(ResourceLocation.fromNamespaceAndPath(${options.className}.MOD_ID, "hello"));
+
+    public static final PacketCodec<RegistryFriendlyByteBuf, HelloPayload> HELLO_CODEC =
+            PacketCodec.of((value, buffer) -> buffer.writeUtf(value.message()), buffer -> new HelloPayload(buffer.readUtf(256)));
+
+    private FabricNetwork() {
+    }
+
+    public static void registerServer() {
+        PayloadTypeRegistry.playC2S().register(HELLO, HELLO_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(HELLO, (payload, context) ->
+                LOGGER.info("{} sent {}", context.player().getName().getString(), payload.message()));
+    }
+
+    /** One string; grow this into your real message. */
+    public record HelloPayload(String message) implements CustomPayload {
+        @Override
+        public CustomPayload.Id<HelloPayload> getId() {
+            return HELLO;
+        }
+    }
+}`
+    : `import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+
+/**
+ * A server-bound packet channel.
+ *
+ * <p>On 1.20.1 the networking API is channel based: register a global receiver
+ * for a channel id, then read the buffer. The channel has to be declared in
+ * {@code fabric.mod.json} only when a client sends it, which the example does not
+ * do yet.</p>
+ */
+public final class FabricNetwork {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** {@code modid:hello} — the channel a client sends. */
+    public static final ResourceLocation HELLO = new ResourceLocation(${options.className}.MOD_ID, "hello");
+
+    private FabricNetwork() {
+    }
+
+    public static void registerServer() {
+        ServerPlayNetworking.registerGlobalReceiver(HELLO, (server, player, handler, buffer, sender) -> {
+            String message = buffer.readUtf(256);
+            server.execute(() -> LOGGER.info("{} sent {}", player.getName().getString(), message));
+        });
+    }
+
+    /** Send one string back to a player. */
+    public static void send(ServerPlayer player, String message) {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        buffer.writeUtf(message, 256);
+        ServerPlayNetworking.send(player, HELLO, buffer);
+    }
+}`
+  const withBuffer = modern
+    ? body
+    : body
+        .replace("import net.minecraft.network.FriendlyByteBuf;",
+                 "import io.netty.buffer.Unpooled;\nimport net.minecraft.network.FriendlyByteBuf;")
+        .replace("import net.minecraft.resources.ResourceLocation;",
+                 "import net.minecraft.resources.ResourceLocation;\nimport net.minecraft.server.level.ServerPlayer;")
+  return javaFile(`${options.packageName}.network`, 'FabricNetwork', withBuffer, options)
+}
+
+function fabricDatagen(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import net.fabricmc.fabric.api.datagen.v1.DataGeneratorEntrypoint;
+import net.fabricmc.fabric.api.datagen.v1.FabricDataGenerator;
+
+/**
+ * Datagen entry point (declared under {@code fabric-datagen} in fabric.mod.json).
+ *
+ * <p>Run it with {@code ./gradlew runDatagen}; the generated files land in
+ * {@code src/main/generated}, which the build adds to the jar. Add one provider
+ * per output kind (recipes, tags, loot tables, models) to the pack below.</p>
+ */
+public final class FabricDatagen implements DataGeneratorEntrypoint {
+
+    @Override
+    public void onInitializeDataGenerator(FabricDataGenerator generator) {
+        FabricDataGenerator.Pack pack = generator.createPack();
+        // TODO: pack.addProvider(ExampleRecipeProvider::new);
+        // TODO: pack.addProvider(ExampleBlockTagProvider::new);
+    }
+}`
+  return javaFile(`${options.packageName}.datagen`, 'FabricDatagen', body, options)
+}
+
 export async function scaffoldProject(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const files: Array<{ path: string; content: string }> = [
     mainClass(options),
@@ -396,6 +765,9 @@ export async function scaffoldProject(options: ScaffoldOptions): Promise<Scaffol
     gradleProperties(options),
     gitignore(),
   ]
+  if (options.target.loader === 'fabric') {
+    files.push(fabricEvents(options), fabricNetwork(options), fabricDatagen(options))
+  }
   if (options.includeDocs) {
     files.push(developmentDoc(options), registryDoc(options))
   }

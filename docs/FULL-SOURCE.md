@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.20.0
+# FULL SOURCE — dsh-mc-decompiler v2.0.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（202 files，共 66535 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（203 files，共 68649 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1533 |
+| CHANGELOG.md | 1567 |
 | LICENSE | 28 |
-| README.md | 1936 |
+| README.md | 1951 |
 | cordis.patch.yml | 60 |
-| package.json | 90 |
+| package.json | 91 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -33,20 +33,20 @@
 | src/audit/modes-flow.ts | 707 |
 | src/audit/nested.ts | 128 |
 | src/audit/pipeline.ts | 261 |
-| src/audit/run.ts | 266 |
+| src/audit/run.ts | 275 |
 | src/audit/scan.ts | 238 |
 | src/audit/schema.ts | 280 |
 | src/audit/semantic.ts | 354 |
 | src/audit/types.ts | 90 |
-| src/author/checker.ts | 432 |
+| src/author/checker.ts | 464 |
 | src/author/index.ts | 61 |
 | src/author/render.ts | 108 |
 | src/author/run.ts | 361 |
-| src/author/scaffold.ts | 423 |
+| src/author/scaffold.ts | 795 |
 | src/author/schema.ts | 184 |
-| src/author/snippets.ts | 467 |
+| src/author/snippets.ts | 506 |
 | src/author/style.ts | 126 |
-| src/author/targets.ts | 217 |
+| src/author/targets.ts | 328 |
 | src/bridge/cleanup.ts | 211 |
 | src/bridge/extract-logic.ts | 288 |
 | src/bridge/guard.ts | 246 |
@@ -59,7 +59,7 @@
 | src/bridge/versiondiff.ts | 342 |
 | src/common/args.ts | 62 |
 | src/common/module.ts | 244 |
-| src/common/tiers.ts | 145 |
+| src/common/tiers.ts | 302 |
 | src/config.ts | 362 |
 | src/copyright.ts | 72 |
 | src/core/audit.ts | 158 |
@@ -108,14 +108,14 @@
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
-| src/forward/engineering/apicompat.ts | 271 |
-| src/forward/engineering/apisurface.ts | 2112 |
+| src/forward/engineering/apicompat.ts | 296 |
+| src/forward/engineering/apisurface.ts | 2498 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
-| src/forward/engineering/matrix.ts | 347 |
+| src/forward/engineering/matrix.ts | 419 |
 | src/forward/engineering/mkdocs.ts | 239 |
-| src/forward/engineering/refactor.ts | 495 |
-| src/forward/engineering/semver.ts | 296 |
+| src/forward/engineering/refactor.ts | 618 |
+| src/forward/engineering/semver.ts | 309 |
 | src/forward/engineering/shared.ts | 146 |
 | src/forward/engineering/split.ts | 263 |
 | src/forward/index.ts | 90 |
@@ -130,7 +130,7 @@
 | src/forward/schema.ts | 238 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
-| src/forward/types.ts | 110 |
+| src/forward/types.ts | 130 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
 | src/forward/vanilla-ids.ts | 330 |
@@ -168,11 +168,11 @@
 | src/util/text.ts | 610 |
 | src/workspace/explain.ts | 186 |
 | src/workspace/index.ts | 81 |
-| src/workspace/pipeline.ts | 332 |
-| src/workspace/run.ts | 731 |
-| src/workspace/schema.ts | 192 |
+| src/workspace/pipeline.ts | 424 |
+| src/workspace/run.ts | 830 |
+| src/workspace/schema.ts | 194 |
 | src/workspace/store.ts | 168 |
-| src/workspace/types.ts | 30 |
+| src/workspace/types.ts | 31 |
 | test/build-fixtures.mjs | 719 |
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
@@ -193,6 +193,7 @@
 | test/features-v170.mjs | 388 |
 | test/features-v180.mjs | 573 |
 | test/features-v190.mjs | 535 |
+| test/features-v200.mjs | 511 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -229,6 +230,40 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.0.0] — 2026-11-29
+
+### 编译 jar 作旧侧、SARIF、fix-loop、四个新目标（主版本：新增能力，不改既有行为）
+
+病根一句话：**这个工具一直只读源码，可发布出去的模组是字节码**。`api-compat` 比较两棵源码树，而真正需要升级的人手里只有上一版的 jar；报告只能对着终端看，没有能被 CI 或编辑器消费的形式；发现了能自动修的问题还得逐个模式手动跑一遍。v2.0.0 把这三处补齐，同时把目标矩阵从 5 个扩到 9 个（含 Fabric）。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 跨介质 API | `apisurface.ts` 新增 `extractJarSurface(jarPath)` 与 `type ApiSurface`：读 jar 内 public / protected 类型与成员，过滤 `ACC_SYNTHETIC` 与桥方法，保留泛型 `Signature`，按 `comparableType` 归一；`api-compat` / `semver` 的 `compareWith` 指向 `.jar` 时自动走它 |
+| 报告 | `common/tiers.ts` 新增 `toSarifLog(report)` 与 `sarif` 档位（SARIF 2.1.0，rule 按 code 去重，建议放 `properties.suggestion`）；`mc_mod_workspace` 的 `reports` 新增 `action: "sarif"` |
+| fix-loop | `pipeline.ts` 新增 `preset: "fix-loop"`：`cross-platform-precheck` → `recipe-audit` → `perf-scan` → 落成临时 findings → `refactor-patch(patchMode: "autofix")`，补丁与计划挂回工作区 |
+| 目标矩阵 | `author/targets.ts` 与 `forward/types.ts` 加 `neoforge 1.21.4`、`fabric 1.20.1 / 1.21.1 / 1.21.4`；NeoForge 1.21.1 起改用 ModDevGradle（`net.neoforged.moddev`），Fabric 用 `fabric-loom` |
+| Fabric | 完整注册体系：`fabric.mod.json`、`ModInitializer`、`Registry.register` 注册、事件回调（`ServerLifecycleEvents` / `ServerPlayConnectionEvents`）、网络 channel（1.21+ payload 与 1.20.1 `FriendlyByteBuf` 两套）、datagen 入口 |
+| 自动修复 | `refactor.ts` 新增 `ObjectInputStream` 反序列化白名单改造、`ZipEntry#getName()` 路径穿越守卫；rewrite 引入的新类型缺 `import` 时生成插入 import 的 hunk；`patchText` 支持多行 replacement 与同文件多个不重叠 hunk |
+
+### 没有新增工具、模式或 finding 码
+
+7 个工具 / 105 个模式不变，没有新的 finding 码；新增的都是**可选**参数值与枚举成员（`reportTier: "sarif"`、`preset: "fix-loop"`、`reports.action: "sarif"`、四个目标），不传时行为与 v1.20.0 一致。
+
+### 兼容性与边界
+
+- **jar 侧只看能命名的成员**：读不出的类型留空，空类型不参与比较；类型变量作返回类型留空、作参数记 `?`。
+- **合成成员不是表面**：synthetic / bridge / `<init>` / `<clinit>` / 匿名与局部类 / 枚举强制成员都不读。
+- **Kotlin 源码 ↔ jar 未真机验证**：本机无 `kotlinc`，`features-v200` 用 `javac` 字节码验证；Kotlin 编译器生成的 `Companion`、`$default`、值类 mangling 名字不在 jar 侧建模。
+- **SARIF 的 `fixes` 空着**：finding 只有散文建议，编替换区域就是造假；补丁由 `refactor-patch` 生成。
+- **fix-loop 的补丁是起点**：白名单与 `OUTPUT_ROOT` 留给人填，`git apply --check` 只证明能贴上。
+- **Fabric 版本未联网核实**：`fabric-loom` / yarn / loader / fabric-api 版本按已知版本写进模板并在 `notes` 标注；Fabric 没有 `DeferredRegister` 等价物。
+
+### 测试
+
+新增 `test/features-v200.mjs` 30 项（jar 作旧侧 8 / SARIF 7 / fix-loop 5 / 目标与模板 8 / 契约 2），全量 **1156 checks / 0 failed**（1126 → 1156）。`features-v6` 与 `features-v12` 里两处 userdev 断言按 ModDevGradle 更新。
 
 ## [1.20.0] — 2026-11-29
 
@@ -2009,7 +2044,7 @@ dsh-mc-decompiler/
 │   │   ├── run.ts         # 打开/关闭 jar 的分派骨架
 │   │   └── index.ts       # 第四个工具的注册（makeAuditTool）
 │   ├── forward/           # mc_mod_forward：24 个模式（16 个正向开发模式 + 8 个 v0.12.0 工程化模式；v1.1.0 加 recipe-audit）
-│   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.1/1.21.11 → Java 17/21
+│   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.4/1.21.1/1.21.11、fabric 1.20.1/1.21.1/1.21.4 → Java 17/21
 │   │   ├── util.ts        # 读工程：modId、加载器、MC 版本、主包名、路径约定 + 写盘
 │   │   ├── translate.ts · jei.ts · datapack.ts · configfile.ts · checks.ts · update.ts · multiloader.ts
 │   │   ├── registry.ts · drift.ts     # 注册表依赖图、配置漂移
@@ -2077,6 +2112,7 @@ dsh-mc-decompiler/
 │   ├── features-v1180.mjs # 34 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
 │   ├── features-v1190.mjs # 29 项检查（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名 / 单行花括号体的作用域 / 改名不报移除）
 │   ├── features-v1200.mjs # 32 项检查（v1.20.0：const val 的值是被内联的契约 / @JvmOverloads 每个尾部默认值一个入口点 / $default 桥不属于表面）
+│   ├── features-v200.mjs  # 30 项检查（v2.0.0：编译 jar 作旧侧 / SARIF 2.1.0 / fix-loop 自动补丁 / fabric 与 neoforge 1.21.4 目标）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2113,7 +2149,7 @@ v0.6.0 新增的撰写模块（`src/author/`，与 `src/core/` 逆向模块零�
 
 | 文件 | 作用 |
 | --- | --- |
-| `targets.ts` | 目标矩阵：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.1（21）、1.21.11（21）；每项带 loader 版本、Gradle 插件版本、toml 文件名、`RegistryObject`/`DeferredHolder` 与 `ResourceLocation` 的 API 形态 |
+| `targets.ts` | 目标矩阵九项：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.4（21）、1.21.1（21）、1.21.11（21）、fabric 1.20.1（17）、fabric 1.21.1（21）、fabric 1.21.4（21）；每项带 loader 版本、Gradle 插件（`forgegradle` / `userdev` / `moddev` / `loom`）、元数据文件、`RegistryObject`/`DeferredHolder`/`Registry.register` 与 `ResourceLocation` 的 API 形态 |
 | `style.ts` | 从 `referenceDir` 的 `.java` 推断缩进（tab / 4 空格）与版权头，让新文件与既有工程同一风格 |
 | `snippets.ts` | 10 类组件模板，按目标版本切换 API：`ResourceLocation`、注册持有者、配置 spec、事件总线包、1.21 单数标签目录 |
 | `scaffold.ts` | 主类 + `ModRegistry` + `mods.toml`/`neoforge.mods.toml` + `build.gradle`/`settings.gradle`/`gradle.properties`/`.gitignore` + `docs/DEVELOPMENT.md`、`docs/REGISTRY.md` |
@@ -2234,10 +2270,11 @@ node test/features-v1170.mjs      # 36 项（v1.17.0：值类按底层类型比�
 node test/features-v1180.mjs      # 34 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
 node test/features-v1190.mjs      # 29 项（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名/单行花括号体作用域/改名不报移除）
 node test/features-v1200.mjs      # 32 项（v1.20.0：const val 的值 / @JvmOverloads 入口点 / $default 桥不算表面）
+node test/features-v200.mjs       # 30 项（v2.0.0：jar 作旧侧 / SARIF / fix-loop / fabric 与 neoforge 1.21.4）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1126 项检查
-本机实测结果：**1126 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 32 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1156 项检查
+本机实测结果：**1156 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 32 + 30 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2955,7 +2992,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### v0.6.0 追加限制（撰写模块）
 
 - **不保证一次编译通过**：模板对齐目标版本的 API 形态（注册持有者、`ResourceLocation` 工厂、配置 spec、事件总线包、1.21 单数标签目录），但注册链、事件优先级、配方格式仍需按你的模组实际情况调整；请在本地 IDE 里 `gradlew build` 后按报错修。
-- **目标矩阵刻意很窄**：只支持 forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11。其它版本直接报 `E_TARGET_UNSUPPORTED` 并列出支持矩阵——不猜测 API 差异，避免生成"看起来对、编译不过"的代码。
+- **目标矩阵刻意很窄**：v2.0.0 起支持 forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.4 / 1.21.1 / 1.21.11、fabric 1.20.1 / 1.21.1 / 1.21.4。其它版本直接报 `E_TARGET_UNSUPPORTED` 并列出支持矩阵——不猜测 API 差异，避免生成"看起来对、编译不过"的代码。Fabric 的 loader / yarn / fabric-api 版本在本机无外网，按已知版本写进模板并标注需自行核对。
 - **不生成资源**：`assets/<modid>/models`、`blockstates`、`lang` 需要自行补，报告里的 next steps 会提醒。
 - **不下载 Gradle / JDK / Minecraft / 加载器**：脚手架只写文本文件，`gradlew` 需要你本地已有；插件不会联网拉取构建工具链。
 - **`check` 是启发式**：基于正则与符号表，能抓错加载器 import、过期 API、缺 import、括号不平衡、命名不一致；不做完整语法树解析，也不保证"0 error = 能编译"。
@@ -3011,7 +3048,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -3201,6 +3238,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **构造函数没有建模**：构造器上的 `@JvmOverloads` 无从验证（本解析器只读类型成员，不读构造器重载集）。
 - **值里不含类型信息**：`const val X: Int = 1` 改成 `const val X: Long = 1` 两侧都能读出 `1`，类型变化仍由 `type` 那条报，不会因为值相同而吞掉。
 
+### v2.0.0 追加限制：编译 jar 作旧侧、SARIF 与 fix-loop
+
+- **jar 侧只看能命名的成员**：描述符里出现读不出的类型（自造的泛型签名、不存在于 jar 里的外部类型）时该类型留空，空类型不参与比较；类型变量 `T` 作返回类型留空，作参数记 `?`。
+- **合成成员不是表面**：`ACC_SYNTHETIC` / 桥方法 / `<init>` / `<clinit>` / 匿名与局部类（`Outer$1`）/ 枚举编译器强制的 `values()` 与 `valueOf(String)` 都不读；协变覆盖因此只留一个真实方法。
+- **Kotlin 源码 ↔ jar 未经真机验证**：本机没有 `kotlinc`，`features-v200` 用 `javac` 生成的字节码验证读取器与对齐逻辑；Kotlin 编译器生成的 `Companion`、`INSTANCE`、`$default`、值类 mangling 名字不在 jar 侧建模，Kotlin 源码对 jar 的比较比 Java 对 Java 保守。
+- **SARIF 的 `fixes` 故意空着**：finding 只有一句散文建议，没有「替换哪几行、换成什么」的确定文本；编一个 `artifactChanges` 就是造假，所以建议放在 `properties.suggestion`，真正的补丁由 `refactor-patch` 生成。
+- **fix-loop 的补丁是起点不是成品**：`ObjectInputStream` 白名单留 `ALLOWED_TYPES` 让人自己填，ZIP 守卫假设 `OUTPUT_ROOT` 已存在；补丁与 `docs/refactor-plan.md` 需要逐块 review，`git apply --check` 只能证明能贴上，不能证明贴对了。
+- **Fabric 的版本矩阵未联网核实**：`fabric-loom` / yarn / loader / fabric-api 版本按已知版本写进模板，`notes` 里标注需自行核对；Fabric 没有 `DeferredRegister` 等价物，注册走 `Registry.register`，事件与网络 API 在 1.20.1 与 1.21+ 是两套写法（生成时按目标分支）。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -3214,8 +3260,12 @@ v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / Neo
 | forge | 1.20.1 | 17 | 47.4.28 | `net.minecraftforge.gradle` `[6.0,6.2)` | `META-INF/mods.toml` | `RegistryObject` | `new ResourceLocation(...)` |
 | neoforge | 1.20.4 | 17 | 20.4.237 | `net.neoforged.gradle.userdev` 7.0.85 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `new ResourceLocation(...)` |
 | neoforge | 1.20.6 | 21 | 20.6.119 | `net.neoforged.gradle.userdev` 7.0.145 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
-| neoforge | 1.21.1 | 21 | 21.1.217 | `net.neoforged.gradle.userdev` 7.0.171 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
-| neoforge | 1.21.11 | 21 | 21.11.48 | `net.neoforged.gradle.userdev` 7.0.171 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.4 | 21 | 21.4.121 | `net.neoforged.moddev` 2.0.78 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.1 | 21 | 21.1.217 | `net.neoforged.moddev` 2.0.78 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.11 | 21 | 21.11.48 | `net.neoforged.moddev` 2.0.78 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| fabric | 1.20.1 | 17 | 0.16.10 | `fabric-loom` 1.9.2 | `fabric.mod.json` | `Registry.register` | `new ResourceLocation(...)` |
+| fabric | 1.21.1 | 21 | 0.16.10 | `fabric-loom` 1.9.2 | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
+| fabric | 1.21.4 | 21 | 0.16.10 | `fabric-loom` 1.10.1 | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
 
 ### 11.2 模式与参数
 
@@ -3440,7 +3490,7 @@ livedemo/
 | `jei` | 1.21+ 用 `ResourceLocation.fromNamespaceAndPath`；EMI 在 Forge/NeoForge 走 `@EmiEntrypoint`（Fabric 才用 `fabric.mod.json` 的 `emi` entrypoint） |
 | `config` | forge → `ForgeConfigSpec`（`net.minecraftforge.common`）；neoforge → `ModConfigSpec`（`net.neoforged.neoforge.common`） |
 | `multiloader` | Forge 侧 `net.minecraftforge.gradle [6.0.24,6.2)`，NeoForge 侧 `net.neoforged.moddev`；两者版本号都是占位符 |
-| 目标矩阵 | 与撰写模块一致：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.1（21）；矩阵外直接 `E_TARGET_UNSUPPORTED` |
+| 目标矩阵 | 与撰写模块一致：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.4（21）、1.21.1（21）、1.21.11（21）、fabric 1.20.1（17）、1.21.1（21）、1.21.4（21）；矩阵外直接 `E_TARGET_UNSUPPORTED` |
 
 ### 13.5 三个扩展工具的报告结构
 
@@ -3621,7 +3671,7 @@ livedemo/
 
 ### 15.4 版本边界
 
-- 目标矩阵沿用 v0.10.0：forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11（Java 21 的项用 21 toolchain）。
+- 目标矩阵从 v0.10.0 的五项扩到 v2.0.0 的九项：forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.4 / 1.21.1 / 1.21.11、fabric 1.20.1 / 1.21.1 / 1.21.4（Java 21 的项用 21 toolchain；NeoForge 1.21.1 起改用 ModDevGradle）。
 - `platform-wrapper` 额外支持 `fabric` 作为第三个 loader（`FabricLoader` + `EnvType`）；`forge` / `neoforge` 的实现按各自官方 API 生成，**插件版本号是占位符**。
 - `semantic-migrate` 的知识库止于 1.21.1；再新的版本会「没有已知变更」而不是瞎猜。
 - `pack-optimize`、`branch-tests`、`perf-scan` 都是纯文本/字节级分析，不依赖 JDK。
@@ -3722,7 +3772,7 @@ livedemo/
 
 - 深度六项全部是**静态**分析：不脱壳、不做运行时动态调试、不执行被分析代码；VM/解释器型保护只标记 `FLATTEN_UNSUPPORTED` / `ENC_UNRESOLVED` / `INTERPRET_STRONG_PROTECTION`。
 - `taint-flow` 的 source/sink 表按 2026-11 的常见写法整理，原版侧覆盖 `FriendlyByteBuf` 与 `net/minecraft/network/protocol/*` 的读方法；自定义网络层需要你补 `bytecode-rules` 规则。
-- 工程化八项的 Gradle / NeoForge / Forge 插件版本是**占位符**（带 `// TODO: pin`），目标矩阵与 v0.11 相同（forge 1.20.1，neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11；Java 21 项用 21 toolchain）。
+- 工程化八项的 Gradle / NeoForge / Forge 插件版本是**占位符**（带 `// TODO: pin`）；目标矩阵 v2.0.0 起是九项（forge 1.20.1，neoforge 1.20.4 / 1.20.6 / 1.21.4 / 1.21.1 / 1.21.11，fabric 1.20.1 / 1.21.1 / 1.21.4；Java 21 项用 21 toolchain）。
 - `api-compat` 的旧树必须是**源码目录**（不是 jar）；两棵树的包名与类名要能对上，重命名会被当成「删除 + 新增」。
 - `refactor-patch` 消费的是本插件 v0.12 之后的审计报告 JSON（顶层有 `findings[]`）；其它工具的其它 JSON 会被拒绝（`REPORT_NOT_A_REPORT`）。
 - `ci-pipeline` 只生成 YAML，不建仓库、不配 secrets；GitLab 的 `parallel: matrix` 需要 GitLab 14.10+。
@@ -3801,7 +3851,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.20.0",
+  "version": "2.0.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3830,7 +3880,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3858,6 +3908,7 @@ livedemo/
     "features-v1180": "node test/features-v1180.mjs",
     "features-v1190": "node test/features-v1190.mjs",
     "features-v1200": "node test/features-v1200.mjs",
+    "features-v200": "node test/features-v200.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -12144,7 +12195,7 @@ import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { scanEncryption } from '../core/encryption.js'
 import { scanRisks } from '../core/risks.js'
 import type { ModuleReport } from '../common/module.js'
-import { applyReportTier, tierBasePath, writeTierFiles } from '../common/tiers.js'
+import { applyReportTier, tierBasePath, writeSarifFile, writeTierFiles } from '../common/tiers.js'
 import { closeScan, scanJar, type AuditScan } from './scan.js'
 import { analyzeObfuscation, adjustVerdictForProtector, runNative, runObfuscation, runReflection, runStrings } from './modes-core.js'
 import { exportRuleLibrary, parseRuleLibrary, runBytecodeDiff, runClassLoader, runRiskReport, runRules, BUILTIN_RULES } from './modes-extra.js'
@@ -12227,6 +12278,15 @@ async function loadRuleLibrary(args: AuditToolArgs) {
  */
 async function finishAudit(report: ModuleReport, args: AuditToolArgs): Promise<ModuleReport> {
   const shaped = applyReportTier(report, args.reportTier)
+  if (args.reportTier === 'sarif' && args.outputDir !== undefined) {
+    const written = await writeSarifFile(report, tierBasePath(args.outputDir, report.mode))
+    if (written.path === undefined) {
+      report.findings.push({ severity: 'warning', code: 'TIER_EXPORT_FAILED', message: written.error ?? 'the SARIF log could not be written' })
+    } else {
+      report.files.push({ path: written.path, bytes: 0, action: 'created' })
+      report.notes.push(`sarif tier wrote ${written.path}`)
+    }
+  }
   if (args.reportTier === 'raw' && args.outputDir !== undefined) {
     const base = tierBasePath(args.outputDir, report.mode)
     const files = await writeTierFiles(report, base)
@@ -13572,6 +13632,14 @@ function checkSource(state: FileState, target: ModTarget, findings: CheckFinding
         'Forge imports cannot resolve in a NeoForge project.',
         'Replace net.minecraftforge.* with the matching net.neoforged.* type for this target.',
       )
+    } else if (target.loader === 'fabric') {
+      push(
+        match.index,
+        'error',
+        'LOADER_IMPORT_MISMATCH',
+        'Forge imports cannot resolve in a Fabric project.',
+        'Fabric has no Forge classes: register through `Registry.register` and use the Fabric API for events and networking.',
+      )
     }
   }
   while ((match = neoImport.exec(stripped)) !== null) {
@@ -13583,10 +13651,30 @@ function checkSource(state: FileState, target: ModTarget, findings: CheckFinding
         'NeoForge imports cannot resolve in a Forge project.',
         'Replace net.neoforged.* with the matching net.minecraftforge.* type for this target.',
       )
+    } else if (target.loader === 'fabric') {
+      push(
+        match.index,
+        'error',
+        'LOADER_IMPORT_MISMATCH',
+        'NeoForge imports cannot resolve in a Fabric project.',
+        'Fabric has no NeoForge classes: register through `Registry.register` and use the Fabric API for events and networking.',
+      )
     }
   }
 
   // 2. Registry holder API.
+  const deferredPattern = /\bDeferredRegister\b/g
+  while ((match = deferredPattern.exec(stripped)) !== null) {
+    if (target.loader === 'fabric') {
+      push(
+        match.index,
+        'warning',
+        'REGISTRY_API',
+        'DeferredRegister is a Forge / NeoForge type.',
+        'Fabric registers eagerly: `Registry.register(Registries.BLOCK, id, value)` from onInitialize().',
+      )
+    }
+  }
   const holderPattern = /\bDeferredHolder\s*</g
   while ((match = holderPattern.exec(stripped)) !== null) {
     if (!target.usesDeferredHolder) {
@@ -13759,17 +13847,21 @@ export async function checkProject(root: string, target: ModTarget, options: Che
 
   // Loader metadata presence / mixups.
   const toml = path.join(root, 'src/main/resources', checked.tomlFile)
-  const otherToml = checked.tomlFile === 'META-INF/mods.toml' ? 'META-INF/neoforge.mods.toml' : 'META-INF/mods.toml'
+  const otherToml = checked.loader === 'fabric'
+    ? undefined
+    : checked.tomlFile === 'META-INF/mods.toml' ? 'META-INF/neoforge.mods.toml' : 'META-INF/mods.toml'
   try {
     await stat(toml)
   } catch {
-    findings.push({ file: `src/main/resources/${checked.tomlFile}`, line: 1, severity: 'error', code: 'MISSING_TOML', message: `Missing ${checked.tomlFile} for ${checked.label}.`, suggestion: 'Generate the scaffold, or copy the metadata file from a working project.' })
+    findings.push({ file: `src/main/resources/${checked.tomlFile}`, line: 1, severity: checked.loader === 'fabric' ? 'warning' : 'error', code: checked.loader === 'fabric' ? 'MISSING_FABRIC_JSON' : 'MISSING_TOML', message: `Missing ${checked.tomlFile} for ${checked.label}.`, suggestion: 'Generate the scaffold, or copy the metadata file from a working project.' })
   }
-  try {
-    await stat(path.join(root, 'src/main/resources', otherToml))
-    notes.push(`Both ${checked.tomlFile} and ${otherToml} exist; the loader only reads ${checked.tomlFile}.`)
-  } catch {
-    // expected
+  if (otherToml !== undefined) {
+    try {
+      await stat(path.join(root, 'src/main/resources', otherToml))
+      notes.push(`Both ${checked.tomlFile} and ${otherToml} exist; the loader only reads ${checked.tomlFile}.`)
+    } catch {
+      // expected
+    }
   }
 
   // 1.21 tag folder rename.
@@ -14418,6 +14510,7 @@ function javaFile(pkg: string, name: string, body: string, options: ScaffoldOpti
 }
 
 function mainClass(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricMainClass(options)
   const forge = options.target.loader === 'forge'
   const imports = forge
     ? `import com.mojang.logging.LogUtils;
@@ -14453,6 +14546,7 @@ public final class ${options.className} {
 }
 
 function registryClass(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricRegistryClass(options)
   const forge = options.target.loader === 'forge'
   const base = options.packageName
   const imports = forge
@@ -14520,6 +14614,7 @@ public final class ModRegistry {
 }
 
 function toml(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricMetadata(options)
   const target = options.target
   const dependencyId = target.loader === 'forge' ? 'forge' : 'neoforge'
   const mcRange = target.loader === 'forge' ? `[${target.mcVersion},1.21)` : `[${target.mcVersion},)`
@@ -14554,8 +14649,10 @@ side="BOTH"
 }
 
 function gradleBuild(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') return fabricGradleBuild(options)
   const target = options.target
   const forge = target.loader === 'forge'
+  const moddev = target.gradleDsl === 'moddev'
   const pluginBlock = forge
     ? `plugins {
     id 'eclipse'
@@ -14563,7 +14660,14 @@ function gradleBuild(options: ScaffoldOptions): { path: string; content: string 
     id 'maven-publish'
     id 'net.minecraftforge.gradle' version '${target.gradlePluginVersion}'
 }`
-    : `plugins {
+    : moddev
+      ? `plugins {
+    id 'java-library'
+    id 'eclipse'
+    id 'idea'
+    id 'net.neoforged.moddev' version '${target.gradlePluginVersion}'
+}`
+      : `plugins {
     id 'java-library'
     id 'eclipse'
     id 'idea'
@@ -14571,7 +14675,7 @@ function gradleBuild(options: ScaffoldOptions): { path: string; content: string 
 }`
   const minecraftBlock = forge
     ? `minecraft {
-    mappings channel: 'official', version: minecraft_version
+    mappings channel: 'official', version = minecraft_version
 
     runs {
         client {
@@ -14582,13 +14686,23 @@ function gradleBuild(options: ScaffoldOptions): { path: string; content: string 
         }
     }
 }`
-    : `// NeoGradle creates the client/server run configurations from the plugin itself.
+    : moddev
+      ? `// ModDevGradle reads the NeoForge version from neo_version and creates the run
+// configurations itself. Run them with: ./gradlew runClient / ./gradlew runServer
+neoForge {
+    version = neo_version
+}`
+      : `// NeoGradle creates the client/server run configurations from the plugin itself.
 // Run them with: ./gradlew runClient / ./gradlew runServer`
   const dependencyBlock = forge
     ? `dependencies {
     minecraft "net.minecraftforge:forge:\${minecraft_version}-\${forge_version}"
 }`
-    : `dependencies {
+    : moddev
+      ? `// ModDevGradle puts NeoForge on the compile classpath from neoForge.version above.
+dependencies {
+}`
+      : `dependencies {
     implementation "net.neoforged:neoforge:\${neo_version}"
 }`
   const content = `${pluginBlock}
@@ -14621,6 +14735,18 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 function gradleSettings(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') {
+    const fabric = `pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven { name = 'FabricMC'; url = 'https://maven.fabricmc.net/' }
+    }
+}
+
+rootProject.name = '${MOD_ID}'
+`
+    return { path: 'settings.gradle', content: subs(fabric, options) }
+  }
   const content = `pluginManagement {
     repositories {
         gradlePluginPortal()
@@ -14635,6 +14761,30 @@ rootProject.name = '${MOD_ID}'
 }
 
 function gradleProperties(options: ScaffoldOptions): { path: string; content: string } {
+  if (options.target.loader === 'fabric') {
+    const target = options.target
+    const fabric = `# Gradle
+org.gradle.jvmargs=-Xmx3G
+org.gradle.daemon=false
+
+# Mod metadata (read by build.gradle)
+mod_id=${MOD_ID}
+mod_name=${options.modName}
+mod_license=${options.license}
+mod_version=${options.version}
+mod_group_id=${options.group}
+mod_authors=you
+mod_description=A mod scaffolded for ${target.label}
+
+# Minecraft / loader
+minecraft_version=${target.mcVersion}
+loader_version=${target.loaderVersion}
+fabric_api_version=0.110.0+${target.mcVersion}
+yarn_mappings=${target.mcVersion}+build.1
+java_version=${target.javaVersion}
+`
+    return { path: 'gradle.properties', content: subs(fabric, options) }
+  }
   const target = options.target
   const loaderLine =
     target.loader === 'forge' ? `forge_version=${target.loaderVersion}` : `neo_version=${target.loaderVersion}`
@@ -14746,6 +14896,317 @@ Target: ${options.target.label}. Ids are namespaced by \`${options.modId}\` thro
   return { path: 'docs/REGISTRY.md', content }
 }
 
+/** `ResourceLocation` constructor vs factory — the 1.21 boundary, not the loader boundary. */
+function fabricId(target: { resourceLocationFactory: boolean }, field: string): string {
+  return target.resourceLocationFactory
+    ? `ResourceLocation.fromNamespaceAndPath(MOD_ID, "${field}")`
+    : `new ResourceLocation(MOD_ID, "${field}")`
+}
+
+function fabricMainClass(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import com.mojang.logging.LogUtils;
+import net.fabricmc.api.ModInitializer;
+import org.slf4j.Logger;
+
+/**
+ * Mod entry point for ${options.modName}.
+ *
+ * <p>Target: ${options.target.label}. Fabric calls {@link #onInitialize()} once,
+ * on the main thread, before any registry is frozen; everything that must exist
+ * in a registry is registered here (eagerly, through {@code Registry.register}).</p>
+ */
+public final class ${options.className} implements ModInitializer {
+
+    public static final String MOD_ID = "${MOD_ID}";
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    @Override
+    public void onInitialize() {
+        ${options.packageName}.registry.ModRegistry.register();
+        ${options.packageName}.event.FabricEvents.register();
+        ${options.packageName}.network.FabricNetwork.registerServer();
+        LOGGER.info("{} initialised for ${options.target.label}", MOD_ID);
+    }
+}`
+  return javaFile(options.packageName, options.className, body, options)
+}
+
+function fabricRegistryClass(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import com.mojang.logging.LogUtils;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import org.slf4j.Logger;
+
+/**
+ * Central registry for ${options.modName}.
+ *
+ * <p>Fabric has no DeferredRegister of its own: every entry is registered
+ * eagerly while {@code onInitialize()} runs. Keep one {@code Registry.register}
+ * call per entry and give each of them a namespaced id.</p>
+ */
+public final class ModRegistry {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** Example block — replace it with your own. */
+    public static final Block EXAMPLE_BLOCK =
+            Registry.register(Registries.BLOCK, ${fabricId(options.target, 'example_block')}, new Block(BlockBehaviour.Properties.of().strength(3.0F)));
+
+    /** Example item. */
+    public static final Item EXAMPLE_ITEM =
+            Registry.register(Registries.ITEM, ${fabricId(options.target, 'example_item')}, new Item(new Item.Properties()));
+
+    /** Block item for the example block, so it can be held and dropped. */
+    public static final Item EXAMPLE_BLOCK_ITEM =
+            Registry.register(Registries.ITEM, ${fabricId(options.target, 'example_block')}, new BlockItem(EXAMPLE_BLOCK, new Item.Properties()));
+
+    private ModRegistry() {
+    }
+
+    public static void register() {
+        LOGGER.info("registered example_block and example_item for {}", ${options.className}.MOD_ID);
+    }
+}`
+  return javaFile(`${options.packageName}.registry`, 'ModRegistry', body, options)
+}
+
+function fabricMetadata(options: ScaffoldOptions): { path: string; content: string } {
+  const target = options.target
+  const content = `{
+  "schemaVersion": 1,
+  "id": "${MOD_ID}",
+  "version": "\${version}",
+  "name": "${options.modName}",
+  "description": "A mod scaffolded for ${target.label}.",
+  "authors": [
+    "you"
+  ],
+  "license": "${options.license}",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "${options.packageName}.${options.className}"
+    ],
+    "fabric-datagen": [
+      "${options.packageName}.datagen.FabricDatagen"
+    ]
+  },
+  "mixins": [],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~${target.mcVersion}",
+    "java": ">=${target.javaVersion}",
+    "fabric-api": "*"
+  }
+}
+`
+  return { path: `src/main/resources/${target.tomlFile}`, content: subs(content, options) }
+}
+
+function fabricGradleBuild(options: ScaffoldOptions): { path: string; content: string } {
+  const target = options.target
+  const content = `plugins {
+    id 'fabric-loom' version '${target.gradlePluginVersion}'
+    id 'maven-publish'
+}
+
+version = mod_version
+group = mod_group_id
+base {
+    archivesName = mod_id
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(${target.javaVersion})
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'FabricMC'
+        url = 'https://maven.fabricmc.net/'
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:\${minecraft_version}"
+    mappings "net.fabricmc:yarn:\${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:\${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+`
+  return { path: 'build.gradle', content: subs(content, options) }
+}
+
+function fabricEvents(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import org.slf4j.Logger;
+
+/**
+ * Fabric event callbacks.
+ *
+ * <p>Fabric has no event bus to post to: the Fabric API exposes each callback as
+ * a static registry. Registering here is the whole wiring — the callbacks fire on
+ * the server thread, so keep them short and hand long work to an executor.</p>
+ */
+public final class FabricEvents {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private FabricEvents() {
+    }
+
+    public static void register() {
+        ServerLifecycleEvents.SERVER_STARTED.register(server ->
+                LOGGER.info("{} server started", ${options.className}.MOD_ID));
+        ServerLifecycleEvents.SERVER_STOPPED.register(server ->
+                LOGGER.info("{} server stopped", ${options.className}.MOD_ID));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                LOGGER.info("{} joined", handler.getPlayer().getName().getString()));
+    }
+}`
+  return javaFile(`${options.packageName}.event`, 'FabricEvents', body, options)
+}
+
+function fabricNetwork(options: ScaffoldOptions): { path: string; content: string } {
+  const modern = options.target.resourceLocationFactory
+  const body = modern
+    ? `import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.PacketCodec;
+import net.minecraft.network.protocol.common.custom.CustomPayload;
+import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+
+/**
+ * A server-bound custom payload.
+ *
+ * <p>The 1.20.5+ networking API registers a payload *type* once (both sides) and
+ * then a receiver. The codec is hand-written instead of a {@code StreamCodec}
+ * record so this file needs no codec bootstrapping; replace it with a real codec
+ * when the payload grows fields.</p>
+ */
+public final class FabricNetwork {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** {@code modid:hello} — the id a client sends. */
+    public static final CustomPayload.Id<HelloPayload> HELLO =
+            new CustomPayload.Id<>(ResourceLocation.fromNamespaceAndPath(${options.className}.MOD_ID, "hello"));
+
+    public static final PacketCodec<RegistryFriendlyByteBuf, HelloPayload> HELLO_CODEC =
+            PacketCodec.of((value, buffer) -> buffer.writeUtf(value.message()), buffer -> new HelloPayload(buffer.readUtf(256)));
+
+    private FabricNetwork() {
+    }
+
+    public static void registerServer() {
+        PayloadTypeRegistry.playC2S().register(HELLO, HELLO_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(HELLO, (payload, context) ->
+                LOGGER.info("{} sent {}", context.player().getName().getString(), payload.message()));
+    }
+
+    /** One string; grow this into your real message. */
+    public record HelloPayload(String message) implements CustomPayload {
+        @Override
+        public CustomPayload.Id<HelloPayload> getId() {
+            return HELLO;
+        }
+    }
+}`
+    : `import com.mojang.logging.LogUtils;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
+
+/**
+ * A server-bound packet channel.
+ *
+ * <p>On 1.20.1 the networking API is channel based: register a global receiver
+ * for a channel id, then read the buffer. The channel has to be declared in
+ * {@code fabric.mod.json} only when a client sends it, which the example does not
+ * do yet.</p>
+ */
+public final class FabricNetwork {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    /** {@code modid:hello} — the channel a client sends. */
+    public static final ResourceLocation HELLO = new ResourceLocation(${options.className}.MOD_ID, "hello");
+
+    private FabricNetwork() {
+    }
+
+    public static void registerServer() {
+        ServerPlayNetworking.registerGlobalReceiver(HELLO, (server, player, handler, buffer, sender) -> {
+            String message = buffer.readUtf(256);
+            server.execute(() -> LOGGER.info("{} sent {}", player.getName().getString(), message));
+        });
+    }
+
+    /** Send one string back to a player. */
+    public static void send(ServerPlayer player, String message) {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        buffer.writeUtf(message, 256);
+        ServerPlayNetworking.send(player, HELLO, buffer);
+    }
+}`
+  const withBuffer = modern
+    ? body
+    : body
+        .replace("import net.minecraft.network.FriendlyByteBuf;",
+                 "import io.netty.buffer.Unpooled;\nimport net.minecraft.network.FriendlyByteBuf;")
+        .replace("import net.minecraft.resources.ResourceLocation;",
+                 "import net.minecraft.resources.ResourceLocation;\nimport net.minecraft.server.level.ServerPlayer;")
+  return javaFile(`${options.packageName}.network`, 'FabricNetwork', withBuffer, options)
+}
+
+function fabricDatagen(options: ScaffoldOptions): { path: string; content: string } {
+  const body = `import net.fabricmc.fabric.api.datagen.v1.DataGeneratorEntrypoint;
+import net.fabricmc.fabric.api.datagen.v1.FabricDataGenerator;
+
+/**
+ * Datagen entry point (declared under {@code fabric-datagen} in fabric.mod.json).
+ *
+ * <p>Run it with {@code ./gradlew runDatagen}; the generated files land in
+ * {@code src/main/generated}, which the build adds to the jar. Add one provider
+ * per output kind (recipes, tags, loot tables, models) to the pack below.</p>
+ */
+public final class FabricDatagen implements DataGeneratorEntrypoint {
+
+    @Override
+    public void onInitializeDataGenerator(FabricDataGenerator generator) {
+        FabricDataGenerator.Pack pack = generator.createPack();
+        // TODO: pack.addProvider(ExampleRecipeProvider::new);
+        // TODO: pack.addProvider(ExampleBlockTagProvider::new);
+    }
+}`
+  return javaFile(`${options.packageName}.datagen`, 'FabricDatagen', body, options)
+}
+
 export async function scaffoldProject(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const files: Array<{ path: string; content: string }> = [
     mainClass(options),
@@ -14756,6 +15217,9 @@ export async function scaffoldProject(options: ScaffoldOptions): Promise<Scaffol
     gradleProperties(options),
     gitignore(),
   ]
+  if (options.target.loader === 'fabric') {
+    files.push(fabricEvents(options), fabricNetwork(options), fabricDatagen(options))
+  }
   if (options.includeDocs) {
     files.push(developmentDoc(options), registryDoc(options))
   }
@@ -14802,7 +15266,7 @@ import { resolveTarget, SUPPORTED_TARGETS, supportedTargetsText, type AuthorLoad
 export const AUTHOR_MODES = ['scaffold', 'snippet', 'check', 'docs'] as const
 export type AuthorMode = (typeof AUTHOR_MODES)[number]
 
-const LOADERS: readonly AuthorLoader[] = ['forge', 'neoforge']
+const LOADERS: readonly AuthorLoader[] = ['forge', 'neoforge', 'fabric']
 
 export const authorParameters = {
   type: 'object',
@@ -14815,7 +15279,7 @@ export const authorParameters = {
         'Required acknowledgement: the code you generate is your own original work. This tool writes new mod code; it does not copy code from someone else\'s jar.',
     },
     mode: { type: 'string', enum: [...AUTHOR_MODES], description: 'scaffold = whole project, snippet = one component, check = static review, docs = registry + development notes.' },
-    loader: { type: 'string', enum: [...LOADERS], description: 'Target mod loader.' },
+    loader: { type: 'string', enum: [...LOADERS], description: 'Target mod loader: forge, neoforge or fabric.' },
     mcVersion: { type: 'string', description: `Minecraft version. Supported: ${SUPPORTED_TARGETS.map((target) => target.label).join(', ')}.` },
     modId: { type: 'string', description: 'Mod id (lowercase letters, digits, underscores).' },
     modName: { type: 'string', description: 'Display name in mods.toml.' },
@@ -14906,7 +15370,7 @@ export function parseAuthorArgs(raw: unknown, options: ParseAuthorOptions): Auth
   if (!AUTHOR_MODES.includes(mode)) badArgument(`Unknown mode "${mode}".`, `Use one of: ${AUTHOR_MODES.join(', ')}.`)
 
   const loader = String(input.loader ?? '') as AuthorLoader
-  if (!LOADERS.includes(loader)) badArgument(`Unknown loader "${loader}".`, 'Use forge or neoforge.')
+  if (!LOADERS.includes(loader)) badArgument(`Unknown loader "${loader}".`, 'Use forge, neoforge or fabric.')
   const mcVersion = String(input.mcVersion ?? '').trim()
   if (mcVersion === '') badArgument('mcVersion is required.', `Supported: ${supportedTargetsText()}`)
   const target = resolveTarget(loader, mcVersion)
@@ -15105,13 +15569,16 @@ function javadoc(lines: string[], options: SnippetOptions, extra: string[] = [])
   return `/**\n${inner}\n */`
 }
 
-const REGISTRY_IMPORT: Record<'forge' | 'neoforge', string[]> = {
+const REGISTRY_IMPORT: Record<'forge' | 'neoforge' | 'fabric', string[]> = {
   forge: ['net.minecraftforge.registries.DeferredRegister', 'net.minecraftforge.registries.ForgeRegistries', 'net.minecraftforge.registries.RegistryObject'],
   neoforge: ['net.neoforged.neoforge.registries.DeferredRegister', 'net.neoforged.neoforge.registries.DeferredHolder', 'net.minecraft.core.registries.Registries'],
+  fabric: ['net.minecraft.core.Registry', 'net.minecraft.core.registries.Registries'],
 }
 
 function registryImports(target: ModTarget): string[] {
-  return target.loader === 'forge' ? REGISTRY_IMPORT.forge : REGISTRY_IMPORT.neoforge
+  if (target.loader === 'forge') return REGISTRY_IMPORT.forge
+  if (target.loader === 'fabric') return REGISTRY_IMPORT.fabric
+  return REGISTRY_IMPORT.neoforge
 }
 
 function holderType(target: ModTarget): string {
@@ -15179,6 +15646,42 @@ public class ${name} extends Item {
 
 function blockEntitySnippet(name: string, options: SnippetOptions): SnippetResult {
   const pkg = `${options.packageName}.blockentity`
+  if (options.target.loader === 'fabric') {
+    const rl = options.target.resourceLocationFactory
+      ? 'ResourceLocation.fromNamespaceAndPath(MOD_ID, "' + options.modId + '_block_entity")'
+      : 'new ResourceLocation(MOD_ID, "' + options.modId + '_block_entity")'
+    const body = `${javadoc(
+      ['A block entity skeleton.', '', 'Fabric registers eagerly, so there is no holder to defer into: the type is'],
+      options,
+      ['registered from `onInitialize()` through the static `register(Block)` below.', 'Pass your real block instance — the ticker is null until you add one.'],
+    )}
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+
+public class ${name} extends BlockEntity {
+
+    /** Assigned by {@link #register(Block)}; null until that runs. */
+    public static BlockEntityType<${name}> TYPE;
+
+    public ${name}(BlockPos pos, BlockState state) {
+        super(TYPE, pos, state);
+    }
+
+    /** Call this from onInitialize() with the block this entity belongs to. */
+    public static BlockEntityType<${name}> register(Block block) {
+        TYPE = FabricBlockEntityTypeBuilder.create(${name}::new, block).build();
+        return Registry.register(Registries.BLOCK_ENTITY_TYPE, ${rl}, TYPE);
+    }
+}`
+    return { files: [javaFile(pkg, name, body, options)], notes: ['block entity needs your block instance passed to register(Block) from onInitialize()'] }
+  }
   const holder = holderType(options.target)
   const registryField = options.target.usesDeferredHolder ? 'BLOCK_ENTITIES' : 'BLOCK_ENTITIES'
   const typeDecl =
@@ -15584,7 +16087,14 @@ export function applyIndent(code: string, indent: string): string {
  * clear error.
  */
 
-export type AuthorLoader = 'forge' | 'neoforge'
+export type AuthorLoader = 'forge' | 'neoforge' | 'fabric'
+
+/**
+ * Which Gradle plugin shapes the project. `forgegradle` and `userdev` are the old
+ * Forge / NeoForge lines; from NeoForge 1.21.1 on, ModDevGradle (`moddev`) is the
+ * supported plugin; Fabric always uses `loom`.
+ */
+export type GradleDsl = 'forgegradle' | 'userdev' | 'moddev' | 'loom'
 
 export interface ModTarget {
   loader: AuthorLoader
@@ -15597,6 +16107,8 @@ export interface ModTarget {
   /** Gradle plugin id and version. */
   gradlePluginId: string
   gradlePluginVersion: string
+  /** Which build script shape this target uses (see `GradleDsl`). */
+  gradleDsl: GradleDsl
   /** Metadata file the loader reads. */
   tomlFile: string
   /** `modLoader` value inside that metadata file. */
@@ -15610,7 +16122,7 @@ export interface ModTarget {
   /** Event bus / registration packages differ between the two loaders. */
   registryPackage: string
   eventPackage: string
-  configType: 'ForgeConfigSpec' | 'ModConfigSpec'
+  configType: 'ForgeConfigSpec' | 'ModConfigSpec' | 'none'
   /** Short human sentence, also embedded in generated files. */
   label: string
   notes: string[]
@@ -15624,6 +16136,7 @@ const TARGETS: ModTarget[] = [
     loaderVersion: '47.4.28',
     gradlePluginId: 'net.minecraftforge.gradle',
     gradlePluginVersion: '[6.0,6.2)',
+    gradleDsl: 'forgegradle',
     tomlFile: 'META-INF/mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[47,)',
@@ -15646,6 +16159,7 @@ const TARGETS: ModTarget[] = [
     loaderVersion: '20.4.237',
     gradlePluginId: 'net.neoforged.gradle.userdev',
     gradlePluginVersion: '7.0.85',
+    gradleDsl: 'userdev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[20.4,)',
@@ -15668,6 +16182,7 @@ const TARGETS: ModTarget[] = [
     loaderVersion: '20.6.119',
     gradlePluginId: 'net.neoforged.gradle.userdev',
     gradlePluginVersion: '7.0.145',
+    gradleDsl: 'userdev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[20.6,)',
@@ -15687,8 +16202,9 @@ const TARGETS: ModTarget[] = [
     mcVersion: '1.21.1',
     javaVersion: 21,
     loaderVersion: '21.1.217',
-    gradlePluginId: 'net.neoforged.gradle.userdev',
-    gradlePluginVersion: '7.0.171',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.78',
+    gradleDsl: 'moddev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[21.1,)',
@@ -15699,7 +16215,7 @@ const TARGETS: ModTarget[] = [
     configType: 'ModConfigSpec',
     label: 'NeoForge 1.21.1 (Java 21)',
     notes: [
-      'Java 21 toolchain, NeoGradle userdev 7.x.',
+      'Java 21 toolchain, ModDevGradle (net.neoforged.moddev) since 1.21.1.',
       '`ResourceLocation.fromNamespaceAndPath` is the only supported constructor path.',
       'Data pack folders use the singular `tags/block`, `tags/item` names from 1.21 on.',
     ],
@@ -15709,8 +16225,9 @@ const TARGETS: ModTarget[] = [
     mcVersion: '1.21.11',
     javaVersion: 21,
     loaderVersion: '21.11.48',
-    gradlePluginId: 'net.neoforged.gradle.userdev',
-    gradlePluginVersion: '7.0.171',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.78',
+    gradleDsl: 'moddev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[21.11,)',
@@ -15723,7 +16240,99 @@ const TARGETS: ModTarget[] = [
     notes: [
       'NeoForge 21.11.x line (21.11.48); Java 21 toolchain.',
       'API shape matches 1.21.1 (`DeferredHolder`, `ResourceLocation.fromNamespaceAndPath`, singular tag folders).',
-      'NeoGradle is pinned to 7.0.171 in the generated buildscript; bump it if your IDE asks for a newer userdev.',
+      'ModDevGradle is pinned to 2.0.78 in the generated buildscript; bump it if your IDE asks for a newer plugin.',
+    ],
+  },
+  {
+    loader: 'neoforge',
+    mcVersion: '1.21.4',
+    javaVersion: 21,
+    loaderVersion: '21.4.121',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.78',
+    gradleDsl: 'moddev',
+    tomlFile: 'META-INF/neoforge.mods.toml',
+    modLoader: 'javafml',
+    loaderVersionRange: '[21.4,)',
+    usesDeferredHolder: true,
+    resourceLocationFactory: true,
+    registryPackage: 'net.neoforged.neoforge.registries',
+    eventPackage: 'net.neoforged.bus.api',
+    configType: 'ModConfigSpec',
+    label: 'NeoForge 1.21.4 (Java 21)',
+    notes: [
+      'ModDevGradle (net.neoforged.moddev) 2.x; Java 21 toolchain.',
+      'API shape matches 1.21.1 (`DeferredHolder`, `ResourceLocation.fromNamespaceAndPath`, singular tag folders).',
+      'The 21.4.x loader version was not verified online: bump it to the newest 21.4 build your IDE resolves.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '1.20.1',
+    javaVersion: 17,
+    loaderVersion: '0.16.10',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.9.2',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.16,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: false,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    label: 'Fabric 1.20.1 (Java 17)',
+    notes: [
+      'Fabric Loom with the `fabric-loom` plugin and `fabric.mod.json` metadata.',
+      'Registration has no DeferredRegister equivalent in the loader itself: entries are registered eagerly with `Registry.register`, and the Fabric API supplies the event, networking and datagen hooks.',
+      '`new ResourceLocation(ns, path)` is still the constructor on 1.20.1.',
+      'Loader, Loom and Fabric API versions were not verified online — pin them to the numbers your launcher profile uses.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '1.21.1',
+    javaVersion: 21,
+    loaderVersion: '0.16.10',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.9.2',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.16,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: true,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    label: 'Fabric 1.21.1 (Java 21)',
+    notes: [
+      'Java 21 toolchain; `ResourceLocation.fromNamespaceAndPath(...)` replaces the constructor.',
+      'Data pack folders use the singular `tags/block`, `tags/item` names from 1.21 on.',
+      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '1.21.4',
+    javaVersion: 21,
+    loaderVersion: '0.16.10',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.10.1',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.16,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: true,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    label: 'Fabric 1.21.4 (Java 21)',
+    notes: [
+      'Java 21 toolchain; item components replace the old NBT item tags in this era.',
+      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
     ],
   },
 ]
@@ -15731,6 +16340,11 @@ const TARGETS: ModTarget[] = [
 export const SUPPORTED_TARGETS: ReadonlyArray<Pick<ModTarget, 'loader' | 'mcVersion' | 'javaVersion' | 'label'>> = TARGETS.map(
   (target) => ({ loader: target.loader, mcVersion: target.mcVersion, javaVersion: target.javaVersion, label: target.label }),
 )
+
+/** Fabric has a different registration and event model, so several generators branch on this. */
+export function isFabric(target: ModTarget): boolean {
+  return target.loader === 'fabric'
+}
 
 export function resolveTarget(loader: string, mcVersion: string): ModTarget | undefined {
   return TARGETS.find((target) => target.loader === loader && target.mcVersion === mcVersion)
@@ -17936,21 +18550,28 @@ export function moduleReportSchema(modes: readonly string[]): Record<string, unk
  * building one complete report, and this module decides what a `summary`,
  * `detailed` or `raw` consumer receives. Keeping it in one place means the
  * trimming rule cannot drift between the extension modes.
+ *
+ * Since 2.0.0 there is a fourth tier, `sarif`: the same report projected into
+ * SARIF 2.1.0 so a code scanner, a pull-request annotation or a CI dashboard can
+ * read findings without learning this tool's own JSON. It is a projection, not a
+ * different analysis — every result comes from a finding the mode already made.
  */
 
+import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 
-import { renderModuleReport, type ModuleReport } from './module.js'
+import { renderModuleReport, type ModuleFinding, type ModuleReport } from './module.js'
 
-export type ReportTier = 'summary' | 'detailed' | 'raw'
+export type ReportTier = 'summary' | 'detailed' | 'raw' | 'sarif'
 
-export const REPORT_TIERS: readonly ReportTier[] = ['summary', 'detailed', 'raw']
+export const REPORT_TIERS: readonly ReportTier[] = ['summary', 'detailed', 'raw', 'sarif']
 
 export const REPORT_TIER_HELP: Record<ReportTier, string> = {
   summary: 'verdict, counts and the most severe findings only — for a chat answer',
   detailed: 'every finding, file and table the mode produced — the default',
   raw: 'the same report with nothing trimmed, plus optional JSON/markdown files on disk',
+  sarif: 'the findings projected into SARIF 2.1.0 (for a code scanner or a CI dashboard), carried in `data.sarif`',
 }
 
 export function asReportTier(value: unknown, fallback: ReportTier = 'detailed'): ReportTier {
@@ -17980,12 +18601,150 @@ function cloneReport(report: ModuleReport): ModuleReport {
   }
 }
 
+/** The three levels SARIF understands; ours map onto them one to one. */
+type SarifLevel = 'error' | 'warning' | 'note'
+
+const SARIF_LEVELS: Record<ModuleFinding['severity'], SarifLevel> = {
+  error: 'error',
+  warning: 'warning',
+  info: 'note',
+}
+
+const SARIF_SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json'
+
+export interface SarifRule {
+  id: string
+  shortDescription: { text: string }
+  defaultConfiguration: { level: SarifLevel }
+}
+
+export interface SarifResult {
+  ruleId: string
+  ruleIndex: number
+  level: SarifLevel
+  message: { text: string }
+  locations?: Array<{
+    physicalLocation: {
+      artifactLocation: { uri: string }
+      region?: { startLine: number, endLine: number }
+    }
+  }>
+  partialFingerprints: Record<string, string>
+  properties: Record<string, unknown>
+}
+
+export interface SarifLog {
+  $schema: string
+  version: '2.1.0'
+  runs: Array<{
+    tool: { driver: { name: string, version: string, rules: SarifRule[] } }
+    invocations: Array<{ executionSuccessful: boolean, properties: Record<string, unknown> }>
+    results: SarifResult[]
+    properties: Record<string, unknown>
+  }>
+}
+
+/**
+ * SARIF wants forward slashes in a URI on every platform, and a Windows path
+ * with backslashes otherwise reads as an escaped string.
+ */
+function sarifUri(file: string): string {
+  return file.replace(/\\/g, '/')
+}
+
+/** A stable 32-character fingerprint, so the same finding keeps its identity across runs. */
+function sarifFingerprint(parts: readonly string[]): string {
+  return createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32)
+}
+
+/**
+ * Project a finished report into SARIF 2.1.0.
+ *
+ * One tool driver, one rule per finding code (so a scanner can group and mute by
+ * code), one result per finding. A suggestion travels in the result's properties
+ * rather than in a `fixes` entry: a SARIF fix must carry the exact text it
+ * replaces, and a finding only carries prose — inventing a replacement would make
+ * a tool offer to write something nobody authored.
+ */
+export function toSarifLog(report: ModuleReport): SarifLog {
+  const rules: SarifRule[] = []
+  const ruleIndex = new Map<string, number>()
+  const results: SarifResult[] = []
+
+  for (const entry of report.findings) {
+    let index = ruleIndex.get(entry.code)
+    if (index === undefined) {
+      index = rules.length
+      ruleIndex.set(entry.code, index)
+      rules.push({
+        id: entry.code,
+        shortDescription: { text: entry.message.split('\n')[0] ?? entry.code },
+        defaultConfiguration: { level: SARIF_LEVELS[entry.severity] },
+      })
+    }
+    const location = entry.file === undefined
+      ? undefined
+      : [{
+          physicalLocation: {
+            artifactLocation: { uri: sarifUri(entry.file) },
+            ...(entry.line === undefined ? {} : { region: { startLine: entry.line, endLine: entry.line } }),
+          },
+        }]
+    results.push({
+      ruleId: entry.code,
+      ruleIndex: index,
+      level: SARIF_LEVELS[entry.severity],
+      message: { text: entry.message },
+      ...(location === undefined ? {} : { locations: location }),
+      partialFingerprints: {
+        'dshFinding/v1': sarifFingerprint([entry.code, entry.file ?? '', String(entry.line ?? 0), entry.message]),
+      },
+      properties: {
+        severity: entry.severity,
+        ...(entry.suggestion === undefined ? {} : { suggestion: entry.suggestion }),
+        ...(entry.sourceJar === undefined ? {} : { sourceJar: entry.sourceJar }),
+      },
+    })
+  }
+
+  return {
+    $schema: SARIF_SCHEMA,
+    version: '2.1.0',
+    runs: [
+      {
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.0.0', rules } },
+        invocations: [
+          {
+            executionSuccessful: report.ok,
+            properties: {
+              mode: report.mode,
+              root: report.root,
+              findings: report.findings.length,
+              errors: report.errors,
+              warnings: report.warnings,
+              infos: report.infos,
+            },
+          },
+        ],
+        results,
+        properties: { summary: report.summary },
+      },
+    ],
+  }
+}
+
 /**
  * Shape a finished report for the requested tier. `summary` trims; `detailed`
  * and `raw` are untouched, because `raw` is defined as "nothing dropped" — the
  * difference between them is the export path, not the content.
  */
 export function applyReportTier(report: ModuleReport, tier: ReportTier): ModuleReport {
+  if (tier === 'sarif') {
+    const shaped = cloneReport(report)
+    shaped.data = { ...(shaped.data ?? {}), sarif: toSarifLog(report) }
+    shaped.notes = [...shaped.notes, 'reportTier "sarif": the SARIF 2.1.0 log is under data.sarif — one run, one rule per finding code, one result per finding.']
+    return shaped
+  }
   if (tier !== 'summary') return report
   const shaped = cloneReport(report)
   const keptFindings = shaped.findings.slice(0, SUMMARY_LIMITS.findings)
@@ -18062,6 +18821,18 @@ export async function writeTierFiles(report: ModuleReport, base: string): Promis
     }
   }
   return files
+}
+
+/** Write one SARIF log next to the other export files; called by `reportTier: "sarif"` with an outputDir. */
+export async function writeSarifFile(report: ModuleReport, base: string): Promise<{ path?: string; error?: string }> {
+  const path = `${safeBase(base)}.sarif`
+  try {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, `${JSON.stringify(toSarifLog(report), null, 2)}\n`, 'utf8')
+    return { path }
+  } catch (error) {
+    return { error: `${path}: ${(error as Error).message}` }
+  }
 }
 
 /** `<outputDir>/<mode>-<stamp>` — stable enough to overwrite, unique enough to keep. */
@@ -32889,7 +33660,17 @@ import { makeReport, type ModuleFinding, type ModuleReport } from '../../common/
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, writeGenerated } from '../util.js'
-import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer, valueClassUnderlyings } from './apisurface.js'
+import {
+  ambiguousFallbacks,
+  extractApi,
+  extractJarSurface,
+  isExported,
+  matchMember,
+  memberKey,
+  typesDiffer,
+  valueClassUnderlyings,
+  type ApiType,
+} from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
 
 interface Breaking {
@@ -32911,25 +33692,40 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
   const compareRoot = path.resolve(args.cwd, args.compareWith)
   if (!(await pathExists(compareRoot))) {
     throw new DecompileError('E_BAD_ARGUMENT', `compareWith does not exist: ${compareRoot}`, {
-      hint: 'Compare against a real checkout of the previous release, not a jar.',
+      hint: 'Pass the previous release: either a source checkout or its compiled jar.',
     })
   }
 
-  const currentSources = await projectSources(context.root, args.maxFiles, signal)
-  const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
-  if (oldSources.length === 0) {
-    report.findings.push(
-      finding('warning', 'API_NO_OLD_SOURCES', `no Java sources under ${path.join(compareRoot, 'src/main/java')}`, {
-        suggestion: 'Point `compareWith` at a source checkout; an extracted jar works only after decompilation.',
-      }),
-    )
-    report.summary = 'no sources to compare'
-    return finishEngineering(report, args)
-  }
+  // A published jar is what consumers actually linked against, so it is the most
+  // faithful "older" side; a source checkout is read exactly as it always was.
+  const compareIsJar = /\.jar$/i.test(compareRoot)
 
+  const currentSources = await projectSources(context.root, args.maxFiles, signal)
   const currentRead = extractApi(currentSources)
   const currentTypes = new Map(currentRead.map((type) => [type.fqn, type]))
-  const oldTypes = extractApi(oldSources)
+
+  let oldTypes: ApiType[]
+  if (compareIsJar) {
+    oldTypes = await extractJarSurface(compareRoot)
+    report.notes.push(
+      'The older side was read from a compiled jar: its members are exactly what a compiled consumer linked against.',
+    )
+    report.notes.push(
+      'A jar side is read from bytecode: synthetic and bridge members are compiler scaffolding and stay out of it, and a descriptor that cannot be named is left empty rather than guessed.',
+    )
+  } else {
+    const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
+    if (oldSources.length === 0) {
+      report.findings.push(
+        finding('warning', 'API_NO_OLD_SOURCES', `no Java sources under ${path.join(compareRoot, 'src/main/java')}`, {
+          suggestion: 'Point `compareWith` at a source checkout or at the release jar.',
+        }),
+      )
+      report.summary = 'no sources to compare'
+      return finishEngineering(report, args)
+    }
+    oldTypes = extractApi(oldSources)
+  }
   // A value class stands for its underlying type at every call site that takes it
   // by value, so the two spellings have to compare equal. Each side keeps its own
   // table: a value class whose body changed folds to two different types, which is
@@ -33262,10 +34058,21 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * never part of the surface. A `const val` initialised with a plain literal keeps
  * its value, because the compiler inlines that value into every call site — the
  * comparator lists a changed value on its own rather than calling it breaking.
+ *
+ * Since 2.0.0 the same surface can be read from a compiled jar. Bytecode is the
+ * honest side of this reader: the compiler has already applied every rule the
+ * source parser approximates, so a value class is inlined, a facade class exists,
+ * a `@JvmOverloads` entry point is a real method and a `const` is a literal.
+ * Counting every synthetic or bridge member would invent API that nobody
+ * declared, so those are skipped; the mandated `values()` / `valueOf` of an enum
+ * and the supertypes the compiler adds (`Enum`, `Record`, `Annotation`) are
+ * skipped too, because a source reader never sees them.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
 import type { ProjectSource } from './shared.js'
+import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
+import { ZipArchive } from '../../core/zip.js'
 
 export type ApiVisibility = 'public' | 'protected' | 'package' | 'private'
 
@@ -34703,24 +35510,37 @@ function extractJava(source: ProjectSource): ApiType[] {
       const scope = stack[stack.length - 1]
       if (pending === undefined && scope !== undefined && depth === scope.bodyDepth && line.trim() !== '' && !line.trim().startsWith('}')) {
         if (scope.type.kind === 'enum') {
-          const constant = ENUM_CONSTANT.exec(line)
-          if (constant !== null && constant[1] !== undefined && !/\([^)]*\)\s*\{$/.test(line)) {
-            scope.type.members.push({
-              kind: 'field',
-              name: constant[1],
-              params: [],
-              type: scope.type.name,
-              visibility: 'public',
-              modifiers: ['static', 'final'],
-              line: index + 1,
-              text: `public ${scope.type.name} ${constant[1]}`,
-            })
+          // `RED,` and `RED, GREEN;` are both legal: split first, or only one of
+          // the constants is read and the rest look removed once a jar is
+          // compared against the same source.
+          const statement = line.trim().replace(/[;{]\s*$/, '')
+          if (!/\([^)]*\)\s*\{$/.test(line)) {
+            for (const piece of splitTopLevel(statement)) {
+              const constant = ENUM_CONSTANT.exec(piece)
+              if (constant === null || constant[1] === undefined) continue
+              scope.type.members.push({
+                kind: 'field',
+                name: constant[1],
+                params: [],
+                type: scope.type.name,
+                visibility: 'public',
+                modifiers: ['static', 'final'],
+                line: index + 1,
+                text: `public ${scope.type.name} ${constant[1]}`,
+              })
+            }
           }
         }
         const joined = joinSignature(lines, index, line, strip)
         const member = parseMember(joined, index)
-        if (member !== undefined && (member.visibility === 'public' || member.visibility === 'protected')) {
-          scope.type.members.push(member)
+        // An interface member without a modifier is public by the JLS, and that is
+        // how the compiler writes it: without this the two readers disagree about
+        // every method an interface does not spell `public`.
+        const visible = member !== undefined && member.visibility === 'package' && scope.type.kind === 'interface'
+          ? 'public'
+          : member?.visibility
+        if (member !== undefined && (visible === 'public' || visible === 'protected')) {
+          scope.type.members.push(visible === member.visibility ? member : { ...member, visibility: visible })
         }
       }
 
@@ -34993,24 +35813,36 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     const scope = stack[stack.length - 1]
     if (declared === undefined && scope !== undefined && depth === scope.bodyDepth && line.trim() !== '' && !line.trim().startsWith('}')) {
       if (scope.type.kind === 'enum') {
-        const constant = ENUM_CONSTANT.exec(line)
-        if (constant !== null && constant[1] !== undefined && !/\([^)]*\)\s*\{$/.test(line)) {
-          scope.type.members.push({
-            kind: 'field',
-            name: constant[1],
-            params: [],
-            type: scope.type.name,
-            visibility: 'public',
-            modifiers: ['static', 'final'],
-            line: index + 1,
-            text: `public ${scope.type.name} ${constant[1]}`,
-          })
+        // `RED,` and `RED, GREEN;` are both legal, so the line is split first:
+        // a jar lists every constant, and reading only one would report the rest
+        // as removals the moment the two sides are compared.
+        const statement = line.trim().replace(/[;{]\s*$/, '')
+        if (!/\([^)]*\)\s*\{$/.test(line)) {
+          for (const piece of splitTopLevel(statement)) {
+            const constant = ENUM_CONSTANT.exec(piece)
+            if (constant === null || constant[1] === undefined) continue
+            scope.type.members.push({
+              kind: 'field',
+              name: constant[1],
+              params: [],
+              type: scope.type.name,
+              visibility: 'public',
+              modifiers: ['static', 'final'],
+              line: index + 1,
+              text: `public ${scope.type.name} ${constant[1]}`,
+            })
+          }
         }
       }
       for (const member of readMember(index, line, raw)) {
-        if (member.visibility !== 'public' && member.visibility !== 'protected') continue
-        scope.type.members.push(member)
-        bridgeStaticMember(scope, member)
+        // An interface member without a modifier is public: that is what the JLS
+        // says and what the compiler writes into the class file, so both readers
+        // have to agree on it.
+        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
+        if (visible !== 'public' && visible !== 'protected') continue
+        const entry = visible === member.visibility ? member : { ...member, visibility: visible }
+        scope.type.members.push(entry)
+        bridgeStaticMember(scope, entry)
       }
     }
 
@@ -35257,6 +36089,356 @@ export function typesDiffer(
   const afterBase = baseOfType(after)
   if (beforeBase === afterBase && (before === beforeBase || after === afterBase)) return false
   return !sameType(before, after)
+}
+
+/* -------------------------------------------------------------------------- */
+/* compiled jars                                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One artifact's public surface. A source project and a compiled jar are read
+ * into the same shape, so `api-compat` and `semver` compare them with a single
+ * code path: the comparison never has to know which side it was given.
+ *
+ * The jar reader is the honest side of this reader. A compiler has already
+ * applied every rule the source parser approximates — a Kotlin value class is
+ * inlined, a `const val` is a literal, `@JvmStatic` produced a static member on
+ * the enclosing class, `@JvmOverloads` produced one entry point per default. So
+ * reading bytecode is not a shortcut around the source rules; it is the state
+ * they are trying to predict.
+ */
+export type ApiSurface = readonly ApiType[]
+
+const ACC_PUBLIC = 0x0001
+const ACC_PROTECTED = 0x0004
+const ACC_STATIC = 0x0008
+const ACC_FINAL = 0x0010
+const ACC_BRIDGE = 0x0040
+const ACC_INTERFACE = 0x0200
+const ACC_ABSTRACT = 0x0400
+const ACC_SYNTHETIC = 0x1000
+const ACC_ANNOTATION = 0x2000
+const ACC_ENUM = 0x4000
+const ACC_MODULE = 0x8000
+
+const PRIMITIVES: Readonly<Record<string, string>> = {
+  B: 'byte',
+  C: 'char',
+  D: 'double',
+  F: 'float',
+  I: 'int',
+  J: 'long',
+  S: 'short',
+  Z: 'boolean',
+  V: 'void',
+}
+
+/** The simple name a declaration would use for a binary name (`a/b/Outer$Inner` -> `Inner`). */
+function compiledSimpleName(binaryName: string): string {
+  const dotted = binaryName.replace(/[\/$]/g, '.')
+  return dotted.slice(dotted.lastIndexOf('.') + 1)
+}
+
+/** The fqn a source reader would produce for a binary name (`a/b/Outer$Inner` -> `a.b.Outer.Inner`). */
+function compiledFqn(internalName: string): string {
+  return internalName.replace(/\//g, '.').replace(/\$/g, '.')
+}
+
+interface ParsedCompiledType {
+  readonly type: string
+  readonly next: number
+}
+
+/**
+ * Read one type out of a JVM descriptor or a generic `Signature`.
+ *
+ * The two grammars overlap — a descriptor is a signature without type variables,
+ * wildcards or type arguments — so one reader serves both. `argument` says the
+ * type sits inside `<...>`, where a type variable reads as `?`, exactly the way
+ * the source reader records an argument it cannot name.
+ */
+function readCompiledType(text: string, start: number, argument = false): ParsedCompiledType {
+  let index = start
+  let dimensions = 0
+  while (text[index] === '[') {
+    dimensions += 1
+    index += 1
+  }
+  const suffix = '[]'.repeat(dimensions)
+  const marker = text[index] ?? ''
+
+  if (marker === 'T') {
+    const end = text.indexOf(';', index)
+    const name = end < 0 ? text.slice(index + 1) : text.slice(index + 1, end)
+    return { type: `${argument ? '?' : name}${suffix}`, next: end < 0 ? text.length : end + 1 }
+  }
+
+  const primitive = PRIMITIVES[marker]
+  if (primitive !== undefined) return { type: `${primitive}${suffix}`, next: index + 1 }
+
+  if (marker === 'L') {
+    let cursor = index + 1
+    let binary = ''
+    while (cursor < text.length && text[cursor] !== '<' && text[cursor] !== ';') {
+      binary += text[cursor]
+      cursor += 1
+    }
+    const arguments_: string[] = []
+    if (text[cursor] === '<') {
+      cursor += 1
+      while (cursor < text.length && text[cursor] !== '>') {
+        const kind = text[cursor]
+        if (kind === '*') {
+          arguments_.push('?')
+          cursor += 1
+          continue
+        }
+        if (kind === '+' || kind === '-') {
+          // `? extends X` and `? super X` both read as `?`: the comparison
+          // accepts any argument for `?`, so the bound adds nothing to it.
+          const bound = readCompiledType(text, cursor + 1, true)
+          arguments_.push('?')
+          cursor = bound.next
+          continue
+        }
+        const parsed = readCompiledType(text, cursor, true)
+        arguments_.push(parsed.type)
+        cursor = parsed.next
+      }
+      if (text[cursor] === '>') cursor += 1
+    }
+    if (text[cursor] === ';') cursor += 1
+    const base = compiledSimpleName(binary)
+    const rendered = arguments_.length > 0 ? `${base}<${arguments_.join(',')}>` : base
+    return { type: `${rendered}${suffix}`, next: cursor }
+  }
+
+  // A shape this reader cannot name stays empty, which the comparison treats as
+  // unknown rather than as a difference.
+  return { type: '', next: index + 1 }
+}
+
+/** The names declared by a signature's `<T:Ljava/lang/Object;>` prefix. */
+function declaredTypeParameters(signature: string, end: number): string[] {
+  if (signature[0] !== '<' || end <= 1) return []
+  const inner = signature.slice(1, end - 1)
+  const names: string[] = []
+  let depth = 0
+  let current = ''
+  for (const char of `${inner},`) {
+    if (char === '<') depth += 1
+    else if (char === '>') depth -= 1
+    if (char === ',' && depth === 0) {
+      const name = current.split(':')[0]?.trim() ?? ''
+      if (/^[A-Za-z_]\w*$/.test(name) && name !== '') names.push(name)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  return names
+}
+
+/** Skip the `<T:Ljava/lang/Object;>` prefix of a generic method signature. */
+function skipTypeParameters(signature: string): number {
+  if (signature[0] !== '<') return 0
+  let depth = 0
+  for (let index = 0; index < signature.length; index += 1) {
+    const char = signature[index]
+    if (char === '<') depth += 1
+    else if (char === '>') {
+      depth -= 1
+      if (depth === 0) return index + 1
+    }
+  }
+  return signature.length
+}
+
+function readMemberTypes(text: string, from: number): { params: string[]; type: string } | undefined {
+  if (text[from] !== '(') return undefined
+  const params: string[] = []
+  let cursor = from + 1
+  while (cursor < text.length && text[cursor] !== ')') {
+    const parsed = readCompiledType(text, cursor)
+    params.push(parsed.type)
+    if (parsed.next <= cursor) break
+    cursor = parsed.next
+  }
+  if (text[cursor] !== ')') return undefined
+  cursor += 1
+  // A `Signature` may continue with `^Ljava/lang/Exception;` throws clauses.
+  const returns = readCompiledType(text, cursor)
+  return { params, type: returns.type }
+}
+
+function compiledVisibility(access: number): ApiVisibility {
+  if ((access & ACC_PUBLIC) !== 0) return 'public'
+  if ((access & ACC_PROTECTED) !== 0) return 'protected'
+  return 'private'
+}
+
+function compiledModifiers(access: number, kind: 'field' | 'method', ownerIsInterface: boolean): string[] {
+  const modifiers: string[] = [compiledVisibility(access)]
+  if ((access & ACC_STATIC) !== 0) modifiers.push('static')
+  if ((access & ACC_FINAL) !== 0) modifiers.push('final')
+  if (kind === 'method') {
+    if ((access & ACC_ABSTRACT) !== 0) modifiers.push('abstract')
+    else if (ownerIsInterface && (access & ACC_STATIC) === 0) modifiers.push('default')
+  }
+  return modifiers
+}
+
+function compiledMember(
+  member: ClassMember,
+  kind: 'field' | 'method',
+  ownerIsInterface: boolean,
+): ApiMember | undefined {
+  // A synthetic or bridge member is compiler scaffolding: it exists so an old
+  // call site links, not because an author declared it. Reading it as API would
+  // invent members — and invent their removals — on every covariant override.
+  if ((member.access & ACC_SYNTHETIC) !== 0) return undefined
+  if (kind === 'method' && (member.access & ACC_BRIDGE) !== 0) return undefined
+  if (kind === 'method' && (member.name === '<init>' || member.name === '<clinit>')) return undefined
+
+  const visibility = compiledVisibility(member.access)
+  if (visibility === 'private') return undefined
+  const modifiers = compiledModifiers(member.access, kind, ownerIsInterface)
+  const signature = member.signature !== undefined && member.signature.length > 0 ? member.signature : undefined
+
+  if (kind === 'field') {
+    const parsed = readCompiledType(signature ?? member.descriptor, 0)
+    return {
+      kind,
+      name: member.name,
+      params: [],
+      type: parsed.type,
+      visibility,
+      modifiers,
+      line: 0,
+      text: `${modifiers.join(' ')} ${parsed.type} ${member.name}`.trim(),
+    }
+  }
+
+  const types =
+    signature === undefined
+      ? readMemberTypes(member.descriptor, 0)
+      : readMemberTypes(signature, skipTypeParameters(signature))
+  if (types === undefined) return undefined
+  // A return type written as a declared type parameter is not a named type: the
+  // source reader records that as unknown rather than as a concrete class.
+  const unknownReturn =
+    signature !== undefined && declaredTypeParameters(signature, skipTypeParameters(signature)).includes(types.type)
+  return {
+    kind,
+    name: member.name,
+    params: types.params,
+    type: unknownReturn ? '' : types.type,
+    visibility,
+    modifiers,
+    line: 0,
+    text: `${modifiers.join(' ')} ${types.type} ${member.name}(${types.params.join(', ')})`.trim(),
+  }
+}
+
+function compiledType(structure: ClassStructure, entryName: string): ApiType | undefined {
+  const access = structure.access
+  if ((access & ACC_SYNTHETIC) !== 0) return undefined
+  if ((access & ACC_MODULE) !== 0) return undefined
+
+  const internal = structure.internalName
+  // `Outer$1` / `Outer$1Local` are anonymous and local classes: no caller can
+  // name them, so nothing about them is API.
+  if (/\$\d/.test(internal)) return undefined
+
+  const visibility = compiledVisibility(access)
+  if (visibility === 'private') return undefined
+
+  const kind: ApiType['kind'] =
+    (access & ACC_ANNOTATION) !== 0
+      ? 'annotation'
+      : (access & ACC_INTERFACE) !== 0
+        ? 'interface'
+        : (access & ACC_ENUM) !== 0
+          ? 'enum'
+          : structure.superName === 'java/lang/Record'
+            ? 'record'
+            : 'class'
+
+  const ownerIsInterface = (access & ACC_INTERFACE) !== 0
+  const members: ApiMember[] = []
+  for (const field of structure.fields) {
+    const member = compiledMember(field, 'field', ownerIsInterface)
+    if (member !== undefined) members.push(member)
+  }
+  for (const method of structure.methods) {
+    // `values()` and `valueOf(String)` are generated from the enum itself: a
+    // source reader does not declare them, so reading them here would invent a
+    // member (and, against a source tree, invent its removal).
+    if (kind === 'enum' && (method.name === 'values' || method.name === 'valueOf')) continue
+    const member = compiledMember(method, 'method', ownerIsInterface)
+    if (member !== undefined) members.push(member)
+  }
+
+  const modifiers: string[] = [visibility]
+  if ((access & ACC_STATIC) !== 0) modifiers.push('static')
+  if ((access & ACC_FINAL) !== 0) modifiers.push('final')
+  if ((access & ACC_ABSTRACT) !== 0) modifiers.push('abstract')
+
+  // The compiler adds an enum's `Enum`, a record's `Record` and an annotation's
+  // `Annotation` itself; a source reader never sees them, so keeping them would
+  // read as a removed supertype on both sides of an identical pair.
+  const IMPLIED = new Set(['java.lang.Object', 'java.lang.Enum', 'java.lang.Record', 'java.lang.annotation.Annotation'])
+  const supertypes: string[] = []
+  const parent = structure.superName?.replace(/\//g, '.')
+  if (parent !== undefined && !IMPLIED.has(parent)) supertypes.push(compiledSimpleName(parent))
+  for (const entry of structure.interfaces) {
+    const name = entry.replace(/\//g, '.')
+    if (!IMPLIED.has(name)) supertypes.push(compiledSimpleName(name))
+  }
+
+  const fqn = compiledFqn(internal)
+  const name = fqn.slice(fqn.lastIndexOf('.') + 1)
+  return {
+    fqn,
+    name,
+    kind,
+    visibility,
+    modifiers,
+    supertypes,
+    members,
+    line: 0,
+    relative: entryName,
+  }
+}
+
+/**
+ * Read the public surface of a compiled jar.
+ *
+ * Every non-synthetic `public`/`protected` class, interface, enum, record and
+ * annotation becomes one `ApiType`, with its fields and methods in the same
+ * shape a source project produces. Multi-release payloads under
+ * `META-INF/versions` are skipped: the base entries are the ones a normal
+ * classpath sees.
+ */
+export async function extractJarSurface(jarPath: string): Promise<ApiType[]> {
+  const archive = await ZipArchive.open(jarPath)
+  const types: ApiType[] = []
+  try {
+    for (const entry of archive.entries) {
+      if (entry.isDirectory) continue
+      if (!entry.name.endsWith('.class')) continue
+      if (entry.name.startsWith('META-INF/')) continue
+      if (entry.name.endsWith('module-info.class')) continue
+      if (entry.name.endsWith('package-info.class')) continue
+      const buffer = await archive.read(entry)
+      const structure = parseClassFile(buffer)
+      const type = compiledType(structure, entry.name)
+      if (type !== undefined) types.push(type)
+    }
+  } finally {
+    await archive.close()
+  }
+  return types
 }
 ```
 
@@ -35998,8 +37180,78 @@ tasks.jar {
 // Group: ${slug}
 `
   }
+  if (profile.gradleDsl === 'loom') {
+    return `// Generated by mc_mod_forward (build-matrix) for ${target}.
+// TODO: pin Loom, the loader and the Fabric API version your project builds against.
+plugins {
+    id("fabric-loom") version "1.9.2"
+}
+
+val minecraftVersion = "${profile.mcVersion}"
+val loaderVersion = "0.16.10"
+val fabricApiVersion = "0.110.0+${profile.mcVersion}"
+
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(${profile.javaVersion}))
+}
+
+repositories {
+    maven { url = uri("https://maven.fabricmc.net/") }
+}
+
+dependencies {
+    minecraft("com.mojang:minecraft:\${minecraftVersion}")
+    mappings("net.fabricmc:yarn:\${minecraftVersion}+build.1:v2")
+    modImplementation("net.fabricmc:fabric-loader:\${loaderVersion}")
+    modImplementation("net.fabricmc.fabric-api:fabric-api:\${fabricApiVersion}")
+    implementation(project(":common"))
+}
+
+tasks.jar {
+    manifest {
+        attributes(
+            "Specification-Title" to "${gradleString(modId)}",
+            "Implementation-Version" to project.version,
+        )
+    }
+}
+
+// Group: ${slug}
+`
+  }
   const pluginVersion = neoforgePluginFor(profile.mcVersion)
   const loaderVersion = neoforgeLoaderFor(profile.mcVersion)
+  if (profile.gradleDsl === 'moddev') {
+    return `// Generated by mc_mod_forward (build-matrix) for ${target}.
+// TODO: pin the ModDevGradle plugin and NeoForge versions your project builds against.
+plugins {
+    id("net.neoforged.moddev") version "2.0.78"
+}
+
+neoForge {
+    version = "${loaderVersion}"
+}
+
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(${profile.javaVersion}))
+}
+
+dependencies {
+    implementation(project(":common"))
+}
+
+tasks.jar {
+    manifest {
+        attributes(
+            "Specification-Title" to "${gradleString(modId)}",
+            "Implementation-Version" to project.version,
+        )
+    }
+}
+
+// Group: ${slug}
+`
+  }
   return `// Generated by mc_mod_forward (build-matrix) for ${target}.
 // TODO: pin the loader plugin and NeoForge versions your project builds against.
 plugins {
@@ -36052,8 +37304,9 @@ package ${pkg};
 const NEOFORGE_PLUGIN: Record<string, string> = {
   '1.20.4': '7.0.100',
   '1.20.6': '7.0.100',
-  '1.21.1': '7.0.171',
-  '1.21.11': '7.0.171',
+  '1.21.1': '2.0.78',
+  '1.21.4': '2.0.78',
+  '1.21.11': '2.0.78',
 }
 
 /** Pinned NeoForge loader versions, keyed by Minecraft version. */
@@ -36061,6 +37314,7 @@ const NEOFORGE_LOADER: Record<string, string> = {
   '1.20.4': '20.4.237',
   '1.20.6': '20.6.119',
   '1.21.1': '21.1.80',
+  '1.21.4': '21.4.121',
   '1.21.11': '21.11.30',
 }
 
@@ -36380,6 +37634,20 @@ interface Recipe {
 
 const RECIPES: Array<{ match: RegExp; recipe: Recipe }> = [
   {
+    match: /DESERIALIZATION|OBJECT_INPUT_STREAM|OBJECT_STREAM/,
+    recipe: {
+      title: 'Java deserialization of untrusted bytes',
+      change: 'Do not let ObjectInputStream pick the class: override `resolveClass` and accept only an allowlist of names, or replace the format entirely with a data-only reader.',
+    },
+  },
+  {
+    match: /ZIP_SLIP|PATH_TRAVERSAL|ENTRY_NAME/,
+    recipe: {
+      title: 'Archive entry name used as a path',
+      change: 'Resolve the entry name against the extraction root, call `normalize()` and reject anything that no longer starts with that root — an entry named `../../x` otherwise writes outside it.',
+    },
+  },
+  {
     match: /^TAINT_REACHES_PROCESS$|^TAINT_REACHES_NATIVE$/,
     recipe: {
       title: 'Command or native execution reached by external input',
@@ -36479,6 +37747,33 @@ const AUTOFIX_RULES: readonly AutoFixRule[] = [
     pattern: /\.getOrCreateTag\(\)/,
     replacement: '.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()',
   },
+  {
+    id: 'DESERIALIZATION_ALLOWLIST',
+    summary: 'ObjectInputStream lets the stream pick the class; resolveClass is overridden with an allowlist',
+    pattern: /new\s+ObjectInputStream\(\s*([A-Za-z_][\w.]*)\s*\)/,
+    replacement: `new ObjectInputStream($1) {
+            @Override
+            protected Class<?> resolveClass(ObjectStreamClass description) throws IOException, ClassNotFoundException {
+                String name = description.getName();
+                // TODO(refactor): put the classes you actually serialise in ALLOWED_TYPES.
+                if (!ALLOWED_TYPES.contains(name)) {
+                    throw new InvalidClassException(name, "not on the deserialization allowlist");
+                }
+                return super.resolveClass(description);
+            }
+        }`,
+  },
+  {
+    id: 'ZIP_ENTRY_PATH',
+    summary: 'an archive entry name is resolved under the output root and rejected when it escapes',
+    pattern: /^([ \t]*)(?:(?:final|[A-Za-z_][\w.<>\[\]]*)\s+)?([A-Za-z_][\w]*)\s*=\s*((?:[A-Za-z_][\w]*)?[Ee]ntry)\.getName\(\);$/,
+    replacement: `$&
+$1// TODO(refactor): OUTPUT_ROOT is the directory the archive is extracted into.
+$1Path safe = OUTPUT_ROOT.resolve($2).normalize();
+$1if (!safe.startsWith(OUTPUT_ROOT)) {
+$1    throw new IOException("archive entry escapes the output root: " + $2);
+$1}`,
+  },
 ]
 
 export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
@@ -36532,7 +37827,9 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
   }
 
   const autoHunks = args.patchMode === 'autofix' ? collectAutofixHunks(sources) : []
-  const allHunks = [...autoHunks, ...hunks]
+  const rewriteText = autoHunks.map((hunk) => hunk.replacement ?? '').join('\n')
+  const importHunks = args.patchMode === 'autofix' ? collectImportHunks(sources, rewriteText) : []
+  const allHunks = [...autoHunks, ...importHunks, ...hunks]
   const plan = planMarkdown(reportPath, findings, groups, hunks.length, unmapped.length, autoHunks)
   const planFile = await writeGenerated(path.join(context.root, 'docs', 'refactor-plan.md'), plan, {
     dryRun: args.dryRun,
@@ -36548,7 +37845,9 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
   const hard = findings.filter((entry) => entry.severity === 'error').length
   report.summary =
     `${findings.length} finding(s) in ${groups.size} rule(s): ${hunks.length} located, ${unmapped.length} left as plan items` +
-    (args.patchMode === 'autofix' ? `, ${autoHunks.length} line(s) rewritten by autofix` : '')
+    (args.patchMode === 'autofix'
+      ? `, ${autoHunks.length} line(s) rewritten by autofix${importHunks.length > 0 ? `, ${importHunks.length} import block(s) completed` : ''}`
+      : '')
   report.findings.push(
     finding('info', 'PATCH_PLAN_WRITTEN', `${report.files.length} file(s) ${args.dryRun ? 'planned' : 'written'}`, {
       suggestion: args.dryRun ? 'Review the plan, then re-run with `dryRun: false`.' : 'Review the plan and apply the annotation patch with `git apply`.',
@@ -36557,7 +37856,14 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
   if (autoHunks.length > 0) {
     report.findings.push(
       finding('info', 'PATCH_AUTOFIXED', `${autoHunks.length} source line(s) have a real rewrite in the patch`, {
-        suggestion: 'Review the -/+ hunks before applying: they change code, and an import may be needed.',
+        suggestion: 'Review the -/+ hunks before applying: they change code, so read each one.',
+      }),
+    )
+  }
+  if (importHunks.length > 0) {
+    report.findings.push(
+      finding('info', 'PATCH_IMPORTS_ADDED', `${importHunks.length} file(s) got the imports the rewrites need`, {
+        suggestion: 'The import hunk replaces the package line with the same line plus the missing imports; check that it landed above the class comment.',
       }),
     )
   }
@@ -36740,6 +38046,60 @@ function collectAutofixHunks(sources: readonly ProjectSource[]): PatchHunk[] {
   return out
 }
 
+/**
+ * Types an autofix hunk introduces. A rewrite that names `DataComponents` without
+ * importing it does not compile, so the import is part of the fix. Only types
+ * whose FQN is stable across the matrix are listed: guessing a package is worse
+ * than leaving the import to the reader.
+ */
+const KNOWN_IMPORTS: Record<string, string> = {
+  DataComponents: 'net.minecraft.core.component.DataComponents',
+  CustomData: 'net.minecraft.world.item.component.CustomData',
+  ObjectStreamClass: 'java.io.ObjectStreamClass',
+  InvalidClassException: 'java.io.InvalidClassException',
+  IOException: 'java.io.IOException',
+  Path: 'java.nio.file.Path',
+  ZipEntry: 'java.util.zip.ZipEntry',
+  ResourceLocation: 'net.minecraft.resources.ResourceLocation',
+}
+
+/**
+ * Insert the imports the rewritten lines now need. The hunk replaces the package
+ * line with the same line plus the missing imports, which keeps the patch valid
+ * even when the file has no import block yet.
+ */
+function collectImportHunks(sources: readonly ProjectSource[], introduced = ''): PatchHunk[] {
+  const out: PatchHunk[] = []
+  for (const source of sources) {
+    if (!source.relative.endsWith('.java')) continue
+    const searched = source.text + '\n' + introduced
+    const lines = source.text.split(/\r?\n/)
+    const packageIndex = lines.findIndex((line) => /^\s*package\s+[\w.]+\s*;/.test(line))
+    if (packageIndex < 0) continue
+    const missing: string[] = []
+    for (const [simple, fqn] of Object.entries(KNOWN_IMPORTS)) {
+      const used = new RegExp(`\\b${simple}\\b`).test(searched)
+      if (!used) continue
+      const imported = new RegExp(`^\\s*import\\s+(?:static\\s+)?(?:[\\w.]+\\.)?${simple}\\s*;`, 'm').test(source.text)
+      if (imported) continue
+      missing.push(fqn)
+    }
+    if (missing.length === 0) continue
+    const target = lines[packageIndex] ?? ''
+    out.push({
+      file: source.relative,
+      line: packageIndex + 1,
+      todo: `imports needed by the rewritten lines: ${missing.join(', ')}`,
+      indent: '',
+      contextBefore: [],
+      contextAfter: contextLines(lines, packageIndex + 1, 1, 2),
+      target,
+      replacement: [target, '', ...missing.sort().map((fqn) => `import ${fqn};`)].join('\n'),
+    })
+  }
+  return out
+}
+
 function patchText(hunks: readonly PatchHunk[], autofix = false): string {
   if (hunks.length === 0) return '# No finding could be located in this source tree.\n'
   const byFile = new Map<string, PatchHunk[]>()
@@ -36758,19 +38118,36 @@ function patchText(hunks: readonly PatchHunk[], autofix = false): string {
   for (const [file, bucket] of byFile) {
     out.push(`--- a/${file}`, `+++ b/${file}`)
     bucket.sort((left, right) => left.line - right.line)
-    for (const hunk of bucket) {
-      const start = Math.max(1, hunk.line - hunk.contextBefore.length)
-      const oldCount = hunk.contextBefore.length + 1 + hunk.contextAfter.length
-      const newCount = hunk.replacement === undefined ? oldCount + 1 : oldCount
+    // Two hunks in one file must not share a line: `git apply` reads them in order
+    // and rejects a second hunk whose context was already rewritten or already
+    // consumed as context by the first. Keep each hunk inside the gap between its
+    // neighbours, and drop context an earlier hunk already owns.
+    let covered = 0
+    for (let position = 0; position < bucket.length; position += 1) {
+      const hunk = bucket[position] as PatchHunk
+      const nextLine = position + 1 < bucket.length ? (bucket[position + 1] as PatchHunk).line : Number.POSITIVE_INFINITY
+      const before = hunk.contextBefore.filter((_, offset) => hunk.line - hunk.contextBefore.length + offset > covered)
+      const after = hunk.contextAfter.filter((_, offset) => hunk.line + 1 + offset < nextLine)
+      // A blank line ends a hunk as far as `git apply` is concerned, so an empty
+      // context line at either edge would truncate or corrupt the patch. Keep the
+      // blank lines in the middle, drop them at the edges.
+      while (before.length > 0 && before[0] === '') before.shift()
+      while (after.length > 0 && after[after.length - 1] === '') after.pop()
+      covered = hunk.line + after.length
+      const start = Math.max(1, hunk.line - before.length)
+      const oldCount = before.length + 1 + after.length
+      const replacementLines = hunk.replacement === undefined ? [] : hunk.replacement.split('\n')
+      const newCount = hunk.replacement === undefined ? oldCount + 1 : oldCount - 1 + replacementLines.length
       out.push(`@@ -${start},${oldCount} +${start},${newCount} @@`)
-      for (const line of hunk.contextBefore) out.push(` ${line}`)
+      for (const line of before) out.push(` ${line}`)
       if (hunk.replacement === undefined) {
         out.push(`+${hunk.indent}// ${hunk.todo}`)
         out.push(` ${hunk.target}`)
       } else {
-        out.push(`-${hunk.target}`, `+${hunk.replacement}`)
+        out.push(`-${hunk.target}`)
+        for (const replacementLine of replacementLines) out.push(`+${replacementLine}`)
       }
-      for (const line of hunk.contextAfter) out.push(` ${line}`)
+      for (const line of after) out.push(` ${line}`)
     }
     out.push('')
   }
@@ -36852,8 +38229,18 @@ import { makeReport, type ModuleReport } from '../../common/module.js'
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, readJsonFile, readTextFileSafe } from '../util.js'
-import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer, valueClassUnderlyings } from './apisurface.js'
-import { engineeringContext, finding, finishEngineering, projectSources, type ProjectSource } from './shared.js'
+import {
+  ambiguousFallbacks,
+  extractApi,
+  extractJarSurface,
+  isExported,
+  matchMember,
+  memberKey,
+  typesDiffer,
+  valueClassUnderlyings,
+  type ApiType,
+} from './apisurface.js'
+import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
 
 interface Declaration {
   file: string
@@ -36920,9 +38307,12 @@ export async function runSemver(args: ForwardToolArgs, signal?: AbortSignal): Pr
         hint: 'Pass a checkout of the previous release; its `src/main/java` is compared with the current tree.',
       })
     }
-    const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
     const currentSources = await projectSources(context.root, args.maxFiles, signal)
-    footprint = compareSurfaces(oldSources, currentSources)
+    const currentRead = extractApi(currentSources)
+    const oldTypes = /\.jar$/i.test(compareRoot)
+      ? await extractJarSurface(compareRoot)
+      : extractApi(await projectSources(compareRoot, args.maxFiles, signal))
+    footprint = compareSurfaces(oldTypes, currentRead, currentSources.length)
   }
 
   const recommendation = recommend(footprint, declared ?? base ?? null)
@@ -37088,11 +38478,11 @@ function recommend(footprint: ChangeFootprint | undefined, version: string | nul
 }
 
 function compareSurfaces(
-  oldSources: readonly ProjectSource[],
-  currentSources: readonly ProjectSource[],
+  oldRead: readonly ApiType[],
+  currentRead: readonly ApiType[],
+  currentFiles: number,
 ): ChangeFootprint {
-  const oldTypes = extractApi(oldSources).filter(isExported)
-  const currentRead = extractApi(currentSources)
+  const oldTypes = oldRead.filter(isExported)
   const currentTypes = new Map(currentRead.filter(isExported).map((type) => [type.fqn, type]))
   const currentValueClasses = valueClassUnderlyings(currentRead)
   const oldValueClasses = valueClassUnderlyings(oldTypes)
@@ -37128,7 +38518,7 @@ function compareSurfaces(
     added,
     typesBefore: oldTypes.length,
     typesAfter: currentTypes.size,
-    filesCompared: currentSources.length,
+    filesCompared: currentFiles,
   }
 }
 ```
@@ -37610,7 +39000,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a @JvmName (or a @get: / @set: use-site target on an extension property) decides the name a Java caller links against, so a rename is not a removal; a @JvmOverloads function also emits one entry point per trailing parameter that has a default, while the synthetic $default bridges are never part of the surface and adding a default alone is not a change; a const val initialised with a plain literal keeps its value, and a changed value is listed as a changed constant rather than a breaking one; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a @JvmName (or a @get: / @set: use-site target on an extension property) decides the name a Java caller links against, so a rename is not a removal; a @JvmOverloads function also emits one entry point per trailing parameter that has a default, while the synthetic $default bridges are never part of the surface and adding a default alone is not a change; a const val initialised with a plain literal keeps its value, and a changed value is listed as a changed constant rather than a breaking one; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. `compareWith` may point at a release jar instead of a source checkout: the older side is then read from bytecode — public and protected types and members, without synthetic or bridge scaffolding, with generic `Signature` information kept — so what is compared is what a compiled consumer actually linked against. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -41271,14 +42661,27 @@ export function isEngineeringMode(mode: ForwardMode): boolean {
   return (ENGINEERING_MODES as readonly string[]).includes(mode)
 }
 
-/** Supported generation targets; kept narrow on purpose. */
-export const FORWARD_TARGETS = ['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'] as const
+/** Supported generation targets; kept narrow on purpose — every entry is a shape this module models. */
+export const FORWARD_TARGETS = [
+  'forge 1.20.1',
+  'neoforge 1.20.4',
+  'neoforge 1.20.6',
+  'neoforge 1.21.1',
+  'neoforge 1.21.4',
+  'neoforge 1.21.11',
+  'fabric 1.20.1',
+  'fabric 1.21.1',
+  'fabric 1.21.4',
+] as const
 
 export type ForwardTarget = (typeof FORWARD_TARGETS)[number]
 
-export const FORWARD_LOADERS = ['forge', 'neoforge'] as const
+export const FORWARD_LOADERS = ['forge', 'neoforge', 'fabric'] as const
 
 export type ForwardLoader = (typeof FORWARD_LOADERS)[number]
+
+/** Which Gradle plugin shape a platform project gets. */
+export type ForwardGradleDsl = 'forgegradle' | 'userdev' | 'moddev' | 'loom'
 
 export interface TargetProfile {
   target: ForwardTarget
@@ -41287,14 +42690,21 @@ export interface TargetProfile {
   javaVersion: 17 | 21
   /** Package of the loader's event bus / mod entry interfaces. */
   modAnnotation: 'Mod' | 'ModEventBus'
+  /** `Mod` for Forge / NeoForge, `ModInitializer` for Fabric. */
+  entrypoint: 'Mod' | 'ModInitializer'
+  gradleDsl: ForwardGradleDsl
 }
 
 const PROFILES: Record<ForwardTarget, TargetProfile> = {
-  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod' },
-  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod' },
-  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod' },
-  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod' },
-  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod' },
+  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'forgegradle' },
+  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev' },
+  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev' },
+  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
+  'neoforge 1.21.4': { target: 'neoforge 1.21.4', loader: 'neoforge', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
+  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
+  'fabric 1.20.1': { target: 'fabric 1.20.1', loader: 'fabric', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
+  'fabric 1.21.1': { target: 'fabric 1.21.1', loader: 'fabric', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
+  'fabric 1.21.4': { target: 'fabric 1.21.4', loader: 'fabric', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
 }
 
 export function profileFor(target: ForwardTarget): TargetProfile {
@@ -53258,8 +54668,9 @@ export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd()): To
  * whole run as a report so the next session can pick it up.
  */
 
-import { stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
@@ -53277,7 +54688,7 @@ import type { ForwardMode } from '../forward/types.js'
 import { findWorkspace, readIndex, storeText, writeIndex, type WorkspaceRecord } from './store.js'
 import type { WorkspaceToolArgs } from './schema.js'
 
-export type PipelinePreset = 'audit-full' | 'release-full'
+export type PipelinePreset = 'audit-full' | 'release-full' | 'fix-loop'
 
 export interface PipelineContext {
   signal?: AbortSignal
@@ -53294,6 +54705,8 @@ export interface PipelineStageResult {
   summary: string
   findings: ModuleFinding[]
   durationMs: number
+  /** Extra detail a later stage or the overview wants (a patch path, a written report, ...). */
+  data?: Record<string, unknown>
 }
 
 function finding(
@@ -53395,6 +54808,53 @@ async function forwardStage(
     summary: stage.summary,
     findings: stage.findings,
     durationMs: Date.now() - started,
+    ...(stage.data === undefined ? {} : { data: stage.data }),
+  }
+}
+
+/**
+ * fix-loop: the read-only stages above only describe what is wrong. This stage
+ * turns their findings into reviewable hunks - it writes them to a temp report
+ * (refactor-patch reads a report file, never a live object) and runs
+ * `refactor-patch` in `autofix` mode, so the patch lands in the project and the
+ * overview can point at it.
+ */
+const FIX_LOOP_MODES = ['cross-platform-precheck', 'recipe-audit', 'perf-scan'] as const
+
+async function fixLoopStage(
+  root: string,
+  cwd: string,
+  modId: string | undefined,
+  findings: readonly ModuleFinding[],
+  signal?: AbortSignal,
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  throwIfAborted(signal, 'The fix-loop stage')
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-fix-loop-'))
+  const reportPath = join(directory, 'findings.json')
+  const reparsed = findings.map((entry) => ({
+    ...(entry.file === undefined ? {} : { file: entry.file }),
+    ...(entry.line === undefined ? {} : { line: entry.line }),
+    severity: entry.severity,
+    code: entry.code,
+    message: entry.message,
+    ...(entry.suggestion === undefined ? {} : { suggestion: entry.suggestion }),
+  }))
+  await writeFile(reportPath, JSON.stringify({ mode: 'fix-loop', root, findings: reparsed }, null, 2) + '\n', 'utf8')
+  const forwardArgs = parseForwardArgs(
+    { mode: 'refactor-patch', cwd, root, modId, reportPath, patchMode: 'autofix' as const, reportTier: 'summary' as const, dryRun: false },
+    { cwd, enabled: true, engineering: true },
+  )
+  const stage = await runForward(forwardArgs, { signal })
+  return {
+    stage: 'refactor-patch',
+    tool: 'forward',
+    mode: 'refactor-patch',
+    ok: stage.ok,
+    summary: stage.summary,
+    findings: stage.findings,
+    durationMs: Date.now() - started,
+    data: { reportPath, ...(stage.data ?? {}) },
   }
 }
 
@@ -53455,7 +54915,7 @@ async function attachReport(
 }
 
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
-  const preset: PipelinePreset = args.preset === 'release-full' ? 'release-full' : 'audit-full'
+  const preset: PipelinePreset = args.preset === 'release-full' ? 'release-full' : args.preset === 'fix-loop' ? 'fix-loop' : 'audit-full'
   const target = preset === 'audit-full' ? (args.jarPath ?? '') : (args.root ?? args.cwd)
   const report = makeReport('pipeline', preset === 'audit-full' ? dirname(target) : target, '', COPYRIGHT_NOTICE)
 
@@ -53491,13 +54951,30 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       report.summary = 'missing target'
       return finishReport(report)
     }
-    const forwards: ForwardMode[] = ['dependency-check', 'recipe-audit', 'cross-platform-precheck', 'release-check']
+    const forwards: ForwardMode[] = preset === 'fix-loop'
+      ? [...FIX_LOOP_MODES]
+      : ['dependency-check', 'recipe-audit', 'cross-platform-precheck', 'release-check']
     for (const mode of forwards) {
       if (!context.forwardEnabled) {
         stages.push(skippedStage(mode, 'forward', mode, 'the forward module is disabled in the plugin config'))
         continue
       }
       stages.push(await guardStage(() => forwardStage(mode, target, args.cwd, args.modId, context.signal), mode, 'forward', mode))
+    }
+    if (preset === 'fix-loop') {
+      if (!context.forwardEnabled) {
+        stages.push(skippedStage('refactor-patch', 'forward', 'refactor-patch', 'the forward module is disabled in the plugin config'))
+      } else {
+        const fixable = stages.flatMap((stage) => stage.findings).filter((entry) => entry.severity !== 'info')
+        stages.push(
+          await guardStage(
+            () => fixLoopStage(target, args.cwd, args.modId, fixable, context.signal),
+            'refactor-patch',
+            'forward',
+            'refactor-patch',
+          ),
+        )
+      }
     }
   }
 
@@ -53529,13 +55006,28 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     findings: report.findings,
   })
 
+  const refactorStage = preset === 'fix-loop' ? stages.find((stage) => stage.stage === 'refactor-patch') : undefined
+  const fixLoop = refactorStage === undefined
+    ? undefined
+    : {
+        reportPath: typeof refactorStage.data?.reportPath === 'string' ? refactorStage.data.reportPath : null,
+        patchPath: typeof refactorStage.data?.patchPath === 'string' ? refactorStage.data.patchPath : null,
+        planPath: typeof refactorStage.data?.planPath === 'string' ? refactorStage.data.planPath : null,
+        patchMode: typeof refactorStage.data?.patchMode === 'string' ? refactorStage.data.patchMode : null,
+        located: typeof refactorStage.data?.located === 'number' ? refactorStage.data.located : 0,
+        autofixed: typeof refactorStage.data?.autofixed === 'number' ? refactorStage.data.autofixed : 0,
+        unmapped: typeof refactorStage.data?.unmapped === 'number' ? refactorStage.data.unmapped : 0,
+      }
+
   report.summary =
     preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
+    (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
     (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
     (attached === undefined ? '' : ', attached to ' + String(attached.slug))
   report.data = {
     preset,
     target,
+    ...(fixLoop === undefined ? {} : { fixLoop }),
     stages: stages.map((stage) => ({
       stage: stage.stage,
       tool: stage.tool,
@@ -53569,6 +55061,16 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     })),
   }
 
+  if (fixLoop !== undefined) {
+    report.notes.push(
+      'fix-loop wrote the merged findings to ' + String(fixLoop.reportPath) + ' and ran refactor-patch over them, so nothing here is applied automatically: the patch is a set of hunks to review.',
+    )
+    if (fixLoop.patchPath !== null) {
+      report.nextSteps.push('Review ' + fixLoop.patchPath + ' hunk by hunk, apply the ones you agree with, then re-run preset="fix-loop" to see what is left.')
+    } else {
+      report.nextSteps.push('No patch was written: that usually means none of the findings had a fix recipe, so open one finding and fix it by hand.')
+    }
+  }
   if (attached === undefined) {
     report.notes.push('No workspace is active, so this run was not attached. Create or switch a workspace to keep it.')
   } else if (attached.dryRun === true) {
@@ -53585,10 +55087,10 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
 /** Mode dispatch for `mc_mod_workspace` (seventh tool). */
 
 import { join, dirname, basename } from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
-import { writeTierFiles } from '../common/tiers.js'
+import { toSarifLog, writeTierFiles } from '../common/tiers.js'
 import { checkpointDir, clearCheckpoint, listCheckpoints, loadCheckpoint } from '../core/checkpoint.js'
 import { detectFlavor, detectModId, normalizeSlashes, pathExists, readJsonFile } from '../forward/util.js'
 import { walkFiles } from '../toolkit/javasource.js'
@@ -54263,6 +55765,105 @@ async function runReportsMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
     return finishReport(report)
   }
 
+  if (args.action === 'sarif') {
+    const raw = (args.path ?? '').trim()
+    const absolute = raw.match(/^[A-Za-z]:|^[\\/]/) === null ? join(args.cwd, raw) : raw
+    if (!(await pathExists(absolute))) {
+      report.findings.push(finding('error', 'REPORT_FILE_MISSING', `no such report: ${absolute}`, {
+        suggestion: 'Point path at a *.raw.json written by a previous run, or any mc_mod_* report JSON.',
+      }))
+      report.summary = 'report missing'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results: 0, rules: 0, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+    const payload = await readJsonFile(absolute)
+    if (payload === null) {
+      report.findings.push(finding('error', 'REPORT_NOT_JSON', `could not parse ${absolute} as a report object`, {
+        suggestion: 'The file must be the JSON report body (an object with mode/findings), not the markdown rendering.',
+      }))
+      report.summary = 'not a report'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results: 0, rules: 0, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+    if (typeof payload.mode !== 'string' && !Array.isArray(payload.findings)) {
+      report.findings.push(finding('error', 'REPORT_NOT_A_REPORT', `${absolute} is JSON, but not a report: it has neither \`mode\` nor \`findings\``, {
+        suggestion: 'Point path at the .raw.json a run wrote, or at the report JSON body a tool returned.',
+      }))
+      report.summary = 'not a report'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results: 0, rules: 0, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+
+    const parsed = reportFromJson(payload, args.cwd)
+    const directory = args.outputDir === undefined
+      ? dirname(absolute)
+      : args.outputDir.match(/^[A-Za-z]:|^[\\/]/) === null ? join(args.cwd, args.outputDir) : args.outputDir
+    const stem = basename(absolute).replace(/\.(raw\.)?json$/i, '')
+    const sarifPath = join(directory, stem + '.sarif')
+    const log = toSarifLog(parsed)
+    const run = log.runs[0]
+    const results = run === undefined ? 0 : run.results.length
+    const rules = run === undefined ? 0 : run.tool.driver.rules.length
+
+    if (args.dryRun) {
+      report.findings.push(finding('info', 'REPORT_SARIF_DRY_RUN', `would write ${sarifPath} — ${String(results)} result(s) in ${String(rules)} rule(s)`, {
+        suggestion: 'Drop dryRun to write the log.',
+      }))
+      report.summary = `${parsed.mode}: SARIF log (dry run)`
+      report.data = {
+        store: storeRoot(),
+        path: absolute,
+        sarifPath,
+        results,
+        rules,
+        counts: { errors: parsed.errors, warnings: parsed.warnings, infos: parsed.infos },
+        dryRun: true,
+        tables: [],
+      }
+      return finishReport(report)
+    }
+
+    try {
+      await mkdir(directory, { recursive: true })
+      await writeFile(sarifPath, `${JSON.stringify(log, null, 2)}\n`, 'utf8')
+    } catch (error) {
+      report.findings.push(finding('error', 'REPORT_SARIF_WRITE_FAILED', `${sarifPath}: ${(error as Error).message}`, {
+        suggestion: 'Pick a directory you can write to with outputDir.',
+      }))
+      report.summary = 'sarif not written'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results, rules, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+
+    report.files.push({ path: sarifPath, bytes: Buffer.byteLength(JSON.stringify(log, null, 2)) + 1, action: 'created' })
+    report.findings.push(finding('info', 'REPORT_SARIF_WRITTEN', `${parsed.mode}: ${String(results)} result(s) in ${String(rules)} rule(s) → ${sarifPath}`, {
+      suggestion: 'Upload it as a scan artifact, or point a SARIF-aware viewer at the file.',
+    }))
+    report.summary = `${parsed.mode}: SARIF ${String(results)} result(s) → ${stem}.sarif`
+    report.data = {
+      store: storeRoot(),
+      path: absolute,
+      sarifPath,
+      results,
+      rules,
+      counts: { errors: parsed.errors, warnings: parsed.warnings, infos: parsed.infos },
+      dryRun: false,
+      tables: [
+        {
+          title: 'SARIF log',
+          headers: ['property', 'value'],
+          rows: [
+            ['version', log.version],
+            ['results', String(results)],
+            ['rules', String(rules)],
+            ['path', sarifPath],
+          ],
+        },
+      ],
+    }
+    return finishReport(report)
+  }
+
   // action === 'list'
   const attached = target === undefined ? [] : [...target.reports, ...target.drafts]
   if (target === undefined) {
@@ -54354,7 +55955,7 @@ export interface WorkspaceToolArgs {
   /** reports export: where the three tier files go (default: next to the source report). */
   outputDir?: string
   /** pipeline: which preset chain to run. */
-  preset: 'audit-full' | 'release-full'
+  preset: 'audit-full' | 'release-full' | 'fix-loop'
   /** pipeline audit-full: the jar to audit. */
   jarPath?: string
   /** pipeline audit-full: ownership confirmation, required by the audit stages. */
@@ -54394,7 +55995,7 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     question: asString(raw.question),
     key: asString(raw.key),
     outputDir: asString(raw.outputDir),
-    preset: oneOf(raw, 'preset', ['audit-full', 'release-full'] as const, 'audit-full') === 'release-full' ? 'release-full' : 'audit-full',
+    preset: oneOf(raw, 'preset', ['audit-full', 'release-full', 'fix-loop'] as const, 'audit-full'),
     jarPath: asString(raw.jarPath),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
     dryRun: asBoolean(raw.dryRun, false),
@@ -54468,14 +56069,16 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   }
 
   if (mode === 'reports') {
-    if (action !== 'list' && action !== 'export') {
+    if (action !== 'list' && action !== 'export' && action !== 'sarif') {
       throw new DecompileError('E_BAD_ARGUMENT', `reports does not support action "${action}"`, {
-        hint: 'reports takes action="list" or action="export" (needs path to a report JSON).',
+        hint: 'reports takes action="list", action="export" (three tiers) or action="sarif" (one SARIF 2.1.0 log); the last two need path to a report JSON.',
       })
     }
-    if (action === 'export' && (args.path ?? '').trim() === '') {
-      throw new DecompileError('E_BAD_ARGUMENT', 'reports export needs `path` (the report JSON to split into tiers)', {
-        hint: 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON.',
+    if (action !== 'list' && (args.path ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', `reports ${action} needs \`path\` (the report JSON to convert)`, {
+        hint: action === 'sarif'
+          ? 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON; the log lands as <name>.sarif.'
+          : 'Point path at the .raw.json a previous run wrote, or at any mc_mod_* report JSON.',
       })
     }
   }
@@ -54488,22 +56091,22 @@ export const workspaceParameters = {
   additionalProperties: false,
   required: ['mode'],
   properties: {
-    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers; pipeline = run a preset chain of stages and merge the overview.' },
-    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export.' },
+    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers or as one SARIF log; pipeline = run a preset chain of stages and merge the overview.' },
+    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export | sarif.' },
     name: { type: 'string', description: 'Workspace name or slug. Defaults to the active workspace.' },
     root: { type: 'string', description: 'create: the project (or jar library) directory this workspace points at.' },
     kind: { type: 'string', enum: ['project', 'library'], description: 'create: is this a mod project or a directory of jars?' },
     loader: { type: 'string', description: 'create: forge | neoforge | fabric. Detected from gradle.properties / build files when omitted.' },
     mcVersion: { type: 'string', description: 'create: Minecraft version. Detected when omitted.' },
     modId: { type: 'string', description: 'create: mod id. Detected when omitted.' },
-    path: { type: 'string', description: 'add-report / add-draft: file to attach. explain: a log file to read as the sample.' },
+    path: { type: 'string', description: 'add-report / add-draft: file to attach. explain: a log file to read as the sample. reports export / sarif: the report JSON to convert.' },
     label: { type: 'string', description: 'remember: the fact key. add-draft: the draft file name. forget: the key to drop.' },
     note: { type: 'string', description: 'remember: the fact value. add-draft: inline draft text (used when path is omitted).' },
     error: { type: 'string', description: 'explain: the error text, stack trace or crash excerpt.' },
     question: { type: 'string', description: 'explain: what you were trying to do, to focus the chain.' },
     key: { type: 'string', description: 'checkpoint: the saved sweep key, as printed by action="list".' },
     outputDir: { type: 'string', description: 'reports export: directory for the three tier files (default: next to the source report).' },
-    preset: { type: 'string', enum: ['audit-full', 'release-full'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root. Default audit-full.' },
+    preset: { type: 'string', enum: ['audit-full', 'release-full', 'fix-loop'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. Default audit-full.' },
     jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
     iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store.' },
@@ -54700,7 +56303,7 @@ export const WORKSPACE_MODE_SUMMARY: Record<WorkspaceMode, string> = {
   explain: 'turn an error sample into a ranked, step-by-step root-cause chain with a check and a fix per step',
   checkpoint: 'list, inspect or clear the resumable-analysis checkpoints a long deep sweep left behind',
   reports: 'list the reports attached to the active workspace, and re-export one as summary / detailed / raw tiers',
-  pipeline: 'run a preset chain of read-only stages (audit-full or release-full), merge them into one overview and attach it',
+  pipeline: 'run a preset chain of read-only stages (audit-full, release-full or fix-loop), merge them into one overview and attach it',
 }
 
 export const WORKSPACE_ACTIONS = [
@@ -54715,6 +56318,7 @@ export const WORKSPACE_ACTIONS = [
   'forget',
   'clear',
   'export',
+  'sarif',
 ] as const
 
 export type WorkspaceAction = (typeof WORKSPACE_ACTIONS)[number]
@@ -61436,7 +63040,7 @@ await check('build-matrix writes a settings file and one platform per target', a
   assert(settings.includes('1.21.1-neoforge'), 'neoforge platform missing')
   assert(settings.includes('1.20.1-forge'), 'forge platform missing')
   const platformScript = await readFile(path.join(project, 'platforms', '1.21.1-neoforge', 'build.gradle.kts'), 'utf8')
-  assert(platformScript.includes('net.neoforged.gradle.userdev'), 'loader plugin missing from the platform script')
+  assert(platformScript.includes('net.neoforged.moddev'), 'loader plugin missing from the platform script')
   assert(typeof report.data.mermaid === 'string', 'no platform diagram')
 })
 
@@ -63505,6 +65109,522 @@ process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' fa
 if (failed > 0) process.exitCode = 1
 ```
 
+## test/features-v200.mjs
+
+```javascript
+/**
+ * v2.0.0 — four capabilities that all answer "what does a consumer see?".
+ *
+ * 1. A published jar can be the older side of `api-compat` / `semver`. The bytes
+ *    are read with the repository's own zip and classfile readers, so the jar
+ *    side needs no compiler and no third-party library: public and protected
+ *    types only, synthetic and bridge members left out, enum scaffolding ignored.
+ * 2. Every report can be exported as SARIF 2.1.0, and `fix-loop` runs three
+ *    read-only checks and hands their findings to `refactor-patch`, which writes
+ *    the hunks a person reviews.
+ * 3. Four more targets: NeoForge 1.21.4, and Fabric 1.20.1 / 1.21.1 / 1.21.4 with
+ *    a full registration surface (entry point, registry, events, network, datagen).
+ *    NeoForge 1.21.1+ is generated with ModDevGradle.
+ * 4. Two autofix rules for the security findings (deserialisation allowlist, zip
+ *    entry traversal) plus an import block for the types a rewrite introduces.
+ *
+ * The jars this suite compares against are built here from classes this file
+ * writes and compiles with the local JDK; no third-party jar is opened and no
+ * source is copied into the repository.
+ */
+
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+
+const run = promisify(execFile)
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v200-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const forward = await load('forward/index.js')
+const tiers = await load('common/tiers.js')
+const workspaceSchema = await load('workspace/schema.js')
+const workspaceRun = await load('workspace/run.js')
+const workspaceTypes = await load('workspace/types.js')
+const authorSchema = await load('author/schema.js')
+const authorRun = await load('author/run.js')
+const targets = await load('author/targets.js')
+const zipper = await load('core/zipper.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(files) {
+  projectCounter += 1
+  const root = path.join(base, 'p' + String(projectCounter))
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'gradle.properties'), 'mod_id=demo\nmod_version=1.0.0\n', 'utf8')
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+async function compat(older, current) {
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older }))
+  const rows = report.data?.tables?.find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, rows, breaking: Number(report.data?.breaking ?? 0) }
+}
+
+async function nextVersion(older, current) {
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareWith: older }))
+  return report.data?.next
+}
+
+/** Compile the Java sources of a project and pack the classes into a jar. */
+async function buildJar(root, jarPath) {
+  const sourceRoot = path.join(root, 'src', 'main', 'java')
+  const classes = path.join(base, 'classes' + String(projectCounter += 1))
+  await mkdir(classes, { recursive: true })
+  const files = []
+  async function walk(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else if (entry.name.endsWith('.java')) files.push(full)
+    }
+  }
+  await walk(sourceRoot)
+  const javac = process.env.JAVA_HOME === undefined
+    ? 'C:/Program Files/Java/jdk-25/bin/javac.exe'
+    : path.join(process.env.JAVA_HOME, 'bin', 'javac.exe')
+  await run(existsSync(javac) ? javac : 'javac', ['-d', classes, ...files], { windowsHide: true })
+  const entries = []
+  async function pack(directory, prefix) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name)
+      const name = prefix === '' ? entry.name : prefix + '/' + entry.name
+      if (entry.isDirectory()) await pack(full, name)
+      else if (entry.name.endsWith('.class')) entries.push({ name, data: await readFile(full) })
+    }
+  }
+  await pack(classes, '')
+  await zipper.writeZip(jarPath, entries)
+  return jarPath
+}
+
+const CORE = `package demo;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public class Api {
+    public int count() { return 0; }
+
+    public String boxed(Integer value) { return String.valueOf(value); }
+
+    public List<String> wrap(List<String> input) { return new ArrayList<>(input); }
+
+    public static class Inner {
+        public int depth() { return 1; }
+    }
+}
+`
+
+const CHILD = `package demo;
+
+public class Child extends Api {
+    @Override
+    public String boxed(Integer value) { return "child"; }
+}
+`
+
+const SHAPE = `package demo;
+
+public interface Shape {
+    default String describe() { return "shape"; }
+    static int sides() { return 0; }
+}
+`
+
+const COLOR = `package demo;
+
+public enum Color {
+    RED, GREEN
+}
+`
+
+const JAVA_PROJECT = {
+  'src/main/java/demo/Api.java': CORE,
+  'src/main/java/demo/Child.java': CHILD,
+  'src/main/java/demo/Shape.java': SHAPE,
+  'src/main/java/demo/Color.java': COLOR,
+}
+
+console.log('\n[1] a jar is a readable older side')
+
+const jarRoot = await project(JAVA_PROJECT)
+const jarPath = await buildJar(jarRoot, path.join(base, 'demo.jar'))
+
+await check('the jar surface reads types, members and generic signatures', async () => {
+  const types = await apisurface.extractJarSurface(jarPath)
+  const api = types.find((type) => type.fqn === 'demo.Api')
+  assert(api !== undefined, 'demo.Api missing from the jar surface')
+  const wrap = api.members.find((member) => member.name === 'wrap')
+  assert(wrap !== undefined, 'wrap(List) missing')
+  assert(wrap.params.join(',') === 'List<String>', `wrap params read as ${wrap.params.join(',')}`)
+  assert(wrap.type === 'List<String>', `wrap return read as ${wrap.type}`)
+})
+
+await check('a nested class is its own dotted type', async () => {
+  const types = await apisurface.extractJarSurface(jarPath)
+  assert(types.some((type) => type.fqn === 'demo.Api.Inner'), 'demo.Api.Inner missing')
+})
+
+await check('the compiler bridge of a covariant override is not a member', async () => {
+  const types = await apisurface.extractJarSurface(jarPath)
+  const child = types.find((type) => type.fqn === 'demo.Child')
+  const boxed = child.members.filter((member) => member.name === 'boxed')
+  assert(boxed.length === 1, `expected one boxed member, got ${String(boxed.length)}`)
+})
+
+await check('enum scaffolding stays out of the surface', async () => {
+  const types = await apisurface.extractJarSurface(jarPath)
+  const color = types.find((type) => type.fqn === 'demo.Color')
+  const names = color.members.map((member) => member.name)
+  assert(!names.includes('values'), 'values() should be ignored')
+  assert(!names.includes('valueOf'), 'valueOf() should be ignored')
+})
+
+await check('an interface default and static member keep their shape', async () => {
+  const types = await apisurface.extractJarSurface(jarPath)
+  const shape = types.find((type) => type.fqn === 'demo.Shape')
+  const describe = shape.members.find((member) => member.name === 'describe')
+  const sides = shape.members.find((member) => member.name === 'sides')
+  assert(describe.modifiers.includes('default'), 'describe should be default')
+  assert(sides.modifiers.includes('static'), 'sides should be static')
+})
+
+await check('the same source compared with its own jar is not a breaking change', async () => {
+  const { breaking, report } = await compat(jarPath, jarRoot)
+  assert(breaking === 0, `expected 0 breaking, got ${String(breaking)}: ${report.summary}`)
+  assert((await nextVersion(jarPath, jarRoot)) === '1.0.1', 'a compatible change should be a patch')
+})
+
+await check('a change made after the jar was published is reported', async () => {
+  const changed = await project({
+    ...JAVA_PROJECT,
+    'src/main/java/demo/Api.java': CORE.replace('public int count() { return 0; }', 'public long count() { return 0L; }'),
+  })
+  const { rows, breaking } = await compat(jarPath, changed)
+  assert(breaking === 1, `expected 1 breaking, got ${String(breaking)}`)
+  assert(rows.some((row) => row.join(' ').includes('returns')), 'the row should name the return type change')
+  assert((await nextVersion(jarPath, changed)) === '2.0.0', 'a narrowing change should be a major bump')
+})
+
+await check('a jar path that does not exist is rejected with a clear message', async () => {
+  let message = ''
+  try {
+    await compat(path.join(base, 'missing.jar'), jarRoot)
+  } catch (error) {
+    message = error && error.message ? error.message : String(error)
+  }
+  assert(message.includes('compareWith does not exist'), `unexpected message: ${message}`)
+})
+
+console.log('\n[2] SARIF')
+
+const sampleReport = {
+  ok: false,
+  mode: 'perf-scan',
+  copyrightNotice: 'notice',
+  summary: 'two findings',
+  root: 'C:/proj',
+  files: [],
+  findings: [
+    { file: 'src/main/java/demo/A.java', line: 12, severity: 'error', code: 'PERF_MAIN_THREAD_IO', message: 'blocking read', suggestion: 'move it off the tick' },
+    { file: 'src/main/java/demo/B.java', line: 3, severity: 'warning', code: 'PERF_MAIN_THREAD_IO', message: 'blocking read' },
+    { file: 'src/main/java/demo/C.java', line: 7, severity: 'info', code: 'PERF_CLEAN', message: 'clean' },
+  ],
+  errors: [],
+  warnings: [],
+  infos: [],
+  notes: [],
+  nextSteps: [],
+}
+
+await check('the log is SARIF 2.1.0 with one driver', async () => {
+  const log = tiers.toSarifLog(sampleReport)
+  assert(log.$schema.includes('sarif-2.1.0'), 'schema url missing')
+  assert(log.version === '2.1.0', `version read as ${String(log.version)}`)
+  assert(log.runs.length === 1, 'expected one run')
+})
+
+await check('rules are deduplicated by code', async () => {
+  const log = tiers.toSarifLog(sampleReport)
+  const ids = log.runs[0].tool.driver.rules.map((rule) => rule.id)
+  assert(ids.length === 2, `expected 2 rules, got ${String(ids.length)}`)
+  assert(ids.includes('PERF_MAIN_THREAD_IO'), 'the perf rule is missing')
+})
+
+await check('severity maps to a SARIF level', async () => {
+  const log = tiers.toSarifLog(sampleReport)
+  const levels = log.runs[0].results.map((result) => result.level)
+  assert(levels[0] === 'error', `error finding read as ${String(levels[0])}`)
+  assert(levels[1] === 'warning', `warning finding read as ${String(levels[1])}`)
+  assert(levels[2] === 'note', `info finding read as ${String(levels[2])}`)
+})
+
+await check('a result carries a location and a stable fingerprint', async () => {
+  const first = tiers.toSarifLog(sampleReport)
+  const second = tiers.toSarifLog(sampleReport)
+  const result = first.runs[0].results[0]
+  assert(result.locations[0].physicalLocation.artifactLocation.uri === 'src/main/java/demo/A.java', 'uri mismatch')
+  assert(result.locations[0].physicalLocation.region.startLine === 12, 'startLine mismatch')
+  assert(result.partialFingerprints['dshFinding/v1'] === second.runs[0].results[0].partialFingerprints['dshFinding/v1'], 'fingerprint should be stable')
+})
+
+await check('the suggestion travels as a property, not as a fabricated fix', async () => {
+  const log = tiers.toSarifLog(sampleReport)
+  const result = log.runs[0].results[0]
+  assert(result.properties.suggestion === 'move it off the tick', 'suggestion missing')
+  assert(result.fixes === undefined, 'a finding has no replacement text, so no fix should be invented')
+})
+
+await check('sarif is a report tier that fills data.sarif', async () => {
+  assert(tiers.REPORT_TIERS.includes('sarif'), 'sarif should be a tier')
+  assert(tiers.asReportTier('sarif') === 'sarif', 'asReportTier should accept sarif')
+  const trimmed = tiers.applyReportTier({ ...sampleReport }, 'sarif')
+  assert(trimmed.data !== undefined && trimmed.data.sarif.version === '2.1.0', 'data.sarif missing')
+})
+
+await check('the workspace writes a .sarif file from a stored report', async () => {
+  const reportPath = path.join(base, 'perf.raw.json')
+  await writeFile(reportPath, JSON.stringify(sampleReport, null, 2), 'utf8')
+  const args = workspaceSchema.parseWorkspaceArgs({ mode: 'reports', action: 'sarif', path: reportPath }, { cwd: base, enabled: true })
+  const report = await workspaceRun.runWorkspace(args)
+  assert(report.ok === true, 'the sarif export should succeed')
+  const written = report.data.sarifPath
+  assert(typeof written === 'string' && written.endsWith('.sarif'), 'no .sarif path in the report')
+  const text = await readFile(written, 'utf8')
+  assert(text.includes('"version": "2.1.0"'), 'the written log is not SARIF 2.1.0')
+})
+
+console.log('\n[3] fix-loop')
+
+const loopRoot = await project({
+  'src/main/java/demo/Risky.java': `package demo;
+
+import java.io.InputStream;
+import java.io.ObjectInputStream;
+import java.util.zip.ZipEntry;
+
+public final class Risky {
+    public static Object load(InputStream in) throws Exception {
+        ObjectInputStream stream = new ObjectInputStream(in);
+        return stream.readObject();
+    }
+
+    public static String name(ZipEntry entry) {
+        String name = entry.getName();
+        return name;
+    }
+}
+`,
+})
+
+await check('the fix-loop preset runs its three checks and the patch stage', async () => {
+  const args = workspaceSchema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'fix-loop', root: loopRoot }, { cwd: loopRoot, enabled: true })
+  const report = await workspaceRun.runWorkspace(args)
+  const stages = report.data.stages.map((stage) => stage.stage)
+  assert(stages.includes('cross-platform-precheck'), 'cross-platform-precheck missing')
+  assert(stages.includes('recipe-audit'), 'recipe-audit missing')
+  assert(stages.includes('perf-scan'), 'perf-scan missing')
+  assert(stages.includes('refactor-patch'), 'refactor-patch missing')
+})
+
+await check('a deserialisation call becomes an allowlist rewrite', async () => {
+  const patch = await readFile(path.join(loopRoot, 'patches', 'refactor-suggestions.patch'), 'utf8')
+  assert(patch.includes('resolveClass'), 'the allowlist override is missing')
+  assert(patch.includes('ALLOWED_TYPES'), 'the allowlist name is missing')
+})
+
+await check('a zip entry name gets a traversal guard', async () => {
+  const patch = await readFile(path.join(loopRoot, 'patches', 'refactor-suggestions.patch'), 'utf8')
+  assert(patch.includes('normalize()'), 'the normalize call is missing')
+  assert(patch.includes('startsWith(OUTPUT_ROOT)'), 'the containment check is missing')
+})
+
+await check('the imports a rewrite introduces are added', async () => {
+  const patch = await readFile(path.join(loopRoot, 'patches', 'refactor-suggestions.patch'), 'utf8')
+  assert(patch.includes('+import java.io.ObjectStreamClass;'), 'ObjectStreamClass import missing')
+  assert(patch.includes('+import java.io.InvalidClassException;'), 'InvalidClassException import missing')
+})
+
+await check('the generated hunks agree with their own line counts', async () => {
+  const patch = await readFile(path.join(loopRoot, 'patches', 'refactor-suggestions.patch'), 'utf8')
+  const rows = patch.split('\n')
+  for (let index = 0; index < rows.length; index += 1) {
+    const header = /^@@ -(\d+),(\d+) \+(\d+),(\d+) @@$/.exec(rows[index] ?? '')
+    if (header === null) continue
+    let oldSide = 0
+    let newSide = 0
+    let cursor = index + 1
+    while (cursor < rows.length && !String(rows[cursor]).startsWith('@@') && !String(rows[cursor]).startsWith('--- ')) {
+      const line = String(rows[cursor])
+      if (line.startsWith('-')) oldSide += 1
+      else if (line.startsWith('+')) newSide += 1
+      else if (line.startsWith(' ')) {
+        oldSide += 1
+        newSide += 1
+      }
+      cursor += 1
+    }
+    assert(oldSide === Number(header[2]), `hunk at line ${String(index + 1)}: header says ${header[2]} old lines, content has ${String(oldSide)}`)
+    assert(newSide === Number(header[4]), `hunk at line ${String(index + 1)}: header says ${header[4]} new lines, content has ${String(newSide)}`)
+  }
+})
+
+console.log('\n[4] targets')
+
+await check('fabric 1.21.1 resolves to a Java 21 target', async () => {
+  const target = targets.resolveTarget('fabric', '1.21.1')
+  assert(target.javaVersion === 21, `java version read as ${String(target.javaVersion)}`)
+  assert(target.gradleDsl === 'loom', `gradle dsl read as ${String(target.gradleDsl)}`)
+})
+
+await check('neoforge 1.21.4 resolves on the moddev line', async () => {
+  const target = targets.resolveTarget('neoforge', '1.21.4')
+  assert(target.loaderVersion === '21.4.121', `loader version read as ${target.loaderVersion}`)
+  assert(target.gradleDsl === 'moddev', `gradle dsl read as ${String(target.gradleDsl)}`)
+})
+
+await check('an unknown target is refused', async () => {
+  assert(targets.resolveTarget('fabric', '9.9.9') === undefined, 'an unknown target should resolve to nothing')
+  let code = ''
+  try {
+    authorSchema.parseAuthorArgs(
+      { iUnderstandOriginality: true, mode: 'scaffold', loader: 'fabric', mcVersion: '9.9.9', modId: 'demo' },
+      { cwd: base, enabled: true },
+    )
+  } catch (error) {
+    code = error && error.code ? error.code : ''
+  }
+  assert(code === 'E_TARGET_UNSUPPORTED', `expected E_TARGET_UNSUPPORTED, got ${code}`)
+})
+
+const fabricRoot = path.join(base, 'fabric-project')
+await check('a fabric scaffold carries its metadata, entry point and loom', async () => {
+  const parsed = authorSchema.parseAuthorArgs(
+    { iUnderstandOriginality: true, mode: 'scaffold', loader: 'fabric', mcVersion: '1.21.1', modId: 'demo_fabric', modName: 'Demo', packageName: 'com.example.fabric', outputDir: fabricRoot },
+    { cwd: base, enabled: true },
+  )
+  const report = await authorRun.runAuthoring(parsed, { cwd: base })
+  assert(report.ok === true, 'the scaffold should succeed')
+  const metadata = await readFile(path.join(fabricRoot, 'src/main/resources/fabric.mod.json'), 'utf8')
+  assert(metadata.includes('"entrypoints"'), 'fabric.mod.json has no entrypoints')
+  assert(metadata.includes('fabric-datagen'), 'the datagen entry point is missing')
+  const main = await readFile(path.join(fabricRoot, 'src/main/java/com/example/fabric/DemoFabricMod.java'), 'utf8')
+  assert(main.includes('ModInitializer'), 'the entry point does not implement ModInitializer')
+  const build = await readFile(path.join(fabricRoot, 'build.gradle'), 'utf8')
+  assert(build.includes('fabric-loom'), 'fabric-loom is missing')
+})
+
+await check('a fabric scaffold also writes events, network and datagen', async () => {
+  const files = await readdir(path.join(fabricRoot, 'src/main/java/com/example/fabric'), { recursive: true })
+  const joined = files.join(' ')
+  assert(joined.includes('FabricEvents.java'), 'events skeleton missing')
+  assert(joined.includes('FabricNetwork.java'), 'network skeleton missing')
+  assert(joined.includes('FabricDatagen.java'), 'datagen skeleton missing')
+})
+
+const neoRoot = path.join(base, 'neo-project')
+await check('neoforge 1.21.4 is generated with ModDevGradle', async () => {
+  const parsed = authorSchema.parseAuthorArgs(
+    { iUnderstandOriginality: true, mode: 'scaffold', loader: 'neoforge', mcVersion: '1.21.4', modId: 'demo_neo', modName: 'Demo', packageName: 'com.example.neo', outputDir: neoRoot },
+    { cwd: base, enabled: true },
+  )
+  await authorRun.runAuthoring(parsed, { cwd: base })
+  const build = await readFile(path.join(neoRoot, 'build.gradle'), 'utf8')
+  assert(build.includes('net.neoforged.moddev'), 'moddev plugin missing')
+  assert(build.includes('neoForge {'), 'moddev version block missing')
+  assert(!build.includes('net.neoforged.gradle.userdev'), 'the old userdev plugin is still there')
+})
+
+await check('the fabric scaffold passes its own check', async () => {
+  const parsed = authorSchema.parseAuthorArgs(
+    { iUnderstandOriginality: true, mode: 'check', loader: 'fabric', mcVersion: '1.21.1', modId: 'demo_fabric', packageName: 'com.example.fabric', outputDir: fabricRoot },
+    { cwd: base, enabled: true },
+  )
+  const report = await authorRun.runAuthoring(parsed, { cwd: base })
+  const errors = report.checks.findings.filter((entry) => entry.severity === 'error')
+  assert(errors.length === 0, `the checker reported ${String(errors.length)} error(s): ${errors.map((entry) => entry.code).join(',')}`)
+})
+
+await check('build-matrix puts a fabric and a neoforge platform side by side', async () => {
+  const matrixRoot = await project({})
+  const report = await forwardRun.runForward(forwardArgs({
+    mode: 'build-matrix',
+    root: matrixRoot,
+    targets: ['fabric 1.21.1', 'neoforge 1.21.4'],
+    dryRun: false,
+  }))
+  assert(report.ok === true, 'the matrix should generate')
+  const settings = await readFile(path.join(matrixRoot, 'settings.gradle.kts'), 'utf8')
+  assert(settings.includes('1.21.1-fabric'), 'the fabric platform is missing from settings.gradle.kts')
+  assert(settings.includes('1.21.4-neoforge'), 'the neoforge platform is missing from settings.gradle.kts')
+  const fabricScript = await readFile(path.join(matrixRoot, 'platforms', '1.21.1-fabric', 'build.gradle.kts'), 'utf8')
+  assert(fabricScript.includes('fabric-loom'), 'the fabric platform script has no loom plugin')
+})
+
+console.log('\n[5] contract')
+
+await check('the forward contract names the jar side', async () => {
+  const description = String(forward.FORWARD_DESCRIPTION)
+  assert(description.includes('compareWith') && description.includes('jar'), 'the description does not mention a jar older side')
+})
+
+await check('sarif and fix-loop are part of the workspace vocabulary', async () => {
+  assert(workspaceTypes.WORKSPACE_ACTIONS.includes('sarif'), 'sarif action missing')
+  const args = workspaceSchema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'fix-loop', root: base }, { cwd: base, enabled: true })
+  assert(args.preset === 'fix-loop', 'fix-loop preset missing')
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
 ## test/features-v4.mjs
 
 ```javascript
@@ -64354,8 +66474,8 @@ await check('neoforge scaffold uses NeoForge shape', async () => {
   const toml = await readFile(path.join(neoDir, 'src/main/resources/META-INF/neoforge.mods.toml'), 'utf8')
   assert(toml.includes('modId="neoforge"'), 'neoforge dependency missing')
   const build = await readFile(path.join(neoDir, 'build.gradle'), 'utf8')
-  assert(build.includes('net.neoforged.gradle.userdev'), 'neoforge gradle plugin missing')
-  assert(build.includes('neoforge:${neo_version}'), 'neoforge dependency line missing')
+  assert(build.includes('net.neoforged.moddev'), 'neoforge gradle plugin missing')
+  assert(build.includes('neoForge {'), 'moddev version block missing')
 })
 
 const neo11Dir = path.join(root, 'neo11-project')

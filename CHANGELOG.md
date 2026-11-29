@@ -2,6 +2,40 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.0.0] — 2026-11-29
+
+### 编译 jar 作旧侧、SARIF、fix-loop、四个新目标（主版本：新增能力，不改既有行为）
+
+病根一句话：**这个工具一直只读源码，可发布出去的模组是字节码**。`api-compat` 比较两棵源码树，而真正需要升级的人手里只有上一版的 jar；报告只能对着终端看，没有能被 CI 或编辑器消费的形式；发现了能自动修的问题还得逐个模式手动跑一遍。v2.0.0 把这三处补齐，同时把目标矩阵从 5 个扩到 9 个（含 Fabric）。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 跨介质 API | `apisurface.ts` 新增 `extractJarSurface(jarPath)` 与 `type ApiSurface`：读 jar 内 public / protected 类型与成员，过滤 `ACC_SYNTHETIC` 与桥方法，保留泛型 `Signature`，按 `comparableType` 归一；`api-compat` / `semver` 的 `compareWith` 指向 `.jar` 时自动走它 |
+| 报告 | `common/tiers.ts` 新增 `toSarifLog(report)` 与 `sarif` 档位（SARIF 2.1.0，rule 按 code 去重，建议放 `properties.suggestion`）；`mc_mod_workspace` 的 `reports` 新增 `action: "sarif"` |
+| fix-loop | `pipeline.ts` 新增 `preset: "fix-loop"`：`cross-platform-precheck` → `recipe-audit` → `perf-scan` → 落成临时 findings → `refactor-patch(patchMode: "autofix")`，补丁与计划挂回工作区 |
+| 目标矩阵 | `author/targets.ts` 与 `forward/types.ts` 加 `neoforge 1.21.4`、`fabric 1.20.1 / 1.21.1 / 1.21.4`；NeoForge 1.21.1 起改用 ModDevGradle（`net.neoforged.moddev`），Fabric 用 `fabric-loom` |
+| Fabric | 完整注册体系：`fabric.mod.json`、`ModInitializer`、`Registry.register` 注册、事件回调（`ServerLifecycleEvents` / `ServerPlayConnectionEvents`）、网络 channel（1.21+ payload 与 1.20.1 `FriendlyByteBuf` 两套）、datagen 入口 |
+| 自动修复 | `refactor.ts` 新增 `ObjectInputStream` 反序列化白名单改造、`ZipEntry#getName()` 路径穿越守卫；rewrite 引入的新类型缺 `import` 时生成插入 import 的 hunk；`patchText` 支持多行 replacement 与同文件多个不重叠 hunk |
+
+### 没有新增工具、模式或 finding 码
+
+7 个工具 / 105 个模式不变，没有新的 finding 码；新增的都是**可选**参数值与枚举成员（`reportTier: "sarif"`、`preset: "fix-loop"`、`reports.action: "sarif"`、四个目标），不传时行为与 v1.20.0 一致。
+
+### 兼容性与边界
+
+- **jar 侧只看能命名的成员**：读不出的类型留空，空类型不参与比较；类型变量作返回类型留空、作参数记 `?`。
+- **合成成员不是表面**：synthetic / bridge / `<init>` / `<clinit>` / 匿名与局部类 / 枚举强制成员都不读。
+- **Kotlin 源码 ↔ jar 未真机验证**：本机无 `kotlinc`，`features-v200` 用 `javac` 字节码验证；Kotlin 编译器生成的 `Companion`、`$default`、值类 mangling 名字不在 jar 侧建模。
+- **SARIF 的 `fixes` 空着**：finding 只有散文建议，编替换区域就是造假；补丁由 `refactor-patch` 生成。
+- **fix-loop 的补丁是起点**：白名单与 `OUTPUT_ROOT` 留给人填，`git apply --check` 只证明能贴上。
+- **Fabric 版本未联网核实**：`fabric-loom` / yarn / loader / fabric-api 版本按已知版本写进模板并在 `notes` 标注；Fabric 没有 `DeferredRegister` 等价物。
+
+### 测试
+
+新增 `test/features-v200.mjs` 30 项（jar 作旧侧 8 / SARIF 7 / fix-loop 5 / 目标与模板 8 / 契约 2），全量 **1156 checks / 0 failed**（1126 → 1156）。`features-v6` 与 `features-v12` 里两处 userdev 断言按 ModDevGradle 更新。
+
 ## [1.20.0] — 2026-11-29
 
 ### 常量折叠与默认参数（全部向后兼容）

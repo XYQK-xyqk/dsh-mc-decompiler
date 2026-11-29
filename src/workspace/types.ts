@@ -10,7 +10,7 @@ export const WORKSPACE_MODE_SUMMARY: Record<WorkspaceMode, string> = {
   explain: 'turn an error sample into a ranked, step-by-step root-cause chain with a check and a fix per step',
   checkpoint: 'list, inspect or clear the resumable-analysis checkpoints a long deep sweep left behind',
   reports: 'list the reports attached to the active workspace, and re-export one as summary / detailed / raw tiers',
-  pipeline: 'run a preset chain of read-only stages (audit-full or release-full), merge them into one overview and attach it',
+  pipeline: 'run a preset chain of read-only stages (audit-full, release-full or fix-loop), merge them into one overview and attach it',
 }
 
 export const WORKSPACE_ACTIONS = [
@@ -25,6 +25,7 @@ export const WORKSPACE_ACTIONS = [
   'forget',
   'clear',
   'export',
+  'sarif',
 ] as const
 
 export type WorkspaceAction = (typeof WORKSPACE_ACTIONS)[number]

@@ -15,7 +15,7 @@ import { resolveTarget, SUPPORTED_TARGETS, supportedTargetsText, type AuthorLoad
 export const AUTHOR_MODES = ['scaffold', 'snippet', 'check', 'docs'] as const
 export type AuthorMode = (typeof AUTHOR_MODES)[number]
 
-const LOADERS: readonly AuthorLoader[] = ['forge', 'neoforge']
+const LOADERS: readonly AuthorLoader[] = ['forge', 'neoforge', 'fabric']
 
 export const authorParameters = {
   type: 'object',
@@ -28,7 +28,7 @@ export const authorParameters = {
         'Required acknowledgement: the code you generate is your own original work. This tool writes new mod code; it does not copy code from someone else\'s jar.',
     },
     mode: { type: 'string', enum: [...AUTHOR_MODES], description: 'scaffold = whole project, snippet = one component, check = static review, docs = registry + development notes.' },
-    loader: { type: 'string', enum: [...LOADERS], description: 'Target mod loader.' },
+    loader: { type: 'string', enum: [...LOADERS], description: 'Target mod loader: forge, neoforge or fabric.' },
     mcVersion: { type: 'string', description: `Minecraft version. Supported: ${SUPPORTED_TARGETS.map((target) => target.label).join(', ')}.` },
     modId: { type: 'string', description: 'Mod id (lowercase letters, digits, underscores).' },
     modName: { type: 'string', description: 'Display name in mods.toml.' },
@@ -119,7 +119,7 @@ export function parseAuthorArgs(raw: unknown, options: ParseAuthorOptions): Auth
   if (!AUTHOR_MODES.includes(mode)) badArgument(`Unknown mode "${mode}".`, `Use one of: ${AUTHOR_MODES.join(', ')}.`)
 
   const loader = String(input.loader ?? '') as AuthorLoader
-  if (!LOADERS.includes(loader)) badArgument(`Unknown loader "${loader}".`, 'Use forge or neoforge.')
+  if (!LOADERS.includes(loader)) badArgument(`Unknown loader "${loader}".`, 'Use forge, neoforge or fabric.')
   const mcVersion = String(input.mcVersion ?? '').trim()
   if (mcVersion === '') badArgument('mcVersion is required.', `Supported: ${supportedTargetsText()}`)
   const target = resolveTarget(loader, mcVersion)

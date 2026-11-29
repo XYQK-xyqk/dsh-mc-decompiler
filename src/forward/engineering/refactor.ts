@@ -43,6 +43,20 @@ interface Recipe {
 
 const RECIPES: Array<{ match: RegExp; recipe: Recipe }> = [
   {
+    match: /DESERIALIZATION|OBJECT_INPUT_STREAM|OBJECT_STREAM/,
+    recipe: {
+      title: 'Java deserialization of untrusted bytes',
+      change: 'Do not let ObjectInputStream pick the class: override `resolveClass` and accept only an allowlist of names, or replace the format entirely with a data-only reader.',
+    },
+  },
+  {
+    match: /ZIP_SLIP|PATH_TRAVERSAL|ENTRY_NAME/,
+    recipe: {
+      title: 'Archive entry name used as a path',
+      change: 'Resolve the entry name against the extraction root, call `normalize()` and reject anything that no longer starts with that root — an entry named `../../x` otherwise writes outside it.',
+    },
+  },
+  {
     match: /^TAINT_REACHES_PROCESS$|^TAINT_REACHES_NATIVE$/,
     recipe: {
       title: 'Command or native execution reached by external input',
@@ -142,6 +156,33 @@ const AUTOFIX_RULES: readonly AutoFixRule[] = [
     pattern: /\.getOrCreateTag\(\)/,
     replacement: '.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()',
   },
+  {
+    id: 'DESERIALIZATION_ALLOWLIST',
+    summary: 'ObjectInputStream lets the stream pick the class; resolveClass is overridden with an allowlist',
+    pattern: /new\s+ObjectInputStream\(\s*([A-Za-z_][\w.]*)\s*\)/,
+    replacement: `new ObjectInputStream($1) {
+            @Override
+            protected Class<?> resolveClass(ObjectStreamClass description) throws IOException, ClassNotFoundException {
+                String name = description.getName();
+                // TODO(refactor): put the classes you actually serialise in ALLOWED_TYPES.
+                if (!ALLOWED_TYPES.contains(name)) {
+                    throw new InvalidClassException(name, "not on the deserialization allowlist");
+                }
+                return super.resolveClass(description);
+            }
+        }`,
+  },
+  {
+    id: 'ZIP_ENTRY_PATH',
+    summary: 'an archive entry name is resolved under the output root and rejected when it escapes',
+    pattern: /^([ \t]*)(?:(?:final|[A-Za-z_][\w.<>\[\]]*)\s+)?([A-Za-z_][\w]*)\s*=\s*((?:[A-Za-z_][\w]*)?[Ee]ntry)\.getName\(\);$/,
+    replacement: `$&
+$1// TODO(refactor): OUTPUT_ROOT is the directory the archive is extracted into.
+$1Path safe = OUTPUT_ROOT.resolve($2).normalize();
+$1if (!safe.startsWith(OUTPUT_ROOT)) {
+$1    throw new IOException("archive entry escapes the output root: " + $2);
+$1}`,
+  },
 ]
 
 export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
@@ -195,7 +236,9 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
   }
 
   const autoHunks = args.patchMode === 'autofix' ? collectAutofixHunks(sources) : []
-  const allHunks = [...autoHunks, ...hunks]
+  const rewriteText = autoHunks.map((hunk) => hunk.replacement ?? '').join('\n')
+  const importHunks = args.patchMode === 'autofix' ? collectImportHunks(sources, rewriteText) : []
+  const allHunks = [...autoHunks, ...importHunks, ...hunks]
   const plan = planMarkdown(reportPath, findings, groups, hunks.length, unmapped.length, autoHunks)
   const planFile = await writeGenerated(path.join(context.root, 'docs', 'refactor-plan.md'), plan, {
     dryRun: args.dryRun,
@@ -211,7 +254,9 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
   const hard = findings.filter((entry) => entry.severity === 'error').length
   report.summary =
     `${findings.length} finding(s) in ${groups.size} rule(s): ${hunks.length} located, ${unmapped.length} left as plan items` +
-    (args.patchMode === 'autofix' ? `, ${autoHunks.length} line(s) rewritten by autofix` : '')
+    (args.patchMode === 'autofix'
+      ? `, ${autoHunks.length} line(s) rewritten by autofix${importHunks.length > 0 ? `, ${importHunks.length} import block(s) completed` : ''}`
+      : '')
   report.findings.push(
     finding('info', 'PATCH_PLAN_WRITTEN', `${report.files.length} file(s) ${args.dryRun ? 'planned' : 'written'}`, {
       suggestion: args.dryRun ? 'Review the plan, then re-run with `dryRun: false`.' : 'Review the plan and apply the annotation patch with `git apply`.',
@@ -220,7 +265,14 @@ export async function runRefactorPatch(args: ForwardToolArgs, signal?: AbortSign
   if (autoHunks.length > 0) {
     report.findings.push(
       finding('info', 'PATCH_AUTOFIXED', `${autoHunks.length} source line(s) have a real rewrite in the patch`, {
-        suggestion: 'Review the -/+ hunks before applying: they change code, and an import may be needed.',
+        suggestion: 'Review the -/+ hunks before applying: they change code, so read each one.',
+      }),
+    )
+  }
+  if (importHunks.length > 0) {
+    report.findings.push(
+      finding('info', 'PATCH_IMPORTS_ADDED', `${importHunks.length} file(s) got the imports the rewrites need`, {
+        suggestion: 'The import hunk replaces the package line with the same line plus the missing imports; check that it landed above the class comment.',
       }),
     )
   }
@@ -403,6 +455,60 @@ function collectAutofixHunks(sources: readonly ProjectSource[]): PatchHunk[] {
   return out
 }
 
+/**
+ * Types an autofix hunk introduces. A rewrite that names `DataComponents` without
+ * importing it does not compile, so the import is part of the fix. Only types
+ * whose FQN is stable across the matrix are listed: guessing a package is worse
+ * than leaving the import to the reader.
+ */
+const KNOWN_IMPORTS: Record<string, string> = {
+  DataComponents: 'net.minecraft.core.component.DataComponents',
+  CustomData: 'net.minecraft.world.item.component.CustomData',
+  ObjectStreamClass: 'java.io.ObjectStreamClass',
+  InvalidClassException: 'java.io.InvalidClassException',
+  IOException: 'java.io.IOException',
+  Path: 'java.nio.file.Path',
+  ZipEntry: 'java.util.zip.ZipEntry',
+  ResourceLocation: 'net.minecraft.resources.ResourceLocation',
+}
+
+/**
+ * Insert the imports the rewritten lines now need. The hunk replaces the package
+ * line with the same line plus the missing imports, which keeps the patch valid
+ * even when the file has no import block yet.
+ */
+function collectImportHunks(sources: readonly ProjectSource[], introduced = ''): PatchHunk[] {
+  const out: PatchHunk[] = []
+  for (const source of sources) {
+    if (!source.relative.endsWith('.java')) continue
+    const searched = source.text + '\n' + introduced
+    const lines = source.text.split(/\r?\n/)
+    const packageIndex = lines.findIndex((line) => /^\s*package\s+[\w.]+\s*;/.test(line))
+    if (packageIndex < 0) continue
+    const missing: string[] = []
+    for (const [simple, fqn] of Object.entries(KNOWN_IMPORTS)) {
+      const used = new RegExp(`\\b${simple}\\b`).test(searched)
+      if (!used) continue
+      const imported = new RegExp(`^\\s*import\\s+(?:static\\s+)?(?:[\\w.]+\\.)?${simple}\\s*;`, 'm').test(source.text)
+      if (imported) continue
+      missing.push(fqn)
+    }
+    if (missing.length === 0) continue
+    const target = lines[packageIndex] ?? ''
+    out.push({
+      file: source.relative,
+      line: packageIndex + 1,
+      todo: `imports needed by the rewritten lines: ${missing.join(', ')}`,
+      indent: '',
+      contextBefore: [],
+      contextAfter: contextLines(lines, packageIndex + 1, 1, 2),
+      target,
+      replacement: [target, '', ...missing.sort().map((fqn) => `import ${fqn};`)].join('\n'),
+    })
+  }
+  return out
+}
+
 function patchText(hunks: readonly PatchHunk[], autofix = false): string {
   if (hunks.length === 0) return '# No finding could be located in this source tree.\n'
   const byFile = new Map<string, PatchHunk[]>()
@@ -421,19 +527,36 @@ function patchText(hunks: readonly PatchHunk[], autofix = false): string {
   for (const [file, bucket] of byFile) {
     out.push(`--- a/${file}`, `+++ b/${file}`)
     bucket.sort((left, right) => left.line - right.line)
-    for (const hunk of bucket) {
-      const start = Math.max(1, hunk.line - hunk.contextBefore.length)
-      const oldCount = hunk.contextBefore.length + 1 + hunk.contextAfter.length
-      const newCount = hunk.replacement === undefined ? oldCount + 1 : oldCount
+    // Two hunks in one file must not share a line: `git apply` reads them in order
+    // and rejects a second hunk whose context was already rewritten or already
+    // consumed as context by the first. Keep each hunk inside the gap between its
+    // neighbours, and drop context an earlier hunk already owns.
+    let covered = 0
+    for (let position = 0; position < bucket.length; position += 1) {
+      const hunk = bucket[position] as PatchHunk
+      const nextLine = position + 1 < bucket.length ? (bucket[position + 1] as PatchHunk).line : Number.POSITIVE_INFINITY
+      const before = hunk.contextBefore.filter((_, offset) => hunk.line - hunk.contextBefore.length + offset > covered)
+      const after = hunk.contextAfter.filter((_, offset) => hunk.line + 1 + offset < nextLine)
+      // A blank line ends a hunk as far as `git apply` is concerned, so an empty
+      // context line at either edge would truncate or corrupt the patch. Keep the
+      // blank lines in the middle, drop them at the edges.
+      while (before.length > 0 && before[0] === '') before.shift()
+      while (after.length > 0 && after[after.length - 1] === '') after.pop()
+      covered = hunk.line + after.length
+      const start = Math.max(1, hunk.line - before.length)
+      const oldCount = before.length + 1 + after.length
+      const replacementLines = hunk.replacement === undefined ? [] : hunk.replacement.split('\n')
+      const newCount = hunk.replacement === undefined ? oldCount + 1 : oldCount - 1 + replacementLines.length
       out.push(`@@ -${start},${oldCount} +${start},${newCount} @@`)
-      for (const line of hunk.contextBefore) out.push(` ${line}`)
+      for (const line of before) out.push(` ${line}`)
       if (hunk.replacement === undefined) {
         out.push(`+${hunk.indent}// ${hunk.todo}`)
         out.push(` ${hunk.target}`)
       } else {
-        out.push(`-${hunk.target}`, `+${hunk.replacement}`)
+        out.push(`-${hunk.target}`)
+        for (const replacementLine of replacementLines) out.push(`+${replacementLine}`)
       }
-      for (const line of hunk.contextAfter) out.push(` ${line}`)
+      for (const line of after) out.push(` ${line}`)
     }
     out.push('')
   }

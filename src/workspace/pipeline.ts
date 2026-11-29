@@ -10,8 +10,9 @@
  * whole run as a report so the next session can pick it up.
  */
 
-import { stat } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
@@ -29,7 +30,7 @@ import type { ForwardMode } from '../forward/types.js'
 import { findWorkspace, readIndex, storeText, writeIndex, type WorkspaceRecord } from './store.js'
 import type { WorkspaceToolArgs } from './schema.js'
 
-export type PipelinePreset = 'audit-full' | 'release-full'
+export type PipelinePreset = 'audit-full' | 'release-full' | 'fix-loop'
 
 export interface PipelineContext {
   signal?: AbortSignal
@@ -46,6 +47,8 @@ export interface PipelineStageResult {
   summary: string
   findings: ModuleFinding[]
   durationMs: number
+  /** Extra detail a later stage or the overview wants (a patch path, a written report, ...). */
+  data?: Record<string, unknown>
 }
 
 function finding(
@@ -147,6 +150,53 @@ async function forwardStage(
     summary: stage.summary,
     findings: stage.findings,
     durationMs: Date.now() - started,
+    ...(stage.data === undefined ? {} : { data: stage.data }),
+  }
+}
+
+/**
+ * fix-loop: the read-only stages above only describe what is wrong. This stage
+ * turns their findings into reviewable hunks - it writes them to a temp report
+ * (refactor-patch reads a report file, never a live object) and runs
+ * `refactor-patch` in `autofix` mode, so the patch lands in the project and the
+ * overview can point at it.
+ */
+const FIX_LOOP_MODES = ['cross-platform-precheck', 'recipe-audit', 'perf-scan'] as const
+
+async function fixLoopStage(
+  root: string,
+  cwd: string,
+  modId: string | undefined,
+  findings: readonly ModuleFinding[],
+  signal?: AbortSignal,
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  throwIfAborted(signal, 'The fix-loop stage')
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-fix-loop-'))
+  const reportPath = join(directory, 'findings.json')
+  const reparsed = findings.map((entry) => ({
+    ...(entry.file === undefined ? {} : { file: entry.file }),
+    ...(entry.line === undefined ? {} : { line: entry.line }),
+    severity: entry.severity,
+    code: entry.code,
+    message: entry.message,
+    ...(entry.suggestion === undefined ? {} : { suggestion: entry.suggestion }),
+  }))
+  await writeFile(reportPath, JSON.stringify({ mode: 'fix-loop', root, findings: reparsed }, null, 2) + '\n', 'utf8')
+  const forwardArgs = parseForwardArgs(
+    { mode: 'refactor-patch', cwd, root, modId, reportPath, patchMode: 'autofix' as const, reportTier: 'summary' as const, dryRun: false },
+    { cwd, enabled: true, engineering: true },
+  )
+  const stage = await runForward(forwardArgs, { signal })
+  return {
+    stage: 'refactor-patch',
+    tool: 'forward',
+    mode: 'refactor-patch',
+    ok: stage.ok,
+    summary: stage.summary,
+    findings: stage.findings,
+    durationMs: Date.now() - started,
+    data: { reportPath, ...(stage.data ?? {}) },
   }
 }
 
@@ -207,7 +257,7 @@ async function attachReport(
 }
 
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
-  const preset: PipelinePreset = args.preset === 'release-full' ? 'release-full' : 'audit-full'
+  const preset: PipelinePreset = args.preset === 'release-full' ? 'release-full' : args.preset === 'fix-loop' ? 'fix-loop' : 'audit-full'
   const target = preset === 'audit-full' ? (args.jarPath ?? '') : (args.root ?? args.cwd)
   const report = makeReport('pipeline', preset === 'audit-full' ? dirname(target) : target, '', COPYRIGHT_NOTICE)
 
@@ -243,13 +293,30 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       report.summary = 'missing target'
       return finishReport(report)
     }
-    const forwards: ForwardMode[] = ['dependency-check', 'recipe-audit', 'cross-platform-precheck', 'release-check']
+    const forwards: ForwardMode[] = preset === 'fix-loop'
+      ? [...FIX_LOOP_MODES]
+      : ['dependency-check', 'recipe-audit', 'cross-platform-precheck', 'release-check']
     for (const mode of forwards) {
       if (!context.forwardEnabled) {
         stages.push(skippedStage(mode, 'forward', mode, 'the forward module is disabled in the plugin config'))
         continue
       }
       stages.push(await guardStage(() => forwardStage(mode, target, args.cwd, args.modId, context.signal), mode, 'forward', mode))
+    }
+    if (preset === 'fix-loop') {
+      if (!context.forwardEnabled) {
+        stages.push(skippedStage('refactor-patch', 'forward', 'refactor-patch', 'the forward module is disabled in the plugin config'))
+      } else {
+        const fixable = stages.flatMap((stage) => stage.findings).filter((entry) => entry.severity !== 'info')
+        stages.push(
+          await guardStage(
+            () => fixLoopStage(target, args.cwd, args.modId, fixable, context.signal),
+            'refactor-patch',
+            'forward',
+            'refactor-patch',
+          ),
+        )
+      }
     }
   }
 
@@ -281,13 +348,28 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     findings: report.findings,
   })
 
+  const refactorStage = preset === 'fix-loop' ? stages.find((stage) => stage.stage === 'refactor-patch') : undefined
+  const fixLoop = refactorStage === undefined
+    ? undefined
+    : {
+        reportPath: typeof refactorStage.data?.reportPath === 'string' ? refactorStage.data.reportPath : null,
+        patchPath: typeof refactorStage.data?.patchPath === 'string' ? refactorStage.data.patchPath : null,
+        planPath: typeof refactorStage.data?.planPath === 'string' ? refactorStage.data.planPath : null,
+        patchMode: typeof refactorStage.data?.patchMode === 'string' ? refactorStage.data.patchMode : null,
+        located: typeof refactorStage.data?.located === 'number' ? refactorStage.data.located : 0,
+        autofixed: typeof refactorStage.data?.autofixed === 'number' ? refactorStage.data.autofixed : 0,
+        unmapped: typeof refactorStage.data?.unmapped === 'number' ? refactorStage.data.unmapped : 0,
+      }
+
   report.summary =
     preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
+    (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
     (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
     (attached === undefined ? '' : ', attached to ' + String(attached.slug))
   report.data = {
     preset,
     target,
+    ...(fixLoop === undefined ? {} : { fixLoop }),
     stages: stages.map((stage) => ({
       stage: stage.stage,
       tool: stage.tool,
@@ -321,6 +403,16 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     })),
   }
 
+  if (fixLoop !== undefined) {
+    report.notes.push(
+      'fix-loop wrote the merged findings to ' + String(fixLoop.reportPath) + ' and ran refactor-patch over them, so nothing here is applied automatically: the patch is a set of hunks to review.',
+    )
+    if (fixLoop.patchPath !== null) {
+      report.nextSteps.push('Review ' + fixLoop.patchPath + ' hunk by hunk, apply the ones you agree with, then re-run preset="fix-loop" to see what is left.')
+    } else {
+      report.nextSteps.push('No patch was written: that usually means none of the findings had a fix recipe, so open one finding and fix it by hand.')
+    }
+  }
   if (attached === undefined) {
     report.notes.push('No workspace is active, so this run was not attached. Create or switch a workspace to keep it.')
   } else if (attached.dryRun === true) {

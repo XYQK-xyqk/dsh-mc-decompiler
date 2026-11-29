@@ -179,8 +179,8 @@ await check('neoforge scaffold uses NeoForge shape', async () => {
   const toml = await readFile(path.join(neoDir, 'src/main/resources/META-INF/neoforge.mods.toml'), 'utf8')
   assert(toml.includes('modId="neoforge"'), 'neoforge dependency missing')
   const build = await readFile(path.join(neoDir, 'build.gradle'), 'utf8')
-  assert(build.includes('net.neoforged.gradle.userdev'), 'neoforge gradle plugin missing')
-  assert(build.includes('neoforge:${neo_version}'), 'neoforge dependency line missing')
+  assert(build.includes('net.neoforged.moddev'), 'neoforge gradle plugin missing')
+  assert(build.includes('neoForge {'), 'moddev version block missing')
 })
 
 const neo11Dir = path.join(root, 'neo11-project')

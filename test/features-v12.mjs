@@ -437,7 +437,7 @@ await check('build-matrix writes a settings file and one platform per target', a
   assert(settings.includes('1.21.1-neoforge'), 'neoforge platform missing')
   assert(settings.includes('1.20.1-forge'), 'forge platform missing')
   const platformScript = await readFile(path.join(project, 'platforms', '1.21.1-neoforge', 'build.gradle.kts'), 'utf8')
-  assert(platformScript.includes('net.neoforged.gradle.userdev'), 'loader plugin missing from the platform script')
+  assert(platformScript.includes('net.neoforged.moddev'), 'loader plugin missing from the platform script')
   assert(typeof report.data.mermaid === 'string', 'no platform diagram')
 })
 

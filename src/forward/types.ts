@@ -72,14 +72,27 @@ export function isEngineeringMode(mode: ForwardMode): boolean {
   return (ENGINEERING_MODES as readonly string[]).includes(mode)
 }
 
-/** Supported generation targets; kept narrow on purpose. */
-export const FORWARD_TARGETS = ['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'] as const
+/** Supported generation targets; kept narrow on purpose — every entry is a shape this module models. */
+export const FORWARD_TARGETS = [
+  'forge 1.20.1',
+  'neoforge 1.20.4',
+  'neoforge 1.20.6',
+  'neoforge 1.21.1',
+  'neoforge 1.21.4',
+  'neoforge 1.21.11',
+  'fabric 1.20.1',
+  'fabric 1.21.1',
+  'fabric 1.21.4',
+] as const
 
 export type ForwardTarget = (typeof FORWARD_TARGETS)[number]
 
-export const FORWARD_LOADERS = ['forge', 'neoforge'] as const
+export const FORWARD_LOADERS = ['forge', 'neoforge', 'fabric'] as const
 
 export type ForwardLoader = (typeof FORWARD_LOADERS)[number]
+
+/** Which Gradle plugin shape a platform project gets. */
+export type ForwardGradleDsl = 'forgegradle' | 'userdev' | 'moddev' | 'loom'
 
 export interface TargetProfile {
   target: ForwardTarget
@@ -88,14 +101,21 @@ export interface TargetProfile {
   javaVersion: 17 | 21
   /** Package of the loader's event bus / mod entry interfaces. */
   modAnnotation: 'Mod' | 'ModEventBus'
+  /** `Mod` for Forge / NeoForge, `ModInitializer` for Fabric. */
+  entrypoint: 'Mod' | 'ModInitializer'
+  gradleDsl: ForwardGradleDsl
 }
 
 const PROFILES: Record<ForwardTarget, TargetProfile> = {
-  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod' },
-  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod' },
-  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod' },
-  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod' },
-  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod' },
+  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'forgegradle' },
+  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev' },
+  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev' },
+  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
+  'neoforge 1.21.4': { target: 'neoforge 1.21.4', loader: 'neoforge', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
+  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
+  'fabric 1.20.1': { target: 'fabric 1.20.1', loader: 'fabric', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
+  'fabric 1.21.1': { target: 'fabric 1.21.1', loader: 'fabric', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
+  'fabric 1.21.4': { target: 'fabric 1.21.4', loader: 'fabric', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
 }
 
 export function profileFor(target: ForwardTarget): TargetProfile {

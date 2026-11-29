@@ -16,7 +16,17 @@ import { makeReport, type ModuleFinding, type ModuleReport } from '../../common/
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, writeGenerated } from '../util.js'
-import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer, valueClassUnderlyings } from './apisurface.js'
+import {
+  ambiguousFallbacks,
+  extractApi,
+  extractJarSurface,
+  isExported,
+  matchMember,
+  memberKey,
+  typesDiffer,
+  valueClassUnderlyings,
+  type ApiType,
+} from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
 
 interface Breaking {
@@ -38,25 +48,40 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
   const compareRoot = path.resolve(args.cwd, args.compareWith)
   if (!(await pathExists(compareRoot))) {
     throw new DecompileError('E_BAD_ARGUMENT', `compareWith does not exist: ${compareRoot}`, {
-      hint: 'Compare against a real checkout of the previous release, not a jar.',
+      hint: 'Pass the previous release: either a source checkout or its compiled jar.',
     })
   }
 
-  const currentSources = await projectSources(context.root, args.maxFiles, signal)
-  const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
-  if (oldSources.length === 0) {
-    report.findings.push(
-      finding('warning', 'API_NO_OLD_SOURCES', `no Java sources under ${path.join(compareRoot, 'src/main/java')}`, {
-        suggestion: 'Point `compareWith` at a source checkout; an extracted jar works only after decompilation.',
-      }),
-    )
-    report.summary = 'no sources to compare'
-    return finishEngineering(report, args)
-  }
+  // A published jar is what consumers actually linked against, so it is the most
+  // faithful "older" side; a source checkout is read exactly as it always was.
+  const compareIsJar = /\.jar$/i.test(compareRoot)
 
+  const currentSources = await projectSources(context.root, args.maxFiles, signal)
   const currentRead = extractApi(currentSources)
   const currentTypes = new Map(currentRead.map((type) => [type.fqn, type]))
-  const oldTypes = extractApi(oldSources)
+
+  let oldTypes: ApiType[]
+  if (compareIsJar) {
+    oldTypes = await extractJarSurface(compareRoot)
+    report.notes.push(
+      'The older side was read from a compiled jar: its members are exactly what a compiled consumer linked against.',
+    )
+    report.notes.push(
+      'A jar side is read from bytecode: synthetic and bridge members are compiler scaffolding and stay out of it, and a descriptor that cannot be named is left empty rather than guessed.',
+    )
+  } else {
+    const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
+    if (oldSources.length === 0) {
+      report.findings.push(
+        finding('warning', 'API_NO_OLD_SOURCES', `no Java sources under ${path.join(compareRoot, 'src/main/java')}`, {
+          suggestion: 'Point `compareWith` at a source checkout or at the release jar.',
+        }),
+      )
+      report.summary = 'no sources to compare'
+      return finishEngineering(report, args)
+    }
+    oldTypes = extractApi(oldSources)
+  }
   // A value class stands for its underlying type at every call site that takes it
   // by value, so the two spellings have to compare equal. Each side keeps its own
   // table: a value class whose body changed folds to two different types, which is

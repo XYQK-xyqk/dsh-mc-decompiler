@@ -190,6 +190,14 @@ function checkSource(state: FileState, target: ModTarget, findings: CheckFinding
         'Forge imports cannot resolve in a NeoForge project.',
         'Replace net.minecraftforge.* with the matching net.neoforged.* type for this target.',
       )
+    } else if (target.loader === 'fabric') {
+      push(
+        match.index,
+        'error',
+        'LOADER_IMPORT_MISMATCH',
+        'Forge imports cannot resolve in a Fabric project.',
+        'Fabric has no Forge classes: register through `Registry.register` and use the Fabric API for events and networking.',
+      )
     }
   }
   while ((match = neoImport.exec(stripped)) !== null) {
@@ -201,10 +209,30 @@ function checkSource(state: FileState, target: ModTarget, findings: CheckFinding
         'NeoForge imports cannot resolve in a Forge project.',
         'Replace net.neoforged.* with the matching net.minecraftforge.* type for this target.',
       )
+    } else if (target.loader === 'fabric') {
+      push(
+        match.index,
+        'error',
+        'LOADER_IMPORT_MISMATCH',
+        'NeoForge imports cannot resolve in a Fabric project.',
+        'Fabric has no NeoForge classes: register through `Registry.register` and use the Fabric API for events and networking.',
+      )
     }
   }
 
   // 2. Registry holder API.
+  const deferredPattern = /\bDeferredRegister\b/g
+  while ((match = deferredPattern.exec(stripped)) !== null) {
+    if (target.loader === 'fabric') {
+      push(
+        match.index,
+        'warning',
+        'REGISTRY_API',
+        'DeferredRegister is a Forge / NeoForge type.',
+        'Fabric registers eagerly: `Registry.register(Registries.BLOCK, id, value)` from onInitialize().',
+      )
+    }
+  }
   const holderPattern = /\bDeferredHolder\s*</g
   while ((match = holderPattern.exec(stripped)) !== null) {
     if (!target.usesDeferredHolder) {
@@ -377,17 +405,21 @@ export async function checkProject(root: string, target: ModTarget, options: Che
 
   // Loader metadata presence / mixups.
   const toml = path.join(root, 'src/main/resources', checked.tomlFile)
-  const otherToml = checked.tomlFile === 'META-INF/mods.toml' ? 'META-INF/neoforge.mods.toml' : 'META-INF/mods.toml'
+  const otherToml = checked.loader === 'fabric'
+    ? undefined
+    : checked.tomlFile === 'META-INF/mods.toml' ? 'META-INF/neoforge.mods.toml' : 'META-INF/mods.toml'
   try {
     await stat(toml)
   } catch {
-    findings.push({ file: `src/main/resources/${checked.tomlFile}`, line: 1, severity: 'error', code: 'MISSING_TOML', message: `Missing ${checked.tomlFile} for ${checked.label}.`, suggestion: 'Generate the scaffold, or copy the metadata file from a working project.' })
+    findings.push({ file: `src/main/resources/${checked.tomlFile}`, line: 1, severity: checked.loader === 'fabric' ? 'warning' : 'error', code: checked.loader === 'fabric' ? 'MISSING_FABRIC_JSON' : 'MISSING_TOML', message: `Missing ${checked.tomlFile} for ${checked.label}.`, suggestion: 'Generate the scaffold, or copy the metadata file from a working project.' })
   }
-  try {
-    await stat(path.join(root, 'src/main/resources', otherToml))
-    notes.push(`Both ${checked.tomlFile} and ${otherToml} exist; the loader only reads ${checked.tomlFile}.`)
-  } catch {
-    // expected
+  if (otherToml !== undefined) {
+    try {
+      await stat(path.join(root, 'src/main/resources', otherToml))
+      notes.push(`Both ${checked.tomlFile} and ${otherToml} exist; the loader only reads ${checked.tomlFile}.`)
+    } catch {
+      // expected
+    }
   }
 
   // 1.21 tag folder rename.

@@ -10,21 +10,28 @@
  * building one complete report, and this module decides what a `summary`,
  * `detailed` or `raw` consumer receives. Keeping it in one place means the
  * trimming rule cannot drift between the extension modes.
+ *
+ * Since 2.0.0 there is a fourth tier, `sarif`: the same report projected into
+ * SARIF 2.1.0 so a code scanner, a pull-request annotation or a CI dashboard can
+ * read findings without learning this tool's own JSON. It is a projection, not a
+ * different analysis — every result comes from a finding the mode already made.
  */
 
+import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 
-import { renderModuleReport, type ModuleReport } from './module.js'
+import { renderModuleReport, type ModuleFinding, type ModuleReport } from './module.js'
 
-export type ReportTier = 'summary' | 'detailed' | 'raw'
+export type ReportTier = 'summary' | 'detailed' | 'raw' | 'sarif'
 
-export const REPORT_TIERS: readonly ReportTier[] = ['summary', 'detailed', 'raw']
+export const REPORT_TIERS: readonly ReportTier[] = ['summary', 'detailed', 'raw', 'sarif']
 
 export const REPORT_TIER_HELP: Record<ReportTier, string> = {
   summary: 'verdict, counts and the most severe findings only — for a chat answer',
   detailed: 'every finding, file and table the mode produced — the default',
   raw: 'the same report with nothing trimmed, plus optional JSON/markdown files on disk',
+  sarif: 'the findings projected into SARIF 2.1.0 (for a code scanner or a CI dashboard), carried in `data.sarif`',
 }
 
 export function asReportTier(value: unknown, fallback: ReportTier = 'detailed'): ReportTier {
@@ -54,12 +61,150 @@ function cloneReport(report: ModuleReport): ModuleReport {
   }
 }
 
+/** The three levels SARIF understands; ours map onto them one to one. */
+type SarifLevel = 'error' | 'warning' | 'note'
+
+const SARIF_LEVELS: Record<ModuleFinding['severity'], SarifLevel> = {
+  error: 'error',
+  warning: 'warning',
+  info: 'note',
+}
+
+const SARIF_SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json'
+
+export interface SarifRule {
+  id: string
+  shortDescription: { text: string }
+  defaultConfiguration: { level: SarifLevel }
+}
+
+export interface SarifResult {
+  ruleId: string
+  ruleIndex: number
+  level: SarifLevel
+  message: { text: string }
+  locations?: Array<{
+    physicalLocation: {
+      artifactLocation: { uri: string }
+      region?: { startLine: number, endLine: number }
+    }
+  }>
+  partialFingerprints: Record<string, string>
+  properties: Record<string, unknown>
+}
+
+export interface SarifLog {
+  $schema: string
+  version: '2.1.0'
+  runs: Array<{
+    tool: { driver: { name: string, version: string, rules: SarifRule[] } }
+    invocations: Array<{ executionSuccessful: boolean, properties: Record<string, unknown> }>
+    results: SarifResult[]
+    properties: Record<string, unknown>
+  }>
+}
+
+/**
+ * SARIF wants forward slashes in a URI on every platform, and a Windows path
+ * with backslashes otherwise reads as an escaped string.
+ */
+function sarifUri(file: string): string {
+  return file.replace(/\\/g, '/')
+}
+
+/** A stable 32-character fingerprint, so the same finding keeps its identity across runs. */
+function sarifFingerprint(parts: readonly string[]): string {
+  return createHash('sha256').update(parts.join('\u0000')).digest('hex').slice(0, 32)
+}
+
+/**
+ * Project a finished report into SARIF 2.1.0.
+ *
+ * One tool driver, one rule per finding code (so a scanner can group and mute by
+ * code), one result per finding. A suggestion travels in the result's properties
+ * rather than in a `fixes` entry: a SARIF fix must carry the exact text it
+ * replaces, and a finding only carries prose — inventing a replacement would make
+ * a tool offer to write something nobody authored.
+ */
+export function toSarifLog(report: ModuleReport): SarifLog {
+  const rules: SarifRule[] = []
+  const ruleIndex = new Map<string, number>()
+  const results: SarifResult[] = []
+
+  for (const entry of report.findings) {
+    let index = ruleIndex.get(entry.code)
+    if (index === undefined) {
+      index = rules.length
+      ruleIndex.set(entry.code, index)
+      rules.push({
+        id: entry.code,
+        shortDescription: { text: entry.message.split('\n')[0] ?? entry.code },
+        defaultConfiguration: { level: SARIF_LEVELS[entry.severity] },
+      })
+    }
+    const location = entry.file === undefined
+      ? undefined
+      : [{
+          physicalLocation: {
+            artifactLocation: { uri: sarifUri(entry.file) },
+            ...(entry.line === undefined ? {} : { region: { startLine: entry.line, endLine: entry.line } }),
+          },
+        }]
+    results.push({
+      ruleId: entry.code,
+      ruleIndex: index,
+      level: SARIF_LEVELS[entry.severity],
+      message: { text: entry.message },
+      ...(location === undefined ? {} : { locations: location }),
+      partialFingerprints: {
+        'dshFinding/v1': sarifFingerprint([entry.code, entry.file ?? '', String(entry.line ?? 0), entry.message]),
+      },
+      properties: {
+        severity: entry.severity,
+        ...(entry.suggestion === undefined ? {} : { suggestion: entry.suggestion }),
+        ...(entry.sourceJar === undefined ? {} : { sourceJar: entry.sourceJar }),
+      },
+    })
+  }
+
+  return {
+    $schema: SARIF_SCHEMA,
+    version: '2.1.0',
+    runs: [
+      {
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.0.0', rules } },
+        invocations: [
+          {
+            executionSuccessful: report.ok,
+            properties: {
+              mode: report.mode,
+              root: report.root,
+              findings: report.findings.length,
+              errors: report.errors,
+              warnings: report.warnings,
+              infos: report.infos,
+            },
+          },
+        ],
+        results,
+        properties: { summary: report.summary },
+      },
+    ],
+  }
+}
+
 /**
  * Shape a finished report for the requested tier. `summary` trims; `detailed`
  * and `raw` are untouched, because `raw` is defined as "nothing dropped" — the
  * difference between them is the export path, not the content.
  */
 export function applyReportTier(report: ModuleReport, tier: ReportTier): ModuleReport {
+  if (tier === 'sarif') {
+    const shaped = cloneReport(report)
+    shaped.data = { ...(shaped.data ?? {}), sarif: toSarifLog(report) }
+    shaped.notes = [...shaped.notes, 'reportTier "sarif": the SARIF 2.1.0 log is under data.sarif — one run, one rule per finding code, one result per finding.']
+    return shaped
+  }
   if (tier !== 'summary') return report
   const shaped = cloneReport(report)
   const keptFindings = shaped.findings.slice(0, SUMMARY_LIMITS.findings)
@@ -136,6 +281,18 @@ export async function writeTierFiles(report: ModuleReport, base: string): Promis
     }
   }
   return files
+}
+
+/** Write one SARIF log next to the other export files; called by `reportTier: "sarif"` with an outputDir. */
+export async function writeSarifFile(report: ModuleReport, base: string): Promise<{ path?: string; error?: string }> {
+  const path = `${safeBase(base)}.sarif`
+  try {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, `${JSON.stringify(toSarifLog(report), null, 2)}\n`, 'utf8')
+    return { path }
+  } catch (error) {
+    return { error: `${path}: ${(error as Error).message}` }
+  }
 }
 
 /** `<outputDir>/<mode>-<stamp>` — stable enough to overwrite, unique enough to keep. */

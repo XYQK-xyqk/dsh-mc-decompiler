@@ -1,10 +1,10 @@
 /** Mode dispatch for `mc_mod_workspace` (seventh tool). */
 
 import { join, dirname, basename } from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
-import { writeTierFiles } from '../common/tiers.js'
+import { toSarifLog, writeTierFiles } from '../common/tiers.js'
 import { checkpointDir, clearCheckpoint, listCheckpoints, loadCheckpoint } from '../core/checkpoint.js'
 import { detectFlavor, detectModId, normalizeSlashes, pathExists, readJsonFile } from '../forward/util.js'
 import { walkFiles } from '../toolkit/javasource.js'
@@ -672,6 +672,105 @@ async function runReportsMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
             ['summary', tiers.summary ?? '—'],
             ['detailed', tiers.detailed ?? '—'],
             ['raw', tiers.raw ?? '—'],
+          ],
+        },
+      ],
+    }
+    return finishReport(report)
+  }
+
+  if (args.action === 'sarif') {
+    const raw = (args.path ?? '').trim()
+    const absolute = raw.match(/^[A-Za-z]:|^[\\/]/) === null ? join(args.cwd, raw) : raw
+    if (!(await pathExists(absolute))) {
+      report.findings.push(finding('error', 'REPORT_FILE_MISSING', `no such report: ${absolute}`, {
+        suggestion: 'Point path at a *.raw.json written by a previous run, or any mc_mod_* report JSON.',
+      }))
+      report.summary = 'report missing'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results: 0, rules: 0, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+    const payload = await readJsonFile(absolute)
+    if (payload === null) {
+      report.findings.push(finding('error', 'REPORT_NOT_JSON', `could not parse ${absolute} as a report object`, {
+        suggestion: 'The file must be the JSON report body (an object with mode/findings), not the markdown rendering.',
+      }))
+      report.summary = 'not a report'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results: 0, rules: 0, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+    if (typeof payload.mode !== 'string' && !Array.isArray(payload.findings)) {
+      report.findings.push(finding('error', 'REPORT_NOT_A_REPORT', `${absolute} is JSON, but not a report: it has neither \`mode\` nor \`findings\``, {
+        suggestion: 'Point path at the .raw.json a run wrote, or at the report JSON body a tool returned.',
+      }))
+      report.summary = 'not a report'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results: 0, rules: 0, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+
+    const parsed = reportFromJson(payload, args.cwd)
+    const directory = args.outputDir === undefined
+      ? dirname(absolute)
+      : args.outputDir.match(/^[A-Za-z]:|^[\\/]/) === null ? join(args.cwd, args.outputDir) : args.outputDir
+    const stem = basename(absolute).replace(/\.(raw\.)?json$/i, '')
+    const sarifPath = join(directory, stem + '.sarif')
+    const log = toSarifLog(parsed)
+    const run = log.runs[0]
+    const results = run === undefined ? 0 : run.results.length
+    const rules = run === undefined ? 0 : run.tool.driver.rules.length
+
+    if (args.dryRun) {
+      report.findings.push(finding('info', 'REPORT_SARIF_DRY_RUN', `would write ${sarifPath} — ${String(results)} result(s) in ${String(rules)} rule(s)`, {
+        suggestion: 'Drop dryRun to write the log.',
+      }))
+      report.summary = `${parsed.mode}: SARIF log (dry run)`
+      report.data = {
+        store: storeRoot(),
+        path: absolute,
+        sarifPath,
+        results,
+        rules,
+        counts: { errors: parsed.errors, warnings: parsed.warnings, infos: parsed.infos },
+        dryRun: true,
+        tables: [],
+      }
+      return finishReport(report)
+    }
+
+    try {
+      await mkdir(directory, { recursive: true })
+      await writeFile(sarifPath, `${JSON.stringify(log, null, 2)}\n`, 'utf8')
+    } catch (error) {
+      report.findings.push(finding('error', 'REPORT_SARIF_WRITE_FAILED', `${sarifPath}: ${(error as Error).message}`, {
+        suggestion: 'Pick a directory you can write to with outputDir.',
+      }))
+      report.summary = 'sarif not written'
+      report.data = { store: storeRoot(), path: absolute, sarifPath: null, results, rules, counts: {}, tables: [] }
+      return finishReport(report)
+    }
+
+    report.files.push({ path: sarifPath, bytes: Buffer.byteLength(JSON.stringify(log, null, 2)) + 1, action: 'created' })
+    report.findings.push(finding('info', 'REPORT_SARIF_WRITTEN', `${parsed.mode}: ${String(results)} result(s) in ${String(rules)} rule(s) → ${sarifPath}`, {
+      suggestion: 'Upload it as a scan artifact, or point a SARIF-aware viewer at the file.',
+    }))
+    report.summary = `${parsed.mode}: SARIF ${String(results)} result(s) → ${stem}.sarif`
+    report.data = {
+      store: storeRoot(),
+      path: absolute,
+      sarifPath,
+      results,
+      rules,
+      counts: { errors: parsed.errors, warnings: parsed.warnings, infos: parsed.infos },
+      dryRun: false,
+      tables: [
+        {
+          title: 'SARIF log',
+          headers: ['property', 'value'],
+          rows: [
+            ['version', log.version],
+            ['results', String(results)],
+            ['rules', String(rules)],
+            ['path', sarifPath],
           ],
         },
       ],

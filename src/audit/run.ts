@@ -12,7 +12,7 @@ import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { scanEncryption } from '../core/encryption.js'
 import { scanRisks } from '../core/risks.js'
 import type { ModuleReport } from '../common/module.js'
-import { applyReportTier, tierBasePath, writeTierFiles } from '../common/tiers.js'
+import { applyReportTier, tierBasePath, writeSarifFile, writeTierFiles } from '../common/tiers.js'
 import { closeScan, scanJar, type AuditScan } from './scan.js'
 import { analyzeObfuscation, adjustVerdictForProtector, runNative, runObfuscation, runReflection, runStrings } from './modes-core.js'
 import { exportRuleLibrary, parseRuleLibrary, runBytecodeDiff, runClassLoader, runRiskReport, runRules, BUILTIN_RULES } from './modes-extra.js'
@@ -95,6 +95,15 @@ async function loadRuleLibrary(args: AuditToolArgs) {
  */
 async function finishAudit(report: ModuleReport, args: AuditToolArgs): Promise<ModuleReport> {
   const shaped = applyReportTier(report, args.reportTier)
+  if (args.reportTier === 'sarif' && args.outputDir !== undefined) {
+    const written = await writeSarifFile(report, tierBasePath(args.outputDir, report.mode))
+    if (written.path === undefined) {
+      report.findings.push({ severity: 'warning', code: 'TIER_EXPORT_FAILED', message: written.error ?? 'the SARIF log could not be written' })
+    } else {
+      report.files.push({ path: written.path, bytes: 0, action: 'created' })
+      report.notes.push(`sarif tier wrote ${written.path}`)
+    }
+  }
   if (args.reportTier === 'raw' && args.outputDir !== undefined) {
     const base = tierBasePath(args.outputDir, report.mode)
     const files = await writeTierFiles(report, base)

@@ -113,10 +113,21 @@
  * never part of the surface. A `const val` initialised with a plain literal keeps
  * its value, because the compiler inlines that value into every call site — the
  * comparator lists a changed value on its own rather than calling it breaking.
+ *
+ * Since 2.0.0 the same surface can be read from a compiled jar. Bytecode is the
+ * honest side of this reader: the compiler has already applied every rule the
+ * source parser approximates, so a value class is inlined, a facade class exists,
+ * a `@JvmOverloads` entry point is a real method and a `const` is a literal.
+ * Counting every synthetic or bridge member would invent API that nobody
+ * declared, so those are skipped; the mandated `values()` / `valueOf` of an enum
+ * and the supertypes the compiler adds (`Enum`, `Record`, `Annotation`) are
+ * skipped too, because a source reader never sees them.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
 import type { ProjectSource } from './shared.js'
+import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
+import { ZipArchive } from '../../core/zip.js'
 
 export type ApiVisibility = 'public' | 'protected' | 'package' | 'private'
 
@@ -1554,24 +1565,37 @@ function extractJava(source: ProjectSource): ApiType[] {
       const scope = stack[stack.length - 1]
       if (pending === undefined && scope !== undefined && depth === scope.bodyDepth && line.trim() !== '' && !line.trim().startsWith('}')) {
         if (scope.type.kind === 'enum') {
-          const constant = ENUM_CONSTANT.exec(line)
-          if (constant !== null && constant[1] !== undefined && !/\([^)]*\)\s*\{$/.test(line)) {
-            scope.type.members.push({
-              kind: 'field',
-              name: constant[1],
-              params: [],
-              type: scope.type.name,
-              visibility: 'public',
-              modifiers: ['static', 'final'],
-              line: index + 1,
-              text: `public ${scope.type.name} ${constant[1]}`,
-            })
+          // `RED,` and `RED, GREEN;` are both legal: split first, or only one of
+          // the constants is read and the rest look removed once a jar is
+          // compared against the same source.
+          const statement = line.trim().replace(/[;{]\s*$/, '')
+          if (!/\([^)]*\)\s*\{$/.test(line)) {
+            for (const piece of splitTopLevel(statement)) {
+              const constant = ENUM_CONSTANT.exec(piece)
+              if (constant === null || constant[1] === undefined) continue
+              scope.type.members.push({
+                kind: 'field',
+                name: constant[1],
+                params: [],
+                type: scope.type.name,
+                visibility: 'public',
+                modifiers: ['static', 'final'],
+                line: index + 1,
+                text: `public ${scope.type.name} ${constant[1]}`,
+              })
+            }
           }
         }
         const joined = joinSignature(lines, index, line, strip)
         const member = parseMember(joined, index)
-        if (member !== undefined && (member.visibility === 'public' || member.visibility === 'protected')) {
-          scope.type.members.push(member)
+        // An interface member without a modifier is public by the JLS, and that is
+        // how the compiler writes it: without this the two readers disagree about
+        // every method an interface does not spell `public`.
+        const visible = member !== undefined && member.visibility === 'package' && scope.type.kind === 'interface'
+          ? 'public'
+          : member?.visibility
+        if (member !== undefined && (visible === 'public' || visible === 'protected')) {
+          scope.type.members.push(visible === member.visibility ? member : { ...member, visibility: visible })
         }
       }
 
@@ -1844,24 +1868,36 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     const scope = stack[stack.length - 1]
     if (declared === undefined && scope !== undefined && depth === scope.bodyDepth && line.trim() !== '' && !line.trim().startsWith('}')) {
       if (scope.type.kind === 'enum') {
-        const constant = ENUM_CONSTANT.exec(line)
-        if (constant !== null && constant[1] !== undefined && !/\([^)]*\)\s*\{$/.test(line)) {
-          scope.type.members.push({
-            kind: 'field',
-            name: constant[1],
-            params: [],
-            type: scope.type.name,
-            visibility: 'public',
-            modifiers: ['static', 'final'],
-            line: index + 1,
-            text: `public ${scope.type.name} ${constant[1]}`,
-          })
+        // `RED,` and `RED, GREEN;` are both legal, so the line is split first:
+        // a jar lists every constant, and reading only one would report the rest
+        // as removals the moment the two sides are compared.
+        const statement = line.trim().replace(/[;{]\s*$/, '')
+        if (!/\([^)]*\)\s*\{$/.test(line)) {
+          for (const piece of splitTopLevel(statement)) {
+            const constant = ENUM_CONSTANT.exec(piece)
+            if (constant === null || constant[1] === undefined) continue
+            scope.type.members.push({
+              kind: 'field',
+              name: constant[1],
+              params: [],
+              type: scope.type.name,
+              visibility: 'public',
+              modifiers: ['static', 'final'],
+              line: index + 1,
+              text: `public ${scope.type.name} ${constant[1]}`,
+            })
+          }
         }
       }
       for (const member of readMember(index, line, raw)) {
-        if (member.visibility !== 'public' && member.visibility !== 'protected') continue
-        scope.type.members.push(member)
-        bridgeStaticMember(scope, member)
+        // An interface member without a modifier is public: that is what the JLS
+        // says and what the compiler writes into the class file, so both readers
+        // have to agree on it.
+        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
+        if (visible !== 'public' && visible !== 'protected') continue
+        const entry = visible === member.visibility ? member : { ...member, visibility: visible }
+        scope.type.members.push(entry)
+        bridgeStaticMember(scope, entry)
       }
     }
 
@@ -2108,4 +2144,354 @@ export function typesDiffer(
   const afterBase = baseOfType(after)
   if (beforeBase === afterBase && (before === beforeBase || after === afterBase)) return false
   return !sameType(before, after)
+}
+
+/* -------------------------------------------------------------------------- */
+/* compiled jars                                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One artifact's public surface. A source project and a compiled jar are read
+ * into the same shape, so `api-compat` and `semver` compare them with a single
+ * code path: the comparison never has to know which side it was given.
+ *
+ * The jar reader is the honest side of this reader. A compiler has already
+ * applied every rule the source parser approximates — a Kotlin value class is
+ * inlined, a `const val` is a literal, `@JvmStatic` produced a static member on
+ * the enclosing class, `@JvmOverloads` produced one entry point per default. So
+ * reading bytecode is not a shortcut around the source rules; it is the state
+ * they are trying to predict.
+ */
+export type ApiSurface = readonly ApiType[]
+
+const ACC_PUBLIC = 0x0001
+const ACC_PROTECTED = 0x0004
+const ACC_STATIC = 0x0008
+const ACC_FINAL = 0x0010
+const ACC_BRIDGE = 0x0040
+const ACC_INTERFACE = 0x0200
+const ACC_ABSTRACT = 0x0400
+const ACC_SYNTHETIC = 0x1000
+const ACC_ANNOTATION = 0x2000
+const ACC_ENUM = 0x4000
+const ACC_MODULE = 0x8000
+
+const PRIMITIVES: Readonly<Record<string, string>> = {
+  B: 'byte',
+  C: 'char',
+  D: 'double',
+  F: 'float',
+  I: 'int',
+  J: 'long',
+  S: 'short',
+  Z: 'boolean',
+  V: 'void',
+}
+
+/** The simple name a declaration would use for a binary name (`a/b/Outer$Inner` -> `Inner`). */
+function compiledSimpleName(binaryName: string): string {
+  const dotted = binaryName.replace(/[\/$]/g, '.')
+  return dotted.slice(dotted.lastIndexOf('.') + 1)
+}
+
+/** The fqn a source reader would produce for a binary name (`a/b/Outer$Inner` -> `a.b.Outer.Inner`). */
+function compiledFqn(internalName: string): string {
+  return internalName.replace(/\//g, '.').replace(/\$/g, '.')
+}
+
+interface ParsedCompiledType {
+  readonly type: string
+  readonly next: number
+}
+
+/**
+ * Read one type out of a JVM descriptor or a generic `Signature`.
+ *
+ * The two grammars overlap — a descriptor is a signature without type variables,
+ * wildcards or type arguments — so one reader serves both. `argument` says the
+ * type sits inside `<...>`, where a type variable reads as `?`, exactly the way
+ * the source reader records an argument it cannot name.
+ */
+function readCompiledType(text: string, start: number, argument = false): ParsedCompiledType {
+  let index = start
+  let dimensions = 0
+  while (text[index] === '[') {
+    dimensions += 1
+    index += 1
+  }
+  const suffix = '[]'.repeat(dimensions)
+  const marker = text[index] ?? ''
+
+  if (marker === 'T') {
+    const end = text.indexOf(';', index)
+    const name = end < 0 ? text.slice(index + 1) : text.slice(index + 1, end)
+    return { type: `${argument ? '?' : name}${suffix}`, next: end < 0 ? text.length : end + 1 }
+  }
+
+  const primitive = PRIMITIVES[marker]
+  if (primitive !== undefined) return { type: `${primitive}${suffix}`, next: index + 1 }
+
+  if (marker === 'L') {
+    let cursor = index + 1
+    let binary = ''
+    while (cursor < text.length && text[cursor] !== '<' && text[cursor] !== ';') {
+      binary += text[cursor]
+      cursor += 1
+    }
+    const arguments_: string[] = []
+    if (text[cursor] === '<') {
+      cursor += 1
+      while (cursor < text.length && text[cursor] !== '>') {
+        const kind = text[cursor]
+        if (kind === '*') {
+          arguments_.push('?')
+          cursor += 1
+          continue
+        }
+        if (kind === '+' || kind === '-') {
+          // `? extends X` and `? super X` both read as `?`: the comparison
+          // accepts any argument for `?`, so the bound adds nothing to it.
+          const bound = readCompiledType(text, cursor + 1, true)
+          arguments_.push('?')
+          cursor = bound.next
+          continue
+        }
+        const parsed = readCompiledType(text, cursor, true)
+        arguments_.push(parsed.type)
+        cursor = parsed.next
+      }
+      if (text[cursor] === '>') cursor += 1
+    }
+    if (text[cursor] === ';') cursor += 1
+    const base = compiledSimpleName(binary)
+    const rendered = arguments_.length > 0 ? `${base}<${arguments_.join(',')}>` : base
+    return { type: `${rendered}${suffix}`, next: cursor }
+  }
+
+  // A shape this reader cannot name stays empty, which the comparison treats as
+  // unknown rather than as a difference.
+  return { type: '', next: index + 1 }
+}
+
+/** The names declared by a signature's `<T:Ljava/lang/Object;>` prefix. */
+function declaredTypeParameters(signature: string, end: number): string[] {
+  if (signature[0] !== '<' || end <= 1) return []
+  const inner = signature.slice(1, end - 1)
+  const names: string[] = []
+  let depth = 0
+  let current = ''
+  for (const char of `${inner},`) {
+    if (char === '<') depth += 1
+    else if (char === '>') depth -= 1
+    if (char === ',' && depth === 0) {
+      const name = current.split(':')[0]?.trim() ?? ''
+      if (/^[A-Za-z_]\w*$/.test(name) && name !== '') names.push(name)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  return names
+}
+
+/** Skip the `<T:Ljava/lang/Object;>` prefix of a generic method signature. */
+function skipTypeParameters(signature: string): number {
+  if (signature[0] !== '<') return 0
+  let depth = 0
+  for (let index = 0; index < signature.length; index += 1) {
+    const char = signature[index]
+    if (char === '<') depth += 1
+    else if (char === '>') {
+      depth -= 1
+      if (depth === 0) return index + 1
+    }
+  }
+  return signature.length
+}
+
+function readMemberTypes(text: string, from: number): { params: string[]; type: string } | undefined {
+  if (text[from] !== '(') return undefined
+  const params: string[] = []
+  let cursor = from + 1
+  while (cursor < text.length && text[cursor] !== ')') {
+    const parsed = readCompiledType(text, cursor)
+    params.push(parsed.type)
+    if (parsed.next <= cursor) break
+    cursor = parsed.next
+  }
+  if (text[cursor] !== ')') return undefined
+  cursor += 1
+  // A `Signature` may continue with `^Ljava/lang/Exception;` throws clauses.
+  const returns = readCompiledType(text, cursor)
+  return { params, type: returns.type }
+}
+
+function compiledVisibility(access: number): ApiVisibility {
+  if ((access & ACC_PUBLIC) !== 0) return 'public'
+  if ((access & ACC_PROTECTED) !== 0) return 'protected'
+  return 'private'
+}
+
+function compiledModifiers(access: number, kind: 'field' | 'method', ownerIsInterface: boolean): string[] {
+  const modifiers: string[] = [compiledVisibility(access)]
+  if ((access & ACC_STATIC) !== 0) modifiers.push('static')
+  if ((access & ACC_FINAL) !== 0) modifiers.push('final')
+  if (kind === 'method') {
+    if ((access & ACC_ABSTRACT) !== 0) modifiers.push('abstract')
+    else if (ownerIsInterface && (access & ACC_STATIC) === 0) modifiers.push('default')
+  }
+  return modifiers
+}
+
+function compiledMember(
+  member: ClassMember,
+  kind: 'field' | 'method',
+  ownerIsInterface: boolean,
+): ApiMember | undefined {
+  // A synthetic or bridge member is compiler scaffolding: it exists so an old
+  // call site links, not because an author declared it. Reading it as API would
+  // invent members — and invent their removals — on every covariant override.
+  if ((member.access & ACC_SYNTHETIC) !== 0) return undefined
+  if (kind === 'method' && (member.access & ACC_BRIDGE) !== 0) return undefined
+  if (kind === 'method' && (member.name === '<init>' || member.name === '<clinit>')) return undefined
+
+  const visibility = compiledVisibility(member.access)
+  if (visibility === 'private') return undefined
+  const modifiers = compiledModifiers(member.access, kind, ownerIsInterface)
+  const signature = member.signature !== undefined && member.signature.length > 0 ? member.signature : undefined
+
+  if (kind === 'field') {
+    const parsed = readCompiledType(signature ?? member.descriptor, 0)
+    return {
+      kind,
+      name: member.name,
+      params: [],
+      type: parsed.type,
+      visibility,
+      modifiers,
+      line: 0,
+      text: `${modifiers.join(' ')} ${parsed.type} ${member.name}`.trim(),
+    }
+  }
+
+  const types =
+    signature === undefined
+      ? readMemberTypes(member.descriptor, 0)
+      : readMemberTypes(signature, skipTypeParameters(signature))
+  if (types === undefined) return undefined
+  // A return type written as a declared type parameter is not a named type: the
+  // source reader records that as unknown rather than as a concrete class.
+  const unknownReturn =
+    signature !== undefined && declaredTypeParameters(signature, skipTypeParameters(signature)).includes(types.type)
+  return {
+    kind,
+    name: member.name,
+    params: types.params,
+    type: unknownReturn ? '' : types.type,
+    visibility,
+    modifiers,
+    line: 0,
+    text: `${modifiers.join(' ')} ${types.type} ${member.name}(${types.params.join(', ')})`.trim(),
+  }
+}
+
+function compiledType(structure: ClassStructure, entryName: string): ApiType | undefined {
+  const access = structure.access
+  if ((access & ACC_SYNTHETIC) !== 0) return undefined
+  if ((access & ACC_MODULE) !== 0) return undefined
+
+  const internal = structure.internalName
+  // `Outer$1` / `Outer$1Local` are anonymous and local classes: no caller can
+  // name them, so nothing about them is API.
+  if (/\$\d/.test(internal)) return undefined
+
+  const visibility = compiledVisibility(access)
+  if (visibility === 'private') return undefined
+
+  const kind: ApiType['kind'] =
+    (access & ACC_ANNOTATION) !== 0
+      ? 'annotation'
+      : (access & ACC_INTERFACE) !== 0
+        ? 'interface'
+        : (access & ACC_ENUM) !== 0
+          ? 'enum'
+          : structure.superName === 'java/lang/Record'
+            ? 'record'
+            : 'class'
+
+  const ownerIsInterface = (access & ACC_INTERFACE) !== 0
+  const members: ApiMember[] = []
+  for (const field of structure.fields) {
+    const member = compiledMember(field, 'field', ownerIsInterface)
+    if (member !== undefined) members.push(member)
+  }
+  for (const method of structure.methods) {
+    // `values()` and `valueOf(String)` are generated from the enum itself: a
+    // source reader does not declare them, so reading them here would invent a
+    // member (and, against a source tree, invent its removal).
+    if (kind === 'enum' && (method.name === 'values' || method.name === 'valueOf')) continue
+    const member = compiledMember(method, 'method', ownerIsInterface)
+    if (member !== undefined) members.push(member)
+  }
+
+  const modifiers: string[] = [visibility]
+  if ((access & ACC_STATIC) !== 0) modifiers.push('static')
+  if ((access & ACC_FINAL) !== 0) modifiers.push('final')
+  if ((access & ACC_ABSTRACT) !== 0) modifiers.push('abstract')
+
+  // The compiler adds an enum's `Enum`, a record's `Record` and an annotation's
+  // `Annotation` itself; a source reader never sees them, so keeping them would
+  // read as a removed supertype on both sides of an identical pair.
+  const IMPLIED = new Set(['java.lang.Object', 'java.lang.Enum', 'java.lang.Record', 'java.lang.annotation.Annotation'])
+  const supertypes: string[] = []
+  const parent = structure.superName?.replace(/\//g, '.')
+  if (parent !== undefined && !IMPLIED.has(parent)) supertypes.push(compiledSimpleName(parent))
+  for (const entry of structure.interfaces) {
+    const name = entry.replace(/\//g, '.')
+    if (!IMPLIED.has(name)) supertypes.push(compiledSimpleName(name))
+  }
+
+  const fqn = compiledFqn(internal)
+  const name = fqn.slice(fqn.lastIndexOf('.') + 1)
+  return {
+    fqn,
+    name,
+    kind,
+    visibility,
+    modifiers,
+    supertypes,
+    members,
+    line: 0,
+    relative: entryName,
+  }
+}
+
+/**
+ * Read the public surface of a compiled jar.
+ *
+ * Every non-synthetic `public`/`protected` class, interface, enum, record and
+ * annotation becomes one `ApiType`, with its fields and methods in the same
+ * shape a source project produces. Multi-release payloads under
+ * `META-INF/versions` are skipped: the base entries are the ones a normal
+ * classpath sees.
+ */
+export async function extractJarSurface(jarPath: string): Promise<ApiType[]> {
+  const archive = await ZipArchive.open(jarPath)
+  const types: ApiType[] = []
+  try {
+    for (const entry of archive.entries) {
+      if (entry.isDirectory) continue
+      if (!entry.name.endsWith('.class')) continue
+      if (entry.name.startsWith('META-INF/')) continue
+      if (entry.name.endsWith('module-info.class')) continue
+      if (entry.name.endsWith('package-info.class')) continue
+      const buffer = await archive.read(entry)
+      const structure = parseClassFile(buffer)
+      const type = compiledType(structure, entry.name)
+      if (type !== undefined) types.push(type)
+    }
+  } finally {
+    await archive.close()
+  }
+  return types
 }

@@ -130,13 +130,16 @@ function javadoc(lines: string[], options: SnippetOptions, extra: string[] = [])
   return `/**\n${inner}\n */`
 }
 
-const REGISTRY_IMPORT: Record<'forge' | 'neoforge', string[]> = {
+const REGISTRY_IMPORT: Record<'forge' | 'neoforge' | 'fabric', string[]> = {
   forge: ['net.minecraftforge.registries.DeferredRegister', 'net.minecraftforge.registries.ForgeRegistries', 'net.minecraftforge.registries.RegistryObject'],
   neoforge: ['net.neoforged.neoforge.registries.DeferredRegister', 'net.neoforged.neoforge.registries.DeferredHolder', 'net.minecraft.core.registries.Registries'],
+  fabric: ['net.minecraft.core.Registry', 'net.minecraft.core.registries.Registries'],
 }
 
 function registryImports(target: ModTarget): string[] {
-  return target.loader === 'forge' ? REGISTRY_IMPORT.forge : REGISTRY_IMPORT.neoforge
+  if (target.loader === 'forge') return REGISTRY_IMPORT.forge
+  if (target.loader === 'fabric') return REGISTRY_IMPORT.fabric
+  return REGISTRY_IMPORT.neoforge
 }
 
 function holderType(target: ModTarget): string {
@@ -204,6 +207,42 @@ public class ${name} extends Item {
 
 function blockEntitySnippet(name: string, options: SnippetOptions): SnippetResult {
   const pkg = `${options.packageName}.blockentity`
+  if (options.target.loader === 'fabric') {
+    const rl = options.target.resourceLocationFactory
+      ? 'ResourceLocation.fromNamespaceAndPath(MOD_ID, "' + options.modId + '_block_entity")'
+      : 'new ResourceLocation(MOD_ID, "' + options.modId + '_block_entity")'
+    const body = `${javadoc(
+      ['A block entity skeleton.', '', 'Fabric registers eagerly, so there is no holder to defer into: the type is'],
+      options,
+      ['registered from `onInitialize()` through the static `register(Block)` below.', 'Pass your real block instance — the ticker is null until you add one.'],
+    )}
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+
+public class ${name} extends BlockEntity {
+
+    /** Assigned by {@link #register(Block)}; null until that runs. */
+    public static BlockEntityType<${name}> TYPE;
+
+    public ${name}(BlockPos pos, BlockState state) {
+        super(TYPE, pos, state);
+    }
+
+    /** Call this from onInitialize() with the block this entity belongs to. */
+    public static BlockEntityType<${name}> register(Block block) {
+        TYPE = FabricBlockEntityTypeBuilder.create(${name}::new, block).build();
+        return Registry.register(Registries.BLOCK_ENTITY_TYPE, ${rl}, TYPE);
+    }
+}`
+    return { files: [javaFile(pkg, name, body, options)], notes: ['block entity needs your block instance passed to register(Block) from onInitialize()'] }
+  }
   const holder = holderType(options.target)
   const registryField = options.target.usesDeferredHolder ? 'BLOCK_ENTITIES' : 'BLOCK_ENTITIES'
   const typeDecl =

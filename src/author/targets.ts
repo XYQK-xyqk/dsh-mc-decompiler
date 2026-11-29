@@ -8,7 +8,14 @@
  * clear error.
  */
 
-export type AuthorLoader = 'forge' | 'neoforge'
+export type AuthorLoader = 'forge' | 'neoforge' | 'fabric'
+
+/**
+ * Which Gradle plugin shapes the project. `forgegradle` and `userdev` are the old
+ * Forge / NeoForge lines; from NeoForge 1.21.1 on, ModDevGradle (`moddev`) is the
+ * supported plugin; Fabric always uses `loom`.
+ */
+export type GradleDsl = 'forgegradle' | 'userdev' | 'moddev' | 'loom'
 
 export interface ModTarget {
   loader: AuthorLoader
@@ -21,6 +28,8 @@ export interface ModTarget {
   /** Gradle plugin id and version. */
   gradlePluginId: string
   gradlePluginVersion: string
+  /** Which build script shape this target uses (see `GradleDsl`). */
+  gradleDsl: GradleDsl
   /** Metadata file the loader reads. */
   tomlFile: string
   /** `modLoader` value inside that metadata file. */
@@ -34,7 +43,7 @@ export interface ModTarget {
   /** Event bus / registration packages differ between the two loaders. */
   registryPackage: string
   eventPackage: string
-  configType: 'ForgeConfigSpec' | 'ModConfigSpec'
+  configType: 'ForgeConfigSpec' | 'ModConfigSpec' | 'none'
   /** Short human sentence, also embedded in generated files. */
   label: string
   notes: string[]
@@ -48,6 +57,7 @@ const TARGETS: ModTarget[] = [
     loaderVersion: '47.4.28',
     gradlePluginId: 'net.minecraftforge.gradle',
     gradlePluginVersion: '[6.0,6.2)',
+    gradleDsl: 'forgegradle',
     tomlFile: 'META-INF/mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[47,)',
@@ -70,6 +80,7 @@ const TARGETS: ModTarget[] = [
     loaderVersion: '20.4.237',
     gradlePluginId: 'net.neoforged.gradle.userdev',
     gradlePluginVersion: '7.0.85',
+    gradleDsl: 'userdev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[20.4,)',
@@ -92,6 +103,7 @@ const TARGETS: ModTarget[] = [
     loaderVersion: '20.6.119',
     gradlePluginId: 'net.neoforged.gradle.userdev',
     gradlePluginVersion: '7.0.145',
+    gradleDsl: 'userdev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[20.6,)',
@@ -111,8 +123,9 @@ const TARGETS: ModTarget[] = [
     mcVersion: '1.21.1',
     javaVersion: 21,
     loaderVersion: '21.1.217',
-    gradlePluginId: 'net.neoforged.gradle.userdev',
-    gradlePluginVersion: '7.0.171',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.78',
+    gradleDsl: 'moddev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[21.1,)',
@@ -123,7 +136,7 @@ const TARGETS: ModTarget[] = [
     configType: 'ModConfigSpec',
     label: 'NeoForge 1.21.1 (Java 21)',
     notes: [
-      'Java 21 toolchain, NeoGradle userdev 7.x.',
+      'Java 21 toolchain, ModDevGradle (net.neoforged.moddev) since 1.21.1.',
       '`ResourceLocation.fromNamespaceAndPath` is the only supported constructor path.',
       'Data pack folders use the singular `tags/block`, `tags/item` names from 1.21 on.',
     ],
@@ -133,8 +146,9 @@ const TARGETS: ModTarget[] = [
     mcVersion: '1.21.11',
     javaVersion: 21,
     loaderVersion: '21.11.48',
-    gradlePluginId: 'net.neoforged.gradle.userdev',
-    gradlePluginVersion: '7.0.171',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.78',
+    gradleDsl: 'moddev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
     loaderVersionRange: '[21.11,)',
@@ -147,7 +161,99 @@ const TARGETS: ModTarget[] = [
     notes: [
       'NeoForge 21.11.x line (21.11.48); Java 21 toolchain.',
       'API shape matches 1.21.1 (`DeferredHolder`, `ResourceLocation.fromNamespaceAndPath`, singular tag folders).',
-      'NeoGradle is pinned to 7.0.171 in the generated buildscript; bump it if your IDE asks for a newer userdev.',
+      'ModDevGradle is pinned to 2.0.78 in the generated buildscript; bump it if your IDE asks for a newer plugin.',
+    ],
+  },
+  {
+    loader: 'neoforge',
+    mcVersion: '1.21.4',
+    javaVersion: 21,
+    loaderVersion: '21.4.121',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.78',
+    gradleDsl: 'moddev',
+    tomlFile: 'META-INF/neoforge.mods.toml',
+    modLoader: 'javafml',
+    loaderVersionRange: '[21.4,)',
+    usesDeferredHolder: true,
+    resourceLocationFactory: true,
+    registryPackage: 'net.neoforged.neoforge.registries',
+    eventPackage: 'net.neoforged.bus.api',
+    configType: 'ModConfigSpec',
+    label: 'NeoForge 1.21.4 (Java 21)',
+    notes: [
+      'ModDevGradle (net.neoforged.moddev) 2.x; Java 21 toolchain.',
+      'API shape matches 1.21.1 (`DeferredHolder`, `ResourceLocation.fromNamespaceAndPath`, singular tag folders).',
+      'The 21.4.x loader version was not verified online: bump it to the newest 21.4 build your IDE resolves.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '1.20.1',
+    javaVersion: 17,
+    loaderVersion: '0.16.10',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.9.2',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.16,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: false,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    label: 'Fabric 1.20.1 (Java 17)',
+    notes: [
+      'Fabric Loom with the `fabric-loom` plugin and `fabric.mod.json` metadata.',
+      'Registration has no DeferredRegister equivalent in the loader itself: entries are registered eagerly with `Registry.register`, and the Fabric API supplies the event, networking and datagen hooks.',
+      '`new ResourceLocation(ns, path)` is still the constructor on 1.20.1.',
+      'Loader, Loom and Fabric API versions were not verified online — pin them to the numbers your launcher profile uses.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '1.21.1',
+    javaVersion: 21,
+    loaderVersion: '0.16.10',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.9.2',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.16,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: true,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    label: 'Fabric 1.21.1 (Java 21)',
+    notes: [
+      'Java 21 toolchain; `ResourceLocation.fromNamespaceAndPath(...)` replaces the constructor.',
+      'Data pack folders use the singular `tags/block`, `tags/item` names from 1.21 on.',
+      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '1.21.4',
+    javaVersion: 21,
+    loaderVersion: '0.16.10',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.10.1',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.16,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: true,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    label: 'Fabric 1.21.4 (Java 21)',
+    notes: [
+      'Java 21 toolchain; item components replace the old NBT item tags in this era.',
+      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
     ],
   },
 ]
@@ -155,6 +261,11 @@ const TARGETS: ModTarget[] = [
 export const SUPPORTED_TARGETS: ReadonlyArray<Pick<ModTarget, 'loader' | 'mcVersion' | 'javaVersion' | 'label'>> = TARGETS.map(
   (target) => ({ loader: target.loader, mcVersion: target.mcVersion, javaVersion: target.javaVersion, label: target.label }),
 )
+
+/** Fabric has a different registration and event model, so several generators branch on this. */
+export function isFabric(target: ModTarget): boolean {
+  return target.loader === 'fabric'
+}
 
 export function resolveTarget(loader: string, mcVersion: string): ModTarget | undefined {
   return TARGETS.find((target) => target.loader === loader && target.mcVersion === mcVersion)

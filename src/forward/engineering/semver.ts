@@ -15,8 +15,18 @@ import { makeReport, type ModuleReport } from '../../common/module.js'
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, readJsonFile, readTextFileSafe } from '../util.js'
-import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer, valueClassUnderlyings } from './apisurface.js'
-import { engineeringContext, finding, finishEngineering, projectSources, type ProjectSource } from './shared.js'
+import {
+  ambiguousFallbacks,
+  extractApi,
+  extractJarSurface,
+  isExported,
+  matchMember,
+  memberKey,
+  typesDiffer,
+  valueClassUnderlyings,
+  type ApiType,
+} from './apisurface.js'
+import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
 
 interface Declaration {
   file: string
@@ -83,9 +93,12 @@ export async function runSemver(args: ForwardToolArgs, signal?: AbortSignal): Pr
         hint: 'Pass a checkout of the previous release; its `src/main/java` is compared with the current tree.',
       })
     }
-    const oldSources = await projectSources(compareRoot, args.maxFiles, signal)
     const currentSources = await projectSources(context.root, args.maxFiles, signal)
-    footprint = compareSurfaces(oldSources, currentSources)
+    const currentRead = extractApi(currentSources)
+    const oldTypes = /\.jar$/i.test(compareRoot)
+      ? await extractJarSurface(compareRoot)
+      : extractApi(await projectSources(compareRoot, args.maxFiles, signal))
+    footprint = compareSurfaces(oldTypes, currentRead, currentSources.length)
   }
 
   const recommendation = recommend(footprint, declared ?? base ?? null)
@@ -251,11 +264,11 @@ function recommend(footprint: ChangeFootprint | undefined, version: string | nul
 }
 
 function compareSurfaces(
-  oldSources: readonly ProjectSource[],
-  currentSources: readonly ProjectSource[],
+  oldRead: readonly ApiType[],
+  currentRead: readonly ApiType[],
+  currentFiles: number,
 ): ChangeFootprint {
-  const oldTypes = extractApi(oldSources).filter(isExported)
-  const currentRead = extractApi(currentSources)
+  const oldTypes = oldRead.filter(isExported)
   const currentTypes = new Map(currentRead.filter(isExported).map((type) => [type.fqn, type]))
   const currentValueClasses = valueClassUnderlyings(currentRead)
   const oldValueClasses = valueClassUnderlyings(oldTypes)
@@ -291,6 +304,6 @@ function compareSurfaces(
     added,
     typesBefore: oldTypes.length,
     typesAfter: currentTypes.size,
-    filesCompared: currentSources.length,
+    filesCompared: currentFiles,
   }
 }

@@ -212,7 +212,7 @@ dsh-mc-decompiler/
 │   │   ├── run.ts         # 打开/关闭 jar 的分派骨架
 │   │   └── index.ts       # 第四个工具的注册（makeAuditTool）
 │   ├── forward/           # mc_mod_forward：24 个模式（16 个正向开发模式 + 8 个 v0.12.0 工程化模式；v1.1.0 加 recipe-audit）
-│   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.1/1.21.11 → Java 17/21
+│   │   ├── types.ts       # 目标矩阵：forge 1.20.1、neoforge 1.20.4/1.20.6/1.21.4/1.21.1/1.21.11、fabric 1.20.1/1.21.1/1.21.4 → Java 17/21
 │   │   ├── util.ts        # 读工程：modId、加载器、MC 版本、主包名、路径约定 + 写盘
 │   │   ├── translate.ts · jei.ts · datapack.ts · configfile.ts · checks.ts · update.ts · multiloader.ts
 │   │   ├── registry.ts · drift.ts     # 注册表依赖图、配置漂移
@@ -280,6 +280,7 @@ dsh-mc-decompiler/
 │   ├── features-v1180.mjs # 34 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
 │   ├── features-v1190.mjs # 29 项检查（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名 / 单行花括号体的作用域 / 改名不报移除）
 │   ├── features-v1200.mjs # 32 项检查（v1.20.0：const val 的值是被内联的契约 / @JvmOverloads 每个尾部默认值一个入口点 / $default 桥不属于表面）
+│   ├── features-v200.mjs  # 30 项检查（v2.0.0：编译 jar 作旧侧 / SARIF 2.1.0 / fix-loop 自动补丁 / fabric 与 neoforge 1.21.4 目标）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -316,7 +317,7 @@ v0.6.0 新增的撰写模块（`src/author/`，与 `src/core/` 逆向模块零�
 
 | 文件 | 作用 |
 | --- | --- |
-| `targets.ts` | 目标矩阵：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.1（21）、1.21.11（21）；每项带 loader 版本、Gradle 插件版本、toml 文件名、`RegistryObject`/`DeferredHolder` 与 `ResourceLocation` 的 API 形态 |
+| `targets.ts` | 目标矩阵九项：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.4（21）、1.21.1（21）、1.21.11（21）、fabric 1.20.1（17）、fabric 1.21.1（21）、fabric 1.21.4（21）；每项带 loader 版本、Gradle 插件（`forgegradle` / `userdev` / `moddev` / `loom`）、元数据文件、`RegistryObject`/`DeferredHolder`/`Registry.register` 与 `ResourceLocation` 的 API 形态 |
 | `style.ts` | 从 `referenceDir` 的 `.java` 推断缩进（tab / 4 空格）与版权头，让新文件与既有工程同一风格 |
 | `snippets.ts` | 10 类组件模板，按目标版本切换 API：`ResourceLocation`、注册持有者、配置 spec、事件总线包、1.21 单数标签目录 |
 | `scaffold.ts` | 主类 + `ModRegistry` + `mods.toml`/`neoforge.mods.toml` + `build.gradle`/`settings.gradle`/`gradle.properties`/`.gitignore` + `docs/DEVELOPMENT.md`、`docs/REGISTRY.md` |
@@ -437,10 +438,11 @@ node test/features-v1170.mjs      # 36 项（v1.17.0：值类按底层类型比�
 node test/features-v1180.mjs      # 34 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
 node test/features-v1190.mjs      # 29 项（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名/单行花括号体作用域/改名不报移除）
 node test/features-v1200.mjs      # 32 项（v1.20.0：const val 的值 / @JvmOverloads 入口点 / $default 桥不算表面）
+node test/features-v200.mjs       # 30 项（v2.0.0：jar 作旧侧 / SARIF / fix-loop / fabric 与 neoforge 1.21.4）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1126 项检查
-本机实测结果：**1126 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 32 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1156 项检查
+本机实测结果：**1156 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 32 + 30 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1158,7 +1160,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### v0.6.0 追加限制（撰写模块）
 
 - **不保证一次编译通过**：模板对齐目标版本的 API 形态（注册持有者、`ResourceLocation` 工厂、配置 spec、事件总线包、1.21 单数标签目录），但注册链、事件优先级、配方格式仍需按你的模组实际情况调整；请在本地 IDE 里 `gradlew build` 后按报错修。
-- **目标矩阵刻意很窄**：只支持 forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11。其它版本直接报 `E_TARGET_UNSUPPORTED` 并列出支持矩阵——不猜测 API 差异，避免生成"看起来对、编译不过"的代码。
+- **目标矩阵刻意很窄**：v2.0.0 起支持 forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.4 / 1.21.1 / 1.21.11、fabric 1.20.1 / 1.21.1 / 1.21.4。其它版本直接报 `E_TARGET_UNSUPPORTED` 并列出支持矩阵——不猜测 API 差异，避免生成"看起来对、编译不过"的代码。Fabric 的 loader / yarn / fabric-api 版本在本机无外网，按已知版本写进模板并标注需自行核对。
 - **不生成资源**：`assets/<modid>/models`、`blockstates`、`lang` 需要自行补，报告里的 next steps 会提醒。
 - **不下载 Gradle / JDK / Minecraft / 加载器**：脚手架只写文本文件，`gradlew` 需要你本地已有；插件不会联网拉取构建工具链。
 - **`check` 是启发式**：基于正则与符号表，能抓错加载器 import、过期 API、缺 import、括号不平衡、命名不一致；不做完整语法树解析，也不保证"0 error = 能编译"。
@@ -1214,7 +1216,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -1404,6 +1406,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **构造函数没有建模**：构造器上的 `@JvmOverloads` 无从验证（本解析器只读类型成员，不读构造器重载集）。
 - **值里不含类型信息**：`const val X: Int = 1` 改成 `const val X: Long = 1` 两侧都能读出 `1`，类型变化仍由 `type` 那条报，不会因为值相同而吞掉。
 
+### v2.0.0 追加限制：编译 jar 作旧侧、SARIF 与 fix-loop
+
+- **jar 侧只看能命名的成员**：描述符里出现读不出的类型（自造的泛型签名、不存在于 jar 里的外部类型）时该类型留空，空类型不参与比较；类型变量 `T` 作返回类型留空，作参数记 `?`。
+- **合成成员不是表面**：`ACC_SYNTHETIC` / 桥方法 / `<init>` / `<clinit>` / 匿名与局部类（`Outer$1`）/ 枚举编译器强制的 `values()` 与 `valueOf(String)` 都不读；协变覆盖因此只留一个真实方法。
+- **Kotlin 源码 ↔ jar 未经真机验证**：本机没有 `kotlinc`，`features-v200` 用 `javac` 生成的字节码验证读取器与对齐逻辑；Kotlin 编译器生成的 `Companion`、`INSTANCE`、`$default`、值类 mangling 名字不在 jar 侧建模，Kotlin 源码对 jar 的比较比 Java 对 Java 保守。
+- **SARIF 的 `fixes` 故意空着**：finding 只有一句散文建议，没有「替换哪几行、换成什么」的确定文本；编一个 `artifactChanges` 就是造假，所以建议放在 `properties.suggestion`，真正的补丁由 `refactor-patch` 生成。
+- **fix-loop 的补丁是起点不是成品**：`ObjectInputStream` 白名单留 `ALLOWED_TYPES` 让人自己填，ZIP 守卫假设 `OUTPUT_ROOT` 已存在；补丁与 `docs/refactor-plan.md` 需要逐块 review，`git apply --check` 只能证明能贴上，不能证明贴对了。
+- **Fabric 的版本矩阵未联网核实**：`fabric-loom` / yarn / loader / fabric-api 版本按已知版本写进模板，`notes` 里标注需自行核对；Fabric 没有 `DeferredRegister` 等价物，注册走 `Registry.register`，事件与网络 API 在 1.20.1 与 1.21+ 是两套写法（生成时按目标分支）。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -1417,8 +1428,12 @@ v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / Neo
 | forge | 1.20.1 | 17 | 47.4.28 | `net.minecraftforge.gradle` `[6.0,6.2)` | `META-INF/mods.toml` | `RegistryObject` | `new ResourceLocation(...)` |
 | neoforge | 1.20.4 | 17 | 20.4.237 | `net.neoforged.gradle.userdev` 7.0.85 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `new ResourceLocation(...)` |
 | neoforge | 1.20.6 | 21 | 20.6.119 | `net.neoforged.gradle.userdev` 7.0.145 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
-| neoforge | 1.21.1 | 21 | 21.1.217 | `net.neoforged.gradle.userdev` 7.0.171 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
-| neoforge | 1.21.11 | 21 | 21.11.48 | `net.neoforged.gradle.userdev` 7.0.171 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.4 | 21 | 21.4.121 | `net.neoforged.moddev` 2.0.78 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.1 | 21 | 21.1.217 | `net.neoforged.moddev` 2.0.78 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| neoforge | 1.21.11 | 21 | 21.11.48 | `net.neoforged.moddev` 2.0.78 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| fabric | 1.20.1 | 17 | 0.16.10 | `fabric-loom` 1.9.2 | `fabric.mod.json` | `Registry.register` | `new ResourceLocation(...)` |
+| fabric | 1.21.1 | 21 | 0.16.10 | `fabric-loom` 1.9.2 | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
+| fabric | 1.21.4 | 21 | 0.16.10 | `fabric-loom` 1.10.1 | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
 
 ### 11.2 模式与参数
 
@@ -1643,7 +1658,7 @@ livedemo/
 | `jei` | 1.21+ 用 `ResourceLocation.fromNamespaceAndPath`；EMI 在 Forge/NeoForge 走 `@EmiEntrypoint`（Fabric 才用 `fabric.mod.json` 的 `emi` entrypoint） |
 | `config` | forge → `ForgeConfigSpec`（`net.minecraftforge.common`）；neoforge → `ModConfigSpec`（`net.neoforged.neoforge.common`） |
 | `multiloader` | Forge 侧 `net.minecraftforge.gradle [6.0.24,6.2)`，NeoForge 侧 `net.neoforged.moddev`；两者版本号都是占位符 |
-| 目标矩阵 | 与撰写模块一致：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.1（21）；矩阵外直接 `E_TARGET_UNSUPPORTED` |
+| 目标矩阵 | 与撰写模块一致：forge 1.20.1（Java 17）、neoforge 1.20.4（17）、1.20.6（21）、1.21.4（21）、1.21.1（21）、1.21.11（21）、fabric 1.20.1（17）、1.21.1（21）、1.21.4（21）；矩阵外直接 `E_TARGET_UNSUPPORTED` |
 
 ### 13.5 三个扩展工具的报告结构
 
@@ -1824,7 +1839,7 @@ livedemo/
 
 ### 15.4 版本边界
 
-- 目标矩阵沿用 v0.10.0：forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11（Java 21 的项用 21 toolchain）。
+- 目标矩阵从 v0.10.0 的五项扩到 v2.0.0 的九项：forge 1.20.1、neoforge 1.20.4 / 1.20.6 / 1.21.4 / 1.21.1 / 1.21.11、fabric 1.20.1 / 1.21.1 / 1.21.4（Java 21 的项用 21 toolchain；NeoForge 1.21.1 起改用 ModDevGradle）。
 - `platform-wrapper` 额外支持 `fabric` 作为第三个 loader（`FabricLoader` + `EnvType`）；`forge` / `neoforge` 的实现按各自官方 API 生成，**插件版本号是占位符**。
 - `semantic-migrate` 的知识库止于 1.21.1；再新的版本会「没有已知变更」而不是瞎猜。
 - `pack-optimize`、`branch-tests`、`perf-scan` 都是纯文本/字节级分析，不依赖 JDK。
@@ -1925,7 +1940,7 @@ livedemo/
 
 - 深度六项全部是**静态**分析：不脱壳、不做运行时动态调试、不执行被分析代码；VM/解释器型保护只标记 `FLATTEN_UNSUPPORTED` / `ENC_UNRESOLVED` / `INTERPRET_STRONG_PROTECTION`。
 - `taint-flow` 的 source/sink 表按 2026-11 的常见写法整理，原版侧覆盖 `FriendlyByteBuf` 与 `net/minecraft/network/protocol/*` 的读方法；自定义网络层需要你补 `bytecode-rules` 规则。
-- 工程化八项的 Gradle / NeoForge / Forge 插件版本是**占位符**（带 `// TODO: pin`），目标矩阵与 v0.11 相同（forge 1.20.1，neoforge 1.20.4 / 1.20.6 / 1.21.1 / 1.21.11；Java 21 项用 21 toolchain）。
+- 工程化八项的 Gradle / NeoForge / Forge 插件版本是**占位符**（带 `// TODO: pin`）；目标矩阵 v2.0.0 起是九项（forge 1.20.1，neoforge 1.20.4 / 1.20.6 / 1.21.4 / 1.21.1 / 1.21.11，fabric 1.20.1 / 1.21.1 / 1.21.4；Java 21 项用 21 toolchain）。
 - `api-compat` 的旧树必须是**源码目录**（不是 jar）；两棵树的包名与类名要能对上，重命名会被当成「删除 + 新增」。
 - `refactor-patch` 消费的是本插件 v0.12 之后的审计报告 JSON（顶层有 `findings[]`）；其它工具的其它 JSON 会被拒绝（`REPORT_NOT_A_REPORT`）。
 - `ci-pipeline` 只生成 YAML，不建仓库、不配 secrets；GitLab 的 `parallel: matrix` 需要 GitLab 14.10+。
