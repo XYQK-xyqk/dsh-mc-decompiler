@@ -91,6 +91,28 @@
  * types is not folded at all, and Kotlin's name mangling of a function that takes
  * a value class is not modelled: equal names compare, different names are a
  * removal.
+ *
+ * Since 1.18.0 an extension property is the accessor it compiles to — a `val` is
+ * `getId(Block)` and a `var` also gives `setLabel(Block, value)`, with the
+ * receiver as the first parameter — because an extension property has no field
+ * for a Java caller to read. An accessor clause (`get() = …`) and a `by`
+ * delegation are not part of its type.
+ *
+ * Since 1.19.0 an annotation's argument is read, not just its name: `@JvmName`
+ * decides the name a Java caller links against, on a function and through a
+ * `@get:` / `@set:` target on an extension property. The declaration line and the
+ * lines above it are both read, and the annotation is taken off the unstripped
+ * line, because string literals are blanked before the parser sees a line.
+ *
+ * Since 1.20.0 the two compile-time shapes a Java caller can observe are read as
+ * what the compiler emits. A `@JvmOverloads` function also produces one entry
+ * point per trailing parameter that has a default (`build(a: Int = 1, b: String =
+ * "x")` is also `build()` and `build(int)`), so a Java overload set rewritten as
+ * one such function no longer reads as removed methods; without the annotation a
+ * default produces no entry point at all and the synthetic `$default` bridges are
+ * never part of the surface. A `const val` initialised with a plain literal keeps
+ * its value, because the compiler inlines that value into every call site — the
+ * comparator lists a changed value on its own rather than calling it breaking.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -116,6 +138,13 @@ export interface ApiMember {
    * lands on the enclosing type carries the `static` modifier instead.
    */
   jvmStatic?: boolean
+  /**
+   * The constant a `const val` was initialised with, normalised, when the
+   * initialiser is a plain literal. A `const val` is inlined into every compiled
+   * call site, so its value — not just its type — is part of what a caller sees.
+   * Left unset when the initialiser is an expression: unknown is not different.
+   */
+  value?: string
 }
 
 export interface ApiType {
@@ -1102,6 +1131,52 @@ function accessorNames(name: string): { getter: string; setter: string } {
   return { getter: 'get' + capitalized, setter: 'set' + capitalized }
 }
 
+/**
+ * The value of a `const val`, when it is a plain literal. A `const val` is inlined
+ * at every call site, so two versions of a library that differ only in such a
+ * value behave differently to code that was compiled against the older one. An
+ * initialiser that is an expression (`1 + 2`, `FOO.size`) is left unknown rather
+ * than compared by its spelling.
+ */
+function constantLiteral(text: string): string | undefined {
+  const trimmed = text.trim().replace(/;$/, '').trim()
+  if (trimmed === '') return undefined
+  if (/^(?:true|false)$/.test(trimmed)) return trimmed
+  if (/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?[fFdDlL]?$/.test(trimmed)) {
+    const numeric = Number(trimmed.replace(/[fFdDlL]$/, ''))
+    return Number.isFinite(numeric) ? String(numeric) : trimmed
+  }
+  if (/^-?0[xX][0-9a-fA-F]+[lL]?$/.test(trimmed)) return trimmed.toLowerCase()
+  if (/^"(?:[^"\\\n]|\\.)*"$/.test(trimmed)) return trimmed
+  if (/^'(?:[^'\\\n]|\\.)*'$/.test(trimmed)) return trimmed
+  return undefined
+}
+
+/**
+ * Which declared parameters carry a default value. `@JvmOverloads` turns each
+ * trailing default into an extra Java entry point, so the mask decides how many
+ * overloads the compiler emits.
+ */
+function kotlinDefaultMask(list: string): boolean[] {
+  const inner = list.trim()
+  if (inner === '') return []
+  return splitTopLevel(inner).map((part) => {
+    const withoutAnnotations = part.replace(/@\w+(?:\([^)]*\))?/g, ' ')
+    let depth = 0
+    for (let index = 0; index < withoutAnnotations.length; index += 1) {
+      const char = withoutAnnotations[index]
+      if (char === '<' || char === '(' || char === '[' || char === '{') depth += 1
+      else if (char === '>' || char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+      else if (char === '=' && depth === 0) {
+        const previous = withoutAnnotations[index - 1]
+        const next = withoutAnnotations[index + 1]
+        if (previous !== '=' && previous !== '!' && previous !== '<' && previous !== '>' && next !== '=') return true
+      }
+    }
+    return false
+  })
+}
+
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
 function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
@@ -1150,19 +1225,37 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // `@JvmName` renames the method itself in the class file, so the name a Java
     // caller links against is the annotated one.
     const name = jvmNameOf(annotations, '') ?? signature.name
-    return [
-      {
-        kind: 'method',
-        name,
-        params,
-        type,
-        visibility,
-        modifiers,
-        line: index + 1,
-        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
-        jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
-      },
-    ]
+    const base: ApiMember = {
+      kind: 'method',
+      name,
+      params,
+      type,
+      visibility,
+      modifiers,
+      line: index + 1,
+      text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+      jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
+    }
+    // `@JvmOverloads` makes the compiler emit one extra entry point per trailing
+    // parameter that has a default: `build(a: Int = 1, b: String = "x")` is also
+    // `build()` and `build(int)`. Without those the rewrite from a Java overload
+    // set looks like two removed methods. The synthetic `$default` bridges are not
+    // part of the surface, so nothing is added for a plain default.
+    if (!annotationNames(annotations).includes('JvmOverloads')) return [base]
+    const defaults = kotlinDefaultMask(text.slice(open + 1, close))
+    let trailing = 0
+    while (trailing < defaults.length && (defaults[defaults.length - 1 - trailing] as boolean)) trailing += 1
+    const overloads: ApiMember[] = []
+    for (let dropped = 1; dropped <= trailing; dropped += 1) {
+      const kept = declared.slice(0, declared.length - dropped)
+      const shape = receiver === '' ? kept : [receiver, ...kept]
+      overloads.push({
+        ...base,
+        params: shape,
+        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${shape.join(', ')})${type === '' ? '' : `: ${type}`}`,
+      })
+    }
+    return [base, ...overloads]
   }
 
   const property = KT_PROPERTY_START.exec(text)
@@ -1201,6 +1294,9 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
             : ''
           : resolve(inferExpressionType(rawInitializer))
     if (receiver === '') {
+      // A `const val` is a compile-time constant: the compiler copies its value
+      // into every call site, so the value is part of what a caller sees.
+      const constant = modifiers.includes('const') && initializer !== undefined ? constantLiteral(rawInitializer) : undefined
       return [
         {
           kind: 'field',
@@ -1212,6 +1308,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           line: index + 1,
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
           jvmStatic: modifiers.includes('const') || annotationNames(annotations).includes('JvmField') ? true : undefined,
+          value: constant === '' ? undefined : constant,
         },
       ]
     }
@@ -1621,6 +1718,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       visibility,
       modifiers: member.kind === 'method' ? ['static'] : ['static', 'final'],
       line: member.line,
+      value: member.value,
       text:
         member.kind === 'method'
           ? `${visibility} static ${member.name}(${member.params.join(', ')})${member.type === '' ? '' : `: ${member.type}`}`

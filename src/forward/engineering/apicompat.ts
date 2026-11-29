@@ -66,6 +66,10 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
 
   const breaking: Breaking[] = []
   const added: string[] = []
+  // A `const val` is inlined into every compiled call site, so a changed value
+  // reaches new code only. That is a behaviour change, not a link error: it is
+  // listed on its own instead of counting as breaking.
+  const constants: { type: string; member: string; change: string }[] = []
   const findings: ModuleFinding[] = []
 
   for (const oldType of oldTypes) {
@@ -141,6 +145,23 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
           }),
         )
       }
+      if (
+        oldMember.kind === 'field' &&
+        oldMember.value !== undefined &&
+        currentMember.value !== undefined &&
+        oldMember.value !== currentMember.value
+      ) {
+        const change = `value ${oldMember.value} → ${currentMember.value}`
+        constants.push({ type: oldType.fqn, member: key, change })
+        findings.push(
+          finding('warning', 'API_CONSTANT_VALUE_CHANGED', `${oldType.fqn}.${oldMember.name} ${change}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+            suggestion:
+              'A `const val` is inlined into every compiled call site, so old callers keep the old value until they are recompiled. Announce the change; do not ship it as a silent patch.',
+          }),
+        )
+      }
     }
 
     for (const [key, currentMember] of currentMembers) {
@@ -189,7 +210,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin extension property has no field: it is the accessor method with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`), so a Java getter and an extension property of the same shape are one signature. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin extension property has no field: it is the accessor method with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`), so a Java getter and an extension property of the same shape are one signature. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal. A `@JvmOverloads` function also emits one Java entry point per trailing parameter that has a default, and those entry points are compared as methods; the synthetic `$default` bridges are not part of the surface, so adding or removing a default value alone is not a change. A `const val` initialised with a plain literal carries its value, and a changed value is listed under changed constants instead of breaking changes — it is inlined into compiled callers, but it does not stop one from linking.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -212,6 +233,11 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
         headers: ['member'],
         rows: added.slice(0, 30).map((entry) => [entry]),
       },
+      {
+        title: 'Changed constants',
+        headers: ['type', 'member', 'change'],
+        rows: constants.slice(0, 30).map((entry) => [entry.type, entry.member, entry.change]),
+      },
     ],
     highlights: breaking.slice(0, 8).map((entry) => ({
       label: entry.type,
@@ -219,6 +245,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
       severity: entry.severity,
     })),
     breaking: breaking.length,
+    constants: constants.length,
     hard: errors,
     added: added.length,
     oldTypes: oldTypes.length,

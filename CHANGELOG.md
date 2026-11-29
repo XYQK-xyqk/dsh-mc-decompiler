@@ -2,6 +2,41 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.20.0] — 2026-11-29
+
+### 常量折叠与默认参数（全部向后兼容）
+
+病根一句话：**`const val` 的值和 `@JvmOverloads` 的入口点都是编译器生成的，按行读声明看不见它们**。`const val VERSION = "1.0"` 只读出类型，值一改调用方仍拿着旧值，报告沉默；`@JvmOverloads fun build(a: Int = 1, b: String = "x")` 只读出 `build(Int,String)`，而 Java 侧的三个重载 (`build()` / `build(int)` / `build(int, String)`) 改写成这一个函数就报 **breaking 2 + major** —— 这条假阳性恰好盖住了一条真破坏：把 `@JvmOverloads` 删掉时同样报 2 条 removed，而那次是真的调不到了。
+
+### 改了什么
+
+| 位置 | 改动 |
+| --- | --- |
+| `ApiMember` | 新增可选 `value`：`const val` 的字面量值（表达式初始器留空 = 未知） |
+| `constantLiteral()` | 只认字面量：`true` / `false`、数字（经 `Number()` 规范化，含符号、小数、指数、`fFdDlL` 后缀）、`0x` / `0b`、双引号与单引号字符串 |
+| `kotlinDefaultMask()` | 按顶层 `=` 判断每个参数是否有默认值（括号与泛型内的 `=` 不算） |
+| `parseKotlinMember()` fun 分支 | 带 `@JvmOverloads` 时按**尾部连续默认值**个数逐个丢掉尾部参数生成入口点，扩展函数每个入口都保留接收者 |
+| `bridgeStaticMember()` | 桥接时把 `value` 一起带到 owner（companion 的 `const val` 两边都能比值） |
+| `api-compat` | 新增 `API_CONSTANT_VALUE_CHANGED`（warning）、`Changed constants` 表、`data.constants` 计数 |
+| `forward/index.ts` BOUNDARIES | 说明 `@JvmOverloads` 的入口点、`$default` 桥不属于表面、`const val` 的值参与比较 |
+| `test/features-v1200.mjs` | 新增 32 项（常量值 9 / 入口点 10 / 消费者 10 / 契约 3），总计 1094 → 1126 |
+
+### 新增 finding 码一枚（向后兼容）
+
+`API_CONSTANT_VALUE_CHANGED` 是 **warning** 级别：编译不会失败，但旧调用方内联的是旧值。它不进 `breaking` 计数，也不影响 `data.compatibility`。
+
+### 兼容性与边界（写进 README §10）
+
+- `const val` 只认字面量初始器；`= 1 + 2`、`= BASE.size` 留空（未知），所以表达式改表达式不报。
+- 值只在两侧都读得到时才比；一侧未知就不报，宁可漏报。
+- `@JvmOverloads` 只折**尾部**默认值：`f(a: Int = 1, b: Int)` 不产零参入口点。
+- `$default` 合成方法不读；单独加或删一个默认值本身不算变化。
+- 构造函数没有建模，构造器上的 `@JvmOverloads` 无从验证。
+
+### 测试
+
+新增 `test/features-v1200.mjs` 32 项，全部通过；全量 31 个套件 1126 项检查，0 失败。
+
 ## [1.19.0] — 2026-11-29
 
 ### 注解的参数决定 Java 调用方链接的名字（全部向后兼容）

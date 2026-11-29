@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.19.0
+# FULL SOURCE — dsh-mc-decompiler v1.20.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（201 files，共 65989 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（202 files，共 66535 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1498 |
+| CHANGELOG.md | 1533 |
 | LICENSE | 28 |
-| README.md | 1925 |
+| README.md | 1936 |
 | cordis.patch.yml | 60 |
-| package.json | 89 |
+| package.json | 90 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -108,8 +108,8 @@
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
-| src/forward/engineering/apicompat.ts | 244 |
-| src/forward/engineering/apisurface.ts | 2014 |
+| src/forward/engineering/apicompat.ts | 271 |
+| src/forward/engineering/apisurface.ts | 2112 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 347 |
@@ -189,6 +189,7 @@
 | test/features-v1180.mjs | 344 |
 | test/features-v1190.mjs | 310 |
 | test/features-v12.mjs | 618 |
+| test/features-v1200.mjs | 374 |
 | test/features-v170.mjs | 388 |
 | test/features-v180.mjs | 573 |
 | test/features-v190.mjs | 535 |
@@ -228,6 +229,41 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.20.0] — 2026-11-29
+
+### 常量折叠与默认参数（全部向后兼容）
+
+病根一句话：**`const val` 的值和 `@JvmOverloads` 的入口点都是编译器生成的，按行读声明看不见它们**。`const val VERSION = "1.0"` 只读出类型，值一改调用方仍拿着旧值，报告沉默；`@JvmOverloads fun build(a: Int = 1, b: String = "x")` 只读出 `build(Int,String)`，而 Java 侧的三个重载 (`build()` / `build(int)` / `build(int, String)`) 改写成这一个函数就报 **breaking 2 + major** —— 这条假阳性恰好盖住了一条真破坏：把 `@JvmOverloads` 删掉时同样报 2 条 removed，而那次是真的调不到了。
+
+### 改了什么
+
+| 位置 | 改动 |
+| --- | --- |
+| `ApiMember` | 新增可选 `value`：`const val` 的字面量值（表达式初始器留空 = 未知） |
+| `constantLiteral()` | 只认字面量：`true` / `false`、数字（经 `Number()` 规范化，含符号、小数、指数、`fFdDlL` 后缀）、`0x` / `0b`、双引号与单引号字符串 |
+| `kotlinDefaultMask()` | 按顶层 `=` 判断每个参数是否有默认值（括号与泛型内的 `=` 不算） |
+| `parseKotlinMember()` fun 分支 | 带 `@JvmOverloads` 时按**尾部连续默认值**个数逐个丢掉尾部参数生成入口点，扩展函数每个入口都保留接收者 |
+| `bridgeStaticMember()` | 桥接时把 `value` 一起带到 owner（companion 的 `const val` 两边都能比值） |
+| `api-compat` | 新增 `API_CONSTANT_VALUE_CHANGED`（warning）、`Changed constants` 表、`data.constants` 计数 |
+| `forward/index.ts` BOUNDARIES | 说明 `@JvmOverloads` 的入口点、`$default` 桥不属于表面、`const val` 的值参与比较 |
+| `test/features-v1200.mjs` | 新增 32 项（常量值 9 / 入口点 10 / 消费者 10 / 契约 3），总计 1094 → 1126 |
+
+### 新增 finding 码一枚（向后兼容）
+
+`API_CONSTANT_VALUE_CHANGED` 是 **warning** 级别：编译不会失败，但旧调用方内联的是旧值。它不进 `breaking` 计数，也不影响 `data.compatibility`。
+
+### 兼容性与边界（写进 README §10）
+
+- `const val` 只认字面量初始器；`= 1 + 2`、`= BASE.size` 留空（未知），所以表达式改表达式不报。
+- 值只在两侧都读得到时才比；一侧未知就不报，宁可漏报。
+- `@JvmOverloads` 只折**尾部**默认值：`f(a: Int = 1, b: Int)` 不产零参入口点。
+- `$default` 合成方法不读；单独加或删一个默认值本身不算变化。
+- 构造函数没有建模，构造器上的 `@JvmOverloads` 无从验证。
+
+### 测试
+
+新增 `test/features-v1200.mjs` 32 项，全部通过；全量 31 个套件 1126 项检查，0 失败。
 
 ## [1.19.0] — 2026-11-29
 
@@ -2040,6 +2076,7 @@ dsh-mc-decompiler/
 │   ├── features-v1170.mjs # 36 项检查（v1.17.0：值类按底层类型比较 / 泛型参数与数组与函数类型里保持装箱 / 同名不同底层不折 / 换底层仍报）
 │   ├── features-v1180.mjs # 34 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
 │   ├── features-v1190.mjs # 29 项检查（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名 / 单行花括号体的作用域 / 改名不报移除）
+│   ├── features-v1200.mjs # 32 项检查（v1.20.0：const val 的值是被内联的契约 / @JvmOverloads 每个尾部默认值一个入口点 / $default 桥不属于表面）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2196,10 +2233,11 @@ node test/features-v1160.mjs      # 31 项（v1.16.0：星投影与通配符都�
 node test/features-v1170.mjs      # 36 项（v1.17.0：值类按底层类型比较/装箱位置保持类名/同名不同底层不折/换底层仍报）
 node test/features-v1180.mjs      # 34 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
 node test/features-v1190.mjs      # 29 项（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名/单行花括号体作用域/改名不报移除）
+node test/features-v1200.mjs      # 32 项（v1.20.0：const val 的值 / @JvmOverloads 入口点 / $default 桥不算表面）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1094 项检查
-本机实测结果：**1094 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1126 项检查
+本机实测结果：**1126 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 32 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2973,7 +3011,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -3153,6 +3191,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **use-site target 只有 `get` / `set` / 空**：`@get:JvmName` 改 getter、`@set:JvmName` 改 setter、无 target 改方法本身；`@file:JvmName` 改文件门面类名（v1.9.0 起就生效）。写在字段建模的成员属性上不改变任何东西 —— 这类属性这里仍是字段。
 - **单行花括号体只修了作用域**：`class Api { }` 之后的顶层声明回到门面类、两个单行类不再嵌套；但 `{ fun inside() }` 这种同一行里既有花括号又有成员的写法仍读不到那个成员（花括号里的内容从不解析）。
 - **注解参数只在声明所在的那几行可见**：注解写在上一行或同一行都能读到；写在更远的地方（中间隔了空行与别的声明）不会跟过来。
+
+### v1.20.0 追加限制：常量与默认参数
+
+- **`const val` 只认字面量**：`= "1.0"`、`= 10`、`= -1`、`= 'x'`、`= true` 会记下值；`= 1 + 2`、`= BASE.size` 这类表达式留空（未知），所以表达式改成另一表达式不报、改字面量到字面量才比。
+- **只在两侧都读得到值时才比**：一侧未知（老版本改成表达式、或值来自别的常量）就不报，宁可漏报不猜。
+- **`@JvmOverloads` 只对尾部默认值产入口点**：`f(a: Int = 1, b: Int)` 只产 `f(Int,Int)`；中间有默认值而后面是必填参数时，那一段不折。
+- **`$default` 合成方法不读**：`build$default(...)` 是编译器的桥，不是给人调的表面；加或删默认值本身不算变化，只是可能的入口点增减。
+- **构造函数没有建模**：构造器上的 `@JvmOverloads` 无从验证（本解析器只读类型成员，不读构造器重载集）。
+- **值里不含类型信息**：`const val X: Int = 1` 改成 `const val X: Long = 1` 两侧都能读出 `1`，类型变化仍由 `type` 那条报，不会因为值相同而吞掉。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -3754,7 +3801,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3783,7 +3830,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3810,6 +3857,7 @@ livedemo/
     "features-v1170": "node test/features-v1170.mjs",
     "features-v1180": "node test/features-v1180.mjs",
     "features-v1190": "node test/features-v1190.mjs",
+    "features-v1200": "node test/features-v1200.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -32891,6 +32939,10 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
 
   const breaking: Breaking[] = []
   const added: string[] = []
+  // A `const val` is inlined into every compiled call site, so a changed value
+  // reaches new code only. That is a behaviour change, not a link error: it is
+  // listed on its own instead of counting as breaking.
+  const constants: { type: string; member: string; change: string }[] = []
   const findings: ModuleFinding[] = []
 
   for (const oldType of oldTypes) {
@@ -32966,6 +33018,23 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
           }),
         )
       }
+      if (
+        oldMember.kind === 'field' &&
+        oldMember.value !== undefined &&
+        currentMember.value !== undefined &&
+        oldMember.value !== currentMember.value
+      ) {
+        const change = `value ${oldMember.value} → ${currentMember.value}`
+        constants.push({ type: oldType.fqn, member: key, change })
+        findings.push(
+          finding('warning', 'API_CONSTANT_VALUE_CHANGED', `${oldType.fqn}.${oldMember.name} ${change}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+            suggestion:
+              'A `const val` is inlined into every compiled call site, so old callers keep the old value until they are recompiled. Announce the change; do not ship it as a silent patch.',
+          }),
+        )
+      }
     }
 
     for (const [key, currentMember] of currentMembers) {
@@ -33014,7 +33083,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin extension property has no field: it is the accessor method with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`), so a Java getter and an extension property of the same shape are one signature. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin extension property has no field: it is the accessor method with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`), so a Java getter and an extension property of the same shape are one signature. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal. A `@JvmOverloads` function also emits one Java entry point per trailing parameter that has a default, and those entry points are compared as methods; the synthetic `$default` bridges are not part of the surface, so adding or removing a default value alone is not a change. A `const val` initialised with a plain literal carries its value, and a changed value is listed under changed constants instead of breaking changes — it is inlined into compiled callers, but it does not stop one from linking.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -33037,6 +33106,11 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
         headers: ['member'],
         rows: added.slice(0, 30).map((entry) => [entry]),
       },
+      {
+        title: 'Changed constants',
+        headers: ['type', 'member', 'change'],
+        rows: constants.slice(0, 30).map((entry) => [entry.type, entry.member, entry.change]),
+      },
     ],
     highlights: breaking.slice(0, 8).map((entry) => ({
       label: entry.type,
@@ -33044,6 +33118,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
       severity: entry.severity,
     })),
     breaking: breaking.length,
+    constants: constants.length,
     hard: errors,
     added: added.length,
     oldTypes: oldTypes.length,
@@ -33165,6 +33240,28 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * types is not folded at all, and Kotlin's name mangling of a function that takes
  * a value class is not modelled: equal names compare, different names are a
  * removal.
+ *
+ * Since 1.18.0 an extension property is the accessor it compiles to — a `val` is
+ * `getId(Block)` and a `var` also gives `setLabel(Block, value)`, with the
+ * receiver as the first parameter — because an extension property has no field
+ * for a Java caller to read. An accessor clause (`get() = …`) and a `by`
+ * delegation are not part of its type.
+ *
+ * Since 1.19.0 an annotation's argument is read, not just its name: `@JvmName`
+ * decides the name a Java caller links against, on a function and through a
+ * `@get:` / `@set:` target on an extension property. The declaration line and the
+ * lines above it are both read, and the annotation is taken off the unstripped
+ * line, because string literals are blanked before the parser sees a line.
+ *
+ * Since 1.20.0 the two compile-time shapes a Java caller can observe are read as
+ * what the compiler emits. A `@JvmOverloads` function also produces one entry
+ * point per trailing parameter that has a default (`build(a: Int = 1, b: String =
+ * "x")` is also `build()` and `build(int)`), so a Java overload set rewritten as
+ * one such function no longer reads as removed methods; without the annotation a
+ * default produces no entry point at all and the synthetic `$default` bridges are
+ * never part of the surface. A `const val` initialised with a plain literal keeps
+ * its value, because the compiler inlines that value into every call site — the
+ * comparator lists a changed value on its own rather than calling it breaking.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -33190,6 +33287,13 @@ export interface ApiMember {
    * lands on the enclosing type carries the `static` modifier instead.
    */
   jvmStatic?: boolean
+  /**
+   * The constant a `const val` was initialised with, normalised, when the
+   * initialiser is a plain literal. A `const val` is inlined into every compiled
+   * call site, so its value — not just its type — is part of what a caller sees.
+   * Left unset when the initialiser is an expression: unknown is not different.
+   */
+  value?: string
 }
 
 export interface ApiType {
@@ -34176,6 +34280,52 @@ function accessorNames(name: string): { getter: string; setter: string } {
   return { getter: 'get' + capitalized, setter: 'set' + capitalized }
 }
 
+/**
+ * The value of a `const val`, when it is a plain literal. A `const val` is inlined
+ * at every call site, so two versions of a library that differ only in such a
+ * value behave differently to code that was compiled against the older one. An
+ * initialiser that is an expression (`1 + 2`, `FOO.size`) is left unknown rather
+ * than compared by its spelling.
+ */
+function constantLiteral(text: string): string | undefined {
+  const trimmed = text.trim().replace(/;$/, '').trim()
+  if (trimmed === '') return undefined
+  if (/^(?:true|false)$/.test(trimmed)) return trimmed
+  if (/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?[fFdDlL]?$/.test(trimmed)) {
+    const numeric = Number(trimmed.replace(/[fFdDlL]$/, ''))
+    return Number.isFinite(numeric) ? String(numeric) : trimmed
+  }
+  if (/^-?0[xX][0-9a-fA-F]+[lL]?$/.test(trimmed)) return trimmed.toLowerCase()
+  if (/^"(?:[^"\\\n]|\\.)*"$/.test(trimmed)) return trimmed
+  if (/^'(?:[^'\\\n]|\\.)*'$/.test(trimmed)) return trimmed
+  return undefined
+}
+
+/**
+ * Which declared parameters carry a default value. `@JvmOverloads` turns each
+ * trailing default into an extra Java entry point, so the mask decides how many
+ * overloads the compiler emits.
+ */
+function kotlinDefaultMask(list: string): boolean[] {
+  const inner = list.trim()
+  if (inner === '') return []
+  return splitTopLevel(inner).map((part) => {
+    const withoutAnnotations = part.replace(/@\w+(?:\([^)]*\))?/g, ' ')
+    let depth = 0
+    for (let index = 0; index < withoutAnnotations.length; index += 1) {
+      const char = withoutAnnotations[index]
+      if (char === '<' || char === '(' || char === '[' || char === '{') depth += 1
+      else if (char === '>' || char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1)
+      else if (char === '=' && depth === 0) {
+        const previous = withoutAnnotations[index - 1]
+        const next = withoutAnnotations[index + 1]
+        if (previous !== '=' && previous !== '!' && previous !== '<' && previous !== '>' && next !== '=') return true
+      }
+    }
+    return false
+  })
+}
+
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
 function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
@@ -34224,19 +34374,37 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // `@JvmName` renames the method itself in the class file, so the name a Java
     // caller links against is the annotated one.
     const name = jvmNameOf(annotations, '') ?? signature.name
-    return [
-      {
-        kind: 'method',
-        name,
-        params,
-        type,
-        visibility,
-        modifiers,
-        line: index + 1,
-        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
-        jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
-      },
-    ]
+    const base: ApiMember = {
+      kind: 'method',
+      name,
+      params,
+      type,
+      visibility,
+      modifiers,
+      line: index + 1,
+      text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+      jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
+    }
+    // `@JvmOverloads` makes the compiler emit one extra entry point per trailing
+    // parameter that has a default: `build(a: Int = 1, b: String = "x")` is also
+    // `build()` and `build(int)`. Without those the rewrite from a Java overload
+    // set looks like two removed methods. The synthetic `$default` bridges are not
+    // part of the surface, so nothing is added for a plain default.
+    if (!annotationNames(annotations).includes('JvmOverloads')) return [base]
+    const defaults = kotlinDefaultMask(text.slice(open + 1, close))
+    let trailing = 0
+    while (trailing < defaults.length && (defaults[defaults.length - 1 - trailing] as boolean)) trailing += 1
+    const overloads: ApiMember[] = []
+    for (let dropped = 1; dropped <= trailing; dropped += 1) {
+      const kept = declared.slice(0, declared.length - dropped)
+      const shape = receiver === '' ? kept : [receiver, ...kept]
+      overloads.push({
+        ...base,
+        params: shape,
+        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${shape.join(', ')})${type === '' ? '' : `: ${type}`}`,
+      })
+    }
+    return [base, ...overloads]
   }
 
   const property = KT_PROPERTY_START.exec(text)
@@ -34275,6 +34443,9 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
             : ''
           : resolve(inferExpressionType(rawInitializer))
     if (receiver === '') {
+      // A `const val` is a compile-time constant: the compiler copies its value
+      // into every call site, so the value is part of what a caller sees.
+      const constant = modifiers.includes('const') && initializer !== undefined ? constantLiteral(rawInitializer) : undefined
       return [
         {
           kind: 'field',
@@ -34286,6 +34457,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           line: index + 1,
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
           jvmStatic: modifiers.includes('const') || annotationNames(annotations).includes('JvmField') ? true : undefined,
+          value: constant === '' ? undefined : constant,
         },
       ]
     }
@@ -34695,6 +34867,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       visibility,
       modifiers: member.kind === 'method' ? ['static'] : ['static', 'final'],
       line: member.line,
+      value: member.value,
       text:
         member.kind === 'method'
           ? `${visibility} static ${member.name}(${member.params.join(', ')})${member.type === '' ? '' : `: ${member.type}`}`
@@ -37437,7 +37610,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a @JvmName (or a @get: / @set: use-site target on an extension property) decides the name a Java caller links against, so a rename is not a removal; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a @JvmName (or a @get: / @set: use-site target on an extension property) decides the name a Java caller links against, so a rename is not a removal; a @JvmOverloads function also emits one entry point per trailing parameter that has a default, while the synthetic $default bridges are never part of the surface and adding a default alone is not a change; a const val initialised with a plain literal keeps its value, and a changed value is listed as a changed constant rather than a breaking one; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -61441,6 +61614,384 @@ await check('the workspace tool description lists the new modes', async () => {
 })
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v1200.mjs
+
+```javascript
+/**
+ * v1.20.0 — the two compile-time shapes a Java caller can observe.
+ *
+ * A `const val` is inlined into every compiled call site, so its *value* is part
+ * of what a caller sees. A `@JvmOverloads` function makes the compiler emit one
+ * entry point per trailing parameter that has a default, so
+ * `build(a: Int = 1, b: String = "x")` is also `build()` and `build(int)` — and a
+ * Java overload set rewritten as one such function used to read as two removed
+ * methods. Without the annotation a default produces no entry point at all, and
+ * the synthetic `$default` bridges are never part of the surface.
+ *
+ * The value is only kept when the initialiser is a plain literal: an expression
+ * (`1 + 2`, `FOO.size`) stays unknown, because comparing spelling would report
+ * changes that are not there.
+ *
+ * Every project tree here is written by this suite from plain strings; no
+ * third-party source is copied and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v1200-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const shared = await load('forward/engineering/shared.js')
+const forward = await load('forward/index.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(files) {
+  projectCounter += 1
+  const root = path.join(base, 'p' + String(projectCounter))
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'gradle.properties'), 'mod_id=demo\nmod_version=1.0.0\n', 'utf8')
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+const GRADLE = 'mod_id=demo\nmod_version=1.0.0\n'
+const lines = (...rows) => rows.join('\n')
+
+async function surfaceOf(files) {
+  projectCounter += 1
+  const root = path.join(base, 'surface' + String(projectCounter))
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'gradle.properties'), GRADLE, 'utf8')
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  const sources = await shared.projectSources(root, 100, undefined)
+  return apisurface.extractApi(sources)
+}
+
+function typeOf(types, fqn) {
+  const found = types.find((type) => type.fqn === fqn)
+  assert(found !== undefined, 'type ' + fqn + ' was not read (read: ' + types.map((type) => type.fqn).join(', ') + ')')
+  return found
+}
+
+function memberOf(types, fqn, name) {
+  const type = typeOf(types, fqn)
+  const found = type.members.find((entry) => entry.name === name)
+  assert(found !== undefined, 'member ' + fqn + '.' + name + ' was not read (read: ' + type.members.map((entry) => entry.name).join(', ') + ')')
+  return found
+}
+
+function names(types, fqn) {
+  return typeOf(types, fqn).members.map((entry) => entry.name).join(',')
+}
+
+function signatures(types, fqn) {
+  return typeOf(types, fqn).members.map((entry) => entry.name + '(' + entry.params.join(',') + ')').join(' ')
+}
+
+const kotlinFile = (relative, body) => ({ [relative]: lines('package demo', '', body, '') })
+const facade = (body) => ({ 'src/main/kotlin/demo/Util.kt': lines('@file:JvmName("Util")', 'package demo', '', body, '') })
+const javaUtil = (body) => ({ 'src/main/java/demo/Util.java': lines('package demo;', '', 'public class Util {', body, '}', '') })
+
+async function compat(older, current) {
+  projectCounter += 1
+  const suffix = String(projectCounter)
+  const oldRoot = await project({ 'gradle.properties': GRADLE, ...older })
+  const newRoot = await project({ 'gradle.properties': GRADLE, ...current })
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const table = (title) => (report.data.tables ?? []).find((entry) => entry.title === title)?.rows ?? []
+  return {
+    report,
+    semver,
+    rows: table('Breaking changes'),
+    constants: table('Changed constants'),
+    breaking: Number(report.data.breaking ?? 0),
+    constantCount: Number(report.data.constants ?? 0),
+    bump: semver.data.bump,
+  }
+}
+
+const equivalent = (name, older, current) => check(name, async () => {
+  const result = await compat(older, current)
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.map((row) => row.join(' ')).join(' | '))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+// ---------------------------------------------------------------------------
+// 1. the value of a const val
+// ---------------------------------------------------------------------------
+
+process.stdout.write('[1] a const val keeps its value\n')
+
+const CONSTS = kotlinFile('src/main/kotlin/demo/Consts.kt', lines(
+  'const val VERSION: String = "1.0"',
+  'const val MAX = 10',
+  'const val NEG = -1',
+  'const val CH = \'x\'',
+  'const val FLAG = true',
+  'const val DERIVED = MAX + 1',
+  'val plain: Int = 1',
+  '',
+))
+
+await check('a string constant keeps its value', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'VERSION').value === '"1.0"', 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'VERSION').value))
+})
+
+await check('a numeric constant is normalised', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'MAX').value === '10', 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'MAX').value))
+})
+
+await check('a negative constant keeps its sign', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'NEG').value === '-1', 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'NEG').value))
+})
+
+await check('a char constant reads as written', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'CH').value === "'x'", 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'CH').value))
+})
+
+await check('a boolean constant reads as written', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'FLAG').value === 'true', 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'FLAG').value))
+})
+
+await check('an expression initialiser stays unknown', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'DERIVED').value === undefined, 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'DERIVED').value))
+})
+
+await check('a plain property carries no value', async () => {
+  const types = await surfaceOf(CONSTS)
+  assert(memberOf(types, 'demo.ConstsKt', 'plain').value === undefined, 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'plain').value))
+})
+
+await check('a const in an object keeps its value there', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Obj.kt', lines('object Registry {', '    const val MOD_ID: String = "demo"', '}', '')))
+  assert(memberOf(types, 'demo.Registry', 'MOD_ID').value === '"demo"', 'value is ' + String(memberOf(types, 'demo.Registry', 'MOD_ID').value))
+})
+
+await check('a companion constant keeps its value on the owner too', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Holder.kt', lines('class Holder {', '    companion object {', '        const val KEY = 42', '    }', '}', '')))
+  assert(memberOf(types, 'demo.Holder', 'KEY').value === '42', 'owner value is ' + String(memberOf(types, 'demo.Holder', 'KEY').value))
+  assert(memberOf(types, 'demo.Holder.Companion', 'KEY').value === '42', 'companion value is ' + String(memberOf(types, 'demo.Holder.Companion', 'KEY').value))
+})
+
+// ---------------------------------------------------------------------------
+// 2. @JvmOverloads entry points
+// ---------------------------------------------------------------------------
+
+process.stdout.write('\n[2] @JvmOverloads emits an entry point per trailing default\n')
+
+await check('two trailing defaults give three entry points', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun build(a: Int = 1, b: String = "x"): String = b', '')))
+  assert(signatures(types, 'demo.OverKt') === 'build(Int,String) build(Int) build()', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+await check('the entry points are static on the facade', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun build(a: Int = 1): String = "x"', '')))
+  const zero = typeOf(types, 'demo.OverKt').members.find((entry) => entry.params.length === 0)
+  assert(zero !== undefined, 'no zero-argument entry point')
+  assert(zero.modifiers.includes('static'), 'modifiers are [' + zero.modifiers.join(',') + ']')
+})
+
+await check('a member function gets instance entry points', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Util.kt', lines('class Util {', '    @JvmOverloads', '    fun run(a: Int = 1, b: Int = 2): Int = a', '}', '')))
+  assert(signatures(types, 'demo.Util') === 'run(Int,Int) run(Int) run()', 'members are ' + signatures(types, 'demo.Util'))
+})
+
+await check('without the annotation a default adds no entry point', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('fun build(a: Int = 1, b: String = "x"): String = b', '')))
+  assert(signatures(types, 'demo.OverKt') === 'build(Int,String)', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+await check('only trailing defaults count', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun odd(a: Int = 1, b: Int): Int = a + b', '')))
+  assert(signatures(types, 'demo.OverKt') === 'odd(Int,Int)', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+await check('one required parameter stops the dropping at it', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun grow(first: Int, b: Int = 2, c: Int = 3): Int = first + b + c', '')))
+  assert(signatures(types, 'demo.OverKt') === 'grow(Int,Int,Int) grow(Int,Int) grow(Int)', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+await check('an extension keeps its receiver in every entry point', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('class Block', '', '@JvmOverloads', 'fun Block.pad(n: Int = 1): Int = n', '')))
+  assert(signatures(types, 'demo.OverKt') === 'pad(Block,Int) pad(Block)', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+await check('@JvmOverloads without any default changes nothing', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun pick(a: Int): Int = a', '')))
+  assert(signatures(types, 'demo.OverKt') === 'pick(Int)', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+await check('every entry point keeps the return type', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun name(a: Int = 1): String = "x"', '')))
+  for (const member of typeOf(types, 'demo.OverKt').members) {
+    assert(member.type === 'String', member.name + ' returns ' + member.type)
+  }
+})
+
+await check('a default holding a call with commas is still one parameter', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Over.kt', lines('@JvmOverloads', 'fun sizes(a: Int = listOf(1, 2).size): Int = a', '')))
+  assert(signatures(types, 'demo.OverKt') === 'sizes(Int) sizes()', 'members are ' + signatures(types, 'demo.OverKt'))
+})
+
+// ---------------------------------------------------------------------------
+// 3. what a Java caller links against
+// ---------------------------------------------------------------------------
+
+process.stdout.write('\n[3] a rewrite across languages still links\n')
+
+const javaOverloads = javaUtil(lines(
+  '    public static String build() { return null; }',
+  '    public static String build(int a) { return null; }',
+  '    public static String build(int a, String b) { return b; }',
+))
+
+await equivalent('a Java overload set rewritten as @JvmOverloads',
+  javaOverloads,
+  facade(lines('@JvmOverloads', 'fun build(a: Int = 1, b: String = "x"): String = b')))
+
+await check('without @JvmOverloads the entry points really are gone', async () => {
+  const result = await compat(javaOverloads, facade(lines('fun build(a: Int = 1, b: String = "x"): String = b')))
+  assert(result.breaking === 2, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.map((row) => row.join(' ')).join(' | '))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+await equivalent('a member overload set rewritten as @JvmOverloads',
+  { 'src/main/java/demo/Util.java': lines('package demo;', '', 'public class Util {', '    public int run() { return 0; }', '    public int run(int a) { return a; }', '}', '') },
+  kotlinFile('src/main/kotlin/demo/Util.kt', lines('class Util {', '    @JvmOverloads', '    fun run(a: Int = 1): Int = a', '}', '')))
+
+await check('adding @JvmOverloads keeps the old full signature', async () => {
+  const result = await compat(
+    facade('fun build(a: Int, b: String): String = b'),
+    facade(lines('@JvmOverloads', 'fun build(a: Int = 1, b: String = "x"): String = b')),
+  )
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.map((row) => row.join(' ')).join(' | '))
+  assert(result.bump === 'minor', 'bump is ' + String(result.bump) + ' (the new entry points are additions)')
+})
+
+await check('adding a default value alone is not a change', async () => {
+  const result = await compat(facade('fun greet(name: String): String = name'), facade('fun greet(name: String = "you"): String = name'))
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+await check('removing a default value alone is not a change', async () => {
+  const result = await compat(facade('fun greet(name: String = "you"): String = name'), facade('fun greet(name: String): String = name'))
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking))
+})
+
+await check('a changed constant value is listed, not called breaking', async () => {
+  const result = await compat(
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "1.0"'),
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "2.0"'),
+  )
+  assert(result.constantCount === 1, 'constant count is ' + String(result.constantCount))
+  assert(result.constants.length === 1, 'rows are ' + result.constants.map((row) => row.join(' ')).join(' | '))
+  assert(result.constants[0].join(' ').includes('"1.0"'), 'the row does not name the old value: ' + result.constants[0].join(' '))
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+await check('an unchanged constant reports nothing', async () => {
+  const result = await compat(
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "1.0"'),
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "1.0"'),
+  )
+  assert(result.constantCount === 0, 'constant count is ' + String(result.constantCount))
+})
+
+await check('a value this reader cannot see is never reported', async () => {
+  const result = await compat(
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION = BASE + 1'),
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION = BASE + 2'),
+  )
+  assert(result.constantCount === 0, 'constant count is ' + String(result.constantCount))
+})
+
+await check('a removed constant is still breaking', async () => {
+  const result = await compat(
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "1.0"'),
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val OTHER: String = "1.0"'),
+  )
+  assert(result.breaking >= 1, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+// ---------------------------------------------------------------------------
+// 4. the contract
+// ---------------------------------------------------------------------------
+
+process.stdout.write('\n[4] the contract\n')
+
+await check('the boundary names @JvmOverloads', async () => {
+  assert(String(forward.FORWARD_DESCRIPTION).includes('@JvmOverloads'), 'FORWARD_DESCRIPTION does not mention @JvmOverloads')
+})
+
+await check('the boundary says the $default bridge is not the surface', async () => {
+  assert(String(forward.FORWARD_DESCRIPTION).includes('$default'), 'FORWARD_DESCRIPTION does not mention the $default bridge')
+})
+
+await check('the notes describe a changed constant', async () => {
+  const result = await compat(
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "1.0"'),
+    kotlinFile('src/main/kotlin/demo/Consts.kt', 'const val VERSION: String = "2.0"'),
+  )
+  const notes = (result.report.notes ?? []).join(' ')
+  assert(notes.includes('const val') && notes.includes('changed constant'), 'the notes do not describe a changed constant')
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
 if (failed > 0) process.exitCode = 1
 ```
 
