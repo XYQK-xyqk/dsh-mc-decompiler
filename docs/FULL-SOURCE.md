@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.15.0
+# FULL SOURCE — dsh-mc-decompiler v1.16.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（197 files，共 64264 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（198 files，共 64604 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1353 |
+| CHANGELOG.md | 1389 |
 | LICENSE | 28 |
-| README.md | 1884 |
+| README.md | 1894 |
 | cordis.patch.yml | 60 |
-| package.json | 85 |
+| package.json | 86 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -109,7 +109,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 237 |
-| src/forward/engineering/apisurface.ts | 1748 |
+| src/forward/engineering/apisurface.ts | 1774 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 347 |
@@ -184,6 +184,7 @@
 | test/features-v1130.mjs | 234 |
 | test/features-v1140.mjs | 343 |
 | test/features-v1150.mjs | 293 |
+| test/features-v1160.mjs | 267 |
 | test/features-v12.mjs | 618 |
 | test/features-v170.mjs | 388 |
 | test/features-v180.mjs | 573 |
@@ -224,6 +225,42 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.16.0] — 2026-11-29
+
+### 星投影归一，函数类型里的泛型不再被截断（全部向后兼容）
+
+病根一句话：**重建 `Name<args>` 时把闭合 `>` 之后的内容丢了**。`resolveAliasType()` 在名字不是别名时会把这个类型重新拼出来 —— 拼的是 `名字<参数>`，于是 `(List<String>) -> Unit` 只剩 `(List<String>`：那个 `<` 在括号里，`name` 成了 `(List`，`) -> Unit` 整段消失。两个只在参数列表里不同的签名因此双双被报 `removed`。这是 v1.14.0 给参数加递归查找时带进来的回归，v1.15.0 的括号脱壳用的是 `(String) -> Unit`，正好没踩到。
+
+星投影本身（`Foo<*>` ↔ `Foo<Any?>`）的归一在 v1.11.0 就已经成立，这一轮先量了一遍才动手：`List<*>`、`List<out Any?>`、`Map<*, *>`、`Array<*>`、`typealias AnyList = List<*>` 全都读成带 `?` 的形式，与 Java 的 `List<?>`、裸 `List` 互相比都不报差异。所以这一轮的实质是把**函数类型这一条漏口补上**，并用测试把星投影的等价关系钉住。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.15.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 函数类型 | `(List<String>) -> Unit`、`(Map<String, *>) -> Unit`、`(List<String>, List<Int>) -> Unit` 现在整条读出来（改前都截断在 `>`） |
+| 函数类型的解析 | `resolveAliasType()` 先认函数类型：参数列表与返回类型各自递归，括号位置不动；其余类型在重建时保留闭合 `>` 之后的尾巴（`Foo<Bar>[]`、`) -> Unit`） |
+| 别名查找 | 只在头名像类型名（`[A-Za-z_][A-Za-z0-9_.]*`）时才查，`(List<...` 这种拼出来的头不再进别名表 |
+| 星投影 | 复核确认 `List<*>` / `List<out Any?>` / `Map<*, *>` / `Array<*>` / 别名 body 里的 `*` 全部读成 `?`，与 `Any?`、Java `List<?>`、裸 `List` 同格 |
+| 泛型参数里的别名 | `(List<RegistryRef<Block>>) -> Unit` 读成 `(List<RegistryObject<Block>>) -> Unit`（函数类型里的参数也走别名解析） |
+| 契约文案 | `api-compat` 的 notes 说明星投影与通配符都读成 `?`、`?` 接受任何参数；`forward` 的 BOUNDARIES 补同一句 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **964 → 995**（新增 `test/features-v1160.mjs` 31 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`。
+
+### 兼容性与边界（写进 README §10）
+
+- **`?` 接受任何参数，这是有意的宽松**：`List<*>` → `List<String>` 不报差异（v1.11.0 的既定设计）。收紧它会把「从一个未知参数收窄到一个具体参数」误报成破坏，而这一族里恰恰是等价改写最多。
+- `? extends X` 与 `? super X` 都压成 `?`，变型不参与比较 —— 仍是「泛型变型」那条待办。
+- 函数类型只保留「参数列表 → 返回类型」这一层，`suspend` / 接收者函数类型（`String.(Int) -> Unit`）不展开。
+- 平台类型没有单独标记：Java 侧读到什么就是什么，等价关系在比较期用那张固定表与 `?` 的宽松规则完成。
+
+### 测试
+
+- 新增 `test/features-v1160.mjs` 31 项：星投影读入形状 9 项、函数类型携带泛型不再截断 7 项（含别名在函数类型里、函数类型嵌在数组里）、跨语言等价 9 项与守卫 3 项（函数类型里的真改动 / 未知收窄到已知 / 星投影收窄不报）、契约与直调 3 项。
+- 全量 **27 个套件 995 checks / 0 failed**。
 
 ## [1.15.0] — 2026-11-29
 
@@ -1887,6 +1924,7 @@ dsh-mc-decompiler/
 │   ├── features-v1130.mjs # 26 项检查（v1.13.0：数组按形状比较到 Array<元素> / 基础类型数组与装箱数组不合并 / vararg 即数组）
 │   ├── features-v1140.mjs # 26 项检查（v1.14.0：完全限定写法解析 typealias / 限定符只看那个包 / 泛型参数内也跟随）
 │   ├── features-v1150.mjs # 34 项检查（v1.15.0：空安全标记在读到时丢掉 / 可空函数类型连着括号一起剥 / 只改空安全不报差异）
+│   ├── features-v1160.mjs # 31 项检查（v1.16.0：星投影与 Java 通配符都读成 `?` / 函数类型里带泛型不再被截断 / 别名在函数类型里跟随）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2039,10 +2077,11 @@ node test/features-v1120.mjs      # 25 项（v1.12.0：跨包 typealias 按 impo
 node test/features-v1130.mjs      # 26 项（v1.13.0：数组按形状比较到 Array<元素>/基础类型数组与装箱数组不合并/vararg 即数组）
 node test/features-v1140.mjs      # 26 项（v1.14.0：完全限定写法解析 typealias/限定符只看那个包/泛型参数内也跟随）
 node test/features-v1150.mjs      # 34 项（v1.15.0：空安全标记在读到时丢掉/可空函数类型连着括号一起剥/只改空安全不报差异）
+node test/features-v1160.mjs      # 31 项（v1.16.0：星投影与通配符都读成 ?/函数类型里带泛型不再被截断/别名在函数类型里跟随）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 964 项检查
-本机实测结果：**964 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 995 项检查
+本机实测结果：**995 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2816,7 +2855,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -2963,6 +3002,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **括号只在整串被包住时剥**：`(String) -> Unit` 里那对括号是函数类型语法的一部分，不会被剥；只有整串形如 `(X)` 才脱壳，`()` 保持为 `()`。
 - **不判 `suspend` 函数类型**：`suspend (String) -> Unit` 与 `(String) -> Unit` 仍被视为不同（Kotlin 编译成多一个 `Continuation` 参数，行级解析器不去展开）。
 - **不读 `@Nullable` 之外的空安全注解**：JSr-305 / AndroidX 的注解只是被丢掉，不参与判定。
+
+### v1.16.0 追加限制：星投影与函数类型
+
+- **`?` 接受任何参数，这是有意的宽松**：`Foo<*>`、`Foo<?>` 与 `Foo<out Any?>` 都读成 `Foo<?>`，而 `?` 与任何参数等价，所以把星投影收窄成一个具体参数（`List<*>` → `List<String>`）**不报差异**。这是 v1.11.0 定下的取舍：这一族里等价改写最多，收紧它换来的误报比漏报贵。
+- **变型不参与比较**：`? extends X` 与 `? super X` 都压成 `?`，`out`/`in` 也一样 —— 仍是「泛型变型」那条待办。
+- **函数类型只读一层**：参数列表与返回类型各自解析（所以 `(List<RegistryRef<Block>>) -> Unit` 里的别名会跟随），但 `suspend` 与接收者函数类型（`String.(Int) -> Unit`）不展开。
+- **平台类型没有标记**：Java 侧读到什么就是什么，与 Kotlin 的等价靠装箱表与 `?` 的宽松规则在比较期完成，解析期不猜。
+- **`Array<*>` 与 `Object[]` 等价**：`canonicalArray()` 把星投影元素折成 `Array<?>`，与 Java 的可变对象数组同格；`Array<Int>` 仍与 `IntArray` 分开（后者是 `int[]`）。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -3564,7 +3611,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3593,7 +3640,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3616,6 +3663,7 @@ livedemo/
     "features-v1130": "node test/features-v1130.mjs",
     "features-v1140": "node test/features-v1140.mjs",
     "features-v1150": "node test/features-v1150.mjs",
+    "features-v1160": "node test/features-v1160.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -32813,7 +32861,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -32944,6 +32992,15 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * argument is followed too, so `List<demo.types.RegistryRef<X>>` resolves too.
  * A qualifier that is not a package (a nested class) resolves to nothing, which
  * is why a nested type still reads as its simple name.
+ *
+ * Since 1.16.0 a type that carries a generic inside a function type survives
+ * whole: `(List<String>) -> Unit` used to be cut at the `>` of `List<String>`,
+ * because the resolver rebuilt `Name<args>` and dropped what followed. A function
+ * type is now resolved as one — parameters and result separately, brackets left
+ * where they were. Star projections already read as `?` (`List<*>` and
+ * `List<out Any?>` are `List<?>`), same as a Java wildcard, so `Foo<*>` and
+ * `Foo<Any?>` are one type here; `?` accepts any argument, which is the loose
+ * side of that decision and is stated in the boundary.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -33321,15 +33378,32 @@ function resolveAliasType(
   depth = 0,
 ): string {
   if (depth >= 8 || type === '') return type
+  // A function type is not `Name<...>`: its `<` sits inside the parameter list,
+  // so it is resolved on its own terms — parameters and result separately, with
+  // the brackets left where they are.
+  if (type.startsWith('(')) {
+    const paren = matchingParen(type, 0)
+    if (paren > 0) {
+      const tail = type.slice(paren + 1).trimStart()
+      if (tail.startsWith('->')) {
+        const parameters = splitTopLevel(type.slice(1, paren)).map((part) => resolveAliasType(part.trim(), lookup, scope, depth + 1))
+        const result = resolveAliasType(tail.slice(2).trim(), lookup, scope, depth + 1)
+        return `(${parameters.join(',')}) -> ${result}`
+      }
+    }
+  }
   const open = type.indexOf('<')
   const close = open < 0 ? -1 : matchingAngle(type, open)
   const name = (close < 0 ? type : type.slice(0, open)).trim()
-  const hit = lookup(name, scope)
+  // Everything after the closing `>` belongs to the type too: `Foo<Bar>[]`, or
+  // the `) -> Unit` that ends a function type.
+  const rest = close < 0 ? '' : type.slice(close + 1)
+  const hit = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? lookup(name, scope) : undefined
   if (hit === undefined) {
     // Not an alias itself, but an argument may be one: `List<RegistryRef<Block>>`.
     if (close < 0) return type
     const nested = splitTopLevel(type.slice(open + 1, close)).map((part) => resolveAliasType(part.trim(), lookup, scope, depth + 1))
-    return `${name}<${nested.join(', ')}>`
+    return `${name}<${nested.join(',')}>${rest}`
   }
   const alias = hit.alias
   // The body was written in the declaring file, so its names are read there.
@@ -36967,7 +37041,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -59069,6 +59143,278 @@ await check('nullability is not compared through a declared type parameter', asy
   const types = await surfaceOf(kotlin('    fun <T> id(v: T?) { }'))
   const member = memberOf(types, 'demo.Api', 'id')
   assert(member.params.join(',') === 'T', 'params are ' + member.params.join(','))
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+```
+
+## test/features-v1160.mjs
+
+```javascript
+/**
+ * v1.16.0 — star projections, platform types, and a function type that carries one.
+ *
+ * Kotlin has no platform types of its own: it either writes `Foo<*>` (a star
+ * projection, "I do not know or care about this argument") or `Foo<Any?>` (a
+ * concrete, nullable argument). A Java caller writes `Foo<?>` or a raw `Foo`. From
+ * a descriptor's point of view these are close enough that a reader which reports
+ * one against the other is reporting noise, so both read as `?` and `?` accepts
+ * any argument. That has been true since 1.11.0 and it is pinned here so a future
+ * change to the canonicaliser has to decide about it on purpose.
+ *
+ * The bug this round is about is unrelated to the semantics and much worse: a
+ * function type whose parameter list carried a generic was cut in half.
+ * `(List<String>) -> Unit` read as `(List<String>` — the resolver rebuilt
+ * `Name<args>` and dropped everything after the closing `>`, which is exactly the
+ * `) -> Unit` that makes it a function type. Two signatures that only differed
+ * inside the parameter list were therefore both reported removed.
+ *
+ * Every project tree here is written by this suite from plain strings; no
+ * third-party source is copied and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v1160-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const shared = await load('forward/engineering/shared.js')
+const forward = await load('forward/index.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(relative, files) {
+  const root = path.join(base, relative)
+  await mkdir(root, { recursive: true })
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+const GRADLE = 'mod_id=demo\nmod_version=1.0.0\n'
+const lines = (...rows) => rows.join('\n')
+
+async function surfaceOf(files) {
+  projectCounter += 1
+  const root = await project('surface-' + String(projectCounter), { 'gradle.properties': GRADLE, ...files })
+  const sources = await shared.projectSources(root, 100, undefined)
+  return apisurface.extractApi(sources)
+}
+
+function typeOf(types, fqn) {
+  const found = types.find((type) => type.fqn === fqn)
+  assert(found !== undefined, 'type ' + fqn + ' was not read (read: ' + types.map((type) => type.fqn).join(', ') + ')')
+  return found
+}
+
+function memberOf(types, fqn, name) {
+  const type = typeOf(types, fqn)
+  const found = type.members.find((entry) => entry.name === name)
+  assert(found !== undefined, 'member ' + fqn + '.' + name + ' was not read (read: ' + type.members.map((entry) => entry.name).join(', ') + ')')
+  return found
+}
+
+const paramsOf = async (body, name) => {
+  const types = await surfaceOf(kotlin(body))
+  return memberOf(types, 'demo.Api', name).params.join(',')
+}
+
+async function compat(older, current) {
+  projectCounter += 1
+  const suffix = String(projectCounter)
+  const oldRoot = await project('cmp-' + suffix + '-old', { 'gradle.properties': GRADLE, ...older })
+  const newRoot = await project('cmp-' + suffix + '-new', { 'gradle.properties': GRADLE, ...current })
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const rows = (report.data.tables ?? []).find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, semver, rows, breaking: Number(report.data.breaking ?? 0), next: semver.data.next, bump: semver.data.bump }
+}
+
+const equivalent = (name, older, current) => check(name, async () => {
+  const result = await compat(older, current)
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+const kotlin = (body) => ({
+  'src/main/kotlin/demo/Api.kt': lines('package demo', '', 'class Api {', body, '}', ''),
+})
+
+const java = (body) => ({
+  'src/main/java/demo/Api.java': lines('package demo;', '', 'public class Api {', body, '}', ''),
+})
+
+// ---------------------------------------------------------------------------
+// 1. what a star projection reads as
+// ---------------------------------------------------------------------------
+
+await check('a star projection reads as an unknown argument', async () => {
+  assert(await paramsOf('    fun take(v: List<*>) { }', 'take') === 'List<?>', 'params are ' + await paramsOf('    fun take(v: List<*>) { }', 'take'))
+})
+
+await check('a projection onto Any? reads as Any', async () => {
+  assert(await paramsOf('    fun take(v: List<Any?>) { }', 'take') === 'List<Any>', 'params are ' + await paramsOf('    fun take(v: List<Any?>) { }', 'take'))
+})
+
+await check('an out-projection of Any? reads as unknown', async () => {
+  assert(await paramsOf('    fun take(v: List<out Any?>) { }', 'take') === 'List<?>', 'params are ' + await paramsOf('    fun take(v: List<out Any?>) { }', 'take'))
+})
+
+await check('two star projections keep both slots', async () => {
+  assert(await paramsOf('    fun take(v: Map<*, *>) { }', 'take') === 'Map<?,?>', 'params are ' + await paramsOf('    fun take(v: Map<*, *>) { }', 'take'))
+})
+
+await check('a mixed map keeps the known key and the unknown value', async () => {
+  assert(await paramsOf('    fun take(v: Map<String, *>) { }', 'take') === 'Map<String,?>', 'params are ' + await paramsOf('    fun take(v: Map<String, *>) { }', 'take'))
+})
+
+await check('a star array reads as an unknown element type', async () => {
+  assert(await paramsOf('    fun take(v: Array<*>) { }', 'take') === 'Array<?>', 'params are ' + await paramsOf('    fun take(v: Array<*>) { }', 'take'))
+})
+
+await check('a star projection nested one level is kept', async () => {
+  assert(await paramsOf('    fun take(v: List<List<*>>) { }', 'take') === 'List<List<?>>', 'params are ' + await paramsOf('    fun take(v: List<List<*>>) { }', 'take'))
+})
+
+await check('a typealias body carrying a star projection reads as unknown', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias AnyList = List<*>', ''),
+    'src/main/kotlin/demo/Api.kt': lines('package demo', '', 'class Api {', '    fun take(v: AnyList) { }', '}', ''),
+  })
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === 'List<?>', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a star projection in a return type and a property reads as unknown', async () => {
+  const types = await surfaceOf(kotlin(lines('    fun starReturn(): List<*> = emptyList<Any>()', '    var starProp: List<*> = emptyList<Any>()')))
+  assert(memberOf(types, 'demo.Api', 'starReturn').type === 'List<?>', 'return type is ' + memberOf(types, 'demo.Api', 'starReturn').type)
+  assert(memberOf(types, 'demo.Api', 'starProp').type === 'List<?>', 'property type is ' + memberOf(types, 'demo.Api', 'starProp').type)
+})
+
+// ---------------------------------------------------------------------------
+// 2. a function type carrying a generic survives whole
+// ---------------------------------------------------------------------------
+
+await check('a generic inside a function-type parameter list is not cut off', async () => {
+  assert(await paramsOf('    fun take(v: (List<String>) -> Unit) { }', 'take') === '(List<String>) -> Unit', 'params are ' + await paramsOf('    fun take(v: (List<String>) -> Unit) { }', 'take'))
+})
+
+await check('a star projection inside a function type is not cut off', async () => {
+  assert(await paramsOf('    fun take(v: (List<*>) -> Unit) { }', 'take') === '(List<?>) -> Unit', 'params are ' + await paramsOf('    fun take(v: (List<*>) -> Unit) { }', 'take'))
+})
+
+await check('a map inside a function type is not cut off', async () => {
+  assert(await paramsOf('    fun take(v: (Map<String, *>) -> Unit) { }', 'take') === '(Map<String,?>) -> Unit', 'params are ' + await paramsOf('    fun take(v: (Map<String, *>) -> Unit) { }', 'take'))
+})
+
+await check('two generic parameters in a function type keep both', async () => {
+  assert(await paramsOf('    fun take(v: (List<String>, List<Int>) -> Unit) { }', 'take') === '(List<String>,List<Int>) -> Unit', 'params are ' + await paramsOf('    fun take(v: (List<String>, List<Int>) -> Unit) { }', 'take'))
+})
+
+await check('a bare function type is unchanged', async () => {
+  assert(await paramsOf('    fun take(v: () -> Unit) { }', 'take') === '() -> Unit', 'params are ' + await paramsOf('    fun take(v: () -> Unit) { }', 'take'))
+})
+
+await check('an alias inside a function type is resolved', async () => {
+  const types = await surfaceOf({
+    'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>', 'class RegistryObject<T>', ''),
+    'src/main/kotlin/demo/Api.kt': lines('package demo', '', 'class Api {', '    fun take(v: (List<RegistryRef<Block>>) -> Unit) { }', '}', 'class Block', ''),
+  })
+  assert(memberOf(types, 'demo.Api', 'take').params.join(',') === '(List<RegistryObject<Block>>) -> Unit', 'params are ' + memberOf(types, 'demo.Api', 'take').params.join(','))
+})
+
+await check('a function type nested in an array keeps its tail', async () => {
+  assert(await paramsOf('    fun take(v: Array<(List<String>) -> Unit>) { }', 'take') === 'Array<(List<String>) -> Unit>', 'params are ' + await paramsOf('    fun take(v: Array<(List<String>) -> Unit>) { }', 'take'))
+})
+
+// ---------------------------------------------------------------------------
+// 3. across the language boundary
+// ---------------------------------------------------------------------------
+
+await equivalent('a star projection and Any? are one type', kotlin('    fun take(v: List<*>) { }'), kotlin('    fun take(v: List<Any?>) { }'))
+await equivalent('Any? and a star projection are one type, the other way round', kotlin('    fun take(v: List<Any?>) { }'), kotlin('    fun take(v: List<*>) { }'))
+await equivalent('a star projection and a Java wildcard are one type', kotlin('    fun take(v: List<*>) { }'), java('    public void take(java.util.List<?> v) { }'))
+await equivalent('a star projection and a raw Java list are one type', kotlin('    fun take(v: List<*>) { }'), java('    public void take(java.util.List v) { }'))
+await equivalent('two star projections and two Any? arguments agree', kotlin('    fun take(v: Map<*, *>) { }'), kotlin('    fun take(v: Map<Any?, Any?>) { }'))
+await equivalent('an out-projection of Any? and a star projection agree', kotlin('    fun take(v: List<out Any?>) { }'), kotlin('    fun take(v: List<*>) { }'))
+await equivalent('a star array and a Java object array are one type', kotlin('    fun take(v: Array<*>) { }'), java('    public void take(Object[] v) { }'))
+await equivalent('Any? and Java Object are one type inside an argument', kotlin('    fun take(v: List<Any?>) { }'), java('    public void take(java.util.List<Object> v) { }'))
+await equivalent('a star projection in a function type and a plain parameter agree', kotlin('    fun take(v: (List<*>) -> Unit) { }'), kotlin('    fun take(v: (List<String>) -> Unit) { }'))
+
+await check('a real change inside a function type is still reported', async () => {
+  const result = await compat(kotlin('    fun take(v: (List<String>) -> Unit) { }'), kotlin('    fun take(v: (List<Int>) -> Unit) { }'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+  assert(result.rows.join(' ').includes('(List<String>) -> Unit'), 'rows are ' + result.rows.join(' | '))
+})
+
+await check('a change from an unknown argument to a known one is still reported', async () => {
+  const result = await compat(kotlin('    fun take(v: List<Any?>) { }'), kotlin('    fun take(v: List<String>) { }'))
+  assert(result.breaking === 1, 'breaking is ' + String(result.breaking))
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+})
+
+await check('a change from a star projection to a known argument is not reported', async () => {
+  // The loose side of `?`: it accepts any argument, so narrowing one is silent.
+  const result = await compat(kotlin('    fun take(v: List<*>) { }'), kotlin('    fun take(v: List<String>) { }'))
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.join(' | '))
+})
+
+// ---------------------------------------------------------------------------
+// 4. the contract says so, and the comparator agrees
+// ---------------------------------------------------------------------------
+
+await check('the boundary names the star projection', async () => {
+  assert(String(forward.FORWARD_DESCRIPTION).includes('star projection'), 'boundary does not mention a star projection')
+})
+
+await check('the api-compat notes name the star projection', async () => {
+  const types = await surfaceOf(kotlin('    fun take(v: List<*>) { }'))
+  assert(types.length > 0, 'nothing was read')
+  const result = await compat(kotlin('    fun take(v: List<*>) { }'), kotlin('    fun take(v: List<*>) { }'))
+  const notes = (result.report.notes ?? []).join(' ')
+  assert(notes.includes('star projection'), 'notes do not mention a star projection: ' + notes)
+})
+
+await check('the comparator treats a projection and a concrete argument as one type', async () => {
+  assert(apisurface.typesDiffer('List<*>', 'List<Any?>') === false, 'List<*> and List<Any?> differ')
+  assert(apisurface.typesDiffer('List<*>', 'List<String>') === false, 'List<*> and List<String> differ')
+  assert(apisurface.typesDiffer('List<String>', 'List<Int>') === true, 'List<String> and List<Int> agree')
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')

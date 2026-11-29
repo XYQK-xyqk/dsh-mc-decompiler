@@ -71,6 +71,15 @@
  * argument is followed too, so `List<demo.types.RegistryRef<X>>` resolves too.
  * A qualifier that is not a package (a nested class) resolves to nothing, which
  * is why a nested type still reads as its simple name.
+ *
+ * Since 1.16.0 a type that carries a generic inside a function type survives
+ * whole: `(List<String>) -> Unit` used to be cut at the `>` of `List<String>`,
+ * because the resolver rebuilt `Name<args>` and dropped what followed. A function
+ * type is now resolved as one — parameters and result separately, brackets left
+ * where they were. Star projections already read as `?` (`List<*>` and
+ * `List<out Any?>` are `List<?>`), same as a Java wildcard, so `Foo<*>` and
+ * `Foo<Any?>` are one type here; `?` accepts any argument, which is the loose
+ * side of that decision and is stated in the boundary.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -448,15 +457,32 @@ function resolveAliasType(
   depth = 0,
 ): string {
   if (depth >= 8 || type === '') return type
+  // A function type is not `Name<...>`: its `<` sits inside the parameter list,
+  // so it is resolved on its own terms — parameters and result separately, with
+  // the brackets left where they are.
+  if (type.startsWith('(')) {
+    const paren = matchingParen(type, 0)
+    if (paren > 0) {
+      const tail = type.slice(paren + 1).trimStart()
+      if (tail.startsWith('->')) {
+        const parameters = splitTopLevel(type.slice(1, paren)).map((part) => resolveAliasType(part.trim(), lookup, scope, depth + 1))
+        const result = resolveAliasType(tail.slice(2).trim(), lookup, scope, depth + 1)
+        return `(${parameters.join(',')}) -> ${result}`
+      }
+    }
+  }
   const open = type.indexOf('<')
   const close = open < 0 ? -1 : matchingAngle(type, open)
   const name = (close < 0 ? type : type.slice(0, open)).trim()
-  const hit = lookup(name, scope)
+  // Everything after the closing `>` belongs to the type too: `Foo<Bar>[]`, or
+  // the `) -> Unit` that ends a function type.
+  const rest = close < 0 ? '' : type.slice(close + 1)
+  const hit = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? lookup(name, scope) : undefined
   if (hit === undefined) {
     // Not an alias itself, but an argument may be one: `List<RegistryRef<Block>>`.
     if (close < 0) return type
     const nested = splitTopLevel(type.slice(open + 1, close)).map((part) => resolveAliasType(part.trim(), lookup, scope, depth + 1))
-    return `${name}<${nested.join(', ')}>`
+    return `${name}<${nested.join(',')}>${rest}`
   }
   const alias = hit.alias
   // The body was written in the declaring file, so its names are read there.
