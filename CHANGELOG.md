@@ -2,6 +2,40 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.19.0] — 2026-11-29
+
+### 注解的参数决定 Java 调用方链接的名字（全部向后兼容）
+
+病根一句话：**注解只读了名字，没读参数**。`stripLeadingAnnotations()` 一直只收集注解的标识符，`@JvmName("takeNow") fun Api.take()` 读出来仍是 `take`，`@get:JvmName("title") val Api.name` 读出来仍是 `getName`。可 Kotlin 编译器正是按注解里的字符串生成 JVM 方法名的 —— 一个库把 Kotlin 侧改名、Java 侧签名保持不变，`api-compat` 就报 `method removed` + major，纯属假阳性。
+
+先量后改：改前探针里五种写法（方法上的 `@JvmName`、属性上的 `@get:` / `@set:`、两个 target 同时、多注解并存）**全部按 Kotlin 名读出**，改名完全无效。顺带发现两个 bug：写在声明**同一行**的注解连名字都读不到（`line` 已被 `stripStringsAndComments` 把字符串换成等长空格，注解参数到解析时已经是空的），以及单行花括号体 `class Api { }` 之后的作用域不弹栈。
+
+### 改了什么
+
+| 位置 | 改动 |
+| --- | --- |
+| `stripLeadingAnnotations()` | 返回 `{ annotations, names, body, offset }`，每条注解带 `name` / `target` / `argument`（第一个字符串字面量） |
+| `parseKotlinMember()` | 注解从**未剥字符串的原始行**读，与上一行的注解合并；方法名取 `jvmNameOf(annotations, '')`，扩展属性的 getter / setter 分别取 `@get:` / `@set:` 的 target |
+| `extractKotlin()` | `pendingAnnotations` 改存整个 `KotlinAnnotation`；作用域栈 `bodyDepth` 改成 `depth + 1 - delta`，单行花括号体不再留在栈上 |
+| `forward/index.ts` BOUNDARIES | 说明 `@JvmName`（含 `@get:` / `@set:`）决定 Java 调用方链接的名字 |
+| `api-compat` notes | 同上，并说明改名按注解名比较、不报成移除 |
+| `test/features-v1190.mjs` | 新增 29 项（注解语义 12 / 单行括号体 6 / 消费者 8 / 契约 3），总计 1065 → 1094 |
+
+### 没有新增 finding 码
+
+没有新 finding 码，没有新参数，工具名 / 模式名 / 参数名 / 错误码都不变。不传新参数的调用与 v1.18.0 行为一致 —— 唯一的行为差异是「带 `@JvmName` 的声明现在按注解名入表」，这本来就是它编译出来的名字。
+
+### 兼容性与边界（写进 README §10）
+
+- 只认 `JvmName` 一个注解名，且只认它的**第一个字符串字面量**；`@JvmName(NAME_CONSTANT)` 这种常量参数读不到，按 Kotlin 名记。
+- use-site target 只认 `get` / `set`（扩展属性的两个访问器）与空 target（方法本身）；写在字段建模的成员属性上（`@get:JvmName` 改的是 getter，而这类属性这里按字段建模）不改变任何东西。
+- 单行花括号体修正后，`class Api { }` 之后的顶层声明回到门面类；但 `{ fun inside() }` 这种**同一行里既有花括号又有成员**的写法仍读不到那个成员（花括号内的内容从不解析）。
+- 注解本身不参与比较：`@Deprecated` 增删、注解值改动都不报。这一轮只让注解里那句「这个名字」生效。
+
+### 测试
+
+新增 `test/features-v1190.mjs` 29 项，全部通过；全量 30 个套件 1094 项检查，0 失败。
+
 ## [1.18.0] — 2026-11-29
 
 ### 扩展属性按它编译出的访问器参与比较（全部向后兼容）

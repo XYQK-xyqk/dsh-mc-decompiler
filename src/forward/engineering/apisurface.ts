@@ -210,14 +210,53 @@ const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<([^<>]*)>)?\s*=\s*([^\n]+)$/
 
 /**
+ * One annotation in front of a declaration, with the two parts that change what
+ * the JVM sees: the use-site target (`@get:` on a property) and the first string
+ * literal (the name `@JvmName` gives).
+ */
+interface KotlinAnnotation {
+  readonly name: string
+  readonly target: string
+  readonly argument: string
+}
+
+/** Annotation names, for the flags that only ask whether one is present. */
+function annotationNames(annotations: readonly KotlinAnnotation[]): string[] {
+  return annotations.map((annotation) => annotation.name)
+}
+
+/**
+ * The name `@JvmName` gives a declaration, when the annotation is there with a
+ * string literal and the wanted use-site target. A `@get:JvmName("title")` on a
+ * property renames only the getter; `@JvmName("takeNow")` on a function renames
+ * the function itself, which is why the target is empty for that case.
+ */
+function jvmNameOf(annotations: readonly KotlinAnnotation[], target: string): string | undefined {
+  for (const annotation of annotations) {
+    if (annotation.name === 'JvmName' && annotation.target === target && annotation.argument !== '') return annotation.argument
+  }
+  return undefined
+}
+
+/**
  * Split the annotations that share a declaration line off the declaration.
  *
  * `@JvmStatic fun make(): Api = Api()` is one line in real Kotlin sources, and a
  * pattern anchored on `fun` cannot see past the annotation — the member was
  * dropped instead of read. The offset is returned as well, because the text after
  * it is where string literals have to be recovered from the unstripped line.
+ *
+ * The argument is kept, not just the name: `@get:JvmName("title")` decides what a
+ * Java caller has to call, and dropping the argument made that declaration read
+ * under its Kotlin name.
  */
-function stripLeadingAnnotations(text: string): { names: string[]; body: string; offset: number } {
+function stripLeadingAnnotations(text: string): {
+  annotations: KotlinAnnotation[]
+  names: string[]
+  body: string
+  offset: number
+} {
+  const annotations: KotlinAnnotation[] = []
   const names: string[] = []
   let cursor = 0
   while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
@@ -226,14 +265,20 @@ function stripLeadingAnnotations(text: string): { names: string[]; body: string;
     guard += 1
     const match = KT_ANNOTATION.exec(text.slice(cursor))
     if (match === null) break
-    const withoutArguments = match[0].replace(/\(.*$/, '')
+    const written = match[0]
+    const argument = /^\(\s*"([^"]*)"/.exec(written.slice(written.indexOf('(') < 0 ? written.length : written.indexOf('(')))?.[1] ?? ''
+    const withoutArguments = written.replace(/\(.*$/, '')
     const parts = withoutArguments.replace(/^@/, '').split(':')
     const called = (parts[parts.length - 1] ?? '').split('.').pop() ?? ''
-    if (called !== '') names.push(called)
-    cursor += match[0].length
+    const target = parts.length > 1 ? (parts[0] ?? '') : ''
+    if (called !== '') {
+      names.push(called)
+      annotations.push({ name: called, target, argument })
+    }
+    cursor += written.length
     while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
   }
-  return { names, body: text.slice(cursor), offset: cursor }
+  return { annotations, names, body: text.slice(cursor), offset: cursor }
 }
 
 /**
@@ -999,7 +1044,7 @@ interface KotlinMemberOptions {
   /** Resolve a file-local `typealias` name to the type it stands for. */
   resolve?: (type: string) => string
   /** Annotations written on their own line above this declaration. */
-  annotations?: readonly string[]
+  annotations?: readonly KotlinAnnotation[]
   /** The text after `=`, already followed past the line when its brackets stay open. */
   expression?: string
 }
@@ -1061,10 +1106,14 @@ function accessorNames(name: string): { getter: string; setter: string } {
 function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
   const text = leading.body
-  // `@JvmStatic` usually sits on its own line, so the caller carries it down.
-  const annotations = [...(options.annotations ?? []), ...leading.names]
   const resolve = options.resolve ?? ((type: string): string => type)
   const raw = options.raw ?? line
+  // Annotations are read off the unstripped line whenever there is one: the
+  // stripped line has its string literals blanked, so `@JvmName("takeNow")`
+  // would arrive without its argument. `@JvmStatic` and friends usually sit on
+  // their own line, so the caller carries those down as well.
+  const literalLeading = options.raw === undefined ? leading : stripLeadingAnnotations(options.raw)
+  const annotations: KotlinAnnotation[] = [...(options.annotations ?? []), ...literalLeading.annotations]
   if (text === '') return []
   if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(text)) return []
 
@@ -1098,17 +1147,20 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           ? ''
           : resolve(declaredReturn)
         : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
+    // `@JvmName` renames the method itself in the class file, so the name a Java
+    // caller links against is the annotated one.
+    const name = jvmNameOf(annotations, '') ?? signature.name
     return [
       {
         kind: 'method',
-        name: signature.name,
+        name,
         params,
         type,
         visibility,
         modifiers,
         line: index + 1,
-        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${signature.name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
-        jvmStatic: annotations.includes('JvmStatic') ? true : undefined,
+        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+        jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
       },
     ]
   }
@@ -1159,7 +1211,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           modifiers,
           line: index + 1,
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
-          jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
+          jvmStatic: modifiers.includes('const') || annotationNames(annotations).includes('JvmField') ? true : undefined,
         },
       ]
     }
@@ -1167,28 +1219,32 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // method with the receiver as the first parameter, which is what a Java caller
     // links against. A `var` is two methods.
     const names = accessorNames(signature.name)
+    // `@get:JvmName` / `@set:JvmName` rename one accessor each; the Kotlin name
+    // stays what the property itself is called.
+    const getterName = jvmNameOf(annotations, 'get') ?? names.getter
+    const setterName = jvmNameOf(annotations, 'set') ?? names.setter
     const getter: ApiMember = {
       kind: 'method',
-      name: names.getter,
+      name: getterName,
       params: [receiver],
       type,
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} fun ${names.getter}(${receiver})${type === '' ? '' : `: ${type}`}`,
+      text: `${visibility} fun ${getterName}(${receiver})${type === '' ? '' : `: ${type}`}`,
     }
     if (keyword === 'val') return [getter]
     return [
       getter,
       {
         kind: 'method',
-        name: names.setter,
+        name: setterName,
         params: [receiver, type],
         type: 'void',
         visibility,
         modifiers,
         line: index + 1,
-        text: `${visibility} fun ${names.setter}(${receiver}${type === '' ? '' : `, ${type}`})`,
+        text: `${visibility} fun ${setterName}(${receiver}${type === '' ? '' : `, ${type}`})`,
       },
     ]
   }
@@ -1456,7 +1512,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   let packageName = packageOf(lines)
   let depth = 0
   let awaitingBody: ApiType | undefined
-  let pendingAnnotations: string[] = []
+  let pendingAnnotations: KotlinAnnotation[] = []
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
   const fileAliases = collectTypeAliases(lines, strip)
@@ -1588,7 +1644,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
     const leading = stripLeadingAnnotations(raw)
     // `@JvmStatic` and friends normally sit on the line above the declaration.
-    if (leading.names.length > 0 && leading.body.trim() === '') pendingAnnotations.push(...leading.names)
+    if (leading.annotations.length > 0 && leading.body.trim() === '') pendingAnnotations.push(...leading.annotations)
 
     const companion = /^\s*((?:(?:public|private|protected|internal)\s+)*)companion\s+object\b/.exec(line)
     const typeMatch = KT_TYPE_DECL.exec(leading.body)
@@ -1728,7 +1784,12 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
     if (awaitingBody !== undefined && line.includes('{')) {
       types.push(awaitingBody)
-      stack.push({ type: awaitingBody, bodyDepth: depth })
+      // The body sits one level deeper than the line that opens it, even when
+      // that same line closes it again (`class Api { }`): bodyDepth has to be
+      // the outer depth + 1, not the post-brace depth, or a one-line body would
+      // never be popped and every later top-level declaration would be filed
+      // under this type.
+      stack.push({ type: awaitingBody, bodyDepth: depth + 1 - delta })
       awaitingBody = undefined
     }
 

@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v1.18.0
+# FULL SOURCE — dsh-mc-decompiler v1.19.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（200 files，共 65573 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（201 files，共 65989 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1464 |
+| CHANGELOG.md | 1498 |
 | LICENSE | 28 |
-| README.md | 1915 |
+| README.md | 1925 |
 | cordis.patch.yml | 60 |
-| package.json | 88 |
+| package.json | 89 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -109,7 +109,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 244 |
-| src/forward/engineering/apisurface.ts | 1953 |
+| src/forward/engineering/apisurface.ts | 2014 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 347 |
@@ -187,6 +187,7 @@
 | test/features-v1160.mjs | 267 |
 | test/features-v1170.mjs | 332 |
 | test/features-v1180.mjs | 344 |
+| test/features-v1190.mjs | 310 |
 | test/features-v12.mjs | 618 |
 | test/features-v170.mjs | 388 |
 | test/features-v180.mjs | 573 |
@@ -227,6 +228,40 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [1.19.0] — 2026-11-29
+
+### 注解的参数决定 Java 调用方链接的名字（全部向后兼容）
+
+病根一句话：**注解只读了名字，没读参数**。`stripLeadingAnnotations()` 一直只收集注解的标识符，`@JvmName("takeNow") fun Api.take()` 读出来仍是 `take`，`@get:JvmName("title") val Api.name` 读出来仍是 `getName`。可 Kotlin 编译器正是按注解里的字符串生成 JVM 方法名的 —— 一个库把 Kotlin 侧改名、Java 侧签名保持不变，`api-compat` 就报 `method removed` + major，纯属假阳性。
+
+先量后改：改前探针里五种写法（方法上的 `@JvmName`、属性上的 `@get:` / `@set:`、两个 target 同时、多注解并存）**全部按 Kotlin 名读出**，改名完全无效。顺带发现两个 bug：写在声明**同一行**的注解连名字都读不到（`line` 已被 `stripStringsAndComments` 把字符串换成等长空格，注解参数到解析时已经是空的），以及单行花括号体 `class Api { }` 之后的作用域不弹栈。
+
+### 改了什么
+
+| 位置 | 改动 |
+| --- | --- |
+| `stripLeadingAnnotations()` | 返回 `{ annotations, names, body, offset }`，每条注解带 `name` / `target` / `argument`（第一个字符串字面量） |
+| `parseKotlinMember()` | 注解从**未剥字符串的原始行**读，与上一行的注解合并；方法名取 `jvmNameOf(annotations, '')`，扩展属性的 getter / setter 分别取 `@get:` / `@set:` 的 target |
+| `extractKotlin()` | `pendingAnnotations` 改存整个 `KotlinAnnotation`；作用域栈 `bodyDepth` 改成 `depth + 1 - delta`，单行花括号体不再留在栈上 |
+| `forward/index.ts` BOUNDARIES | 说明 `@JvmName`（含 `@get:` / `@set:`）决定 Java 调用方链接的名字 |
+| `api-compat` notes | 同上，并说明改名按注解名比较、不报成移除 |
+| `test/features-v1190.mjs` | 新增 29 项（注解语义 12 / 单行括号体 6 / 消费者 8 / 契约 3），总计 1065 → 1094 |
+
+### 没有新增 finding 码
+
+没有新 finding 码，没有新参数，工具名 / 模式名 / 参数名 / 错误码都不变。不传新参数的调用与 v1.18.0 行为一致 —— 唯一的行为差异是「带 `@JvmName` 的声明现在按注解名入表」，这本来就是它编译出来的名字。
+
+### 兼容性与边界（写进 README §10）
+
+- 只认 `JvmName` 一个注解名，且只认它的**第一个字符串字面量**；`@JvmName(NAME_CONSTANT)` 这种常量参数读不到，按 Kotlin 名记。
+- use-site target 只认 `get` / `set`（扩展属性的两个访问器）与空 target（方法本身）；写在字段建模的成员属性上（`@get:JvmName` 改的是 getter，而这类属性这里按字段建模）不改变任何东西。
+- 单行花括号体修正后，`class Api { }` 之后的顶层声明回到门面类；但 `{ fun inside() }` 这种**同一行里既有花括号又有成员**的写法仍读不到那个成员（花括号内的内容从不解析）。
+- 注解本身不参与比较：`@Deprecated` 增删、注解值改动都不报。这一轮只让注解里那句「这个名字」生效。
+
+### 测试
+
+新增 `test/features-v1190.mjs` 29 项，全部通过；全量 30 个套件 1094 项检查，0 失败。
 
 ## [1.18.0] — 2026-11-29
 
@@ -1950,7 +1985,7 @@ dsh-mc-decompiler/
 │   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
 │   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
 │   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
-│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状、完全限定写法、空安全与括号、值类；api-compat/semver/mkdocs 共用）
+│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状、完全限定写法、空安全与括号、值类、扩展属性与注解改名；api-compat/semver/mkdocs 共用）
 │   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
 │   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
 │   │   │   ├── refactor.ts# refactor-patch：审计 findings → patch（默认为只插注释；autofix 对可判定行给真 -/+）
@@ -2004,6 +2039,7 @@ dsh-mc-decompiler/
 │   ├── features-v1160.mjs # 31 项检查（v1.16.0：星投影与 Java 通配符都读成 `?` / 函数类型里带泛型不再被截断 / 别名在函数类型里跟随）
 │   ├── features-v1170.mjs # 36 项检查（v1.17.0：值类按底层类型比较 / 泛型参数与数组与函数类型里保持装箱 / 同名不同底层不折 / 换底层仍报）
 │   ├── features-v1180.mjs # 34 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
+│   ├── features-v1190.mjs # 29 项检查（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名 / 单行花括号体的作用域 / 改名不报移除）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2063,7 +2099,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、值类记录底层类型并按值传递位置折叠（泛型参数 / 数组 / 函数类型保持装箱）、扩展属性按它编译出的访问器读取（`val Block.id` 即 `getId(Block)`，`var` 还有 `setLabel`，顶层落到门面类的静态方法上）、`valueClassUnderlyings` 底层类型表、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、值类记录底层类型并按值传递位置折叠（泛型参数 / 数组 / 函数类型保持装箱）、扩展属性按它编译出的访问器读取（`val Block.id` 即 `getId(Block)`，`var` 还有 `setLabel`，顶层落到门面类的静态方法上）、注解带 use-site target 与第一个字符串字面量（`@JvmName` 改方法名，`@get:` / `@set:` 分别改 getter 与 setter）、`valueClassUnderlyings` 底层类型表、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -2159,10 +2195,11 @@ node test/features-v1150.mjs      # 34 项（v1.15.0：空安全标记在读到�
 node test/features-v1160.mjs      # 31 项（v1.16.0：星投影与通配符都读成 ?/函数类型里带泛型不再被截断/别名在函数类型里跟随）
 node test/features-v1170.mjs      # 36 项（v1.17.0：值类按底层类型比较/装箱位置保持类名/同名不同底层不折/换底层仍报）
 node test/features-v1180.mjs      # 34 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
+node test/features-v1190.mjs      # 29 项（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名/单行花括号体作用域/改名不报移除）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1065 项检查
-本机实测结果：**1065 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1094 项检查
+本机实测结果：**1094 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -2936,7 +2973,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -3108,6 +3145,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **访问器与委托子句不算类型**：`val Block.doubled: Int get() { … }` 读成 `Int`，`by lazy { … }` 也剥掉后取声明类型；两者都没写又没有初始化器时记未知。
 - **注解改名不建模**：`@get:JvmName("title")` 的参数在解析时被丢掉，属性按 Kotlin 名读，所以 Java 侧叫 `title()` 时会对不上——这一条与「注解语义」那条待办同源。
 - **门面类仍只在文件真有顶层声明时存在**：文件里只剩 `@file:JvmName` 与 package 时不会造出空门面类，删掉最后一个顶层声明会被报成 `type removed`，而不是 `method removed`。
+
+### v1.19.0 追加限制：注解与 use-site target
+
+- **只认 `JvmName` 一个注解名**：其余注解（`@Deprecated` / `@Suppress` / 自定义注解）只记录名字，不改变任何比较结果；注解增删、注解值改动都不报。
+- **只认第一个字符串字面量**：`@JvmName("takeNow")` 读得到，`@JvmName(NAME_CONSTANT)` 这种常量参数读不到，那样的声明按 Kotlin 名入表。
+- **use-site target 只有 `get` / `set` / 空**：`@get:JvmName` 改 getter、`@set:JvmName` 改 setter、无 target 改方法本身；`@file:JvmName` 改文件门面类名（v1.9.0 起就生效）。写在字段建模的成员属性上不改变任何东西 —— 这类属性这里仍是字段。
+- **单行花括号体只修了作用域**：`class Api { }` 之后的顶层声明回到门面类、两个单行类不再嵌套；但 `{ fun inside() }` 这种同一行里既有花括号又有成员的写法仍读不到那个成员（花括号里的内容从不解析）。
+- **注解参数只在声明所在的那几行可见**：注解写在上一行或同一行都能读到；写在更远的地方（中间隔了空行与别的声明）不会跟过来。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -3709,7 +3754,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -3738,7 +3783,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -3764,6 +3809,7 @@ livedemo/
     "features-v1160": "node test/features-v1160.mjs",
     "features-v1170": "node test/features-v1170.mjs",
     "features-v1180": "node test/features-v1180.mjs",
+    "features-v1190": "node test/features-v1190.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -32968,7 +33014,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin extension property has no field: it is the accessor method with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`), so a Java getter and an extension property of the same shape are one signature.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin extension property has no field: it is the accessor method with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`), so a Java getter and an extension property of the same shape are one signature. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -33238,14 +33284,53 @@ const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<([^<>]*)>)?\s*=\s*([^\n]+)$/
 
 /**
+ * One annotation in front of a declaration, with the two parts that change what
+ * the JVM sees: the use-site target (`@get:` on a property) and the first string
+ * literal (the name `@JvmName` gives).
+ */
+interface KotlinAnnotation {
+  readonly name: string
+  readonly target: string
+  readonly argument: string
+}
+
+/** Annotation names, for the flags that only ask whether one is present. */
+function annotationNames(annotations: readonly KotlinAnnotation[]): string[] {
+  return annotations.map((annotation) => annotation.name)
+}
+
+/**
+ * The name `@JvmName` gives a declaration, when the annotation is there with a
+ * string literal and the wanted use-site target. A `@get:JvmName("title")` on a
+ * property renames only the getter; `@JvmName("takeNow")` on a function renames
+ * the function itself, which is why the target is empty for that case.
+ */
+function jvmNameOf(annotations: readonly KotlinAnnotation[], target: string): string | undefined {
+  for (const annotation of annotations) {
+    if (annotation.name === 'JvmName' && annotation.target === target && annotation.argument !== '') return annotation.argument
+  }
+  return undefined
+}
+
+/**
  * Split the annotations that share a declaration line off the declaration.
  *
  * `@JvmStatic fun make(): Api = Api()` is one line in real Kotlin sources, and a
  * pattern anchored on `fun` cannot see past the annotation — the member was
  * dropped instead of read. The offset is returned as well, because the text after
  * it is where string literals have to be recovered from the unstripped line.
+ *
+ * The argument is kept, not just the name: `@get:JvmName("title")` decides what a
+ * Java caller has to call, and dropping the argument made that declaration read
+ * under its Kotlin name.
  */
-function stripLeadingAnnotations(text: string): { names: string[]; body: string; offset: number } {
+function stripLeadingAnnotations(text: string): {
+  annotations: KotlinAnnotation[]
+  names: string[]
+  body: string
+  offset: number
+} {
+  const annotations: KotlinAnnotation[] = []
   const names: string[] = []
   let cursor = 0
   while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
@@ -33254,14 +33339,20 @@ function stripLeadingAnnotations(text: string): { names: string[]; body: string;
     guard += 1
     const match = KT_ANNOTATION.exec(text.slice(cursor))
     if (match === null) break
-    const withoutArguments = match[0].replace(/\(.*$/, '')
+    const written = match[0]
+    const argument = /^\(\s*"([^"]*)"/.exec(written.slice(written.indexOf('(') < 0 ? written.length : written.indexOf('(')))?.[1] ?? ''
+    const withoutArguments = written.replace(/\(.*$/, '')
     const parts = withoutArguments.replace(/^@/, '').split(':')
     const called = (parts[parts.length - 1] ?? '').split('.').pop() ?? ''
-    if (called !== '') names.push(called)
-    cursor += match[0].length
+    const target = parts.length > 1 ? (parts[0] ?? '') : ''
+    if (called !== '') {
+      names.push(called)
+      annotations.push({ name: called, target, argument })
+    }
+    cursor += written.length
     while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
   }
-  return { names, body: text.slice(cursor), offset: cursor }
+  return { annotations, names, body: text.slice(cursor), offset: cursor }
 }
 
 /**
@@ -34027,7 +34118,7 @@ interface KotlinMemberOptions {
   /** Resolve a file-local `typealias` name to the type it stands for. */
   resolve?: (type: string) => string
   /** Annotations written on their own line above this declaration. */
-  annotations?: readonly string[]
+  annotations?: readonly KotlinAnnotation[]
   /** The text after `=`, already followed past the line when its brackets stay open. */
   expression?: string
 }
@@ -34089,10 +34180,14 @@ function accessorNames(name: string): { getter: string; setter: string } {
 function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
   const text = leading.body
-  // `@JvmStatic` usually sits on its own line, so the caller carries it down.
-  const annotations = [...(options.annotations ?? []), ...leading.names]
   const resolve = options.resolve ?? ((type: string): string => type)
   const raw = options.raw ?? line
+  // Annotations are read off the unstripped line whenever there is one: the
+  // stripped line has its string literals blanked, so `@JvmName("takeNow")`
+  // would arrive without its argument. `@JvmStatic` and friends usually sit on
+  // their own line, so the caller carries those down as well.
+  const literalLeading = options.raw === undefined ? leading : stripLeadingAnnotations(options.raw)
+  const annotations: KotlinAnnotation[] = [...(options.annotations ?? []), ...literalLeading.annotations]
   if (text === '') return []
   if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(text)) return []
 
@@ -34126,17 +34221,20 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           ? ''
           : resolve(declaredReturn)
         : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
+    // `@JvmName` renames the method itself in the class file, so the name a Java
+    // caller links against is the annotated one.
+    const name = jvmNameOf(annotations, '') ?? signature.name
     return [
       {
         kind: 'method',
-        name: signature.name,
+        name,
         params,
         type,
         visibility,
         modifiers,
         line: index + 1,
-        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${signature.name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
-        jvmStatic: annotations.includes('JvmStatic') ? true : undefined,
+        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+        jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
       },
     ]
   }
@@ -34187,7 +34285,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           modifiers,
           line: index + 1,
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
-          jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
+          jvmStatic: modifiers.includes('const') || annotationNames(annotations).includes('JvmField') ? true : undefined,
         },
       ]
     }
@@ -34195,28 +34293,32 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // method with the receiver as the first parameter, which is what a Java caller
     // links against. A `var` is two methods.
     const names = accessorNames(signature.name)
+    // `@get:JvmName` / `@set:JvmName` rename one accessor each; the Kotlin name
+    // stays what the property itself is called.
+    const getterName = jvmNameOf(annotations, 'get') ?? names.getter
+    const setterName = jvmNameOf(annotations, 'set') ?? names.setter
     const getter: ApiMember = {
       kind: 'method',
-      name: names.getter,
+      name: getterName,
       params: [receiver],
       type,
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} fun ${names.getter}(${receiver})${type === '' ? '' : `: ${type}`}`,
+      text: `${visibility} fun ${getterName}(${receiver})${type === '' ? '' : `: ${type}`}`,
     }
     if (keyword === 'val') return [getter]
     return [
       getter,
       {
         kind: 'method',
-        name: names.setter,
+        name: setterName,
         params: [receiver, type],
         type: 'void',
         visibility,
         modifiers,
         line: index + 1,
-        text: `${visibility} fun ${names.setter}(${receiver}${type === '' ? '' : `, ${type}`})`,
+        text: `${visibility} fun ${setterName}(${receiver}${type === '' ? '' : `, ${type}`})`,
       },
     ]
   }
@@ -34484,7 +34586,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   let packageName = packageOf(lines)
   let depth = 0
   let awaitingBody: ApiType | undefined
-  let pendingAnnotations: string[] = []
+  let pendingAnnotations: KotlinAnnotation[] = []
   const stack: TypeScope[] = []
   const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
   const fileAliases = collectTypeAliases(lines, strip)
@@ -34616,7 +34718,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
     const leading = stripLeadingAnnotations(raw)
     // `@JvmStatic` and friends normally sit on the line above the declaration.
-    if (leading.names.length > 0 && leading.body.trim() === '') pendingAnnotations.push(...leading.names)
+    if (leading.annotations.length > 0 && leading.body.trim() === '') pendingAnnotations.push(...leading.annotations)
 
     const companion = /^\s*((?:(?:public|private|protected|internal)\s+)*)companion\s+object\b/.exec(line)
     const typeMatch = KT_TYPE_DECL.exec(leading.body)
@@ -34756,7 +34858,12 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
     if (awaitingBody !== undefined && line.includes('{')) {
       types.push(awaitingBody)
-      stack.push({ type: awaitingBody, bodyDepth: depth })
+      // The body sits one level deeper than the line that opens it, even when
+      // that same line closes it again (`class Api { }`): bodyDepth has to be
+      // the outer depth + 1, not the post-brace depth, or a one-line body would
+      // never be popped and every later top-level declaration would be filed
+      // under this type.
+      stack.push({ type: awaitingBody, bodyDepth: depth + 1 - delta })
       awaitingBody = undefined
     }
 
@@ -37330,7 +37437,7 @@ export const FORWARD_DESCRIPTION = [
   '  cross-platform-precheck — line-level hazards that break one target in a shared multi-version tree (loader imports in shared code, new ResourceLocation on 1.21+, Java 21 syntax on a 17 target), with the affected targets.',
   '  recipe-audit     — every recipe JSON checked against the selected target: pre-1.20.5 `result.item`, the 1.21 folder rename, ids your namespace never registers, missing tags, duplicate outputs, plus a crafting-chain graph. `minecraft:` ids — in recipes, in the item/block/entity_type/enchantment tag files it reads, and in data-driven potion files (`data/<ns>/potion/*.json`, effect ids only) — are checked only against the snapshot you pass as `vanillaIdsPath` (scripts/gen-vanilla-ids.mjs, which carries items, blocks, tags, recipe types, entities, enchantments and potion effects); without it they are reported as unchecked, not passed.',
   '',
-  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
+  'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a @JvmName (or a @get: / @set: use-site target on an extension property) decides the name a Java caller links against, so a rename is not a removal; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
   `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
@@ -60394,6 +60501,320 @@ await check('the api-compat notes keep the setter shape', async () => {
   const result = await compat(topLevel('var Block.label: String'), topLevel('var Block.label: String'))
   const notes = (result.report.notes ?? []).join(' ')
   assert(notes.includes('setLabel(Block, value)'), 'the notes do not give the setter shape')
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v1190.mjs
+
+```javascript
+/**
+ * v1.19.0 — an annotation's argument decides the name a Java caller links against.
+ *
+ * `@JvmName("takeNow") fun Api.take(x: Int)` is `takeNow(Api, int)` in the class
+ * file, and `@get:JvmName("title") val Api.name` is `title(Api)`. The reader used
+ * to keep only the annotation's name and throw the argument away, so such a
+ * declaration read under its Kotlin name and a library that renamed its Kotlin
+ * method while keeping the Java signature looked broken.
+ *
+ * An annotation is now read with its use-site target (`get` / `set` / `file`) and
+ * its first string literal, on the declaration line and on the lines above it. A
+ * `@get:JvmName` on a property the reader models as a field still changes nothing:
+ * member properties are fields here, so only their Kotlin name is visible.
+ *
+ * This round also closes a scope bug found while probing: a type whose braces open
+ * and close on one line (`class Api { }`) used to stay on the scope stack, so every
+ * later top-level declaration was filed under it, and a second one-line type even
+ * nested inside the first.
+ *
+ * Every project tree here is written by this suite from plain strings; no
+ * third-party source is copied and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v1190-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const shared = await load('forward/engineering/shared.js')
+const forward = await load('forward/index.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(relative, files) {
+  const root = path.join(base, relative)
+  await mkdir(root, { recursive: true })
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+const GRADLE = 'mod_id=demo\nmod_version=1.0.0\n'
+const lines = (...rows) => rows.join('\n')
+
+async function surfaceOf(files) {
+  projectCounter += 1
+  const root = await project('surface-' + String(projectCounter), { 'gradle.properties': GRADLE, ...files })
+  const sources = await shared.projectSources(root, 100, undefined)
+  return apisurface.extractApi(sources)
+}
+
+function typeOf(types, fqn) {
+  const found = types.find((type) => type.fqn === fqn)
+  assert(found !== undefined, 'type ' + fqn + ' was not read (read: ' + types.map((type) => type.fqn).join(', ') + ')')
+  return found
+}
+
+function memberOf(types, fqn, name) {
+  const type = typeOf(types, fqn)
+  const found = type.members.find((entry) => entry.name === name)
+  assert(found !== undefined, 'member ' + fqn + '.' + name + ' was not read (read: ' + type.members.map((entry) => entry.name).join(', ') + ')')
+  return found
+}
+
+function names(types, fqn) {
+  return typeOf(types, fqn).members.map((entry) => entry.name).join(',')
+}
+
+const api = (body) => ({ 'src/main/kotlin/demo/Api.kt': lines('package demo', '', 'class Api { }', '') , 'src/main/kotlin/demo/Ext.kt': lines('@file:JvmName("Utils")', 'package demo', '', body, '') })
+
+const kotlinFile = (relative, body) => ({ [relative]: lines('package demo', '', body, '') })
+
+const javaUtils = (body) => ({ 'src/main/java/demo/Utils.java': lines('package demo;', '', 'public class Utils {', body, '}', '') })
+
+async function compat(older, current) {
+  projectCounter += 1
+  const suffix = String(projectCounter)
+  const oldRoot = await project('cmp-' + suffix + '-old', { 'gradle.properties': GRADLE, ...older })
+  const newRoot = await project('cmp-' + suffix + '-new', { 'gradle.properties': GRADLE, ...current })
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const rows = (report.data.tables ?? []).find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, semver, rows, breaking: Number(report.data.breaking ?? 0), bump: semver.data.bump }
+}
+
+const equivalent = (name, older, current) => check(name, async () => {
+  const result = await compat(older, current)
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' rows: ' + result.rows.map((row) => row.join(' ')).join(' | '))
+  assert(result.bump === 'patch', 'bump is ' + String(result.bump))
+})
+
+const breaking = (name, older, current, expected) => check(name, async () => {
+  const result = await compat(older, current)
+  assert(result.breaking >= 1, 'breaking is ' + String(result.breaking) + ' (expected a report)')
+  assert(result.bump === 'major', 'bump is ' + String(result.bump))
+  if (expected !== undefined) {
+    const flat = result.rows.map((row) => row.join(' '))
+    assert(flat.some((row) => row.includes(expected)), 'no row mentions ' + expected + ': ' + flat.join(' | '))
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 1. the annotation's argument and use-site target
+// ---------------------------------------------------------------------------
+
+process.stdout.write('[1] @JvmName decides the name\n')
+
+await check('@JvmName on the line above renames an extension function', async () => {
+  const types = await surfaceOf(api(lines('@JvmName("takeNow")', 'fun Api.take(x: Int): Int = x')))
+  assert(names(types, 'demo.Utils') === 'takeNow', 'members are ' + names(types, 'demo.Utils'))
+})
+
+await check('@JvmName on the declaration line renames it too', async () => {
+  const types = await surfaceOf(api('@JvmName("inlineTake") fun Api.take(x: Int): Int = x'))
+  assert(names(types, 'demo.Utils') === 'inlineTake', 'members are ' + names(types, 'demo.Utils'))
+})
+
+await check('the renamed function keeps its receiver and parameters', async () => {
+  const types = await surfaceOf(api(lines('@JvmName("takeNow")', 'fun Api.take(x: Int): Int = x')))
+  const member = memberOf(types, 'demo.Utils', 'takeNow')
+  assert(member.params.join(',') === 'Api,Int', 'params are ' + member.params.join(','))
+  assert(member.type === 'Int', 'type is ' + member.type)
+})
+
+await check('@get:JvmName renames the getter of an extension val', async () => {
+  const types = await surfaceOf(api(lines('@get:JvmName("title")', 'val Api.name: String get() = "n"')))
+  assert(names(types, 'demo.Utils') === 'title', 'members are ' + names(types, 'demo.Utils'))
+})
+
+await check('@set:JvmName renames only the setter', async () => {
+  const types = await surfaceOf(api(lines('@set:JvmName("rename")', 'var Api.label: String get() = "l"')))
+  assert(names(types, 'demo.Utils') === 'getLabel,rename', 'members are ' + names(types, 'demo.Utils'))
+})
+
+await check('both targets can be renamed on one var', async () => {
+  const types = await surfaceOf(api(lines('@get:JvmName("read")', '@set:JvmName("write")', 'var Api.value: String get() = "v"')))
+  assert(names(types, 'demo.Utils') === 'read,write', 'members are ' + names(types, 'demo.Utils'))
+})
+
+await check('an annotation without an argument changes nothing', async () => {
+  const types = await surfaceOf(api(lines('@Deprecated("old")', 'fun Api.take(x: Int): Int = x')))
+  assert(names(types, 'demo.Utils') === 'take', 'members are ' + names(types, 'demo.Utils'))
+})
+
+await check('a JvmName written for another target is ignored', async () => {
+  const types = await surfaceOf(api(lines('@get:JvmName("title")', 'val Api.name: String get() = "n"')))
+  const getters = typeOf(types, 'demo.Utils').members.filter((entry) => entry.kind === 'method')
+  assert(getters.length === 1, 'member count is ' + String(getters.length))
+})
+
+await check('@JvmName on a member function renames it', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Holder.kt', lines('class Holder {', '    @JvmName("fetch")', '    fun get(x: Int): Int = x', '}', '')))
+  assert(names(types, 'demo.Holder') === 'fetch', 'members are ' + names(types, 'demo.Holder'))
+})
+
+await check('a renamed companion function is bridged under its JVM name', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Factory.kt', lines('class Factory {', '    companion object {', '        @JvmStatic', '        @JvmName("buildIt")', '        fun build(): Factory = Factory()', '    }', '}', '')))
+  assert(names(types, 'demo.Factory') === 'buildIt', 'the owner holds ' + names(types, 'demo.Factory'))
+})
+
+await check('@file:JvmName still names the facade', async () => {
+  const types = await surfaceOf(api('fun Api.take(x: Int): Int = x'))
+  assert(typeOf(types, 'demo.Utils') !== undefined, 'the facade is not named Utils')
+})
+
+await check('@get:JvmName on a field-modelled property keeps the Kotlin name', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Member.kt', lines('class Member {', '    @get:JvmName("title")', '    val name: String = "n"', '}', '')))
+  assert(names(types, 'demo.Member') === 'name', 'members are ' + names(types, 'demo.Member'))
+})
+
+// ---------------------------------------------------------------------------
+// 2. a body that opens and closes on one line
+// ---------------------------------------------------------------------------
+
+process.stdout.write('\n[2] one-line type bodies\n')
+
+await check('a one-line class does not swallow the next top-level function', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/One.kt', lines('class Api { }', '', 'fun helper(): Int = 1', '')))
+  assert(typeOf(types, 'demo.Api').members.length === 0, 'the class gained members')
+  assert(names(types, 'demo.OneKt') === 'helper', 'the facade holds ' + names(types, 'demo.OneKt'))
+})
+
+await check('a one-line class still holds the members below it', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/One.kt', lines('class Api {', '    fun inside(): Int = 1', '}', '', 'fun helper(): Int = 1', '')))
+  assert(names(types, 'demo.Api') === 'inside', 'the class holds ' + names(types, 'demo.Api'))
+  assert(names(types, 'demo.OneKt') === 'helper', 'the facade holds ' + names(types, 'demo.OneKt'))
+})
+
+await check('two one-line classes do not nest', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Two.kt', lines('class Other { }', '', 'class Api { }', '', 'fun helper(): Int = 1', '')))
+  assert(typeOf(types, 'demo.Other').members.length === 0, 'Other gained members')
+  assert(typeOf(types, 'demo.Api').members.length === 0, 'Api gained members')
+  assert(names(types, 'demo.TwoKt') === 'helper', 'the facade holds ' + names(types, 'demo.TwoKt'))
+})
+
+await check('a one-line object does not swallow the next declaration', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Obj.kt', lines('object Single { }', '', 'fun helper(): Int = 1', '')))
+  assert(typeOf(types, 'demo.Single').members.length === 0, 'the object gained members')
+  assert(names(types, 'demo.ObjKt') === 'helper', 'the facade holds ' + names(types, 'demo.ObjKt'))
+})
+
+await check('a one-line inner class closes inside its owner', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Outer.kt', lines('class Outer {', '    class Inner { }', '    fun after(): Int = 1', '}', '')))
+  assert(typeOf(types, 'demo.Outer.Inner').members.length === 0, 'Inner gained members')
+  assert(names(types, 'demo.Outer') === 'after', 'Outer holds ' + names(types, 'demo.Outer'))
+})
+
+await check('a one-line enum closes and keeps the next declaration at file level', async () => {
+  const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/En.kt', lines('enum class Tone { LOW }', '', 'fun helper(): Int = 1', '')))
+  assert(names(types, 'demo.EnKt') === 'helper', 'the facade holds ' + names(types, 'demo.EnKt'))
+})
+
+// ---------------------------------------------------------------------------
+// 3. what a Java caller sees
+// ---------------------------------------------------------------------------
+
+process.stdout.write('\n[3] a rename is not a removal\n')
+
+await equivalent('a renamed extension function meets its Java signature',
+  javaUtils('    public static int takeNow(demo.Api a, int x) { return x; }'),
+  api(lines('@JvmName("takeNow")', 'fun Api.take(x: Int): Int = x')))
+
+await equivalent('a renamed getter meets its Java signature',
+  javaUtils('    public static String title(demo.Api a) { return null; }'),
+  api(lines('@get:JvmName("title")', 'val Api.name: String get() = "n"')))
+
+await equivalent('a renamed setter meets its Java signature',
+  javaUtils(lines('    public static String getLabel(demo.Api a) { return null; }', '    public static void rename(demo.Api a, String v) { }')),
+  api(lines('@set:JvmName("rename")', 'var Api.label: String get() = "l"')))
+
+await equivalent('the same rename on one line and on the line above read alike',
+  api(lines('@JvmName("takeNow")', 'fun Api.take(x: Int): Int = x')),
+  api('@JvmName("takeNow") fun Api.take(x: Int): Int = x'))
+
+await equivalent('a renamed member function meets its Java signature',
+  { 'src/main/java/demo/Holder.java': lines('package demo;', '', 'public class Holder {', '    public int fetch(int x) { return x; }', '}', '') },
+  kotlinFile('src/main/kotlin/demo/Holder.kt', lines('class Holder {', '    @JvmName("fetch")', '    fun get(x: Int): Int = x', '}', '')))
+
+await breaking('a rename that disappears is reported',
+  api(lines('@JvmName("takeNow")', 'fun Api.take(x: Int): Int = x')),
+  api('fun Api.take(x: Int): Int = x'), 'takeNow')
+
+await breaking('a different JVM name is reported',
+  javaUtils('    public static int takeNow(demo.Api a, int x) { return x; }'),
+  api(lines('@JvmName("takeLater")', 'fun Api.take(x: Int): Int = x')), 'takeNow')
+
+await breaking('a removed property is still reported under its old name',
+  javaUtils('    public static String title(demo.Api a) { return null; }'),
+  api('val Api.other: String get() = "n"'), 'title')
+
+// ---------------------------------------------------------------------------
+// 4. the contract
+// ---------------------------------------------------------------------------
+
+process.stdout.write('\n[4] the contract\n')
+
+await check('the boundary names @JvmName', async () => {
+  assert(String(forward.FORWARD_DESCRIPTION).includes('@JvmName'), 'FORWARD_DESCRIPTION does not mention @JvmName')
+})
+
+await check('the boundary names the use-site targets', async () => {
+  const description = String(forward.FORWARD_DESCRIPTION)
+  assert(description.includes('@get: / @set:'), 'FORWARD_DESCRIPTION does not name the use-site targets')
+})
+
+await check('the api-compat notes name @JvmName', async () => {
+  const result = await compat(api('fun Api.take(x: Int): Int = x'), api('fun Api.take(x: Int): Int = x'))
+  const notes = (result.report.notes ?? []).join(' ')
+  assert(notes.includes('@JvmName'), 'the notes do not describe the rename')
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
