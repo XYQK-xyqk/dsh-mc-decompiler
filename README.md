@@ -277,6 +277,7 @@ dsh-mc-decompiler/
 │   ├── features-v1150.mjs # 34 项检查（v1.15.0：空安全标记在读到时丢掉 / 可空函数类型连着括号一起剥 / 只改空安全不报差异）
 │   ├── features-v1160.mjs # 31 项检查（v1.16.0：星投影与 Java 通配符都读成 `?` / 函数类型里带泛型不再被截断 / 别名在函数类型里跟随）
 │   ├── features-v1170.mjs # 36 项检查（v1.17.0：值类按底层类型比较 / 泛型参数与数组与函数类型里保持装箱 / 同名不同底层不折 / 换底层仍报）
+│   ├── features-v1180.mjs # 34 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -336,7 +337,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、值类记录底层类型并按值传递位置折叠（泛型参数 / 数组 / 函数类型保持装箱）、`valueClassUnderlyings` 底层类型表、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、值类记录底层类型并按值传递位置折叠（泛型参数 / 数组 / 函数类型保持装箱）、扩展属性按它编译出的访问器读取（`val Block.id` 即 `getId(Block)`，`var` 还有 `setLabel`，顶层落到门面类的静态方法上）、`valueClassUnderlyings` 底层类型表、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -431,10 +432,11 @@ node test/features-v1140.mjs      # 26 项（v1.14.0：完全限定写法解析 
 node test/features-v1150.mjs      # 34 项（v1.15.0：空安全标记在读到时丢掉/可空函数类型连着括号一起剥/只改空安全不报差异）
 node test/features-v1160.mjs      # 31 项（v1.16.0：星投影与通配符都读成 ?/函数类型里带泛型不再被截断/别名在函数类型里跟随）
 node test/features-v1170.mjs      # 36 项（v1.17.0：值类按底层类型比较/装箱位置保持类名/同名不同底层不折/换底层仍报）
+node test/features-v1180.mjs      # 34 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1031 项检查
-本机实测结果：**1031 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1065 项检查
+本机实测结果：**1065 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1371,6 +1373,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **同名不同底层不折**：两个包各自声明 `Meter` 且底层类型不同时，裸 `Meter` 指哪个无法判断，底层类型表里删掉，按未解析处理。
 - **可空位置继承旧边界**：`Meter?` 与 `Meter` 读成同一个名字，二者互转不报差异（与 v1.15.0「只改空安全不报」同一条）。
 - **函数名改写不建模**：Kotlin 对取值类的函数做 name mangling（`take` → `take-<hash>`）。名字相同才可比，名字不同按 `removed` 报，取保守的一侧。
+
+### v1.18.0 追加限制：扩展属性
+
+- **扩展属性没有字段**：`val Block.id` 只产出访问器方法 `getId(Block)`，`var` 再产出一个 `setLabel(Block, value)`；顶层声明落在文件门面类上还是 `static`，所以在 Java 侧它就是普通 getter / setter。
+- **访问器名按 Kotlin 规则**：`isReady` 保持原名（不改成 `getIsReady`），`set` 侧用 `setReady`；其余按 `get` / `set` + 首字母大写。
+- **普通属性仍是字段**：只有带接收者的才是访问器。类里的 `val count: Int` 仍是 field，这是 v1.x 一贯的建模，改成 getter 会把已有比较全部改写。
+- **访问器与委托子句不算类型**：`val Block.doubled: Int get() { … }` 读成 `Int`，`by lazy { … }` 也剥掉后取声明类型；两者都没写又没有初始化器时记未知。
+- **注解改名不建模**：`@get:JvmName("title")` 的参数在解析时被丢掉，属性按 Kotlin 名读，所以 Java 侧叫 `title()` 时会对不上——这一条与「注解语义」那条待办同源。
+- **门面类仍只在文件真有顶层声明时存在**：文件里只剩 `@file:JvmName` 与 package 时不会造出空门面类，删掉最后一个顶层声明会被报成 `type removed`，而不是 `method removed`。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 

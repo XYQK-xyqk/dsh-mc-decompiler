@@ -194,8 +194,11 @@ const KT_TYPE_DECL =
 const KT_FUN_START =
   /^\s*((?:(?:public|protected|private|internal|open|abstract|override|suspend|inline|operator|infix|tailrec|external|final)\s+)*)fun\b/
 
-const KT_PROPERTY =
-  /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\s+([A-Za-z_]\w*)\s*(?::\s*([^=]*?))?\s*(?:=\s*(.*))?$/
+/** The modifiers and keyword in front of a Kotlin `val` / `var`. The declarator
+ * itself is scanned, because an extension property writes a receiver in front of
+ * its name (`val Block.id: String`) and that receiver is a parameter on the JVM. */
+const KT_PROPERTY_START =
+  /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\b\s*(.+)$/
 
 /** Kotlin annotations in front of a declaration on the same line. */
 const KT_ANNOTATION = /^@(?:[\w.]+)(?::[\w.]+)?(?:\((?:[^()]|\([^()]*\))*\))?/
@@ -1001,30 +1004,83 @@ interface KotlinMemberOptions {
   expression?: string
 }
 
+/**
+ * A trailing clause that is not part of the declared type: an accessor
+ * (`get() = …`, `set(value) { … }`) or a delegation (`by lazy { … }`).
+ */
+function withoutAccessor(text: string): string {
+  return text.replace(/\s+(?:get|set)\s*\([\s\S]*$/, '').replace(/\s+by\s+[\s\S]*$/, '')
+}
+
+/**
+ * Split `Block.id: String = "x"` into its declarator, declared type and
+ * initializer.
+ *
+ * The declarator is found by scanning rather than by a pattern, because the three
+ * parts are separated by the same characters a type uses: `Map<String, Int>` has a
+ * comma inside brackets, a function type has `->`, and a receiver may carry
+ * generics of its own (`val <T> List<T>.second: T`).
+ */
+function splitKotlinDeclarator(rest: string): { declarator: string; declared: string; initializer: string | undefined } {
+  let depth = 0
+  let colon = -1
+  let equals = -1
+  for (let index = 0; index < rest.length; index += 1) {
+    const char = rest[index] as string
+    if (char === '<' || char === '(' || char === '[') depth += 1
+    else if (char === '>' || char === ')' || char === ']') depth = Math.max(0, depth - 1)
+    else if (depth === 0 && colon < 0 && char === ':' && rest[index + 1] !== ':') colon = index
+    else if (depth === 0 && char === '=' && rest[index + 1] !== '=' && !'=!<>'.includes(rest[index - 1] ?? '')) {
+      equals = index
+      break
+    }
+  }
+  if (equals >= 0 && colon >= 0 && equals < colon) colon = -1
+  const cut = colon >= 0 ? colon : equals >= 0 ? equals : rest.length
+  return {
+    declarator: rest.slice(0, cut).trim(),
+    declared: colon < 0 ? '' : withoutAccessor(rest.slice(colon + 1, equals >= 0 ? equals : undefined)).trim(),
+    initializer: equals < 0 ? undefined : rest.slice(equals + 1),
+  }
+}
+
+/**
+ * The accessor name the JVM gives a Kotlin property: `id` is `getId`, and a
+ * name that already reads as a question (`isOpen`) keeps it, because the Kotlin
+ * convention is that its getter is `isOpen()` and its setter `setOpen(value)`.
+ */
+function accessorNames(name: string): { getter: string; setter: string } {
+  if (/^is[A-Z]/.test(name)) {
+    return { getter: name, setter: 'set' + name.slice(2) }
+  }
+  const capitalized = name.charAt(0).toUpperCase() + name.slice(1)
+  return { getter: 'get' + capitalized, setter: 'set' + capitalized }
+}
+
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
-function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember | undefined {
+function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
   const text = leading.body
   // `@JvmStatic` usually sits on its own line, so the caller carries it down.
   const annotations = [...(options.annotations ?? []), ...leading.names]
   const resolve = options.resolve ?? ((type: string): string => type)
   const raw = options.raw ?? line
-  if (text === '') return undefined
-  if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(text)) return undefined
+  if (text === '') return []
+  if (/^(package|import|return|throw|if|for|while|when|try|catch|else)\b/.test(text)) return []
 
   const fun = KT_FUN_START.exec(text)
   if (fun !== null) {
     const modifiers = (fun[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')
     const afterFun = (fun[0] ?? '').length
     const open = kotlinParameterListOpen(text, afterFun)
-    if (open < 0) return undefined
+    if (open < 0) return []
     const head = text.slice(afterFun, open)
     const generics = kotlinTypeParameters(head)
     const withoutGenerics = head.trim().replace(/^<[^>]*>/, '')
     const signature = splitKotlinSignatureHead(withoutGenerics)
-    if (signature === undefined) return undefined
+    if (signature === undefined) return []
     const close = matchingParen(text, open)
-    if (close < 0) return undefined
+    if (close < 0) return []
     const after = text.slice(close + 1)
     const returnMatch = /^\s*:\s*([^{=]+)/.exec(after)
     // `text` and `raw` share their offsets, so the expression after `=` is read
@@ -1042,25 +1098,34 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           ? ''
           : resolve(declaredReturn)
         : resolve(inferBodyType(options.expression ?? rawTail) || inferBodyType(after))
-    return {
-      kind: 'method',
-      name: signature.name,
-      params,
-      type,
-      visibility,
-      modifiers,
-      line: index + 1,
-      text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${signature.name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
-      jvmStatic: annotations.includes('JvmStatic') ? true : undefined,
-    }
+    return [
+      {
+        kind: 'method',
+        name: signature.name,
+        params,
+        type,
+        visibility,
+        modifiers,
+        line: index + 1,
+        text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${signature.name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
+        jvmStatic: annotations.includes('JvmStatic') ? true : undefined,
+      },
+    ]
   }
 
-  const property = KT_PROPERTY.exec(text)
+  const property = KT_PROPERTY_START.exec(text)
   if (property !== null) {
     const modifiers = (property[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')
-    const name = property[3] as string
-    const declared = (property[4] ?? '').trim()
-    const initializer = property[5]
+    const keyword = property[2] === 'var' ? 'var' : 'val'
+    const head = withoutAccessor((property[3] ?? '').trim())
+    const parts = splitKotlinDeclarator(head)
+    const declarator = withoutAccessor(parts.declarator)
+    const generics = kotlinTypeParameters(declarator)
+    const withoutGenerics = declarator.trim().replace(/^<[^>]*>/, '')
+    const signature = splitKotlinSignatureHead(withoutGenerics)
+    if (signature === undefined) return []
+    const declared = parts.declared
+    const initializer = parts.initializer
     const visibility = kotlinVisibilityOf(modifiers)
     const equals = initializer === undefined ? -1 : text.indexOf('=')
     const rawInitializer =
@@ -1069,27 +1134,65 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           ? raw.slice(leading.offset + equals + 1)
           : (initializer ?? '')
         : options.expression.replace(/^\s*=/, '')
+    const receiver = signature.receiver === '' ? '' : resolve(signature.receiver)
     // An initializer this reader cannot type is unknown, not `Any` — guessing here
-    // turns every unreadable property into a reported type change.
+    // turns every unreadable property into a reported type change. A property with
+    // no declared type and no initializer (`val x get() = …`) is unknown too.
     const type =
       declared !== ''
-        ? resolve(declared)
+        ? generics.includes(simpleType(declared))
+          ? ''
+          : resolve(declared)
         : initializer === undefined
-          ? 'Any'
+          ? receiver === ''
+            ? 'Any'
+            : ''
           : resolve(inferExpressionType(rawInitializer))
-    return {
-      kind: 'field',
-      name,
-      params: [],
+    if (receiver === '') {
+      return [
+        {
+          kind: 'field',
+          name: signature.name,
+          params: [],
+          type,
+          visibility,
+          modifiers,
+          line: index + 1,
+          text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
+          jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
+        },
+      ]
+    }
+    // An extension property has no backing field: on the JVM it is the accessor
+    // method with the receiver as the first parameter, which is what a Java caller
+    // links against. A `var` is two methods.
+    const names = accessorNames(signature.name)
+    const getter: ApiMember = {
+      kind: 'method',
+      name: names.getter,
+      params: [receiver],
       type,
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} val ${name}${type === '' ? '' : `: ${type}`}`,
-      jvmStatic: modifiers.includes('const') || annotations.includes('JvmField') ? true : undefined,
+      text: `${visibility} fun ${names.getter}(${receiver})${type === '' ? '' : `: ${type}`}`,
     }
+    if (keyword === 'val') return [getter]
+    return [
+      getter,
+      {
+        kind: 'method',
+        name: names.setter,
+        params: [receiver, type],
+        type: 'void',
+        visibility,
+        modifiers,
+        line: index + 1,
+        text: `${visibility} fun ${names.setter}(${receiver}${type === '' ? '' : `, ${type}`})`,
+      },
+    ]
   }
-  return undefined
+  return []
 }
 
 function matchingParen(text: string, open: number): number {
@@ -1415,9 +1518,9 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   }
 
   /** Parse one declaration line, following its `=` when the expression runs on. */
-  const readMember = (index: number, line: string, raw: string): ApiMember | undefined => {
+  const readMember = (index: number, line: string, raw: string): ApiMember[] => {
     const leading = stripLeadingAnnotations(raw)
-    if (leading.body.trim() === '') return undefined
+    if (leading.body.trim() === '') return []
     const joined = joinSignature(lines, index, line, strip)
     const carried = pendingAnnotations
     pendingAnnotations = []
@@ -1601,8 +1704,8 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
           })
         }
       }
-      const member = readMember(index, line, raw)
-      if (member !== undefined && (member.visibility === 'public' || member.visibility === 'protected')) {
+      for (const member of readMember(index, line, raw)) {
+        if (member.visibility !== 'public' && member.visibility !== 'protected') continue
         scope.type.members.push(member)
         bridgeStaticMember(scope, member)
       }
@@ -1610,12 +1713,14 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
     // A declaration outside every type belongs to the file facade.
     if (declared === undefined && scope === undefined && depth === 0 && line.trim() !== '' && !line.trim().startsWith('}')) {
-      const topLevel = readMember(index, line, raw)
-      if (topLevel !== undefined && (topLevel.visibility === 'public' || topLevel.visibility === 'protected')) {
+      const topLevels = readMember(index, line, raw).filter(
+        (member) => member.visibility === 'public' || member.visibility === 'protected',
+      )
+      if (topLevels.length > 0) {
         // A bodyless type kept from the previous line must close first, or the
         // braces of this body would be taken for its own.
         flushBodyless()
-        ensureFacade().members.push(asTopLevelMember(topLevel))
+        for (const topLevel of topLevels) ensureFacade().members.push(asTopLevelMember(topLevel))
       }
     }
 

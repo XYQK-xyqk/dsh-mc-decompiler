@@ -176,11 +176,17 @@ await check('a receiver written through a typealias is resolved', async () => {
   assert(memberOf(types, 'demo.ExtKt', 'reset').params.join(',') === 'Block', 'params are ' + memberOf(types, 'demo.ExtKt', 'reset').params.join(','))
 })
 
-await check('an extension property is still not read, and says so rather than misreading', async () => {
+await check('an extension property is read as the accessor it compiles to', async () => {
+  // Since v1.18.0 this is the getter, not silence: `val Block.id` is `getId(Block)`
+  // to a Java caller, exactly like an extension function takes its receiver first.
   const types = await surfaceOf({
     'src/main/kotlin/demo/Ext.kt': lines('package demo', '', 'val Block.id: String get() = "x"', '', 'fun Block.reset(): Int = 1'),
   })
-  assert(names(types, 'demo.ExtKt') === 'reset', 'facade holds ' + names(types, 'demo.ExtKt'))
+  assert(names(types, 'demo.ExtKt') === 'getId,reset', 'facade holds ' + names(types, 'demo.ExtKt'))
+  const getter = memberOf(types, 'demo.ExtKt', 'getId')
+  assert(getter.params.join(',') === 'Block', 'params are ' + getter.params.join(','))
+  assert(getter.type === 'String', 'type is ' + getter.type)
+  assert(getter.modifiers.includes('static'), 'modifiers are ' + getter.modifiers.join(','))
 })
 
 /* ------------------------------------------- [2] declared type parameters are unknown */

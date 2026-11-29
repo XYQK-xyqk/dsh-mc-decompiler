@@ -2,6 +2,45 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.18.0] — 2026-11-29
+
+### 扩展属性按它编译出的访问器参与比较（全部向后兼容）
+
+病根一句话：**不是读错，是根本没读**。`val Block.id: String` 在 JVM 上没有字段、也不是 `Block` 的成员：对 Java 调用方它就是 `getId(Block)`，`var` 是 `getId` + `setLabel(Block, String)`。但旧的正则把属性名一段写成 `([A-Za-z_]\w*)`，接不住 `Block.id` 这种带接收者的声明，于是整条在解析阶段被静默丢弃 ——「Java 库改写成 Kotlin 扩展属性」这种等价重构被报成 `method removed` + major，而且报告里连一行说明都没有。
+
+先量后改：改前探针里 `val Block.id` / `var Block.label` / 成员扩展属性 / 顶层扩展属性全部**不产生任何成员**，`getId(Block)` 与 Java 的 `public static String getId(demo.Block b)` 互相比出 `removed`。顺带发现 `val Block.c: Int by lazy { 3 }` 的声明类型会被 `by` 子句污染。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.17.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 声明识别 | `KT_PROPERTY` 换成 `KT_PROPERTY_START`（只认修饰符 + `val`/`var`，声明部分交给扫描器），带接收者的属性不再被名字组挡掉 |
+| 声明切分 | 新增 `splitKotlinDeclarator()`：在 `<>`/`()`/`[]` 之外找第一个 `:` 与第一个 `=`（跳过 `::`、`==` 与 `=!<>` 相邻），拆成声明符 / 声明类型 / 初始化器 |
+| 尾部子句 | 新增 `withoutAccessor()`：`get() = …` / `set(value) { … }` 与 `by lazy { … }` 都不属于声明类型，先剥掉 |
+| 访问器命名 | 新增 `accessorNames()`：`isReady` 保持原名、set 侧 `setReady`，其余 `get` / `set` + 首字母大写 |
+| 产出形状 | 扩展属性产出**方法**：getter `getId(Block)`，`var` 再加 `setLabel(Block, String) : void`；顶层落到文件门面类上仍是 `static` |
+| 普通属性不变 | 类里的 `val count: Int` 仍是 field（v1.x 一贯建模），只有带接收者的才转成访问器 |
+| 返回值形状 | `parseKotlinMember` 改为返回 `ApiMember[]`：一条声明可以产出 getter 与 setter 两个成员，空数组表示什么都没读到 |
+| 契约文案 | `forward` 的 BOUNDARIES 与 `api-compat` 的 notes 说明扩展属性就是带接收者的访问器、接收者是第一个参数、顶层是静态方法 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **1031 → 1065**（新增 `test/features-v1180.mjs` 34 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED`（属性换类型时报的是 getter 的 `API_RETURN_CHANGED`，`var` 去掉 setter 时报 `API_MEMBER_REMOVED`）。
+
+### 兼容性与边界（写进 README §10）
+
+- **普通属性仍是字段**：只有带接收者的才是访问器；把类内属性也改成 getter 会重写全部既有比较，留给单独一轮决定。
+- **注解改名不建模**：`@get:JvmName("title")` 的参数在解析时被丢掉，属性按 Kotlin 名读，所以 Java 侧叫 `title()` 时会对不上（与「注解语义」那条待办同源）。
+- **无类型又无初始化器记未知**：`val Block.anything get() = 1` 的返回类型不推断（访问器体不在声明行上），按空类型处理、不参与比较。
+- **门面类只在文件真有顶层声明时存在**：文件里只剩 `@file:JvmName` 与 package 时不会造出空门面类，删掉最后一个顶层声明会被报成 `type removed` 而不是 `method removed`。
+- **可空接收者**：`val Block?.safe` 读成 `Block`，与 v1.15.0「空安全标记在读到时丢掉」同一条。
+
+### 测试
+
+- 新增 `test/features-v1180.mjs` 34 项：读取 15 项（静态 getter、接收者首参数、声明类型即返回类型、`var` 的 setter 与 `void`、`is` 前缀、泛型接收者 `List<?>`、声明类型参数算未知、可空接收者、成员扩展非静态、普通属性仍是字段、跨行访问器、`by` 委托、无类型无初始化器、函数与属性共存、两名属性、`internal` 不入公开面、别名接收者、不遮蔽类内同名属性）、消费者 9 项（四种等价 + 五种守卫）、契约 4 项。
+- 全量 **29 个套件 1065 checks / 0 failed**。
+
 ## [1.17.0] — 2026-11-29
 
 ### 值类（inline class）按它包住的类型参与比较（全部向后兼容）
