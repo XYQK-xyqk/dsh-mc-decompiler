@@ -2,6 +2,42 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [1.17.0] — 2026-11-29
+
+### 值类（inline class）按它包住的类型参与比较（全部向后兼容）
+
+病根一句话：**读得到，但比不出「同一个描述符」**。`@JvmInline value class Meter(val value: Int)` 从 v1.5.0 的 Kotlin 读取器起就能读出来（`KT_TYPE_DECL` 的修饰符组里本来就有 `value` 与 `inline`），缺的是比较期不知道 `Meter` 与 `int` 是同一个 JVM 描述符：Kotlin 按值传递时把它内联成底层类型，Java 调用方写的是 `take(int)`，于是「Java 库改写成 Kotlin 值类」这种等价重构被报成 `removed` + major。
+
+先量后改：改前探针里 `take(int)` ↔ `take(m: Meter)`、`give(): int` ↔ `give(): Meter`、`public int width` ↔ `val width: Meter`、以及同语言内的 `Meter` ↔ `Int` 全部报 1 breaking / major；同时确认 `List<Meter>`、`Array<Meter>`、`(Meter) -> Unit` 在 JVM 上**确实是装箱的**，这三处必须保持不折。
+
+工具名、模式名、参数名、错误码、finding 码一个没改，没有新增模式（7 个工具 105 个模式），不传新参数时行为与 v1.16.0 一致。
+
+| 项 | 变更 |
+| --- | --- |
+| 值类读取 | `ApiType` 新增可选 `valueClass`：`value class` / `@JvmInline value class` 的主构造器**恰有一个** `val` 时记下它包装的类型（经 `typealias` 也解析到真类型）；两个 `val`、或参数不是 `val`、`data class`、`enum class` 都不设 |
+| 底层类型表 | 新增导出 `valueClassUnderlyings(types)`：按简单名建表；同名但不同底层类型的两包同时出现时**不折**（删表，不猜） |
+| 折叠 | 新增 `foldValueClass()`：只有**整串是裸名字**才折，`List<Meter>`、`Array<Meter>`、`Meter[]`、`(Meter) -> Unit` 一律保持类名（与 JVM 一致） |
+| 比较 | `typesDiffer` / `matchMember` / `ambiguousFallbacks` 新增可选的两套底层类型表（old 与 current 分开传），所以「值类换了底层类型」仍会报出来 |
+| 跨语言匹配 | 跨语言时签名 key 不同（`take(int)` vs `take(Meter)`），走的正是 `matchMember` 的唯一候选回退 —— 这条路径也带上了两张表，否则仍报 `removed` |
+| 契约文案 | `forward` 的 BOUNDARIES 与 `api-compat` 的 notes 说明值类在按值传递位置代表底层类型、在泛型参数 / 数组 / 函数类型里保持类名 |
+| 计数 | 工具 7 不变 · 模式 **105 不变** · 配置 39 不变 · 测试 **995 → 1031**（新增 `test/features-v1170.mjs` 36 项） |
+
+### 没有新增 finding 码
+
+判定仍是 `API_MEMBER_REMOVED` / `API_RETURN_CHANGED` / `API_FIELD_TYPE_CHANGED`（值类换底层类型时，报的是那个 `val` 字段的 `API_FIELD_TYPE_CHANGED`）。
+
+### 兼容性与边界（写进 README §10）
+
+- **泛型参数、数组、函数类型里不折**：`List<Meter>` 与 `List<Int>` 仍是不同签名 —— JVM 上值类在这些位置装箱。
+- **可空位置继承旧边界**：`Meter?` 与 `Meter` 读成同一个名字，所以二者互转不报（v1.15.0「只改空安全不报」的既定边界）。
+- **函数名改写不建模**：Kotlin 对取值类的函数做 name mangling（`take` → `take-<hash>`）。名字相同才可比，名字不同就按 `removed` 报 —— 保守的一侧。
+- **同名不同底层不折**：两个包各自声明 `Meter` 且底层类型不同时，裸 `Meter` 指哪个无法判断，表里删掉、按未解析处理。
+
+### 测试
+
+- 新增 `test/features-v1170.mjs` 36 项：值类读取与 `valueClass` 元数据 12 项（含 `@JvmInline` 与旧写法、两个 `val`、非 `val` 参数、嵌套值类、`data class`、`enum class`、经别名、同名歧义删表）、折叠与不折的边界 9 项（原始 / 装箱底层、换底层仍报、泛型参数 / 数组 / 函数类型不折、无表时不等、空类型不算变化、old 与 current 两套表）、跨语言等价 6 项与守卫 6 项、契约 3 项。
+- 全量 **28 个套件 1031 checks / 0 failed**。
+
 ## [1.16.0] — 2026-11-29
 
 ### 星投影归一，函数类型里的泛型不再被截断（全部向后兼容）

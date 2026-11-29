@@ -15,7 +15,7 @@ import { makeReport, type ModuleReport } from '../../common/module.js'
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, readJsonFile, readTextFileSafe } from '../util.js'
-import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer } from './apisurface.js'
+import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer, valueClassUnderlyings } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources, type ProjectSource } from './shared.js'
 
 interface Declaration {
@@ -255,7 +255,10 @@ function compareSurfaces(
   currentSources: readonly ProjectSource[],
 ): ChangeFootprint {
   const oldTypes = extractApi(oldSources).filter(isExported)
-  const currentTypes = new Map(extractApi(currentSources).filter(isExported).map((type) => [type.fqn, type]))
+  const currentRead = extractApi(currentSources)
+  const currentTypes = new Map(currentRead.filter(isExported).map((type) => [type.fqn, type]))
+  const currentValueClasses = valueClassUnderlyings(currentRead)
+  const oldValueClasses = valueClassUnderlyings(oldTypes)
   let removed = 0
   let reshaped = 0
   let added = 0
@@ -268,15 +271,15 @@ function compareSurfaces(
     const currentMembers = new Map(currentType.members.map((member) => [memberKey(member), member]))
     const oldMembers = new Map(oldType.members.map((member) => [memberKey(member), member]))
     const matched = new Set<string>()
-    const blocked = ambiguousFallbacks(oldMembers, currentMembers)
+    const blocked = ambiguousFallbacks(oldMembers, currentMembers, oldValueClasses, currentValueClasses)
     for (const [key, oldMember] of oldMembers) {
-      const currentMember = blocked.has(key) ? undefined : matchMember(currentMembers, oldMember)
+      const currentMember = blocked.has(key) ? undefined : matchMember(currentMembers, oldMember, oldValueClasses, currentValueClasses)
       if (currentMember === undefined) {
         removed += 1
         continue
       }
       matched.add(memberKey(currentMember))
-      if (typesDiffer(oldMember.type, currentMember.type)) reshaped += 1
+      if (typesDiffer(oldMember.type, currentMember.type, oldValueClasses, currentValueClasses)) reshaped += 1
     }
     for (const key of currentMembers.keys()) {
       if (!oldMembers.has(key) && !matched.has(key)) added += 1

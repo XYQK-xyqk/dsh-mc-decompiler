@@ -80,6 +80,17 @@
  * `List<out Any?>` are `List<?>`), same as a Java wildcard, so `Foo<*>` and
  * `Foo<Any?>` are one type here; `?` accepts any argument, which is the loose
  * side of that decision and is stated in the boundary.
+ *
+ * Since 1.17.0 a Kotlin value class stands for the type it wraps where the
+ * compiler passes it by value: `@JvmInline value class Meter(val value: Int)`
+ * makes `take(Meter)` and a Java `take(int)` one signature. The class itself is
+ * read with its underlying type when it has exactly one `val` on the primary
+ * constructor, and the folding happens at comparison time on a whole type only —
+ * inside `List<Meter>`, an array or a function type the compiler boxes the value
+ * class, so those keep the class name. A name two packages define over different
+ * types is not folded at all, and Kotlin's name mangling of a function that takes
+ * a value class is not modelled: equal names compare, different names are a
+ * removal.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -117,6 +128,14 @@ export interface ApiType {
   members: ApiMember[]
   line: number
   relative: string
+  /**
+   * The type a Kotlin value class (`@JvmInline value class Meter(val value: Int)`)
+   * wraps. The compiler inlines it into every signature that takes the class by
+   * value, so `Meter` and `Int` are one descriptor at such a call site — while a
+   * generic argument (`List<Meter>`) and a nullable one stay boxed. Set only when
+   * the primary constructor has exactly one readable `val`.
+   */
+  valueClass?: string
 }
 
 const TYPE_DECL =
@@ -1510,6 +1529,18 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
         line: index + 1,
         relative: source.relative,
       }
+      // A value class is one `val` in its primary constructor, and the compiler
+      // inlines that property's type into every signature that takes the class by
+      // value. Read it here so the comparator can fold the two spellings together.
+      if (kind === 'class' && (modifiers.includes('value') || modifiers.includes('inline'))) {
+        const primary = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
+        const wrapped = splitTopLevel(primary)
+          .map((param) => /^\s*val\s+[A-Za-z_]\w*\s*:\s*([^=]+)/.exec(param)?.[1])
+          .filter((entry): entry is string => entry !== undefined && entry.trim() !== '')
+          .map((entry) => resolveAlias(simpleType(entry)))
+          .filter((entry) => entry !== '')
+        if (wrapped.length === 1) declared.valueClass = wrapped[0] as string
+      }
       // A bodyless declaration still exposes its primary-constructor properties.
       if (!head.includes('{')) {
         const params = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
@@ -1630,6 +1661,8 @@ export function memberKey(member: ApiMember): string {
 export function matchMember(
   currentMembers: ReadonlyMap<string, ApiMember>,
   oldMember: ApiMember,
+  oldValueClasses: ReadonlyMap<string, string> = new Map(),
+  currentValueClasses: ReadonlyMap<string, string> = oldValueClasses,
 ): ApiMember | undefined {
   const exact = currentMembers.get(memberKey(oldMember))
   if (exact !== undefined) return exact
@@ -1637,7 +1670,9 @@ export function matchMember(
   for (const candidate of currentMembers.values()) {
     if (candidate.kind !== oldMember.kind || candidate.name !== oldMember.name) continue
     if (candidate.params.length !== oldMember.params.length) continue
-    const same = candidate.params.every((type, index) => !typesDiffer(oldMember.params[index] ?? '', type))
+    const same = candidate.params.every(
+      (type, index) => !typesDiffer(oldMember.params[index] ?? '', type, oldValueClasses, currentValueClasses),
+    )
     if (same) candidates.push(candidate)
   }
   return candidates.length === 1 ? candidates[0] : undefined
@@ -1652,11 +1687,13 @@ export function matchMember(
 export function ambiguousFallbacks(
   oldMembers: ReadonlyMap<string, ApiMember>,
   currentMembers: ReadonlyMap<string, ApiMember>,
+  oldValueClasses: ReadonlyMap<string, string> = new Map(),
+  currentValueClasses: ReadonlyMap<string, string> = oldValueClasses,
 ): ReadonlySet<string> {
   const claims = new Map<string, string[]>()
   for (const [key, oldMember] of oldMembers) {
     if (currentMembers.has(memberKey(oldMember))) continue
-    const candidate = matchMember(currentMembers, oldMember)
+    const candidate = matchMember(currentMembers, oldMember, oldValueClasses, currentValueClasses)
     if (candidate === undefined) continue
     const target = memberKey(candidate)
     const list = claims.get(target)
@@ -1757,10 +1794,47 @@ function sameType(left: string, right: string): boolean {
  * those as breaking is what made a switch from an expression body to a declared
  * return type look like a major version bump.
  */
-export function typesDiffer(oldType: string, currentType: string): boolean {
+/**
+ * The underlying types of the value classes among `types`, by simple name. One
+ * entry per name: a name declared twice with different bodies is dropped, because
+ * folding to either would be a guess.
+ */
+export function valueClassUnderlyings(types: readonly ApiType[]): ReadonlyMap<string, string> {
+  const found = new Map<string, string>()
+  const ambiguous = new Set<string>()
+  for (const type of types) {
+    if (type.valueClass === undefined) continue
+    const known = found.get(type.name)
+    if (known !== undefined && known !== type.valueClass) {
+      ambiguous.add(type.name)
+      continue
+    }
+    found.set(type.name, type.valueClass)
+  }
+  for (const name of ambiguous) found.delete(name)
+  return found
+}
+
+/**
+ * A value class by value is its underlying type: `fun take(m: Meter)` compiles to
+ * `take(int)`. Only a whole type folds — `List<Meter>` stays boxed, and an
+ * argument written as the underlying type already matches.
+ */
+function foldValueClass(type: string, valueClasses: ReadonlyMap<string, string>): string {
+  const bare = type.trim()
+  if (bare === '' || bare.includes('<') || bare.includes('[')) return bare
+  return valueClasses.get(bare) ?? bare
+}
+
+export function typesDiffer(
+  oldType: string,
+  currentType: string,
+  oldValueClasses: ReadonlyMap<string, string> = new Map(),
+  currentValueClasses: ReadonlyMap<string, string> = oldValueClasses,
+): boolean {
   if (oldType === '' || currentType === '') return false
-  const before = canonicalType(oldType, true)
-  const after = canonicalType(currentType, true)
+  const before = canonicalType(foldValueClass(oldType, oldValueClasses), true)
+  const after = canonicalType(foldValueClass(currentType, currentValueClasses), true)
   // A canvas that resolves to nothing is a type parameter or a shape this reader
   // cannot name; unknown against known is not evidence of a change.
   if (before === '' || after === '') return false

@@ -16,7 +16,7 @@ import { makeReport, type ModuleFinding, type ModuleReport } from '../../common/
 import { DecompileError } from '../../core/errors.js'
 import type { ForwardToolArgs } from '../schema.js'
 import { pathExists, writeGenerated } from '../util.js'
-import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer } from './apisurface.js'
+import { ambiguousFallbacks, extractApi, isExported, matchMember, memberKey, typesDiffer, valueClassUnderlyings } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
 
 interface Breaking {
@@ -54,8 +54,15 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     return finishEngineering(report, args)
   }
 
-  const currentTypes = new Map(extractApi(currentSources).map((type) => [type.fqn, type]))
+  const currentRead = extractApi(currentSources)
+  const currentTypes = new Map(currentRead.map((type) => [type.fqn, type]))
   const oldTypes = extractApi(oldSources)
+  // A value class stands for its underlying type at every call site that takes it
+  // by value, so the two spellings have to compare equal. Each side keeps its own
+  // table: a value class whose body changed folds to two different types, which is
+  // exactly the change worth reporting.
+  const currentValueClasses = valueClassUnderlyings(currentRead)
+  const oldValueClasses = valueClassUnderlyings(oldTypes)
 
   const breaking: Breaking[] = []
   const added: string[] = []
@@ -98,9 +105,9 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     const currentMembers = new Map(currentType.members.map((member) => [memberKey(member), member]))
     const oldMembers = new Map(oldType.members.map((member) => [memberKey(member), member]))
     const matched = new Set<string>()
-    const blocked = ambiguousFallbacks(oldMembers, currentMembers)
+    const blocked = ambiguousFallbacks(oldMembers, currentMembers, oldValueClasses, currentValueClasses)
     for (const [key, oldMember] of oldMembers) {
-      const currentMember = blocked.has(key) ? undefined : matchMember(currentMembers, oldMember)
+      const currentMember = blocked.has(key) ? undefined : matchMember(currentMembers, oldMember, oldValueClasses, currentValueClasses)
       if (currentMember === undefined) {
         breaking.push({ type: oldType.fqn, member: key, change: 'removed', severity: 'error' })
         findings.push(
@@ -113,7 +120,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
         continue
       }
       matched.add(memberKey(currentMember))
-      if (oldMember.kind === 'method' && typesDiffer(oldMember.type, currentMember.type)) {
+      if (oldMember.kind === 'method' && typesDiffer(oldMember.type, currentMember.type, oldValueClasses, currentValueClasses)) {
         const change = `returns ${oldMember.type} → ${currentMember.type}`
         breaking.push({ type: oldType.fqn, member: key, change, severity: 'error' })
         findings.push(
@@ -124,7 +131,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
           }),
         )
       }
-      if (oldMember.kind === 'field' && typesDiffer(oldMember.type, currentMember.type)) {
+      if (oldMember.kind === 'field' && typesDiffer(oldMember.type, currentMember.type, oldValueClasses, currentValueClasses)) {
         const change = `type ${oldMember.type} → ${currentMember.type}`
         breaking.push({ type: oldType.fqn, member: key, change, severity: 'error' })
         findings.push(
@@ -182,7 +189,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A Kotlin star projection (`List<*>`) and a Java wildcard (`List<?>`) both read as `?`, and `?` accepts any argument, so a star projection is never the reason a change is reported. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
