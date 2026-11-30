@@ -387,8 +387,8 @@ await check('a val initialised from a literal is typed by it', async () => {
     '    val size = 3',
     '}',
   )))
-  assert(member(types, 'Widget', 'name').type === 'String', 'name is ' + member(types, 'Widget', 'name').type)
-  assert(member(types, 'Widget', 'size').type === 'Int', 'size is ' + member(types, 'Widget', 'size').type)
+  assert(member(types, 'Widget', 'getName').type === 'String', 'name is ' + member(types, 'Widget', 'getName').type)
+  assert(member(types, 'Widget', 'getSize').type === 'Int', 'size is ' + member(types, 'Widget', 'getSize').type)
 })
 
 /* -------------------------------------------------------- [3] Kotlin typealias */

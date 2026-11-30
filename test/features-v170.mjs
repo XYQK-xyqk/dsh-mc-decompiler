@@ -172,7 +172,7 @@ await check('extractApi reads Kotlin classes, objects, fun and val', async () =>
   assert(bridge !== undefined, 'the Kotlin class was not read')
   const registerAll = bridge.members.find((member) => member.name === 'registerAll')
   assert(registerAll !== undefined && registerAll.kind === 'method', 'the Kotlin fun was not read as a method')
-  assert(bridge.members.some((member) => member.name === 'label'), 'the Kotlin val was not read as a field')
+  assert(bridge.members.some((member) => member.name === 'getLabel'), 'the Kotlin val was not read as its accessor')
   assert(!bridge.members.some((member) => member.name === 'hidden'), 'a private Kotlin fun leaked into the public surface')
   assert(types.some((type) => type.name === 'RubyRegistry'), 'the Kotlin object was not read')
 })

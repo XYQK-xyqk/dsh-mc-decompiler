@@ -224,7 +224,7 @@ dsh-mc-decompiler/
 │   │   │   ├── ci.ts      # ci-pipeline：GitHub Actions / GitLab CI 矩阵流水线
 │   │   │   ├── semver.ts  # semver：声明版本 vs 改动足迹 → 推荐 bump
 │   │   │   ├── split.ts   # split-modules：按包拆子模块 + settings.gradle.kts
-│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状、完全限定写法、空安全与括号、值类、扩展属性与注解改名；api-compat/semver/mkdocs 共用）
+│   │   │   ├── apisurface.ts # 轻量 Java/Kotlin 公开面解析器（跨行签名、enum 常量、文件门面类、扩展函数接收者、泛型参数、跨包别名、数组形状、完全限定写法、空安全与括号、值类、类内属性与扩展属性按访问器读取、注解改名；api-compat/semver/mkdocs 共用）
 │   │   │   ├── apicompat.ts  # api-compat：破坏性 API 变更清单 + markdown 报告
 │   │   │   ├── mkdocs.ts  # mkdocs：Javadoc → MkDocs 站点骨架 + mkdocs.yml
 │   │   │   ├── refactor.ts# refactor-patch：审计 findings → patch（默认为只插注释；autofix 对可判定行给真 -/+）
@@ -276,12 +276,13 @@ dsh-mc-decompiler/
 │   ├── features-v1140.mjs # 26 项检查（v1.14.0：完全限定写法解析 typealias / 限定符只看那个包 / 泛型参数内也跟随）
 │   ├── features-v1150.mjs # 34 项检查（v1.15.0：空安全标记在读到时丢掉 / 可空函数类型连着括号一起剥 / 只改空安全不报差异）
 │   ├── features-v1160.mjs # 31 项检查（v1.16.0：星投影与 Java 通配符都读成 `?` / 函数类型里带泛型不再被截断 / 别名在函数类型里跟随）
-│   ├── features-v1170.mjs # 36 项检查（v1.17.0：值类按底层类型比较 / 泛型参数与数组与函数类型里保持装箱 / 同名不同底层不折 / 换底层仍报）
-│   ├── features-v1180.mjs # 34 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
+│   ├── features-v1170.mjs # 37 项检查（v1.17.0：值类按底层类型比较 / 泛型参数与数组与函数类型里保持装箱 / 同名不同底层不折 / 换底层仍报）
+│   ├── features-v1180.mjs # 35 项检查（v1.18.0：扩展属性按访问器读取 / 接收者作第一参数 / getter·setter 命名与 is 前缀 / Java getter 与扩展属性同签名）
 │   ├── features-v1190.mjs # 29 项检查（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名 / 单行花括号体的作用域 / 改名不报移除）
 │   ├── features-v1200.mjs # 32 项检查（v1.20.0：const val 的值是被内联的契约 / @JvmOverloads 每个尾部默认值一个入口点 / $default 桥不属于表面）
 │   ├── features-v200.mjs  # 30 项检查（v2.0.0：编译 jar 作旧侧 / SARIF 2.1.0 / fix-loop 自动补丁 / fabric 与 neoforge 1.21.4 目标）
 │   ├── features-v210.mjs  # 43 项检查（v2.1.0：变型按它编译到的上界比较 / 方向反转与换界报出 / 投影对普通类型不报 / 数组丢投影）
+│   ├── features-v220.mjs  # 17 项检查（v2.2.0：类内属性读成访问器 / const 与 @JvmField 保持字段 / 顶层属性落在文件门面类上）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -341,7 +342,7 @@ v0.12.0 新增的模块（深度静态分析 + 工程化 + 断点续跑，仍零
 | `forward/engineering/ci.ts` | CI 流水线：GitHub Actions 与 GitLab CI 两套矩阵模板（setup-java / setup-gradle / 产物上传 / 缓存） |
 | `forward/engineering/semver.ts` | SemVer：多来源版本声明交叉校验 + 改动足迹 → 推荐 bump（带证据 finding） |
 | `forward/engineering/split.ts` | 子模块拆分：按包分组、扫 import 建模块依赖、环告警，生成子模块脚本与搬迁顺序 |
-| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、值类记录底层类型并按值传递位置折叠（泛型参数 / 数组 / 函数类型保持装箱）、扩展属性按它编译出的访问器读取（`val Block.id` 即 `getId(Block)`，`var` 还有 `setLabel`，顶层落到门面类的静态方法上）、注解带 use-site target 与第一个字符串字面量（`@JvmName` 改方法名，`@get:` / `@set:` 分别改 getter 与 setter）、`valueClassUnderlyings` 底层类型表、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
+| `forward/engineering/apisurface.ts` | 轻量 Java/Kotlin 公开面解析器（行 + 花括号深度）：跨行签名、enum 常量、Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias 解析（同包与跨包按 `import` 跟随）、顶层声明按文件门面类读取、`when`/`if` 全分支同型推断、扩展函数接收者作为第一个参数、声明类型参数算未知、泛型参数保留（`List<String>` 不再落到 `List`）、数组按形状比较（`ByteArray`/`byte[]`、`Array<String>`/`String[]`、`IntArray`/`int[]`、vararg）、完全限定别名与参数内递归、空安全标记与多余括号在读到时归一、值类记录底层类型并按值传递位置折叠（泛型参数 / 数组 / 函数类型保持装箱）、属性按它编译出的访问器读取（`val Block.id` 即 `getId(Block)`，`var` 还有 `setLabel`；类内 `val count` 即 `getCount()`，只有 `const val`/`@JvmField` 留字段；顶层落到门面类的静态方法上）、注解带 use-site target 与第一个字符串字面量（`@JvmName` 改方法名，`@get:` / `@set:` 分别改 getter 与 setter）、`valueClassUnderlyings` 底层类型表、`matchMember`/`ambiguousFallbacks` 跨语言成员匹配、`comparableType`/`typesDiffer` 类型归一；api-compat / semver / mkdocs 共用，边界写进 §10 |
 | `forward/engineering/apicompat.ts` | API 兼容检查：类型/成员/返回类型/可见性/新增抽象方法七类破坏 + markdown 报告 |
 | `forward/engineering/mkdocs.ts` | Javadoc → MkDocs：每公开类型一页、按包分组 nav、缺注释清单 |
 | `forward/engineering/refactor.ts` | 审计 → 重构补丁：按类名定位源文件，只生成插入 `// TODO(refactor)` 的 unified diff（不假装改逻辑） |
@@ -435,16 +436,17 @@ node test/features-v1130.mjs      # 26 项（v1.13.0：数组按形状比较到 
 node test/features-v1140.mjs      # 26 项（v1.14.0：完全限定写法解析 typealias/限定符只看那个包/泛型参数内也跟随）
 node test/features-v1150.mjs      # 34 项（v1.15.0：空安全标记在读到时丢掉/可空函数类型连着括号一起剥/只改空安全不报差异）
 node test/features-v1160.mjs      # 31 项（v1.16.0：星投影与通配符都读成 ?/函数类型里带泛型不再被截断/别名在函数类型里跟随）
-node test/features-v1170.mjs      # 36 项（v1.17.0：值类按底层类型比较/装箱位置保持类名/同名不同底层不折/换底层仍报）
-node test/features-v1180.mjs      # 34 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
+node test/features-v1170.mjs      # 37 项（v1.17.0：值类按底层类型比较/装箱位置保持类名/同名不同底层不折/换底层仍报）
+node test/features-v1180.mjs      # 35 项（v1.18.0：扩展属性按访问器读取/接收者作第一参数/is 前缀/getter 与扩展属性同签名）
 node test/features-v1190.mjs      # 29 项（v1.19.0：@JvmName 与 @get: / @set: 决定 Java 链接名/单行花括号体作用域/改名不报移除）
 node test/features-v1200.mjs      # 32 项（v1.20.0：const val 的值 / @JvmOverloads 入口点 / $default 桥不算表面）
 node test/features-v200.mjs       # 30 项（v2.0.0：jar 作旧侧 / SARIF / fix-loop / fabric 与 neoforge 1.21.4）
 node test/features-v210.mjs       # 43 项（v2.1.0：泛型变型与上下界 / out·in 就是 ? extends·? super / 数组丢投影）
+node test/features-v220.mjs       # 17 项（v2.2.0：类内属性读成 getX()·setX() / const 与 @JvmField 保持字段）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1199 项检查
-本机实测结果：**1199 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 36 + 34 + 29 + 32 + 30 + 43 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 36 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 34 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1218 项检查
+本机实测结果：**1218 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -1218,7 +1220,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -1386,7 +1388,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 - **扩展属性没有字段**：`val Block.id` 只产出访问器方法 `getId(Block)`，`var` 再产出一个 `setLabel(Block, value)`；顶层声明落在文件门面类上还是 `static`，所以在 Java 侧它就是普通 getter / setter。
 - **访问器名按 Kotlin 规则**：`isReady` 保持原名（不改成 `getIsReady`），`set` 侧用 `setReady`；其余按 `get` / `set` + 首字母大写。
-- **普通属性仍是字段**：只有带接收者的才是访问器。类里的 `val count: Int` 仍是 field，这是 v1.x 一贯的建模，改成 getter 会把已有比较全部改写。
+- **普通属性仍是字段**：只有带接收者的才是访问器。类里的 `val count: Int` 仍是 field，这是 v1.x 一贯的建模，改成 getter 会把已有比较全部改写。（**v2.2.0 起已改**：类内属性也按访问器读，见下。）
 - **访问器与委托子句不算类型**：`val Block.doubled: Int get() { … }` 读成 `Int`，`by lazy { … }` 也剥掉后取声明类型；两者都没写又没有初始化器时记未知。
 - **注解改名不建模**：`@get:JvmName("title")` 的参数在解析时被丢掉，属性按 Kotlin 名读，所以 Java 侧叫 `title()` 时会对不上——这一条与「注解语义」那条待办同源。
 - **门面类仍只在文件真有顶层声明时存在**：文件里只剩 `@file:JvmName` 与 package 时不会造出空门面类，删掉最后一个顶层声明会被报成 `type removed`，而不是 `method removed`。
@@ -1395,7 +1397,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 - **只认 `JvmName` 一个注解名**：其余注解（`@Deprecated` / `@Suppress` / 自定义注解）只记录名字，不改变任何比较结果；注解增删、注解值改动都不报。
 - **只认第一个字符串字面量**：`@JvmName("takeNow")` 读得到，`@JvmName(NAME_CONSTANT)` 这种常量参数读不到，那样的声明按 Kotlin 名入表。
-- **use-site target 只有 `get` / `set` / 空**：`@get:JvmName` 改 getter、`@set:JvmName` 改 setter、无 target 改方法本身；`@file:JvmName` 改文件门面类名（v1.9.0 起就生效）。写在字段建模的成员属性上不改变任何东西 —— 这类属性这里仍是字段。
+- **use-site target 只有 `get` / `set` / 空**：`@get:JvmName` 改 getter、`@set:JvmName` 改 setter、无 target 改方法本身；`@file:JvmName` 改文件门面类名（v1.9.0 起就生效）。写在字段建模的成员属性上不改变任何东西 —— 这类属性这里仍是字段。（**v2.2.0 起已改**：成员属性一律是访问器，`@get:JvmName` / `@set:JvmName` 在它们身上开始生效。）
 - **单行花括号体只修了作用域**：`class Api { }` 之后的顶层声明回到门面类、两个单行类不再嵌套；但 `{ fun inside() }` 这种同一行里既有花括号又有成员的写法仍读不到那个成员（花括号里的内容从不解析）。
 - **注解参数只在声明所在的那几行可见**：注解写在上一行或同一行都能读到；写在更远的地方（中间隔了空行与别的声明）不会跟过来。
 
@@ -1423,6 +1425,13 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **一方有投影、另一方没有时不报**：Kotlin 的 `List<Foo>` 参数在 JVM 签名里可能就是 `List<? extends Foo>`，本机没有 `kotlinc` 无法实测，所以这一对沿用旧的宽松行为（不报），宁可漏报也不把每次 Kotlin 升级都报成主版本。方向反转、上界变化这些两侧都带投影的情况照报。
 - **数组丢掉元素上的投影**：`Array<out Foo>` 与 `Foo[]` 在签名里都是 `[Ldemo/Foo;`，投影根本不存在于字节码，所以两者相等；换元素类型仍然报。
 - **多字母类型参数的上界**：全库只把单个大写字母当类型参数，`List<out TValue>` 会留下 `? extends TValue`；与 jar 侧的 `?` 比对时仍匹配（`?` 接受任何参数），不会误报，但两侧都写成 `out TValue` 之外的改法读不出来。
+
+### v2.2.0 追加限制：类内属性
+
+- **只有 `const val` 与 `@JvmField` 留字段**：其余成员属性一律读成 JVM 里真实存在的访问器 —— `val count: Int` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen: Boolean` 是 `isOpen()`（不改成 `getIsOpen`）。这条取代 v1.18.0 节的「普通属性仍是字段」与 v1.19.0 节的「写在字段建模的成员属性上不改变任何东西」。理由：Kotlin 源码的 `val` 与 Java 的 `public int` 是两个不同的链接目标，把它读成字段会让「Kotlin 源码 vs 它自己编出的 jar」这条最常见的比较报出一堆假破坏（本仓库实测：8 个属性 → 源码侧 8 个字段 vs jar 侧 9 个方法 + 2 个字段，`breaking 9` 全是假的）。
+- **顶层属性落在文件门面类上是静态访问器**：`val VERSION` → `UtilsKt.getVERSION()`（static、无参），`var counter` → `getCounter()` + `setCounter(int)`；`const val MAX = 3` 仍是门面类上的 `static final` 字段并把值记下来。所以顶层 `val` 与 Java 的 `public static final` 字段不再视为同一件事，改成属性会被报成真变化。
+- **表达式体与委托的推断不变**：`val doubled: Int get() = …` 读 `Int`、`by lazy { … }` 剥掉委托取声明类型；没有显式类型也没有初始化器时记未知 —— 只是承载从字段换成了访问器。
+- **改法不影响已有语义**：值类折叠（`take(Meter)` 对上 `take(int)`）、空安全归一（`String?` 与 `String`）、`@get:JvmName` / `@set:JvmName` 改名都照旧，只是发生在访问器上；`private` / `internal` 属性仍整条不进表面（`internal` 在字节码里是 public + 名字被 mangled，读不到真名，宁可漏读）。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 

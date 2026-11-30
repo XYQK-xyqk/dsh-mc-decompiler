@@ -150,7 +150,7 @@ await check('a qualified alias inside a generic argument resolves', async () => 
 
 await check('a qualified property type resolves', async () => {
   const types = await surfaceOf({ ...TYPES_TREE, ...apiHolder('    val current: demo.types.RegistryRef<Block> = TODO()') })
-  assert(memberOf(types, 'demo.api.Api', 'current').type === 'RegistryObject<Block>', 'type is ' + memberOf(types, 'demo.api.Api', 'current').type)
+  assert(memberOf(types, 'demo.api.Api', 'getCurrent').type === 'RegistryObject<Block>', 'type is ' + memberOf(types, 'demo.api.Api', 'getCurrent').type)
 })
 
 await check('two arguments are substituted from a qualified name', async () => {
@@ -341,3 +341,4 @@ await check('the api-compat notes state the qualified rule', async () => {
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1

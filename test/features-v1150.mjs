@@ -141,7 +141,7 @@ await check('a nullable return type is read without the mark', async () => {
 
 await check('a nullable property is read without the mark', async () => {
   const types = await surfaceOf(kotlin('    var name: String? = null'))
-  assert(memberOf(types, 'demo.Api', 'name').type === 'String', 'type is ' + memberOf(types, 'demo.Api', 'name').type)
+  assert(memberOf(types, 'demo.Api', 'getName').type === 'String', 'type is ' + memberOf(types, 'demo.Api', 'getName').type)
 })
 
 await check('a nullable argument keeps the rest of the type', async () => {
@@ -220,7 +220,7 @@ await check('a nullable wrapped return type is unwrapped', async () => {
 
 await check('a wrapped property type is unwrapped', async () => {
   const types = await surfaceOf(kotlin('    var handler: ((String) -> Unit)? = null'))
-  assert(memberOf(types, 'demo.Api', 'handler').type === '(String) -> Unit', 'type is ' + memberOf(types, 'demo.Api', 'handler').type)
+  assert(memberOf(types, 'demo.Api', 'getHandler').type === '(String) -> Unit', 'type is ' + memberOf(types, 'demo.Api', 'getHandler').type)
 })
 
 await check('empty parentheses stay Unit rather than becoming empty', async () => {
@@ -291,3 +291,4 @@ await check('nullability is not compared through a declared type parameter', asy
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1

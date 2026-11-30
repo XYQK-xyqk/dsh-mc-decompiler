@@ -2,6 +2,47 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.2.0] — 2026-11-30
+
+### 类内属性读成访问器（次版本：新增能力 + 15 处旧断言按新语义改写）
+
+病根一句话：**Kotlin 的 `val count: Int` 在源码侧被读成一个字段 `field:count`，而编译器实际产出的是 `getCount()`** —— 于是「Kotlin 源码 vs 它自己编出的 jar」这条最常见的比较报出一堆假破坏。实测一个 8 个属性的类：源码侧 8 个字段、jar 侧 2 个字段 + 9 个方法，`breaking = 9`，**全是假的**。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 源码侧读取 | `apisurface.ts` 的成员属性分支不再直接产出 `field`，改为走与扩展属性同一条访问器路径：`accessorNames()` 定名（`isX` 保持原名）、`jvmNameOf(annotations, 'get'\|'set')` 覆盖、getter 无参数、`var` 再加一个 setter。只有 `const val` 与 `@JvmField` 保持 `field`（这两个编译器真的留了字段） |
+| 顶层属性 | 落在文件门面类上：`val VERSION` → `UtilsKt.getVERSION()`（static 无参）、`var counter` → `getCounter()` + `setCounter(int)`；`const val MAX = 3` 仍是 static final 字段并记下值 |
+| 比较 | `memberKey()` 不变，于是 `field:count` 与 `method:getCount()` 从此是两个 key —— 语义由「字段等价」变成「访问器等价」，值类折叠、空安全归一、`@get:JvmName` 改名都照旧，只是发生在访问器上 |
+
+### 行为变化（15 处旧断言按新语义改写）
+
+重新论证 5 条（旧模型写死的）：
+
+- `test/features-v190.mjs:115`「顶层属性是 static final 字段」→ `a top-level property lands on the facade as a static accessor`：读 `getVERSION`、`kind === 'method'`、`modifiers === 'static'`。
+- `test/features-v190.mjs:438`「字段改属性不报」→ `a static field rewritten as a top-level property is a real change`：`breaking === 1` 且 rows 含 `field:VERSION` —— Java 字段与 Kotlin 属性是两个链接目标。
+- `test/features-v1170.mjs:296`「Java int 字段对值类属性等价」→ `a Java int field does not match a value class property`（报 `field:width`），并新增 `a Java int getter matches a value class property`（`getWidth()` 对上 `val width: Meter`，证明值类折叠仍在，只是落在访问器上）。
+- `test/features-v1180.mjs:211`「普通属性仍是字段」→ `a plain property is its accessor, not a field`，并新增 `a const property is a field, because the compiler leaves one`。
+- `test/features-v1190.mjs:199`「`@get:JvmName` 在字段建模的属性上不改名」→ `@get:JvmName names the accessor a consumer links against`：成员名变成 `title`。
+
+换名 10 条（只按旧名字取成员）：`test/features-v170.mjs:175`、`test/features-v180.mjs:381`、`test/features-v190.mjs:372`、`test/features-v190.mjs:388`、`test/features-v1140.mjs:152`、`test/features-v1150.mjs:143`、`test/features-v1150.mjs:222`、`test/features-v1160.mjs:171`、`test/features-v1180.mjs:273`、`test/features-v1200.mjs:190`。
+
+### 没有新增工具、模式、参数或 finding 码
+
+7 个工具 / 105 个模式不变，无新参数、无新 finding 码；`api-compat` 报告里那句「Kotlin 扩展属性没有字段」的说明扩成「属性就是编译器产出的访问器，只有 `const val` 与 `@JvmField` 留字段」。
+
+### 兼容性与边界
+
+- **`const val` 与 `@JvmField` 例外**：这两个编译器真的留了字段，读成字段才与字节码一致；`const val` 的字面量值继续被记下并在变化时单列。
+- **Java 字段与 Kotlin 属性不再等价**：`public int width` 与 `val width: Int` 是两种链接目标，互相改写会被报成破坏 —— 这是本轮**故意收紧**的判断，与「Kotlin 源码对自己编出的 jar 不许假报」是同一件事的两面。
+- **`private` / `internal` 仍整条不进表面**：`internal` 在字节码里是 public + 名字被 mangled，读不到真名，宁可漏读。
+- **`@JvmStatic` 桥、`companion` 的 `const` 照旧**：companion 里 `@JvmStatic` / `const val` / `@JvmField` 仍在宿主类上补一个 static 副本；`const` 那座桥已经是字段。
+
+### 测试
+
+新增 `test/features-v220.mjs` 17 项（成员属性 11 个 key 全等 / jar 对拍 0 breaking / 顶层属性 / 比较语义 / 契约），全量 **1218 checks / 0 failed**（1199 → 1218）。守卫探针 `.scratch/p220/probe-v220.mjs` 改前 `breaking = 9`、改后 `breaking = 0` 且 11 个 key 全中。顺手修掉 `test/features-v1140.mjs`、`test/features-v1150.mjs`、`test/features-v1160.mjs` 三个套件「红了但退出码仍是 0」的漏洞。
+
 ## [2.1.0] — 2026-11-30
 
 ### Kotlin 泛型变型与上下界参与比较（次版本：新增能力 + 三处有意的行为变化）

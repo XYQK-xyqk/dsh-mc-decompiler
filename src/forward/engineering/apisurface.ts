@@ -136,6 +136,16 @@
  * as `List<? extends Foo>` and calling that a change would report every Kotlin
  * upgrade. An array drops the projection, because a signature writes `[L…;` and
  * no projection survives compilation.
+ *
+ * Since 2.2.0 a property is read as the member a consumer actually links
+ * against. Only `const val` and `@JvmField` leave a field behind; every other
+ * property compiles to `getX()` / `setX(v)` (`isX()` for a property called
+ * `isX`), and a `var` is two methods. Before this the reader modelled a body
+ * property as a field, so a Kotlin source compared against its own jar reported
+ * every property twice — the field removed and the accessor added. A member
+ * property differs from an extension property only in having no receiver, so
+ * both now share one path. A top-level property goes to the facade class the
+ * same way, as `UtilsKt.getX()`.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -1352,9 +1362,14 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
             ? 'Any'
             : ''
           : resolve(inferExpressionType(rawInitializer))
-    if (receiver === '') {
-      // A `const val` is a compile-time constant: the compiler copies its value
-      // into every call site, so the value is part of what a caller sees.
+    // A property is a field only when the compiler leaves a field behind.
+    // `const val` is a compile-time constant the compiler copies into every call
+    // site, so its value is part of what a caller sees; `@JvmField` asks the
+    // compiler to skip the accessors. Everything else compiles to accessor
+    // methods, and those methods — not the private backing field — are what a
+    // consumer links against.
+    const isJvmField = modifiers.includes('const') || annotationNames(annotations).includes('JvmField')
+    if (receiver === '' && isJvmField) {
       const constant = modifiers.includes('const') && initializer !== undefined ? constantLiteral(rawInitializer) : undefined
       return [
         {
@@ -1366,15 +1381,17 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           modifiers,
           line: index + 1,
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
-          jvmStatic: modifiers.includes('const') || annotationNames(annotations).includes('JvmField') ? true : undefined,
+          jvmStatic: true,
           value: constant === '' ? undefined : constant,
         },
       ]
     }
-    // An extension property has no backing field: on the JVM it is the accessor
-    // method with the receiver as the first parameter, which is what a Java caller
-    // links against. A `var` is two methods.
+    // Every other property is the accessor pair: `getX()`/`setX(v)`, or `isX()`
+    // when the property is called `isX`. A member property and an extension
+    // property differ only in the receiver the extension puts in front — a
+    // member property has none. A `var` is two methods.
     const names = accessorNames(signature.name)
+    const prefix = receiver === '' ? [] : [receiver]
     // `@get:JvmName` / `@set:JvmName` rename one accessor each; the Kotlin name
     // stays what the property itself is called.
     const getterName = jvmNameOf(annotations, 'get') ?? names.getter
@@ -1382,12 +1399,12 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     const getter: ApiMember = {
       kind: 'method',
       name: getterName,
-      params: [receiver],
+      params: prefix,
       type,
       visibility,
       modifiers,
       line: index + 1,
-      text: `${visibility} fun ${getterName}(${receiver})${type === '' ? '' : `: ${type}`}`,
+      text: `${visibility} fun ${getterName}(${prefix.join(', ')})${type === '' ? '' : `: ${type}`}`,
     }
     if (keyword === 'val') return [getter]
     return [
@@ -1395,12 +1412,12 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       {
         kind: 'method',
         name: setterName,
-        params: [receiver, type],
+        params: [...prefix, type],
         type: 'void',
         visibility,
         modifiers,
         line: index + 1,
-        text: `${visibility} fun ${setterName}(${receiver}${type === '' ? '' : `, ${type}`})`,
+        text: `${visibility} fun ${setterName}(${[...prefix, type].join(', ')})`,
       },
     ]
   }

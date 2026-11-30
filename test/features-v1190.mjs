@@ -199,9 +199,11 @@ await check('@file:JvmName still names the facade', async () => {
   assert(typeOf(types, 'demo.Utils') !== undefined, 'the facade is not named Utils')
 })
 
-await check('@get:JvmName on a field-modelled property keeps the Kotlin name', async () => {
+await check('@get:JvmName names the accessor a consumer links against', async () => {
   const types = await surfaceOf(kotlinFile('src/main/kotlin/demo/Member.kt', lines('class Member {', '    @get:JvmName("title")', '    val name: String = "n"', '}', '')))
-  assert(names(types, 'demo.Member') === 'name', 'members are ' + names(types, 'demo.Member'))
+  // The property is its getter, so the JVM name the annotation asks for is the
+  // only name a caller can see — the Kotlin `name` survives in no other member.
+  assert(names(types, 'demo.Member') === 'title', 'members are ' + names(types, 'demo.Member'))
 })
 
 // ---------------------------------------------------------------------------

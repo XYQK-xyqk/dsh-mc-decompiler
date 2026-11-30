@@ -112,13 +112,13 @@ await check('a top-level function lands on the file facade as a static member', 
   assert(greet.params.join(',') === 'String', 'params are ' + greet.params.join(','))
 })
 
-await check('a top-level property lands on the facade as a static final field', async () => {
+await check('a top-level property lands on the facade as a static accessor', async () => {
   const types = await surfaceOf({
     'src/main/kotlin/demo/Utils.kt': lines('package demo', '', 'val VERSION = "1.0"'),
   })
-  const version = memberOf(types, 'demo.UtilsKt', 'VERSION')
-  assert(version.kind === 'field', 'kind is ' + version.kind)
-  assert(version.modifiers.join(',') === 'static,final', 'modifiers are ' + version.modifiers.join(','))
+  const version = memberOf(types, 'demo.UtilsKt', 'getVERSION')
+  assert(version.kind === 'method', 'kind is ' + version.kind)
+  assert(version.modifiers.join(',') === 'static', 'modifiers are ' + version.modifiers.join(','))
   assert(version.type === 'String', 'type is ' + version.type)
 })
 
@@ -382,15 +382,15 @@ await check('a property initialised from an agreeing when is read', async () => 
       '}',
     ),
   })
-  assert(memberOf(types, 'demo.Branch', 'label').type === 'String', 'type is ' + memberOf(types, 'demo.Branch', 'label').type)
+  assert(memberOf(types, 'demo.Branch', 'getLabel').type === 'String', 'type is ' + memberOf(types, 'demo.Branch', 'getLabel').type)
 })
 
 await check('an initializer that cannot be read is unknown rather than Any', async () => {
   const types = await surfaceOf({
     'src/main/kotlin/demo/Prop.kt': lines('package demo', '', 'class Prop {', '    val computed = build()', '    val typed: String = build()', '}'),
   })
-  assert(memberOf(types, 'demo.Prop', 'computed').type === '', 'type is ' + memberOf(types, 'demo.Prop', 'computed').type)
-  assert(memberOf(types, 'demo.Prop', 'typed').type === 'String', 'declared type is ' + memberOf(types, 'demo.Prop', 'typed').type)
+  assert(memberOf(types, 'demo.Prop', 'getComputed').type === '', 'type is ' + memberOf(types, 'demo.Prop', 'getComputed').type)
+  assert(memberOf(types, 'demo.Prop', 'getTyped').type === 'String', 'declared type is ' + memberOf(types, 'demo.Prop', 'getTyped').type)
 })
 
 /* -------------------------------------------------------- [4] consumer view */
@@ -435,7 +435,7 @@ await check('@file:JvmName keeps a Java helper class comparable', async () => {
   assert(result.bump === 'patch', 'bump is ' + result.bump)
 })
 
-await check('a static field rewritten as a top-level property stays comparable', async () => {
+await check('a static field rewritten as a top-level property is a real change', async () => {
   const result = await compat(
     {
       'src/main/java/demo/Utils.java': lines(
@@ -450,7 +450,14 @@ await check('a static field rewritten as a top-level property stays comparable',
       'src/main/kotlin/demo/Utils.kt': lines('@file:JvmName("Utils")', 'package demo', '', 'val VERSION = "1.0"'),
     },
   )
-  assert(result.breaking === 0, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+  // A Java field and a Kotlin property are two different link targets: the field
+  // is gone and only `getVERSION()` is left, so a consumer compiled against the
+  // field breaks even though the source reads the same.
+  assert(result.breaking === 1, 'breaking is ' + result.breaking + ' — ' + JSON.stringify(result.rows))
+  assert(
+    result.rows.some((row) => row[1] === 'field:VERSION'),
+    'the removed field is not in the rows — ' + JSON.stringify(result.rows),
+  )
 })
 
 await check('an alias moved into a sibling file stays comparable', async () => {

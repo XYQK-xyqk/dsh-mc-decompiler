@@ -293,7 +293,11 @@ await equivalent('a Java String parameter matches a value class over String', ja
 })
 await equivalent('a Kotlin value class parameter matches its underlying type', kotlin('    fun take(m: Meter) { }'), kotlin('    fun take(m: Int) { }'))
 await equivalent('a Kotlin underlying type parameter matches its value class', kotlin('    fun take(m: Int) { }'), kotlin('    fun take(m: Meter) { }'))
-await equivalent('a Java int field matches a value class field', java('    public int width;'), kotlin('    val width: Meter = Meter(1)'))
+// A Java field and a Kotlin property are two different link targets: the field is
+// gone and only `getWidth()` is left. The value class still inlines, but it does so
+// on the accessor, which is a separate equivalence below.
+await breaking('a Java int field does not match a value class property', java('    public int width;'), kotlin('    val width: Meter = Meter(1)'), 'field:width')
+await equivalent('a Java int getter matches a value class property', java('    public int getWidth() { return 0; }'), kotlin('    val width: Meter = Meter(1)'))
 
 await breaking('a value class inside a generic argument is not folded', kotlin('    fun take(v: List<Meter>) { }'), kotlin('    fun take(v: List<Int>) { }'), 'List<Meter>')
 await breaking('a changed underlying type is reported on the class', kotlin('    fun take(m: Meter) { }'), {

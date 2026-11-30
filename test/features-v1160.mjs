@@ -170,7 +170,8 @@ await check('a typealias body carrying a star projection reads as unknown', asyn
 await check('a star projection in a return type and a property reads as unknown', async () => {
   const types = await surfaceOf(kotlin(lines('    fun starReturn(): List<*> = emptyList<Any>()', '    var starProp: List<*> = emptyList<Any>()')))
   assert(memberOf(types, 'demo.Api', 'starReturn').type === 'List<?>', 'return type is ' + memberOf(types, 'demo.Api', 'starReturn').type)
-  assert(memberOf(types, 'demo.Api', 'starProp').type === 'List<?>', 'property type is ' + memberOf(types, 'demo.Api', 'starProp').type)
+  assert(memberOf(types, 'demo.Api', 'getStarProp').type === 'List<?>', 'property type is ' + memberOf(types, 'demo.Api', 'getStarProp').type)
+  assert(memberOf(types, 'demo.Api', 'setStarProp').params.join(',') === 'List<?>', 'setter param is ' + memberOf(types, 'demo.Api', 'setStarProp').params.join(','))
 })
 
 // ---------------------------------------------------------------------------
@@ -265,3 +266,4 @@ await check('the comparator treats a projection and a concrete argument as one t
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1

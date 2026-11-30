@@ -189,7 +189,8 @@ await check('an expression initialiser stays unknown', async () => {
 
 await check('a plain property carries no value', async () => {
   const types = await surfaceOf(CONSTS)
-  assert(memberOf(types, 'demo.ConstsKt', 'plain').value === undefined, 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'plain').value))
+  // Only a `const val` has a value to carry; a plain property is its getter.
+  assert(memberOf(types, 'demo.ConstsKt', 'getPlain').value === undefined, 'value is ' + String(memberOf(types, 'demo.ConstsKt', 'getPlain').value))
 })
 
 await check('a const in an object keeps its value there', async () => {

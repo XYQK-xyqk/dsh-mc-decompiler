@@ -207,9 +207,15 @@ await check('a member extension property is an instance method on its class', as
   assert(!getter.modifiers.includes('static'), 'modifiers are ' + getter.modifiers.join(','))
 })
 
-await check('a plain property is still a field', async () => {
+await check('a plain property is its accessor, not a field', async () => {
   const types = await surfaceOf(ktFile('src/main/kotlin/demo/Holder.kt', lines('class Holder {', '    val count: Int = 1', '}', '')))
-  const field = memberOf(types, 'demo.Holder', 'count')
+  const getter = memberOf(types, 'demo.Holder', 'getCount')
+  assert(getter.kind === 'method', 'kind is ' + getter.kind)
+})
+
+await check('a const property is a field, because the compiler leaves one', async () => {
+  const types = await surfaceOf(ktFile('src/main/kotlin/demo/Holder.kt', lines('class Holder {', '    companion object {', '        const val MAX = 3', '    }', '}', '')))
+  const field = memberOf(types, 'demo.Holder', 'MAX')
   assert(field.kind === 'field', 'kind is ' + field.kind)
 })
 
@@ -274,8 +280,11 @@ await check('an extension property does not shadow a plain property of the same 
     'src/main/kotlin/demo/Ext.kt': lines('@file:JvmName("Utils")', 'package demo', '', 'val Holder.id: String get() = "y"', ''),
   }
   const types = await surfaceOf(files)
-  assert(memberOf(types, 'demo.Holder', 'id').kind === 'field', 'the class member is not a field')
-  assert(memberOf(types, 'demo.Utils', 'getId').kind === 'method', 'the facade member is not a method')
+  // Both are `getId` now, so what keeps them apart is the receiver the extension
+  // puts in front: the class accessor takes nothing, the facade one takes a Block.
+  const own = memberOf(types, 'demo.Holder', 'getId')
+  assert(own.kind === 'method' && own.params.join(',') === '', 'the class member is ' + own.kind + '(' + own.params.join(',') + ')')
+  assert(memberOf(types, 'demo.Utils', 'getId').params.join(',') === 'Holder', 'the facade member does not take the receiver')
 })
 
 // ---------------------------------------------------------------------------
