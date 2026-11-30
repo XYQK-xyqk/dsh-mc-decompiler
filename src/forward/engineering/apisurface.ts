@@ -122,6 +122,20 @@
  * declared, so those are skipped; the mandated `values()` / `valueOf` of an enum
  * and the supertypes the compiler adds (`Enum`, `Record`, `Annotation`) are
  * skipped too, because a source reader never sees them.
+ *
+ * Since 2.1.0 a projection is part of the signature instead of a `?`. `List<out
+ * Foo>` is `List<? extends Foo>` to a Java caller and `List<in Foo>` is
+ * `List<? super Foo>`, so the two are written out that way and compared by
+ * direction and bound — changing one into the other, or moving the bound, is now
+ * a reported change, where before every spelling collapsed onto `?` and nothing
+ * was ever reported. What still reads as `?` is what carries no information: a
+ * star projection, an unbounded wildcard, and a projection whose bound this
+ * reader cannot name (`out T` for a type parameter, `out Any?`, `in Nothing`).
+ * A projection is compared only against another projection: one side projected
+ * and the other plain is left alone, because a Kotlin `List<Foo>` reaches the JVM
+ * as `List<? extends Foo>` and calling that a change would report every Kotlin
+ * upgrade. An array drops the projection, because a signature writes `[L…;` and
+ * no projection survives compilation.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -783,16 +797,45 @@ function simpleBase(head: string, box: boolean): string {
 }
 
 /**
- * One generic argument. A wildcard, a variance marker, a star projection or a
- * type parameter all mean "something this reader cannot name"; they are written
- * as `?` so that a comparison can let them match anything instead of reporting
- * a change every time a Java wildcard meets a Kotlin type argument.
+ * A bound that says nothing at all. `out Any?` is the star projection written
+ * out (`List<*>` and `List<out Any?>` are one signature) and `in Nothing` is its
+ * contravariant shadow; both compile to a bare `?`.
+ */
+const WILDCARD_ANY_BOUND = new Set(['Any', 'Object', 'java.lang.Object'])
+const WILDCARD_NOTHING_BOUND = new Set(['Nothing', 'kotlin.Nothing'])
+
+/** `? extends X` for an `out` projection, `? super X` for an `in` one. */
+function wildcardOf(direction: 'out' | 'in', bound: string): string {
+  const trimmed = bound.trim()
+  // An empty or unknown bound is not `? extends <something>`: the class file
+  // holds a bare `?` for it, because the caller picks the argument.
+  if (trimmed === '' || trimmed === '?') return '?'
+  if (direction === 'out') return WILDCARD_ANY_BOUND.has(trimmed) ? '?' : `? extends ${trimmed}`
+  return WILDCARD_NOTHING_BOUND.has(trimmed) ? '?' : `? super ${trimmed}`
+}
+
+/**
+ * One generic argument.
+ *
+ * A projection is part of what a consumer compiles against, not decoration:
+ * `List<out Foo>` is `List<? extends Foo>` in the class file and `List<in Foo>`
+ * is `List<? super Foo>`, so the direction and the bound are written out and
+ * compared. What stays `?` is what carries no information either way — a star
+ * projection, an unbounded wildcard, and a projection whose bound is itself
+ * unknown (`out T` for a type parameter `T`) — because a caller chooses all of
+ * those and none of them constrains it.
  */
 function canonicalArgument(part: string, box: boolean): string {
   const trimmed = part.trim()
-  if (trimmed === '') return '?'
-  if (/^\?/.test(trimmed) || trimmed === '*') return '?'
-  if (/^(?:in|out)\b/.test(trimmed)) return '?'
+  if (trimmed === '' || trimmed === '*' || trimmed === '?') return '?'
+  const projected = /^(?:(out)\s+|(in)\s+|\?\s*(extends)\s+|\?\s*(super)\s+)(.+)$/.exec(trimmed)
+  if (projected !== null) {
+    const direction = projected[1] !== undefined || projected[3] !== undefined ? 'out' : 'in'
+    return wildcardOf(direction, canonicalType((projected[5] ?? '').trim(), box))
+  }
+  // A `?` that carries something this pattern cannot read is still unbounded as
+  // far as this reader is concerned.
+  if (trimmed.startsWith('?')) return '?'
   const canonical = canonicalType(trimmed, box)
   if (canonical === '') return '?'
   // A type parameter stands for whatever the caller passed; the same mark as a
@@ -839,8 +882,13 @@ function canonicalArray(text: string): string | undefined {
     if (primitive !== undefined && close < 0) return `Array<${primitive}>`
     if (name !== 'Array' || close < 0) return undefined
     const inner = text.slice(open + 1, close).trim()
-    if (inner === '' || inner === '*' || /^(?:in|out)\b/.test(inner)) return 'Array<?>'
-    element = inner
+    if (inner === '' || inner === '*' || inner === '?') return 'Array<?>'
+    // An array carries no type argument in a signature — `Array<out Foo>` and
+    // `Foo[]` are both `[Ldemo/Foo;` — so a projection on the element cannot
+    // survive compilation and is dropped rather than reported as a change. The
+    // same holds for the Java spelling the source reader already folded it into.
+    element = inner.replace(/^(?:in\s+|out\s+|\?\s*(?:extends|super)\s+)/, '')
+    if (element === '' || element === '?') return 'Array<?>'
   }
   if (element === undefined) return undefined
   const trimmed = element.trim()
@@ -2066,11 +2114,27 @@ function splitCanonical(type: string): { base: string; args: readonly string[] }
 }
 
 /**
- * Structural equality over canonical types. Two rules keep this from turning
+ * A `? extends X` / `? super X` argument, split into its direction and its
+ * bound. Anything else — including the bare `?` — returns undefined.
+ */
+function wildcardParts(type: string): { direction: 'out' | 'in'; bound: string } | undefined {
+  const up = /^\?\s*extends\s+(.+)$/.exec(type.trim())
+  if (up !== null) return { direction: 'out', bound: (up[1] ?? '').trim() }
+  const down = /^\?\s*super\s+(.+)$/.exec(type.trim())
+  if (down !== null) return { direction: 'in', bound: (down[1] ?? '').trim() }
+  return undefined
+}
+
+/**
+ * Structural equality over canonical types. Three rules keep this from turning
  * every migration into a major version bump: a raw type takes any
  * parameterisation of the same base (the descriptor is unchanged and a Java
- * caller keeps compiling), and `?` — a wildcard, a variance marker or a type
- * parameter — matches any argument.
+ * caller keeps compiling), `?` — a star projection, an unbounded wildcard or a
+ * type parameter — matches any argument, and a projection is compared by its
+ * direction and its bound, so `? extends Foo` and `? super Foo` are a change
+ * while `? extends Foo` and `out Foo` are one signature written two ways, and a
+ * projection against a plain argument is no evidence at all (the plain side may
+ * be the spelling the compiler projects for it).
  */
 function sameType(left: string, right: string): boolean {
   if (left === right) return true
@@ -2080,9 +2144,25 @@ function sameType(left: string, right: string): boolean {
   if (first.args.length === 0 || second.args.length === 0) return true
   if (first.args.length !== second.args.length) return false
   return first.args.every((argument, index) => {
-    const other = second.args[index] ?? ''
-    if (argument.trim() === '?' || other.trim() === '?') return true
-    return sameType(argument.trim(), other.trim())
+    const one = argument.trim()
+    const other = (second.args[index] ?? '').trim()
+    if (one === '?' || other === '?') return true
+    const before = wildcardParts(one)
+    const after = wildcardParts(other)
+    if (before !== undefined || after !== undefined) {
+      // A projection is compared only against another projection. One side
+      // projected and the other plain is *not* reported, because the plain side
+      // may be a spelling that the compiler projects for it: a Kotlin
+      // `List<Foo>` parameter reaches the JVM as `List<? extends Foo>`, so
+      // reporting `List<Foo>` against `List<? extends Foo>` would call every
+      // Kotlin upgrade breaking. Without a `kotlinc` to settle that by
+      // measurement this reader stays on the quiet side, as it does everywhere
+      // else: a side that says nothing is not evidence of a change.
+      if (before === undefined || after === undefined) return true
+      if (before.direction !== after.direction) return false
+      return sameType(before.bound, after.bound)
+    }
+    return sameType(one, other)
   })
 }
 
@@ -2249,10 +2329,12 @@ function readCompiledType(text: string, start: number, argument = false): Parsed
           continue
         }
         if (kind === '+' || kind === '-') {
-          // `? extends X` and `? super X` both read as `?`: the comparison
-          // accepts any argument for `?`, so the bound adds nothing to it.
+          // `+` is `? extends X` and `-` is `? super X`. The bound is what a
+          // consumer compiles against, so it is kept; a bound of `Object`, and a
+          // type variable whose bound this reader cannot name, land on the bare
+          // `?` the source reader writes for the same shapes.
           const bound = readCompiledType(text, cursor + 1, true)
-          arguments_.push('?')
+          arguments_.push(wildcardOf(kind === '+' ? 'out' : 'in', bound.type))
           cursor = bound.next
           continue
         }

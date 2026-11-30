@@ -2,6 +2,42 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.1.0] — 2026-11-30
+
+### Kotlin 泛型变型与上下界参与比较（次版本：新增能力 + 三处有意的行为变化）
+
+病根一句话：**`List<out Foo>`、`List<in Foo>`、`List<? extends Foo>`、`List<? super Foo>` 在比较里全是同一个 `List<?>`** —— 把 `out` 改成 `in`、把上界从 `Foo` 换成 `Bar`，`api-compat` 都报 0 breaking。而这个工具的全部价值就在「换错方向要报告」。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 源码侧读取 | `apisurface.ts` 的 `canonicalArgument()` 认出 `out X` / `in X` / `? extends X` / `? super X`，交新的 `wildcardOf(direction, bound)` 写成 `? extends X` / `? super X`；`List<out Foo>` 与 `List<? extends Foo>` 折成同一个串（在 class file 里它们本来就是同一条签名） |
+| 编译 jar 侧 | `readCompiledType()` 的 `+` / `-` 标记不再一律读成 `?`，按方向读成 `? extends X` / `? super X` |
+| 比较 | `sameType()` 逐参数比较：`?` 仍接受任何参数；两侧都是投影时才比方向与上界；**一侧没有投影不报**（见「兼容性与边界」） |
+| 数组 | `canonicalArray()` 剥掉元素上的 `in` / `out` / `? extends` / `? super`：`Array<out Foo>` 在字节码里就是 `[Ldemo/Foo;`，投影不可能存活；换元素类型仍然报 |
+
+### 行为变化（三处旧断言按新语义改写）
+
+- `test/features-v1110.mjs:144`「a wildcard argument is unknown」→ 改名 `a wildcard argument keeps the bound it was written with`：`List<? extends Number>` 不再折成 `List<?>`。
+- `test/features-v1130.mjs:170`→ 改名 `a star projection stays unknown and a variance marker is dropped`：`Array<*>` 仍是 `Array<?>`，`Array<out Foo>` 改成 `Array<Foo>`（与 `Foo[]` 同格）。
+- `test/features-v210.mjs` 里「dropping the projection is breaking」改成 `a plain argument against a projection is not reported`：一侧有投影、另一侧没有 → 0 breaking。
+
+### 没有新增工具、模式、参数或 finding 码
+
+7 个工具 / 105 个模式不变，无新参数、无新 finding 码；`api-compat` 与 `semver` 报告里那句「star projection 与 wildcard 都读作 `?`」的说明按新语义重写。不涉及这些类型时，比较结果与 v2.0.0 一致。
+
+### 兼容性与边界
+
+- **`?` 只留给「没有信息」**：星投影、无界通配符、`out T`（上界本身读不出）、`List<out Any?>`、`List<in Nothing>` 都仍是 `?` —— 一个调用方可以塞进任何东西，本来就不约束它。
+- **一侧有投影、一侧没有 → 不报**：Kotlin 的 `List<Foo>` 参数到 JVM 可能就写成 `List<? extends Foo>`，此时 jar 侧读到 `+Foo`、源码侧读到 `Foo`；若按「不同就报」，每次 Kotlin 升级都会被判成主版本。本机没有 `kotlinc`，无从实测，宁可漏报。理由写在 `sameType()` 的注释里：a side that says nothing is not evidence of a change。
+- **声明处变型不进签名**：`interface Source<out T>` 的 `out` 与 `<T : Foo>` 的上界从不进 JVM 描述符（与 `kotlinTypeParameters` 只取名字一致），因此不参与比较。
+- **多字母类型参数**：`List<out TValue>` 写成 `? extends TValue`，对 jar 侧的 `?` 仍匹配、不误报。
+
+### 测试
+
+新增 `test/features-v210.mjs` 43 项（拼写矩阵 17 / 源码与 jar 对照 7 / `typesDiffer` 矩阵 17 行双向 / 契约 2），全量 **1199 checks / 0 failed**（1156 → 1199）。守卫探针 `.scratch/p210/probe-v210.mjs` 改前 10/14、改后 17/17。
+
 ## [2.0.0] — 2026-11-29
 
 ### 编译 jar 作旧侧、SARIF、fix-loop、四个新目标（主版本：新增能力，不改既有行为）

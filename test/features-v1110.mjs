@@ -141,10 +141,10 @@ await check('a primitive keeps the spelling it was written with', async () => {
   assert(spells.join('|') === 'Integer|int', 'the two overloads read as ' + spells.join('|'))
 })
 
-await check('a wildcard argument is unknown', async () => {
+await check('a wildcard argument keeps the bound it was written with', async () => {
   const types = await surfaceOf(javaHolderWith('    public void feed(List<? extends Number> values) {}'))
   const member = memberOf(types, 'demo.Holder', 'feed')
-  assert(member.params.join(',') === 'List<?>', 'params are ' + member.params.join(','))
+  assert(member.params.join(',') === 'List<? extends Number>', 'params are ' + member.params.join(','))
 })
 
 await check('a raw generic stays raw', async () => {

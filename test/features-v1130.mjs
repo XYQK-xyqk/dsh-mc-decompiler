@@ -167,9 +167,9 @@ await check('an array inside a generic argument folds too', async () => {
   assert(apisurface.comparableType('List<ByteArray>') === apisurface.comparableType('List<byte[]>'), 'List<ByteArray> is ' + apisurface.comparableType('List<ByteArray>'))
 })
 
-await check('a star projection and a variance marker stay unknown', async () => {
+await check('a star projection stays unknown and a variance marker is dropped', async () => {
   assert(apisurface.comparableType('Array<*>') === 'Array<?>', 'Array<*> is ' + apisurface.comparableType('Array<*>'))
-  assert(apisurface.comparableType('Array<out Foo>') === 'Array<?>', 'Array<out Foo> is ' + apisurface.comparableType('Array<out Foo>'))
+  assert(apisurface.comparableType('Array<out Foo>') === 'Array<Foo>', 'Array<out Foo> is ' + apisurface.comparableType('Array<out Foo>'))
 })
 
 await check('a raw Array still accepts any parameterisation', async () => {
