@@ -1462,6 +1462,48 @@ function kotlinParamsOf(list: string, resolve: (type: string) => string = simple
   })
 }
 
+/**
+ * Words that can end up where a member name stands, and that are never one.
+ *
+ * A compact constructor (`public Compact { … }`) has no parameter list, so the
+ * span scanner runs past it to the first `;` and hands the reader a "declaration"
+ * that begins with the constructor and ends with a statement from its body. The
+ * `if` in that statement then read as a method called `if` returning a type
+ * called `Compact {` — an invented member, which is worse than a missing one
+ * because nothing in the source can ever match it. These words drop such a
+ * declaration instead of inventing a member from it. `record` and `class` were
+ * the first four entries of this list, spelled out one `!==` at a time.
+ */
+const NON_MEMBER_WORDS = new Set([
+  'class',
+  'interface',
+  'enum',
+  'record',
+  'package',
+  'import',
+  'if',
+  'else',
+  'for',
+  'while',
+  'do',
+  'switch',
+  'case',
+  'default',
+  'try',
+  'catch',
+  'finally',
+  'throw',
+  'throws',
+  'return',
+  'break',
+  'continue',
+  'assert',
+  'synchronized',
+  'new',
+  'super',
+  'this',
+])
+
 function parseMember(line: string, index: number): ApiMember | undefined {
   const withoutAnnotations = line.replace(/@[\w.]+(?:\([^)]*\))?/g, ' ').replace(/\s+/g, ' ').trim()
   if (withoutAnnotations === '' || withoutAnnotations.startsWith('}') || withoutAnnotations.startsWith('package ')) return undefined
@@ -1491,11 +1533,7 @@ function parseMember(line: string, index: number): ApiMember | undefined {
     const usable =
       head.length === 0
         ? undefined
-        : /^[A-Za-z_$][\w$]*$/.test(name) &&
-            name !== 'record' &&
-            name !== 'class' &&
-            name !== 'interface' &&
-            name !== 'enum'
+        : /^[A-Za-z_$][\w$]*$/.test(name) && !NON_MEMBER_WORDS.has(name)
           ? name
           : undefined
     // A declaration that does not name a method falls through: `private final
@@ -1963,6 +2001,81 @@ function topLevelEquals(text: string): number {
   return -1
 }
 
+/**
+ * A record's components are its API, and its API is the accessor, not the field.
+ *
+ * `record R(int a)` declares a private final field `a` and a public accessor
+ * `a()`. Another class can only reach the accessor by name, and the accessor is
+ * the only one of the two that exists in the class file a caller links against.
+ * A source reader that reported nothing here disagreed with the compiled reader
+ * about every record it ever saw: `a()` read as an added method on one side and
+ * a removed one on the other, on a pair that had not changed at all.
+ *
+ * The canonical constructor is deliberately not reported. `compiledMember()`
+ * skips `<init>`, so both readers already agree that constructors are not part
+ * of the surface; adding one here would invent the disagreement this function
+ * exists to remove.
+ */
+function recordAccessorMembers(afterName: string, line: number): ApiMember[] {
+  const head = afterName.trim()
+  let at = 0
+  // The type-parameter list is skipped by bracket, not by pattern:
+  // `record P<T extends Comparable<T>>(T a)` carries a `>` inside its own bound.
+  if (head.startsWith('<')) {
+    const angleClose = matchingAngle(head, 0)
+    if (angleClose < 0) return []
+    at = angleClose + 1
+  }
+  const open = head.indexOf('(', at)
+  if (open < 0) return []
+  const close = matchingParen(head, open)
+  // Half a header is not a component list: `record R(int a` has already failed
+  // the balance check elsewhere, and reading components out of it would invent
+  // members that no caller can see.
+  if (close < 0) return []
+  const members: ApiMember[] = []
+  for (const entry of splitAtTopLevel(head.slice(open + 1, close), ',', { angles: true })) {
+    // An annotation carries its own parentheses and its own commas, and none of
+    // it is the component's type.
+    const declaration = stripLeadingAnnotations(entry).body.trim()
+    if (declaration === '') continue
+    const cut = declaration.lastIndexOf(' ')
+    if (cut < 0) continue
+    const name = declaration.slice(cut + 1).trim()
+    if (!/^[A-Za-z_$][\w$]*$/.test(name)) continue
+    const declared = declaration.slice(0, cut).trim()
+    // A varargs component is an array accessor: `String... xs` reads as `xs()`.
+    const type = simpleType(declared.endsWith('...') ? `${declared.slice(0, -3)}[]` : declared)
+    if (type === '') continue
+    members.push({
+      kind: 'method',
+      name,
+      params: [],
+      type,
+      visibility: 'public',
+      modifiers: [],
+      line,
+      text: `public ${name}()`,
+    })
+  }
+  return members
+}
+
+/**
+ * A record may spell out an accessor the class file would have implied, and a
+ * member is one entry per name and parameter list. Without this the implied one
+ * and the written one both survive and the pair reads as a duplicate.
+ */
+function dedupeMembers(type: ApiType): void {
+  const seen = new Set<string>()
+  type.members = type.members.filter((member) => {
+    const key = `${member.kind}|${member.name}|${member.params.join(',')}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 function extractJava(source: ProjectSource): ApiType[] {
   const types: ApiType[] = []
   const maskedText = maskSource(source.text)
@@ -2046,6 +2159,12 @@ function extractJava(source: ProjectSource): ApiType[] {
           relative: source.relative,
         }
         types.push(declared)
+        // `record R(int a)` has an `a()` that another class can call. Reading it
+        // off the header, before the body is walked, keeps the declared position
+        // of every component ahead of the methods the body spells out.
+        if (declared.kind === 'record') {
+          declared.members.push(...recordAccessorMembers(typeMatch[4] ?? '', line))
+        }
         if (bodyOpen >= 0) {
           const bodyClose = matchingBrace(body, bodyOpen)
           const interiorEnd = bodyClose < 0 ? body.length : bodyClose
@@ -2060,6 +2179,9 @@ function extractJava(source: ProjectSource): ApiType[] {
           }
           readDeclarations(bodyAt + interiorFrom, bodyAt + interiorEnd, { type: declared, bodyDepth: 0 })
         }
+        // A record that spells out `a()` and a record that does not are the same
+        // API, so the implied accessor and the written one are one member.
+        if (declared.kind === 'record') dedupeMembers(declared)
         continue
       }
 
@@ -2067,10 +2189,14 @@ function extractJava(source: ProjectSource): ApiType[] {
       if (member === undefined) continue
       // An interface member without a modifier is public by the JLS, and that is
       // how the compiler writes it: without this the two readers disagree about
-      // every method an interface does not spell `public`.
-      const visible = member.visibility === 'package' && owner?.type.kind === 'interface'
-        ? 'public'
-        : member.visibility
+      // every method an interface does not spell `public`. An annotation type is
+      // an interface for this purpose — its elements are implicitly `public
+      // abstract` too, and `int value();` was dropped here while the class file
+      // reported `public abstract int value()`, so every annotation type read
+      // from source lost all of its elements.
+      const implicitPublic =
+        owner?.type.kind === 'interface' || owner?.type.kind === 'annotation'
+      const visible = member.visibility === 'package' && implicitPublic ? 'public' : member.visibility
       if (visible !== 'public' && visible !== 'protected') continue
       const placed = visible === member.visibility ? member : { ...member, visibility: visible }
       if (owner === undefined) continue

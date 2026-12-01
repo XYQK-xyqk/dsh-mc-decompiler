@@ -177,7 +177,15 @@ await check('an interface constant and an abstract method are public without a m
 
 await check('a record keeps its kind and reads its members', () => {
   const text = java('public record P(int x, int y) {\n  public int sum() { return x + y; }\n}')
-  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.P[record: method:sum()]']), `got ${JSON.stringify(keys(text))}`)
+  // v2.20.0: the components are accessors now, so `x()` and `y()` come before
+  // the method the body declares. Before that release this line read
+  // `['demo.P[record: method:sum()]']` — the record was reported as having no
+  // components at all, which is what a jar-vs-source comparison saw as two
+  // removed methods.
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.P[record: method:x() method:y() method:sum()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
 })
 
 await check('an annotation on its own line still reaches the member', () => {

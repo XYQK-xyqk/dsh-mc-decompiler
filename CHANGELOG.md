@@ -2,6 +2,73 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.20.0] — 2026-12-01
+
+### 组件就是访问器（次版本：record 的组件第一次进入 `members`）
+
+病根一句话：**`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，而源码读器只走体** —— 体里没有方法，于是这个 record 被报成「零成员」。读 class 文件的那一侧读的是文件里的方法表，`a()` 与 `b()` 一直在，`equals` / `hashCode` / `toString` 也在。于是一对**一个字都没改**的源码与 jar，报告里是「两个方法被移除、三个方法被新增」。
+
+这不是少报一个成员：`compareWith` 拿 jar 当旧侧时，每一个 record 都会凭空产生破坏性变更。而另一个类能叫到的只有访问器 —— private final 字段在两侧都不出现，所以补的必须是访问器，不是字段。
+
+顺手掉出两个同族的旧伤，都不是这一版引入的：
+
+- **紧凑构造器里的语句冒充成员。** `public record Compact(int a) { public Compact { if (a < 0) throw …; } }` 的紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，于是体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法。**凭空多出的成员比漏掉的更坏：没有任何源码能匹配它。**
+- **注解类型的元素全部丢失。** 「接口成员不写修饰符也算 public」这条规则只认 `kind === 'interface'`，而注解类型的元素同样是隐式 `public abstract`，于是 `int value();` 在源码侧被丢掉、在 jar 侧报成 `public abstract int value()` —— 整个注解类型读出来是零成员。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `apisurface.ts` | 新增 `recordAccessorMembers(afterName, line)`：从头部读组件表（类型参数表按配对跳过），逐条按顶层逗号切（带 `{ angles: true }`），去掉注解、`...` 读成 `[]`，每个组件产出一个无参访问器 |
+| `apisurface.ts` | 新增 `dedupeMembers(type)`：按「种类 + 名字 + 参数表」去重，作者写出来的那个访问器与隐含的那个是同一个成员 |
+| `apisurface.ts` | Java 类型分支：`kind === 'record'` 时先压入组件访问器，读完体后再去重一次 |
+| `apisurface.ts` | 新增 `NON_MEMBER_WORDS`：`if` / `for` / `return` / `throw` / `new` / `class` … 开头的声明直接丢弃（原先只挡了 `record` / `class` / `interface` / `enum` 四个字面量） |
+| `apisurface.ts` | 缺省可见性按 public 处理的范围从 `interface` 扩到 `annotation` |
+| `test/features-v2200.mjs` | 新增 19 项 |
+| `test/features-v2150.mjs` | 「a record keeps its kind and reads its members」的期望跟着改：`method:sum()` → `method:x() method:y() method:sum()`（该测试原本钉住的就是错答案） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| `public record R(int a, String b)` | `members: []` | `a():int`、`b():String` |
+| `public record P<T>(T first, T second)` | `[]` | `first():T`、`second():T` |
+| `public record V(String... xs)` | `[]` | `xs():String[]` |
+| `public record Box(List<String> items, Map<String, Integer> spans)` | `[]` | `items():List<String>`、`spans():Map<String,Integer>` |
+| `public record Anno(@Deprecated int x)` | `[]` | `x():int`（注解不进类型） |
+| `public record Override(int a) { public int a() { … } }` | `a():int` | `a():int`（一条，不是两条） |
+| `public record Compact(int a) { public Compact { … } public int twice() … }` | `if():Compact {`、`twice():int` | `a():int`、`twice():int` |
+| `public record Printed(int a) { public String toString() … }` | `toString():String` | `a():int`、`toString():String` |
+| `public @interface Ann { int value(); }` | `[]` | `value():int` |
+| `public class Holder<T> { public T value; }` | `field:value:T` | 不变 |
+| `public enum Kind { RED, GREEN }` | 两个常量字段 | 不变 |
+
+### 两侧对拍（真 javac，非推断）
+
+用 JDK 25 编了四个类型再读 jar：`R`（普通 record）、`Box`（泛型组件）、`Pr`（自己写了 `toString`）、`Ann`（注解类型）。
+
+| 类型 | 源码侧 | jar 侧 | 只在 jar 侧 |
+| --- | --- | --- | --- |
+| `R` | 2 | 5 | `equals(Object)`、`hashCode()`、`toString()` |
+| `Box` | 2 | 5 | 同上三条 |
+| `Pr` | 2 | 4 | `equals(Object)`、`hashCode()`（`toString` 两侧都有） |
+| `Ann` | 2 | 2 | 无 —— 这一版起完全对齐 |
+
+组件访问器在四个类型上两侧逐字相同，泛型实参照样保留（`List<String>` / `Map<String,Integer>`）。
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`recordAccessorMembers()`、`dedupeMembers()`、`NON_MEMBER_WORDS` 全是 `apisurface.ts` 内部的东西；`scan.ts`、`tokens.ts`、`classfile.ts` 无改动。
+
+### 边界
+
+- **组件读成访问器，不读成字段**：private final 字段在两侧都不出现，记成字段只会制造新的不对称。
+- **构造器不进表面**：`compiledMember()` 跳过 `<init>`，两侧早已一致；紧凑构造器同理。这一版没有把规范构造器补成成员。
+- **编译器写的 `equals` / `hashCode` / `toString` 没有补**：源码侧没声明过它们，class 文件里有；而读 class 文件的这一侧不保留方法体，分不出「编译器写的」与「作者写的」。所以普通 record 跨两侧比较仍会多出那几条 —— 已知差额，不是漏修（自己写了 `toString` 的 `Pr` 只剩两条，说明写入的那份两侧对得上）。
+- **去重按「种类 + 名字 + 参数表」**：`record Override(int a) { public int a() }` 只出一条；若作者改名或改参数，两条都会留下 —— 那是真的两个成员。
+- **语句关键字开头的声明一律丢弃**：`NON_MEMBER_WORDS` 是一个黑名单，不是语法分析。它与「紧凑构造器没有参数表」这个已知的度量方式绑在一起；哪天声明跨度改成按括号配对定界，这份名单就该缩回只挡类型关键字。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型，改前改后 digest 相同 —— 语料里没有 record、也没有从源码读的注解类型。这一版的证据是真 javac 编出来的 jar 与源码侧对拍，不是回归基线。
+
 ## [2.19.0] — 2026-12-01
 
 ### 子句边界来自 token 流（次版本：`apisurface.ts` 的父类型切分不再靠搜索关键字）
