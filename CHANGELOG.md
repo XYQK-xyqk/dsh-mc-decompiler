@@ -2,6 +2,49 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.10.0] — 2026-12-01
+
+### `LicenseRef` 是一个名字，不是一种分类（次版本：名字归位 + 子串规则收手）
+
+病根一句话：**`LicenseRef-*` 被当成普通字符串走进了 `DECLARED` 的前缀规则**，于是两件事同时错位 —— `LicenseRef-proprietary` 在报告里被改写成 `All Rights Reserved`（作者写的名字消失了，报告和 `fabric.mod.json` 对不上），而 `LicenseRef-gpl-3.0`、`LicenseRef-apache-2.0`、`LicenseRef-proprietary-source-available` 被子串读成 GPL-3.0 / Apache-2.0 / All Rights Reserved（这是 v2.7.0 杀掉的「按表序取第一个命中」换了个路口重演）。同一个事实（作者声明了一个 SPDX 列表里没有的名字）会因为 idstring 怎么拼，在 `no`（硬报错）与 `unknown`（我不知道）之间跳。
+
+频次先说清楚：**本机 77 个 jar、9 个带 licence 字段，`LicenseRef` 出现 0 次**。所以这一轮不是靠频次决定的，是靠规范与误报代价决定的 —— 语料里量不到，就把猜测限制到最小。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 形状 | 新增 `LICENSE_REF = /^(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-([A-Za-z0-9.-]+)$/i`：只认规范允许的 idstring（字母、数字、`.`、`-`），所以 `LicenseRef-` 与 `LicenseRef-My Terms` **不是** LicenseRef |
+| 约定 | 新增 `LICENSE_REF_CONVENTIONS` 四个确切 idstring —— `proprietary`、`proprietary-license`、`arr`、`all-rights-reserved` —— 读成 `arr`/proprietary，理由写明「closed by its idstring alone」；**确切匹配，不是前缀**，`LicenseRef-proprietary-ish` 仍是 unknown |
+| 解析 | `parseLeaf()` 在跑任何 `DECLARED` 规则**之前**先认形状：命中就返回 `custom`（或约定的 `arr`）、label 用作者写的原文、`note` 记录为什么 |
+| 身份 | `LicenseComponent` 新增 `licenseRef?`（作者写的那串，可回查）；`ParsedArm` 新增 `note?`；新增 `declaredArm()` 统一构造单臂组件 |
+| 表达式 | `expressionComponent()` 的 evidence 改用 `governing.label`（原来用 `LABELS[family]`，会把 `LicenseRef-Custom` 说成 `Custom`）；臂里带 note 时把名字提到 `licenseRef`；`boundComponent()` 同样带上 |
+| 判定 | `compatibility()` 的两条既有理由带上名字：closed → 「— `LicenseRef-proprietary` is closed by its name, not by a licence text this audit read」；unknown → 「declares … , a name no SPDX list defines, so its terms have to be read from the payload」 |
+| 报告 | `LICENSE_UNKNOWN` 与 `LICENSE_ARR_EMBEDDED` 的 message 点名 `licenseRef`；`report.data.license.main` / `.embedded` 带 `licenseRef` |
+
+### 行为变化
+
+- **名字不再被改写**：`LicenseRef-proprietary` 的 label 就是 `LicenseRef-proprietary`（以前是 `All Rights Reserved`），`MIT AND LicenseRef-proprietary` 就是 `MIT AND LicenseRef-proprietary`。
+- **子串规则不再在 idstring 上开火**：`LicenseRef-gpl-3.0`、`LicenseRef-gpl`、`LicenseRef-lgpl`、`LicenseRef-apache-2.0`、`LicenseRef-mit`、`LicenseRef-noncommercial`、`LicenseRef-proprietary-source-available`、`LicenseRef-classpath-exception` 从具体族变成 `custom` / `unknown`（其中 `-proprietary-source-available` 原本是 `arr`，这是**少报**，为的是不再用子串猜条款）。
+- **四个约定 idstring 仍是闭源硬报**：`LicenseRef-proprietary` 及其三个同义写法保持 `arr` / `no` / `LICENSE_ARR_EMBEDDED`，理由承认这是按名字读的。
+- **表达式里不再整条作废**：`MIT AND LicenseRef-foo OR Apache-2.0` 以前整条 `unknown`（一臂认不出），现在按臂参与求值（`custom` 是最宽松一档，`Apache-2.0` 决定），label 完整保留。
+- `GPL-2.0 WITH LicenseRef-exception` 不变：例外认不出 → 档位不动、`review`。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变；没有新 finding 码 —— `LicenseRef` 仍走 `LICENSE_UNKNOWN` / `LICENSE_ARR_EMBEDDED`，只是文案带上了名字。
+
+### 兼容性与边界
+
+- 只有四个 idstring 有约定。其余一律 `custom` / `unknown`，因为一个名字不构成分类：`LicenseRef-gpl-3.0` 不是 GPL 的证据，是某人起的名字。
+- 不读 `LicenseRef` 指向的条款 —— 条款不在 jar 里。`LICENSE_ARR_EMBEDDED` 的建议会写「ask the author for the text」。
+- `DocumentRef-<idstring>:LicenseRef-<idstring>` 只认形状，不解析文档作用域：同一个 idstring 在两个文档里不是同一个许可，这一点没有建模。
+- 非法 idstring（`LicenseRef-`、带空格）落回旧路径：`custom`、label `Custom`、没有 `licenseRef`。
+
+### 测试
+
+`test/features-v2100.mjs` 新增 31 项（形状与原名保留 4 / 子串不再分类 8 / 四个约定与「确切匹配」3 / 非法 idstring 2 / 表达式里四种位置 4 / 过真 jar 3 / 周边守卫 4 / 其他）。全量 1394 → **1425 项**。
+
 ## [2.9.0] — 2026-12-01
 
 ### 例外分两类：链接与工具产出（次版本：一句假话 + 一次真修）

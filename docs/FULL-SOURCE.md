@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.9.0
+# FULL SOURCE — dsh-mc-decompiler v2.10.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（212 files，共 73143 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（213 files，共 73578 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1924 |
+| CHANGELOG.md | 1967 |
 | LICENSE | 28 |
-| README.md | 2032 |
+| README.md | 2041 |
 | cordis.patch.yml | 60 |
-| package.json | 100 |
+| package.json | 101 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -23,7 +23,7 @@
 | src/audit/deep/rulesdsl.ts | 496 |
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 96 |
-| src/audit/license.ts | 1140 |
+| src/audit/license.ts | 1242 |
 | src/audit/locate.ts | 254 |
 | src/audit/mixin-conflict.ts | 499 |
 | src/audit/mixin-trace.ts | 464 |
@@ -195,6 +195,7 @@
 | test/features-v190.mjs | 542 |
 | test/features-v200.mjs | 511 |
 | test/features-v210.mjs | 286 |
+| test/features-v2100.mjs | 280 |
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
@@ -239,6 +240,49 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.10.0] — 2026-12-01
+
+### `LicenseRef` 是一个名字，不是一种分类（次版本：名字归位 + 子串规则收手）
+
+病根一句话：**`LicenseRef-*` 被当成普通字符串走进了 `DECLARED` 的前缀规则**，于是两件事同时错位 —— `LicenseRef-proprietary` 在报告里被改写成 `All Rights Reserved`（作者写的名字消失了，报告和 `fabric.mod.json` 对不上），而 `LicenseRef-gpl-3.0`、`LicenseRef-apache-2.0`、`LicenseRef-proprietary-source-available` 被子串读成 GPL-3.0 / Apache-2.0 / All Rights Reserved（这是 v2.7.0 杀掉的「按表序取第一个命中」换了个路口重演）。同一个事实（作者声明了一个 SPDX 列表里没有的名字）会因为 idstring 怎么拼，在 `no`（硬报错）与 `unknown`（我不知道）之间跳。
+
+频次先说清楚：**本机 77 个 jar、9 个带 licence 字段，`LicenseRef` 出现 0 次**。所以这一轮不是靠频次决定的，是靠规范与误报代价决定的 —— 语料里量不到，就把猜测限制到最小。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 形状 | 新增 `LICENSE_REF = /^(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-([A-Za-z0-9.-]+)$/i`：只认规范允许的 idstring（字母、数字、`.`、`-`），所以 `LicenseRef-` 与 `LicenseRef-My Terms` **不是** LicenseRef |
+| 约定 | 新增 `LICENSE_REF_CONVENTIONS` 四个确切 idstring —— `proprietary`、`proprietary-license`、`arr`、`all-rights-reserved` —— 读成 `arr`/proprietary，理由写明「closed by its idstring alone」；**确切匹配，不是前缀**，`LicenseRef-proprietary-ish` 仍是 unknown |
+| 解析 | `parseLeaf()` 在跑任何 `DECLARED` 规则**之前**先认形状：命中就返回 `custom`（或约定的 `arr`）、label 用作者写的原文、`note` 记录为什么 |
+| 身份 | `LicenseComponent` 新增 `licenseRef?`（作者写的那串，可回查）；`ParsedArm` 新增 `note?`；新增 `declaredArm()` 统一构造单臂组件 |
+| 表达式 | `expressionComponent()` 的 evidence 改用 `governing.label`（原来用 `LABELS[family]`，会把 `LicenseRef-Custom` 说成 `Custom`）；臂里带 note 时把名字提到 `licenseRef`；`boundComponent()` 同样带上 |
+| 判定 | `compatibility()` 的两条既有理由带上名字：closed → 「— `LicenseRef-proprietary` is closed by its name, not by a licence text this audit read」；unknown → 「declares … , a name no SPDX list defines, so its terms have to be read from the payload」 |
+| 报告 | `LICENSE_UNKNOWN` 与 `LICENSE_ARR_EMBEDDED` 的 message 点名 `licenseRef`；`report.data.license.main` / `.embedded` 带 `licenseRef` |
+
+### 行为变化
+
+- **名字不再被改写**：`LicenseRef-proprietary` 的 label 就是 `LicenseRef-proprietary`（以前是 `All Rights Reserved`），`MIT AND LicenseRef-proprietary` 就是 `MIT AND LicenseRef-proprietary`。
+- **子串规则不再在 idstring 上开火**：`LicenseRef-gpl-3.0`、`LicenseRef-gpl`、`LicenseRef-lgpl`、`LicenseRef-apache-2.0`、`LicenseRef-mit`、`LicenseRef-noncommercial`、`LicenseRef-proprietary-source-available`、`LicenseRef-classpath-exception` 从具体族变成 `custom` / `unknown`（其中 `-proprietary-source-available` 原本是 `arr`，这是**少报**，为的是不再用子串猜条款）。
+- **四个约定 idstring 仍是闭源硬报**：`LicenseRef-proprietary` 及其三个同义写法保持 `arr` / `no` / `LICENSE_ARR_EMBEDDED`，理由承认这是按名字读的。
+- **表达式里不再整条作废**：`MIT AND LicenseRef-foo OR Apache-2.0` 以前整条 `unknown`（一臂认不出），现在按臂参与求值（`custom` 是最宽松一档，`Apache-2.0` 决定），label 完整保留。
+- `GPL-2.0 WITH LicenseRef-exception` 不变：例外认不出 → 档位不动、`review`。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变；没有新 finding 码 —— `LicenseRef` 仍走 `LICENSE_UNKNOWN` / `LICENSE_ARR_EMBEDDED`，只是文案带上了名字。
+
+### 兼容性与边界
+
+- 只有四个 idstring 有约定。其余一律 `custom` / `unknown`，因为一个名字不构成分类：`LicenseRef-gpl-3.0` 不是 GPL 的证据，是某人起的名字。
+- 不读 `LicenseRef` 指向的条款 —— 条款不在 jar 里。`LICENSE_ARR_EMBEDDED` 的建议会写「ask the author for the text」。
+- `DocumentRef-<idstring>:LicenseRef-<idstring>` 只认形状，不解析文档作用域：同一个 idstring 在两个文档里不是同一个许可，这一点没有建模。
+- 非法 idstring（`LicenseRef-`、带空格）落回旧路径：`custom`、label `Custom`、没有 `licenseRef`。
+
+### 测试
+
+`test/features-v2100.mjs` 新增 31 项（形状与原名保留 4 / 子串不再分类 8 / 四个约定与「确切匹配」3 / 非法 idstring 2 / 表达式里四种位置 4 / 过真 jar 3 / 周边守卫 4 / 其他）。全量 1394 → **1425 项**。
 
 ## [2.9.0] — 2026-12-01
 
@@ -2488,6 +2532,7 @@ dsh-mc-decompiler/
 │   ├── features-v270.mjs  # 30 项检查（v2.7.0：AND 各臂取最严 / OR 取最宽松 / AND 比 OR 更紧 / -only 与 -or-later 的版本轴 / 认不出的臂让整条变 unknown）
 │   ├── features-v280.mjs  # 20 项检查（v2.8.0：WITH 是语法的一部分 / 三个例外只动传染档位不换许可证 / 例外只能挂单许可 / 认不出的例外保持档位报 review）
 │   ├── features-v290.mjs  # 18 项检查（v2.9.0：GCC / Autoconf / Bison 三条工具产出例外 / 理由句分「覆盖链接」与「覆盖工具产出」两类 / 例外名归一到规则里的写法）
+│   ├── features-v2100.mjs # 31 项检查（v2.10.0：`LicenseRef-…` 只认形状不认子串 / 名字原样保留可回查 / 只有 proprietary 等四个 idstring 按约定读成闭源 / 非法 idstring 仍落回 custom）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2655,10 +2700,11 @@ node test/features-v260.mjs       # 19 项（v2.6.0：MIT OR Apache-2.0 取最�
 node test/features-v270.mjs       # 30 项（v2.7.0：MIT AND All Rights Reserved 是冲突 / GPL-2.0-only 对 GPL-3.0 是冲突 / GPL-2.0-or-later 是 ok）
 node test/features-v280.mjs       # 20 项（v2.8.0：GPL-2.0 WITH Classpath-exception-2.0 不再是冲突 / LLVM 例外对 Apache 是 ok / 认不出的例外只报 review）
 node test/features-v290.mjs       # 18 项（v2.9.0：GCC-exception-3.1 等三条降到 weak 且理由说「覆盖工具产出」/ Bison-exception 归一成 Bison-exception-2.2 / classpath 仍说「覆盖链接」）
+node test/features-v2100.mjs      # 31 项（v2.10.0：LicenseRef-gpl-3.0 不再读成 GPL-3.0 / LicenseRef-proprietary 仍是闭源硬报但理由承认是按名字 / 报告与 data 保留作者写的名字）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1394 项检查
-本机实测结果：**1394 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1425 项检查
+本机实测结果：**1425 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -3505,7 +3551,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 - **Java 签名跨行也算一个成员**：`apisurface.ts` 原来一行一个成员，`public int compute(` 后面两行参数会被整条丢掉；现在按圆括号/泛型层级把后续行接到括号平衡为止（最多 40 行），多行方法/构造器签名、`enum` 常量声明（`RED,` / `GREEN(1, 2)`）都读得出来。
 - **Kotlin 工程能答 api-compat / semver / mkdocs**：`projectSources` 同时收 `src/main/kotlin/**/*.kt`，解析器认 `class` / `object` / `interface` / `enum class` / `fun` / `val` / `var` 与 `public`（默认）/ `private` / `internal` / `protected`；`registry-graph` 认 `val BLOCKS: DeferredRegister<T> = DeferredRegister.create(...)` 与 `val X by DeferredRegister.create(...)`，`config-drift` 对 `.kt` 里的 `define` / `defineInRange` 使用同一套文本规则。
-- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。v2.6.0 起声明按 `OR` / Classpath Exception / CC-BY-NC 三族读（`LICENSE_DUAL` info、`LICENSE_NONCOMMERCIAL` warning），v2.7.0 起再按 SPDX 表达式求值（`AND` 取最严、`OR` 取最宽松）并认 `-only` / `-or-later` 的版本轴。v2.8.0 起 `WITH` 进入语法：三个例外（`Classpath-exception-2.0`、`OpenJDK-assembly-exception-1.0`、`LLVM-exception`）只把传染档位往下挪、不替换许可证本身，认不出或挂错许可证的例外保持原档位并报 `review`。v2.9.0 起例外分两类：`Classpath` / `OpenJDK-assembly` / `LLVM` 是**链接**例外，`GCC-exception-3.1` / `Autoconf-exception-3.0` / `Bison-exception` 是**工具产出**例外（覆盖编译器运行时、生成的 `configure`、生成的 parser），两类降到同一个 weak 档但理由句必须说明是哪种。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
+- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。v2.6.0 起声明按 `OR` / Classpath Exception / CC-BY-NC 三族读（`LICENSE_DUAL` info、`LICENSE_NONCOMMERCIAL` warning），v2.7.0 起再按 SPDX 表达式求值（`AND` 取最严、`OR` 取最宽松）并认 `-only` / `-or-later` 的版本轴。v2.8.0 起 `WITH` 进入语法：三个例外（`Classpath-exception-2.0`、`OpenJDK-assembly-exception-1.0`、`LLVM-exception`）只把传染档位往下挪、不替换许可证本身，认不出或挂错许可证的例外保持原档位并报 `review`。v2.9.0 起例外分两类：`Classpath` / `OpenJDK-assembly` / `LLVM` 是**链接**例外，`GCC-exception-3.1` / `Autoconf-exception-3.0` / `Bison-exception` 是**工具产出**例外（覆盖编译器运行时、生成的 `configure`、生成的 parser），两类降到同一个 weak 档但理由句必须说明是哪种。v2.10.0 起 `LicenseRef-*` 按名字读：形状（含 `DocumentRef-…:` 前缀）认得出来，但**名字不构成分类** —— 报告保留作者写的原名，只有四个约定 idstring 仍读成闭源。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
 - **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `jarPath` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
 - **`refactor-patch` 可选 `patchMode: "autofix"`（默认 `comment`，与 v0.12.0 完全一致）**：`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk（`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`），其余仍降级成 `// TODO(refactor):` 注释。**它只写 patch 文件，不在原地改源码**；需要新 import 的行仍要你审一遍。
 - **计数**：工具 7、模式 105（audit 26 / forward 24 / workspace 6 / 其余不变）、检查 697 → **711**。
@@ -3693,6 +3739,13 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **加这三条例外不会让任何判定变 `ok`**：它们的 verdict 在任何主包组合下都仍是 `review`（探针逐对实测）。本轮买到的是正确的理由、正确的档位（`strong` → `weak`）和归一的例外名，不是更少的 `review`。
 - **例外名归一到规则写法**：作者写 `Bison-exception`（无版本）、`gpl-3.0 with gcc-exception-3.1`（小写）或散文 `GCC Runtime Library Exception`，label 都变成 `GCC-exception-3.1` / `Bison-exception-2.2` 这类规范写法，同一个 payload 不会因为拼法不同读成两种。
 - **仍然不读例外全文**：只认名称的常见拼法；例外挂错许可证（如 `MIT WITH GCC-exception-3.1`）仍是「档位不动 + `review`」，不去猜它放宽了什么。
+
+### v2.10.0 追加限制：`LicenseRef` 是一个名字
+
+- **名字不构成分类**：`LicenseRef-gpl-3.0` 不是 GPL 的证据，是某人起的名字。除四个约定 idstring 外一律 `custom` / `unknown`，理由写明「a name no SPDX list defines」。
+- **只有四个 idstring 有约定**：`proprietary`、`proprietary-license`、`arr`、`all-rights-reserved` 读成闭源（`LICENSE_ARR_EMBEDDED`），理由承认「closed by its idstring alone」。确切匹配，`LicenseRef-proprietary-ish` 不在此列。
+- **不读条款**：`LicenseRef` 指向的文本不在 jar 里，所以报告只能请你去找作者要原文，不能替你判兼容。
+- **`DocumentRef-…:` 只认形状**：同一个 idstring 在两个文档里不是同一个许可，这一点没有建模；非法 idstring（`LicenseRef-`、带空格）仍落回 `custom`、label `Custom`。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -4298,7 +4351,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4327,7 +4380,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4365,6 +4418,7 @@ livedemo/
     "features-v270": "node test/features-v270.mjs",
     "features-v280": "node test/features-v280.mjs",
     "features-v290": "node test/features-v290.mjs",
+    "features-v2100": "node test/features-v2100.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -8521,6 +8575,14 @@ export interface LicenseComponent {
   exceptionRelaxed?: boolean
   /** What the exception relaxes, so the reason can say the right thing. */
   exceptionKind?: 'linking' | 'output'
+  /**
+   * The `LicenseRef-…` name the declaration carried, exactly as it was written.
+   *
+   * Kept apart from `label` because the two answer different questions: the label is
+   * how the report refers to the licence, and this is the string a reader can search
+   * for in the metadata it came from.
+   */
+  licenseRef?: string
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -8762,7 +8824,33 @@ interface ParsedArm {
   family: LicenseFamily
   suffix?: 'only' | 'or-later'
   label: string
+  /** Why this arm is not simply its family, when it is worth saying. */
+  note?: string
 }
+
+/**
+ * A name the SPDX list does not define, written the way the specification asks for
+ * it: `LicenseRef-<idstring>`, optionally scoped to a document. The idstring allows
+ * letters, digits, `.` and `-` — which is what makes `LicenseRef-My Terms` not a
+ * LicenseRef at all, and why a fail here means "an invention", not "a typo".
+ */
+const LICENSE_REF = /^(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-([A-Za-z0-9.-]+)$/i
+
+/**
+ * The idstrings that are conventions rather than inventions.
+ *
+ * `LicenseRef-proprietary` is how a closed mod says it is closed, and answering
+ * `unknown` there would turn this audit's one hard error into a warning for the most
+ * common way a closed payload declares itself. Everything outside this list stays
+ * unclassified, because a name is not a classification: `LicenseRef-gpl-3.0` is not
+ * evidence of the GPL, it is a name someone chose.
+ */
+const LICENSE_REF_CONVENTIONS: ReadonlyMap<string, LicenseFamily> = new Map([
+  ['proprietary', 'arr'],
+  ['proprietary-license', 'arr'],
+  ['arr', 'arr'],
+  ['all-rights-reserved', 'arr'],
+])
 
 type LicenceExpression =
   | { kind: 'arm'; arm: ParsedArm }
@@ -8822,6 +8910,22 @@ function splitTopLevel(text: string, separator: RegExp): string[] {
 function parseLeaf(text: string): ParsedArm | undefined {
   const body = stripOuterParens(text)
   if (body === '') return undefined
+  const reference = LICENSE_REF.exec(body)
+  if (reference !== null) {
+    const idstring = reference[1] ?? ''
+    const family = LICENSE_REF_CONVENTIONS.get(idstring.toLowerCase()) ?? 'custom'
+    // The name is kept exactly as written. It is the only thing the declaration
+    // actually says, and a report that renames `LicenseRef-proprietary` to
+    // "All Rights Reserved" cannot be checked against the file it came from.
+    return {
+      family,
+      label: body,
+      note:
+        family === 'arr'
+          ? `a LicenseRef name, closed by its idstring "${idstring}" alone`
+          : 'a LicenseRef name, which no SPDX list defines',
+    }
+  }
   let rest = body
   let suffix: 'only' | 'or-later' | undefined
   if (SUFFIX_ONLY.test(rest)) {
@@ -8961,7 +9065,7 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     combination,
     label: renderExpression(node),
     copyleft: evaluated.tier,
-    evidence: `declared "${raw.trim()}" — ${joined}, so ${LABELS[evaluated.governing.family]} decides the terms`,
+    evidence: `declared "${raw.trim()}" — ${joined}, so ${evaluated.governing.label} decides the terms`,
     declared: true,
     arms: ordered,
     governing: evaluated.governing.family,
@@ -8969,6 +9073,7 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     ...(evaluated.exception === undefined ? {} : { exception: evaluated.exception }),
     ...(evaluated.relaxed === undefined ? {} : { exceptionRelaxed: evaluated.relaxed }),
     ...(evaluated.exceptionKind === undefined ? {} : { exceptionKind: evaluated.exceptionKind }),
+    ...(evaluated.governing.note === undefined ? {} : { licenseRef: evaluated.governing.label }),
   }
 }
 
@@ -8998,6 +9103,7 @@ function boundComponent(raw: string, node: Extract<LicenceExpression, { kind: 'w
     governing: arm.family,
     suffix: arm.suffix,
     exception: node.rule?.label ?? node.exception,
+    ...(arm.note === undefined ? {} : { licenseRef: arm.label }),
     exceptionRelaxed: evaluated.relaxed === true,
     ...(node.rule === undefined ? {} : { exceptionKind: node.rule.kind }),
   }
@@ -9081,11 +9187,30 @@ export function classifyDeclaration(raw: string): LicenseComponent {
   const arms = dualArms(text)
   if (arms !== undefined) return dualComponent(text, arms)
   const arm = parseLeaf(text)
-  if (arm !== undefined) {
-    const base = component('declared', arm.family, `declared "${text}"`, true)
-    return { ...base, label: arm.label, governing: arm.family, suffix: arm.suffix }
-  }
+  if (arm !== undefined) return declaredArm(text, arm)
   return component('declared', 'custom', `declared "${text}"`, true)
+}
+
+/**
+ * One arm of a declaration as the component the report carries.
+ *
+ * A `LicenseRef` arm keeps its written name in `label` and records it in `licenseRef`,
+ * so the matrix row can be matched against the metadata string the author typed.
+ */
+function declaredArm(raw: string, arm: ParsedArm): LicenseComponent {
+  const base = component(
+    'declared',
+    arm.family,
+    `declared "${raw.trim()}"${arm.note === undefined ? '' : ` — ${arm.note}`}`,
+    true,
+  )
+  return {
+    ...base,
+    label: arm.label,
+    governing: arm.family,
+    suffix: arm.suffix,
+    ...(arm.note === undefined ? {} : { licenseRef: arm.label }),
+  }
 }
 
 /** Classify a licence file body. `undefined` when no signature matched. */
@@ -9206,7 +9331,13 @@ function versionVerdict(main: LicenseComponent, embedded: LicenseComponent): { v
  */
 export function compatibility(main: LicenseComponent, embedded: LicenseComponent): { verdict: Verdict; reason: string } {
   if (embedded.copyleft === 'proprietary') {
-    return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
+    return {
+      verdict: 'no',
+      reason:
+        embedded.licenseRef === undefined
+          ? 'a closed payload cannot be redistributed inside anything'
+          : `a closed payload cannot be redistributed inside anything — ${embedded.licenseRef} is closed by its name, not by a licence text this audit read`,
+    }
   }
   if (embedded.exception !== undefined) {
     // An exception answers one question — does linking pull the bundle in — and it
@@ -9283,7 +9414,13 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
     }
   }
   if (embedded.copyleft === 'unknown') {
-    return { verdict: 'unknown', reason: 'the payload licence could not be identified' }
+    return {
+      verdict: 'unknown',
+      reason:
+        embedded.licenseRef === undefined
+          ? 'the payload licence could not be identified'
+          : `the payload declares ${embedded.licenseRef}, a name no SPDX list defines, so its terms have to be read from the payload`,
+    }
   }
   if (main.copyleft === 'proprietary') {
     return { verdict: 'review', reason: 'the bundle is closed while this payload is open: attribution must still ship' }
@@ -9410,10 +9547,20 @@ export async function runLicenseAudit(
   for (const payload of embedded) {
     if (payload.copyleft === 'proprietary') {
       report.findings.push(
-        finding('error', 'LICENSE_ARR_EMBEDDED', `${payload.name} is closed, but it ships inside ${main.label} in ${payload.entry}`, {
-          sourceJar: payload.entry,
-          suggestion: 'Remove the payload, get an explicit redistribution grant, or make it optional at runtime.',
-        }),
+        finding(
+          'error',
+          'LICENSE_ARR_EMBEDDED',
+          payload.licenseRef === undefined
+            ? `${payload.name} is closed, but it ships inside ${main.label} in ${payload.entry}`
+            : `${payload.name} is closed by its name ${payload.licenseRef}, and ships inside ${main.label} in ${payload.entry}`,
+          {
+            sourceJar: payload.entry,
+            suggestion:
+              payload.licenseRef === undefined
+                ? 'Remove the payload, get an explicit redistribution grant, or make it optional at runtime.'
+                : `Remove the payload, get an explicit redistribution grant, or make it optional at runtime. The terms are not in the jar: ${payload.licenseRef} is a name, so ask the author for the text.`,
+          },
+        ),
       )
     } else if (payload.copyleft === 'strong' && main.copyleft !== 'strong') {
       // A conjunction is stronger than a single licence: it is not "or license the
@@ -9463,10 +9610,17 @@ export async function runLicenseAudit(
       )
     } else if (payload.copyleft === 'unknown') {
       report.findings.push(
-        finding('warning', 'LICENSE_UNKNOWN', `${payload.name} (${payload.label}) has no identifiable licence`, {
-          sourceJar: payload.entry,
-          suggestion: compatibility(main, payload).reason,
-        }),
+        finding(
+          'warning',
+          'LICENSE_UNKNOWN',
+          payload.licenseRef === undefined
+            ? `${payload.name} (${payload.label}) has no identifiable licence`
+            : `${payload.name} declares ${payload.licenseRef}, a name no SPDX list defines`,
+          {
+            sourceJar: payload.entry,
+            suggestion: compatibility(main, payload).reason,
+          },
+        ),
       )
     } else if (payload.copyleft === 'none' && main.copyleft === 'proprietary') {
       report.findings.push(
@@ -9492,6 +9646,7 @@ export async function runLicenseAudit(
         suffix: main.suffix,
         exception: main.exception,
         exceptionKind: main.exceptionKind,
+        licenseRef: main.licenseRef,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -9505,6 +9660,7 @@ export async function runLicenseAudit(
         suffix: payload.suffix,
         exception: payload.exception,
         exceptionKind: payload.exceptionKind,
+        licenseRef: payload.licenseRef,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
@@ -19854,7 +20010,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.9.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.10.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -67500,6 +67656,291 @@ await check('the forward contract still advertises api-compat', async () => {
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
 if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2100.mjs
+
+```javascript
+/**
+ * v2.10.0 — a `LicenseRef` is a name, and a name is not a classification.
+ *
+ * Before this round the idstring decided everything, because the `DECLARED` rules
+ * fired on it: `LicenseRef-gpl-3.0` read as GPL-3.0, `LicenseRef-apache-2.0` as
+ * Apache-2.0, `LicenseRef-proprietary-source-available` as All Rights Reserved.
+ * The label was rewritten too, so the report said "All Rights Reserved" where the
+ * metadata said `LicenseRef-proprietary` and a reader could not match the two.
+ *
+ * Now the shape is recognised (`LicenseRef-<idstring>`, optionally document-scoped)
+ * and only four idstrings that are conventions rather than inventions are read as
+ * closed terms. Everything else is `custom` / `unknown`, carrying the name it was
+ * given. This suite pins both halves, plus the four that must not drift.
+ *
+ * Every archive is written by this suite from plain strings; no third-party jar is
+ * opened and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2100-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const zipper = await load('core/zipper.js')
+const auditSchema = await load('audit/schema.js')
+const auditRun = await load('audit/run.js')
+const license = await load('audit/license.js')
+
+const auditArgs = (raw) => auditSchema.parseAuditArgs({ ...raw, iOwnRights: undefined, iOwnTheRights: true }, { cwd: base, enabled: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+const M = (declaration) => license.classifyDeclaration(declaration)
+const verdictOf = (declaration, mainDeclaration = 'MIT') =>
+  license.compatibility(M(mainDeclaration), M(declaration))
+const byCode = (report, code) => report.findings.filter((entry) => entry.code === code)
+
+const MANIFEST = 'Manifest-Version: 1.0\nCreated-By: dsh-mc-decompiler tests\n'
+const MIT_TEXT = 'MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\n'
+
+async function payloadJar(relative, declaration) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await zipper.writeZip(target, [
+    { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+    { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: path.basename(relative, '.jar'), version: '1.0.0', license: declaration }) },
+  ])
+  return target
+}
+
+/* --------------------------------------- [1] the shape and the name it keeps */
+
+process.stdout.write('\n[1] a LicenseRef keeps the name it was given\n')
+
+await check('a LicenseRef is not renamed into whatever it looks like', async () => {
+  const component = M('LicenseRef-proprietary')
+  assert(component.label === 'LicenseRef-proprietary', 'the label was rewritten: ' + component.label)
+  assert(component.licenseRef === 'LicenseRef-proprietary', 'the name was not recorded: ' + component.licenseRef)
+})
+
+await check('a custom idstring survives verbatim', async () => {
+  const component = M('LicenseRef-My.Terms-2')
+  assert(component.label === 'LicenseRef-My.Terms-2', 'the label is ' + component.label)
+  assert(component.license === 'custom', 'the family is ' + component.license)
+  assert(component.copyleft === 'unknown', 'the tier is ' + component.copyleft)
+  assert(component.evidence.includes('no SPDX list defines'), 'the evidence does not say why: ' + component.evidence)
+})
+
+await check('a document-scoped reference is recognised', async () => {
+  const component = M('DocumentRef-spdx-tool-1.2:LicenseRef-MIT-Style-2')
+  assert(component.label === 'DocumentRef-spdx-tool-1.2:LicenseRef-MIT-Style-2', 'the label is ' + component.label)
+  assert(component.license === 'custom', 'the family is ' + component.license)
+  assert(component.licenseRef === 'DocumentRef-spdx-tool-1.2:LicenseRef-MIT-Style-2', 'the name was not recorded')
+})
+
+await check('a scan-code name is a name, not a licence', async () => {
+  const component = M('LicenseRef-scancode-unknown-license-reference')
+  assert(component.license === 'custom', 'the family is ' + component.license)
+  assert(component.label === 'LicenseRef-scancode-unknown-license-reference', 'the label is ' + component.label)
+})
+
+/* ------------------------------- [2] the idstring does not classify anything */
+
+process.stdout.write('\n[2] the idstring no longer decides the family\n')
+
+const NOT_CLASSIFIED = [
+  ['LicenseRef-gpl-3.0', 'gpl-3.0'],
+  ['LicenseRef-gpl', 'gpl-2.0'],
+  ['LicenseRef-lgpl', 'lgpl'],
+  ['LicenseRef-apache-2.0', 'apache-2.0'],
+  ['LicenseRef-mit', 'mit'],
+  ['LicenseRef-noncommercial', 'cc-by-nc'],
+  ['LicenseRef-proprietary-source-available', 'arr'],
+  ['LicenseRef-classpath-exception', 'gpl-ce'],
+]
+
+for (const [spelling, trap] of NOT_CLASSIFIED) {
+  await check(`${spelling} is not read as ${trap}`, async () => {
+    const component = M(spelling)
+    assert(component.license === 'custom', 'the family is ' + component.license + ', which is the trap')
+    assert(component.copyleft === 'unknown', 'the tier is ' + component.copyleft)
+    assert(component.label === spelling, 'the label is ' + component.label)
+  })
+}
+
+/* --------------------------------------- [3] the four conventions still work */
+
+process.stdout.write('\n[3] the idstrings that are conventions, not inventions\n')
+
+const CONVENTIONS = ['LicenseRef-proprietary', 'LicenseRef-proprietary-license', 'LicenseRef-arr', 'LicenseRef-all-rights-reserved']
+for (const spelling of CONVENTIONS) {
+  await check(`${spelling} is still closed terms`, async () => {
+    const component = M(spelling)
+    assert(component.license === 'arr', 'the family is ' + component.license)
+    assert(component.copyleft === 'proprietary', 'the tier is ' + component.copyleft)
+    assert(component.label === spelling, 'the label is ' + component.label)
+    assert(component.evidence.includes('closed by its idstring'), 'the evidence does not admit the inference: ' + component.evidence)
+  })
+}
+
+await check('the convention is exact, not a prefix', async () => {
+  const component = M('LicenseRef-proprietary-ish')
+  assert(component.license === 'custom', 'a longer idstring was accepted as proprietary: ' + component.license)
+})
+
+await check('case does not change the answer', async () => {
+  const component = M('licenseref-PROPRIETARY')
+  assert(component.license === 'arr', 'the family is ' + component.license)
+})
+
+/* --------------------------------------------- [4] shapes that stay unparsed */
+
+process.stdout.write('\n[4] an illegal idstring is not a LicenseRef\n')
+
+await check('a bare LicenseRef- is not a reference', async () => {
+  const component = M('LicenseRef-')
+  assert(component.license === 'custom', 'the family is ' + component.license)
+  assert(component.licenseRef === undefined, 'a name was recorded for an empty idstring: ' + component.licenseRef)
+})
+
+await check('a space in the idstring is not a reference', async () => {
+  const component = M('LicenseRef-My Terms')
+  assert(component.license === 'custom', 'the family is ' + component.license)
+  assert(component.licenseRef === undefined, 'a name was recorded for an illegal idstring: ' + component.licenseRef)
+})
+
+/* ---------------------------------------------- [5] inside an SPDX expression */
+
+process.stdout.write('\n[5] a reference inside an expression\n')
+
+await check('a conjunction with a closed reference is still a hard no', async () => {
+  const component = M('MIT AND LicenseRef-proprietary')
+  assert(component.copyleft === 'proprietary', 'the tier is ' + component.copyleft)
+  assert(component.label === 'MIT AND LicenseRef-proprietary', 'the label is ' + component.label)
+  assert(component.licenseRef === 'LicenseRef-proprietary', 'the name was not recorded: ' + component.licenseRef)
+  assert(verdictOf('MIT AND LicenseRef-proprietary').verdict === 'no', 'the verdict is not no')
+})
+
+await check('a disjunction with a closed reference lets MIT decide', async () => {
+  const component = M('MIT OR LicenseRef-proprietary')
+  assert(component.copyleft === 'none', 'the tier is ' + component.copyleft)
+  assert(verdictOf('MIT OR LicenseRef-proprietary').verdict === 'ok', 'the verdict is not ok')
+})
+
+await check('an unclassified reference no longer voids the whole expression', async () => {
+  const component = M('MIT AND LicenseRef-foo OR Apache-2.0')
+  assert(component.license === 'dual', 'the family is ' + component.license)
+  assert(component.copyleft === 'none', 'the tier is ' + component.copyleft)
+  assert((component.arms ?? []).includes('custom'), 'the custom arm is missing: ' + component.arms)
+})
+
+await check('a reference after WITH is an exception this audit cannot name', async () => {
+  const component = M('GPL-2.0 WITH LicenseRef-exception')
+  assert(component.license === 'gpl-2.0', 'the family is ' + component.license)
+  assert(component.exceptionRelaxed === false, 'an unknown exception moved the tier')
+  assert(component.copyleft === 'strong', 'the tier is ' + component.copyleft)
+})
+
+/* ------------------------------------------------------- [6] through a jar */
+
+process.stdout.write('\n[6] a payload through a real jar\n')
+
+const customPayload = await payloadJar('ref/custom-lib.jar', 'LicenseRef-Custom')
+const closedPayload = await payloadJar('ref/closed-lib.jar', 'LicenseRef-proprietary')
+const hostJar = path.join(base, 'ref', 'host.jar')
+await zipper.writeZip(hostJar, [
+  { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+  { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'ref-host', version: '1.0.0', license: 'MIT' }) },
+  { name: 'LICENSE', data: MIT_TEXT },
+  { name: 'META-INF/jars/custom-lib.jar', data: new Uint8Array(await readFile(customPayload)) },
+  { name: 'META-INF/jars/closed-lib.jar', data: new Uint8Array(await readFile(closedPayload)) },
+])
+
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
+
+await check('a custom reference is a warning that names it, not a guess', async () => {
+  const unknowns = byCode(bundle, 'LICENSE_UNKNOWN')
+  const entry = unknowns.find((one) => String(one.message).includes('LicenseRef-Custom'))
+  assert(entry !== undefined, 'no LICENSE_UNKNOWN that names the payload: ' + JSON.stringify(unknowns.map((one) => one.message)))
+  assert(String(entry.message).includes('no SPDX list defines'), 'the message does not say why: ' + entry.message)
+  const row = rowOf('custom-lib')
+  assert(row !== undefined && row.verdict === 'unknown', 'the row verdict is ' + (row === undefined ? 'missing' : row.verdict))
+})
+
+await check('a closed reference is still an error', async () => {
+  const errors = byCode(bundle, 'LICENSE_ARR_EMBEDDED').filter((entry) => String(entry.sourceJar).includes('closed-lib'))
+  assert(errors.length === 1, 'expected one LICENSE_ARR_EMBEDDED, got ' + errors.length)
+  assert(String(errors[0].message).includes('closed by its name'), 'the message does not admit the inference: ' + errors[0].message)
+  const row = rowOf('closed-lib')
+  assert(row !== undefined && row.verdict === 'no', 'the row verdict is ' + (row === undefined ? 'missing' : row.verdict))
+})
+
+await check('the report data carries the name the author wrote', async () => {
+  const custom = bundle.data.license.embedded.find((entry) => String(entry.name).includes('custom-lib'))
+  const closed = bundle.data.license.embedded.find((entry) => String(entry.name).includes('closed-lib'))
+  assert(custom !== undefined && custom.licenseRef === 'LicenseRef-Custom', 'the custom name is ' + (custom === undefined ? 'missing' : custom.licenseRef))
+  assert(closed !== undefined && closed.licenseRef === 'LicenseRef-proprietary', 'the closed name is ' + (closed === undefined ? 'missing' : closed.licenseRef))
+  assert(bundle.data.license.main.licenseRef === undefined, 'the main licence grew a reference')
+})
+
+/* --------------------------------------------------------------- [7] guards */
+
+process.stdout.write('\n[7] the licences around it did not move\n')
+
+await check('a plain licence still has no reference', async () => {
+  const component = M('MIT')
+  assert(component.license === 'mit', 'the family is ' + component.license)
+  assert(component.licenseRef === undefined, 'a reference appeared on MIT')
+})
+
+await check('a licence nobody can name is still custom without a reference', async () => {
+  const component = M('Foobar Mod Licence v3')
+  assert(component.license === 'custom', 'the family is ' + component.license)
+  assert(component.licenseRef === undefined, 'a reference appeared on a non-LicenseRef string')
+})
+
+await check('the dual shorthand still works', async () => {
+  const component = M('MIT/Apache-2.0')
+  assert(component.license === 'dual', 'the family is ' + component.license)
+  assert(component.combination === 'or', 'the combination is ' + component.combination)
+  assert(component.label === 'MIT OR Apache-2.0', 'the label is ' + component.label)
+})
+
+await check('the licence matrix still carries its disclaimer', async () => {
+  const table = (bundle.data.tables ?? []).find((entry) => /licence matrix/i.test(entry.title))
+  assert(table !== undefined, 'the matrix table is missing')
+  assert(table.rows.length >= 3, 'the matrix lost its rows: ' + table.rows.length)
+  const disclaimer = (bundle.nextSteps ?? []).find((step) => /policy table, not from legal review/.test(step))
+  assert(disclaimer !== undefined, 'the report lost the "not legal advice" step')
+})
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+process.exit(failed === 0 ? 0 : 1)
 ```
 
 ## test/features-v220.mjs

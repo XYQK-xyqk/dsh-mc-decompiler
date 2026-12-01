@@ -125,6 +125,14 @@ export interface LicenseComponent {
   exceptionRelaxed?: boolean
   /** What the exception relaxes, so the reason can say the right thing. */
   exceptionKind?: 'linking' | 'output'
+  /**
+   * The `LicenseRef-…` name the declaration carried, exactly as it was written.
+   *
+   * Kept apart from `label` because the two answer different questions: the label is
+   * how the report refers to the licence, and this is the string a reader can search
+   * for in the metadata it came from.
+   */
+  licenseRef?: string
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -366,7 +374,33 @@ interface ParsedArm {
   family: LicenseFamily
   suffix?: 'only' | 'or-later'
   label: string
+  /** Why this arm is not simply its family, when it is worth saying. */
+  note?: string
 }
+
+/**
+ * A name the SPDX list does not define, written the way the specification asks for
+ * it: `LicenseRef-<idstring>`, optionally scoped to a document. The idstring allows
+ * letters, digits, `.` and `-` — which is what makes `LicenseRef-My Terms` not a
+ * LicenseRef at all, and why a fail here means "an invention", not "a typo".
+ */
+const LICENSE_REF = /^(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-([A-Za-z0-9.-]+)$/i
+
+/**
+ * The idstrings that are conventions rather than inventions.
+ *
+ * `LicenseRef-proprietary` is how a closed mod says it is closed, and answering
+ * `unknown` there would turn this audit's one hard error into a warning for the most
+ * common way a closed payload declares itself. Everything outside this list stays
+ * unclassified, because a name is not a classification: `LicenseRef-gpl-3.0` is not
+ * evidence of the GPL, it is a name someone chose.
+ */
+const LICENSE_REF_CONVENTIONS: ReadonlyMap<string, LicenseFamily> = new Map([
+  ['proprietary', 'arr'],
+  ['proprietary-license', 'arr'],
+  ['arr', 'arr'],
+  ['all-rights-reserved', 'arr'],
+])
 
 type LicenceExpression =
   | { kind: 'arm'; arm: ParsedArm }
@@ -426,6 +460,22 @@ function splitTopLevel(text: string, separator: RegExp): string[] {
 function parseLeaf(text: string): ParsedArm | undefined {
   const body = stripOuterParens(text)
   if (body === '') return undefined
+  const reference = LICENSE_REF.exec(body)
+  if (reference !== null) {
+    const idstring = reference[1] ?? ''
+    const family = LICENSE_REF_CONVENTIONS.get(idstring.toLowerCase()) ?? 'custom'
+    // The name is kept exactly as written. It is the only thing the declaration
+    // actually says, and a report that renames `LicenseRef-proprietary` to
+    // "All Rights Reserved" cannot be checked against the file it came from.
+    return {
+      family,
+      label: body,
+      note:
+        family === 'arr'
+          ? `a LicenseRef name, closed by its idstring "${idstring}" alone`
+          : 'a LicenseRef name, which no SPDX list defines',
+    }
+  }
   let rest = body
   let suffix: 'only' | 'or-later' | undefined
   if (SUFFIX_ONLY.test(rest)) {
@@ -565,7 +615,7 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     combination,
     label: renderExpression(node),
     copyleft: evaluated.tier,
-    evidence: `declared "${raw.trim()}" — ${joined}, so ${LABELS[evaluated.governing.family]} decides the terms`,
+    evidence: `declared "${raw.trim()}" — ${joined}, so ${evaluated.governing.label} decides the terms`,
     declared: true,
     arms: ordered,
     governing: evaluated.governing.family,
@@ -573,6 +623,7 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     ...(evaluated.exception === undefined ? {} : { exception: evaluated.exception }),
     ...(evaluated.relaxed === undefined ? {} : { exceptionRelaxed: evaluated.relaxed }),
     ...(evaluated.exceptionKind === undefined ? {} : { exceptionKind: evaluated.exceptionKind }),
+    ...(evaluated.governing.note === undefined ? {} : { licenseRef: evaluated.governing.label }),
   }
 }
 
@@ -602,6 +653,7 @@ function boundComponent(raw: string, node: Extract<LicenceExpression, { kind: 'w
     governing: arm.family,
     suffix: arm.suffix,
     exception: node.rule?.label ?? node.exception,
+    ...(arm.note === undefined ? {} : { licenseRef: arm.label }),
     exceptionRelaxed: evaluated.relaxed === true,
     ...(node.rule === undefined ? {} : { exceptionKind: node.rule.kind }),
   }
@@ -685,11 +737,30 @@ export function classifyDeclaration(raw: string): LicenseComponent {
   const arms = dualArms(text)
   if (arms !== undefined) return dualComponent(text, arms)
   const arm = parseLeaf(text)
-  if (arm !== undefined) {
-    const base = component('declared', arm.family, `declared "${text}"`, true)
-    return { ...base, label: arm.label, governing: arm.family, suffix: arm.suffix }
-  }
+  if (arm !== undefined) return declaredArm(text, arm)
   return component('declared', 'custom', `declared "${text}"`, true)
+}
+
+/**
+ * One arm of a declaration as the component the report carries.
+ *
+ * A `LicenseRef` arm keeps its written name in `label` and records it in `licenseRef`,
+ * so the matrix row can be matched against the metadata string the author typed.
+ */
+function declaredArm(raw: string, arm: ParsedArm): LicenseComponent {
+  const base = component(
+    'declared',
+    arm.family,
+    `declared "${raw.trim()}"${arm.note === undefined ? '' : ` — ${arm.note}`}`,
+    true,
+  )
+  return {
+    ...base,
+    label: arm.label,
+    governing: arm.family,
+    suffix: arm.suffix,
+    ...(arm.note === undefined ? {} : { licenseRef: arm.label }),
+  }
 }
 
 /** Classify a licence file body. `undefined` when no signature matched. */
@@ -810,7 +881,13 @@ function versionVerdict(main: LicenseComponent, embedded: LicenseComponent): { v
  */
 export function compatibility(main: LicenseComponent, embedded: LicenseComponent): { verdict: Verdict; reason: string } {
   if (embedded.copyleft === 'proprietary') {
-    return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
+    return {
+      verdict: 'no',
+      reason:
+        embedded.licenseRef === undefined
+          ? 'a closed payload cannot be redistributed inside anything'
+          : `a closed payload cannot be redistributed inside anything — ${embedded.licenseRef} is closed by its name, not by a licence text this audit read`,
+    }
   }
   if (embedded.exception !== undefined) {
     // An exception answers one question — does linking pull the bundle in — and it
@@ -887,7 +964,13 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
     }
   }
   if (embedded.copyleft === 'unknown') {
-    return { verdict: 'unknown', reason: 'the payload licence could not be identified' }
+    return {
+      verdict: 'unknown',
+      reason:
+        embedded.licenseRef === undefined
+          ? 'the payload licence could not be identified'
+          : `the payload declares ${embedded.licenseRef}, a name no SPDX list defines, so its terms have to be read from the payload`,
+    }
   }
   if (main.copyleft === 'proprietary') {
     return { verdict: 'review', reason: 'the bundle is closed while this payload is open: attribution must still ship' }
@@ -1014,10 +1097,20 @@ export async function runLicenseAudit(
   for (const payload of embedded) {
     if (payload.copyleft === 'proprietary') {
       report.findings.push(
-        finding('error', 'LICENSE_ARR_EMBEDDED', `${payload.name} is closed, but it ships inside ${main.label} in ${payload.entry}`, {
-          sourceJar: payload.entry,
-          suggestion: 'Remove the payload, get an explicit redistribution grant, or make it optional at runtime.',
-        }),
+        finding(
+          'error',
+          'LICENSE_ARR_EMBEDDED',
+          payload.licenseRef === undefined
+            ? `${payload.name} is closed, but it ships inside ${main.label} in ${payload.entry}`
+            : `${payload.name} is closed by its name ${payload.licenseRef}, and ships inside ${main.label} in ${payload.entry}`,
+          {
+            sourceJar: payload.entry,
+            suggestion:
+              payload.licenseRef === undefined
+                ? 'Remove the payload, get an explicit redistribution grant, or make it optional at runtime.'
+                : `Remove the payload, get an explicit redistribution grant, or make it optional at runtime. The terms are not in the jar: ${payload.licenseRef} is a name, so ask the author for the text.`,
+          },
+        ),
       )
     } else if (payload.copyleft === 'strong' && main.copyleft !== 'strong') {
       // A conjunction is stronger than a single licence: it is not "or license the
@@ -1067,10 +1160,17 @@ export async function runLicenseAudit(
       )
     } else if (payload.copyleft === 'unknown') {
       report.findings.push(
-        finding('warning', 'LICENSE_UNKNOWN', `${payload.name} (${payload.label}) has no identifiable licence`, {
-          sourceJar: payload.entry,
-          suggestion: compatibility(main, payload).reason,
-        }),
+        finding(
+          'warning',
+          'LICENSE_UNKNOWN',
+          payload.licenseRef === undefined
+            ? `${payload.name} (${payload.label}) has no identifiable licence`
+            : `${payload.name} declares ${payload.licenseRef}, a name no SPDX list defines`,
+          {
+            sourceJar: payload.entry,
+            suggestion: compatibility(main, payload).reason,
+          },
+        ),
       )
     } else if (payload.copyleft === 'none' && main.copyleft === 'proprietary') {
       report.findings.push(
@@ -1096,6 +1196,7 @@ export async function runLicenseAudit(
         suffix: main.suffix,
         exception: main.exception,
         exceptionKind: main.exceptionKind,
+        licenseRef: main.licenseRef,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -1109,6 +1210,7 @@ export async function runLicenseAudit(
         suffix: payload.suffix,
         exception: payload.exception,
         exceptionKind: payload.exceptionKind,
+        licenseRef: payload.licenseRef,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
