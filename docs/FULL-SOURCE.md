@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.12.0
+# FULL SOURCE — dsh-mc-decompiler v2.13.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（218 files，共 74747 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（219 files，共 75268 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2050 |
+| CHANGELOG.md | 2089 |
 | LICENSE | 28 |
-| README.md | 2066 |
+| README.md | 2075 |
 | cordis.patch.yml | 60 |
-| package.json | 104 |
+| package.json | 105 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -110,7 +110,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 2847 |
+| src/forward/engineering/apisurface.ts | 3075 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -201,6 +201,7 @@
 | test/features-v2100.mjs | 280 |
 | test/features-v2110.mjs | 184 |
 | test/features-v2120.mjs | 221 |
+| test/features-v2130.mjs | 244 |
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
@@ -245,6 +246,45 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.13.0] — 2026-12-01
+
+### 两条语法边界（次版本：注解与单行体，Kotlin 与 Java 双端）
+
+病根一句话：**注解的边界是「第一个 `)`」，类型的边界是「行尾」** —— `KT_ANNOTATION` 用正则找收尾括号，遇到 `@JvmName("a)b")` 就在字符串里那个 `)` 上收尾，名字被截断后落回原名；主循环只在「当前深度等于体深度」时读一行，`class One { fun a(): Int = 1 }` 因此没有一行满足条件，类型读成空壳。
+
+探针 22 条（19 条原有 + 3 条 Java），改前 8 条符合期望。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 注解 | 删掉 `KT_ANNOTATION` 正则；改为 `tokenizeSource` 后按 token 走：`@` 之后的 dotted 名、`:` 之后的 use-site target、参数表靠 `(`/`)` 计数闭合，表内第一个 `string` token 的值即参数 |
+| 单行体 | `bodyBrace()` 找参数表外的第一个 `{`，`matchingBrace()` 找配对；Kotlin 按顶层 `;` 切（`splitStatements`），Java 另加「返回深度 0 的 `}` 且后面还有内容」也切（`splitJavaStatements`，Java 方法不带 `;`） |
+| Java 深度修正 | 一个类型的 `bodyDepth` 原来是**花括号之后**的深度，于是同一行开合的类型永不弹栈，后面的类型被塞进它（`public class A { }` + `public class B` 读出 `demo.A.B`）；改为 `depth + 1 - delta` |
+| 共用 | `readEnumConstants()` 从 `extractKotlin` 提到模块级，Kotlin 与 Java 共用一个 enum 常量读法 |
+
+### 行为变化
+
+| 场景 | 改前 | 改后 |
+| --- | --- | --- |
+| `@get:JvmName("a)b") val x` | 名字落回 `getName`（假报） | `a)b` |
+| `class One { fun a(): Int = 1 }` | 成员为空（假报） | 读到 `a` |
+| 单行 `enum class` / 单行 `object` / 单行 `interface` | 成员为空 | 常量与成员都读到 |
+| Java `public class A { public int s() { return 1; } }` | `demo.A[]`，且 `B` 被判成 `demo.A.B` | `demo.A[s]`，`B` 独立 |
+
+`scripts/snapshot-parser.mjs` 对拍的差异恰好是上表：4 组源码集合、6 行（`getName` → `a)b`，三个类型各补回成员）。
+
+### 兼容性
+
+工具名、模式名、参数名、错误码、finding 码一律未动，没有新增参数。`apisurface.ts` 的 `stripLeadingAnnotations` 仍导出同名函数，调用点不变。
+
+### 边界
+
+- **仍不是 parser**：单行体里嵌套的类型不读成它的成员；注解只取第一个 `string` 参数（`@Suppress("a", "b")` 仍只记一个值，虽然现在没人用它）。
+- **跨行但无花括号的声明**仍按行拼（`joinSignature` 没动）。
+- **一个 Java 行里多个方法**靠「返回深度 0 的 `}`」切；写成 `int a() { } int b() { }` 在同一行是合法的，但多行花括号体仍走原来的行扫描。
+- **单行体的判定是「声明行上同时出现 `{` 与 `}`」**：写在行尾以外、跨两行的短体仍不读。
 
 ## [2.12.0] — 2026-12-01
 
@@ -2624,6 +2664,7 @@ dsh-mc-decompiler/
 │   ├── features-v2100.mjs # 31 项检查（v2.10.0：`LicenseRef-…` 只认形状不认子串 / 名字原样保留可回查 / 只有 proprietary 等四个 idstring 按约定读成闭源 / 非法 idstring 仍落回 custom）
 │   ├── features-v2110.mjs # 15 项检查（v2.11.0：整文件掩码，Kotlin raw string 与 Java text block 里的花括号不再被当成代码 / 掩码逐字符等长所以行号与 indexOf 一律不动 / 嵌套块注释按 Kotlin 规则、Java 仍按第一个 */ 结束）
 │   ├── features-v2120.mjs # 18 项检查（v2.12.0：token 流，本轮无人引用所以读法一行未改 / 无损且坐标指向原文 / 抹掉 comment·string·char 三类即重建出掩码 / 拿套件自己用过的 554 个文件当语料逐一对拍）
+│   ├── features-v2130.mjs # 24 项检查（v2.13.0：注解按 token 读，`@JvmName("a)b")` 不再被字符串里的 `)` 截断 / 单行体按花括号读成员，`class One { fun a() = 1 }` 不再读成空壳 / Java 同形状一并收，且修掉「一行开合的类型永不弹栈」导致后面类型被嵌套进去 / 13 条守卫钉住仍不支持的形状）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2794,10 +2835,11 @@ node test/features-v290.mjs       # 18 项（v2.9.0：GCC-exception-3.1 等三�
 node test/features-v2100.mjs      # 31 项（v2.10.0：LicenseRef-gpl-3.0 不再读成 GPL-3.0 / LicenseRef-proprietary 仍是闭源硬报但理由承认是按名字 / 报告与 data 保留作者写的名字）
 node test/features-v2110.mjs      # 15 项（v2.11.0：跨行 raw string 里的孤立花括号不再吞掉后面的声明 / Java text block 同理 / 普通代码的掩码与旧的逐行实现逐字相同）
 node test/features-v2120.mjs      # 18 项（v2.12.0：token 流，只说「这是什么」不说「这意味什么」/ 无损与坐标 / 与掩码同一套分类 / 语料 554 文件全对）
+node test/features-v2130.mjs      # 24 项（v2.13.0：注解按 token 扫描、单行体按花括号读成员，Kotlin 与 Java 双端 / 守卫钉住仍不支持的形状）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1458 项检查
-本机实测结果：**1458 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1482 项检查
+本机实测结果：**1482 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 **解析器回归基线**（v2.11.0 起，为「换掉行扫描」准备）：`test/fixtures/parser/corpus.jsonl` 收了 421 组源码集合 —— 就是把 API 套件真实喂给 `extractApi` 的那些输入抓下来去重，`baseline.json` 记的是当时的完整输出（596 个类型 / 600 个成员）。`node scripts/snapshot-parser.mjs` 会把 corpus 重读一遍、与 baseline 逐成员对拍：一致时只打一行摘要，不一致时按「类型增删 / 成员增删 / 成员改名与类型变化 / 类型顺序」列出来并以 1 退出。`--write` 接受当前读法为新基线，`--only <id>` 只看一组，`--report <file>` 把差异写成 Markdown。
@@ -3846,7 +3888,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 ### v2.11.0 追加限制：词法只到词法
 
-- **只做词法，不做语法**：`@get:JvmName("a)b")` 这种注解字符串里的 `)` 仍会让注解被静默丢弃、名字回落成属性名；`class One { fun a(): Int = 1 }` 这种整行写完的类型仍读成没有成员。这两条是语法问题，`docs/maintenance/2026-12-01-syntax-tree-cost.md` 记了它们的成本与三档方案。
+- **只做词法，不做语法**：`@get:JvmName("a)b")` 这种注解字符串里的 `)` 当时会让注解被静默丢弃、名字回落成属性名；`class One { fun a(): Int = 1 }` 这种整行写完的类型当时读成没有成员。**这两条已在 v2.13.0 由 token 流收掉**（见下一条），`docs/maintenance/2026-12-01-syntax-tree-cost.md` 里记的成本与三档方案仍是后续依据。
 - **不懂 Kotlin 字符串插值**：`"${...}"` 与字面量一起被抹掉。插值里不可能出现声明，所以不影响这一层的用途；但也就别指望从掩码里读到插值内容。
 - **块注释的嵌套是参数**：Kotlin 允许 `/* a /* b */ c */`，Java 不允许（第一个 `*/` 就结束）。调用点必须按语言传 `nestedBlockComments` —— 给 Java 传 true 会吞掉后面的真代码。
 - **未闭合的字符串只抹到它自己那一行**：一行少一个引号不会让整个文件变成字面量，后面的声明照常读出；孤立的 `'` 不当字符字面量处理。
@@ -3854,11 +3896,18 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 ### v2.12.0 追加限制：token 流还没接上
 
-- **没有任何调用点引用它**：`toolkit/tokens.ts` 这一版是加法，解析仍走行扫描，`@JvmName("a)b")` 与单行体两条语法边界仍不认（`features-v2120` 里当边界钉着，`features-v2110` 里当「仍不支持」钉着）。
+- **这一版还没有调用点**：`toolkit/tokens.ts` 当时是加法，解析仍走行扫描，`@JvmName("a)b")` 与单行体两条语法边界仍不认（`features-v2120` 里当边界钉着，`features-v2110` 里当「仍不支持」钉着）。**两条已在 v2.13.0 接上**，`features-v2110` 的那两条断言也翻面成「现在支持」。
 - **没有语法层**：`{` 就是一个 `punct` token，「它开了一个类型体」是下一层的判断。这一层刻意保持无知，才便宜到能单测；配对、嵌套、语句边界仍是下游自己数。
 - **不报错**：不配对的括号、未闭合的注解字符串都不会让 tokenizer 失败，它只负责切分。诊断留给上层。
 - **语料基线只覆盖套件用过的输入**：`test/fixtures/parser/` 那 421 组 / 596 个类型之外的真实项目没进基线；第一次跑在别处时，`--report` 的差异仍要人工看一遍。
 - **`maskViaTokens()` 是等价性工具，不是替代品**：仓库里仍是 `maskSource` 在被调用，两条路并存正是为了让它们能互相对拍。
+
+### v2.13.0 追加限制：两条语法边界已收，但仍不是 parser
+
+- **单行体里嵌套的类型不读成它的成员**：`class A { class B { fun f() = 1 } }` 只读出 `A`，`B` 与 `f` 都不出现。体里按顶层 `;` 切片，切片里的花括号只用于算深度。
+- **注解只取第一个 `string` 参数**：`@Suppress("a", "b")` 仍只记下 `a`；命名参数（`@JvmName(name = "x")`）也不算——要支持得给注解建一个小语法，而当前只有 `JvmName` 的 `value` 被真正用到。
+- **Java 一个行里多个成员靠「返回深度 0 的 `}`」切**：`public int a() { return 1; } public int b() { return 2; }` 在同一行合法且能切开，但**跨多行**的花括号体仍走原来的行扫描，行内的 `}` 不是配对的依据。
+- **跨行但没有花括号的声明仍按行拼**：`joinSignature` 没动，`fun veryLongName(\n    a: Int,\n)` 这类仍靠续行启发式。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -4464,7 +4513,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4493,7 +4542,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4537,7 +4586,8 @@ livedemo/
     "parser-snapshot": "node scripts/snapshot-parser.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
-    "regressions-v110": "node test/regressions-v110.mjs"
+    "regressions-v110": "node test/regressions-v110.mjs",
+    "features-v2130": "node test/features-v2130.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -20323,7 +20373,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.12.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.13.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -35490,7 +35540,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A variance is compared by the bound it compiles to: a Kotlin `List<out Foo>` and a Java `List<? extends Foo>` are one argument, and so are `List<in Foo>` and `List<? super Foo>`, while flipping the direction or moving the bound is reported. One side projected and the other plain is not reported, because a Kotlin `List<Foo>` reaches the JVM as `List<? extends Foo>` and calling that a change would mark every Kotlin upgrade breaking. `?` is kept for the spellings that carry no bound at all — a star projection (`List<*>`), an unbounded wildcard (`List<?>`), an `out` projection of `Any?` and an `in` projection of `Nothing` — and `?` accepts any argument, so none of them is ever the reason a change is reported. A projection on an array element is dropped rather than reported, because a signature writes `Array<out Foo>` and `Foo[]` as the same `[Ldemo/Foo;`. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; the chain is followed to its end (`value class Outer(val inner: Meter)` is `int`, not `Meter`), a value class declared over a type parameter is read as that parameter bound or as `Object` when it has none because the parameter is erased (`kotlin.Result<T>` carries `Object`), and inside a generic argument, an array, a function type or a nullable the value class is boxed and keeps its name. A Kotlin function type is the interface the compiler writes into the signature: `(Int) -> String` is `Function1<Int,String>`, a receiver is the first parameter of that interface (`String.(Int) -> Unit` is `Function2<String,Int,Unit>`), and a `suspend` function type carries one extra parameter, `Continuation<? super R>`, with `Object` in the result slot — so changing a receiver, or suspending one, is reported as a changed descriptor while the readable spelling stays on the surface. A Kotlin property is the accessor method the compiler emits, not a field: a member `val count` is `getCount()`, a `val` or `var` in a primary constructor is that same accessor pair and a `var` also gives `setCount(int)`, a `val isOpen` is `isOpen()`, a top-level property lands on the file facade class as a static accessor, and an extension property carries the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). Only a `const val` and a `@JvmField` keep a field, because the compiler leaves one. A Kotlin extension property has no field either: it is the same accessor with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). So a Java getter and a Kotlin property of the same shape are one signature, while a Java field and a Kotlin property are two different link targets and rewriting one into the other is reported. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal. A `@JvmOverloads` function also emits one Java entry point per trailing parameter that has a default, and those entry points are compared as methods; the synthetic `$default` bridges are not part of the surface, so adding or removing a default value alone is not a change. A `const val` initialised with a plain literal carries its value, and a changed value is listed under changed constants instead of breaking changes — it is inlined into compiled callers, but it does not stop one from linking.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A variance is compared by the bound it compiles to: a Kotlin `List<out Foo>` and a Java `List<? extends Foo>` are one argument, and so are `List<in Foo>` and `List<? super Foo>`, while flipping the direction or moving the bound is reported. One side projected and the other plain is not reported, because a Kotlin `List<Foo>` reaches the JVM as `List<? extends Foo>` and calling that a change would mark every Kotlin upgrade breaking. `?` is kept for the spellings that carry no bound at all — a star projection (`List<*>`), an unbounded wildcard (`List<?>`), an `out` projection of `Any?` and an `in` projection of `Nothing` — and `?` accepts any argument, so none of them is ever the reason a change is reported. A projection on an array element is dropped rather than reported, because a signature writes `Array<out Foo>` and `Foo[]` as the same `[Ldemo/Foo;`. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; the chain is followed to its end (`value class Outer(val inner: Meter)` is `int`, not `Meter`), a value class declared over a type parameter is read as that parameter bound or as `Object` when it has none because the parameter is erased (`kotlin.Result<T>` carries `Object`), and inside a generic argument, an array, a function type or a nullable the value class is boxed and keeps its name. A Kotlin function type is the interface the compiler writes into the signature: `(Int) -> String` is `Function1<Int,String>`, a receiver is the first parameter of that interface (`String.(Int) -> Unit` is `Function2<String,Int,Unit>`), and a `suspend` function type carries one extra parameter, `Continuation<? super R>`, with `Object` in the result slot — so changing a receiver, or suspending one, is reported as a changed descriptor while the readable spelling stays on the surface. A Kotlin property is the accessor method the compiler emits, not a field: a member `val count` is `getCount()`, a `val` or `var` in a primary constructor is that same accessor pair and a `var` also gives `setCount(int)`, a `val isOpen` is `isOpen()`, a top-level property lands on the file facade class as a static accessor, and an extension property carries the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). Only a `const val` and a `@JvmField` keep a field, because the compiler leaves one. A Kotlin extension property has no field either: it is the same accessor with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). So a Java getter and a Kotlin property of the same shape are one signature, while a Java field and a Kotlin property are two different link targets and rewriting one into the other is reported. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal. A `@JvmOverloads` function also emits one Java entry point per trailing parameter that has a default, and those entry points are compared as methods; the synthetic `$default` bridges are not part of the surface, so adding or removing a default value alone is not a change. A `const val` initialised with a plain literal carries its value, and a changed value is listed under changed constants instead of breaking changes — it is inlined into compiled callers, but it does not stop one from linking. A declaration is read from tokens rather than from a pattern over the line: an annotation argument closes by counting brackets, so a name holding a closing bracket names what it says, and a type whose braces open and close on the declaring line reports the members between them.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -35755,12 +35805,29 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * declarations after it disappeared, a lone `}` closed the type early and its
  * members surfaced on the file facade. The mask keeps the length of the file and
  * the number of lines, so line numbers, `indexOf` and `slice` still line up with
- * the raw text. Two things stay wrong, and both are grammar rather than lexing:
- * an annotation whose string holds `)` is still dropped, and a type declared on a
- * single line still reads as having no members.
+ * the raw text.
+ *
+ * Since 2.13.0 the two things that stayed wrong are read, from tokens rather
+ * than from a pattern over the line. An annotation is scanned token by token:
+ * the dotted name after `@`, an optional use-site target after `:`, and an
+ * argument list closed by counting `(` and `)` — so `@JvmName("a)b")` names
+ * `a)b` instead of being dropped at the `)` inside the string. A type whose
+ * braces open and close on the declaring line reports the members between them,
+ * split at top-level `;` (a Java method ends at its closing brace, so a brace
+ * returning the depth to zero ends a piece too). The same reading fixed a defect
+ * that had nothing to do with one-line bodies: a Java scope pushed the depth it
+ * held *after* its opening brace, so a type opened and closed on one line never
+ * popped and every later type was filed inside it (`public class A { }` followed
+ * by `public class B` gave `demo.A.B`).
+ *
+ * This is still not a parser. A type nested inside a one-line body is not read
+ * as a member of it, an annotation contributes only its first string argument,
+ * and a declaration split across lines with no braces is still read line by
+ * line.
  */
 
 import { maskSourceLines } from '../../toolkit/mask.js'
+import { tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
 import { ZipArchive } from '../../core/zip.js'
@@ -35876,9 +35943,6 @@ const KT_FUN_START =
 const KT_PROPERTY_START =
   /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\b\s*(.+)$/
 
-/** Kotlin annotations in front of a declaration on the same line. */
-const KT_ANNOTATION = /^@(?:[\w.]+)(?::[\w.]+)?(?:\((?:[^()]|\([^()]*\))*\))?/
-
 /** `Foo(…)`, `Foo<T>(…)` — a constructor call, and the only call shape read as a type. */
 const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 
@@ -35915,12 +35979,96 @@ function jvmNameOf(annotations: readonly KotlinAnnotation[], target: string): st
 }
 
 /**
+ * Read the dotted name at `from` — `JvmName`, `kotlin.jvm.JvmName` — as tokens.
+ */
+function readDottedName(tokens: readonly Token[], from: number): { text: string; next: number } | undefined {
+  let index = from
+  let text = ''
+  for (;;) {
+    const token = tokens[index]
+    if (token === undefined || token.kind !== 'word') break
+    text += token.text
+    index += 1
+    const dot = tokens[index]
+    const after = tokens[index + 1]
+    if (dot !== undefined && dot.text === '.' && after !== undefined && after.kind === 'word') {
+      text += '.'
+      index += 1
+      continue
+    }
+    break
+  }
+  return text === '' ? undefined : { text, next: index }
+}
+
+/** The text a string literal carries, without its quotes. */
+function stringLiteralValue(token: Token): string {
+  const text = token.text
+  if (text.startsWith('"""')) {
+    const body = text.slice(3)
+    return body.endsWith('"""') ? body.slice(0, -3) : body
+  }
+  const body = text.slice(1)
+  return body.endsWith('"') ? body.slice(0, -1) : body
+}
+
+/**
+ * Read one annotation that starts with the `@` token at `at`.
+ *
+ * The argument list is closed by counting `(`/`)` tokens, so a parenthesis
+ * inside an annotation's string is text: `@get:JvmName("a)b")` names the getter
+ * `a)b`, and a pattern that stopped at the first `)` read it as no argument at
+ * all — the declaration then kept its Kotlin name.
+ */
+function readAnnotationToken(
+  tokens: readonly Token[],
+  at: number,
+): { name: string; target: string; argument: string; next: number } | undefined {
+  const first = readDottedName(tokens, at + 1)
+  if (first === undefined) return undefined
+  let identifier = first.text
+  let index = first.next
+  let target = ''
+  if (tokens[index]?.text === ':' && tokens[index + 1]?.kind === 'word') {
+    target = identifier.split('.').pop() ?? ''
+    const second = readDottedName(tokens, index + 1)
+    if (second !== undefined) {
+      identifier = second.text
+      index = second.next
+    }
+  }
+  let argument = ''
+  if (tokens[index]?.text === '(') {
+    let depth = 0
+    let cursor = index
+    while (cursor < tokens.length) {
+      const token = tokens[cursor] as Token
+      if (token.kind === 'string' && argument === '') argument = stringLiteralValue(token)
+      if (token.text === '(') {
+        depth += 1
+      } else if (token.text === ')') {
+        depth -= 1
+        cursor += 1
+        if (depth === 0) break
+        continue
+      }
+      cursor += 1
+    }
+    index = cursor
+  }
+  return { name: identifier.split('.').pop() ?? '', target, argument, next: index }
+}
+
+/**
  * Split the annotations that share a declaration line off the declaration.
  *
  * `@JvmStatic fun make(): Api = Api()` is one line in real Kotlin sources, and a
  * pattern anchored on `fun` cannot see past the annotation — the member was
  * dropped instead of read. The offset is returned as well, because the text after
  * it is where string literals have to be recovered from the unstripped line.
+ *
+ * The scan is by token rather than by pattern, because an annotation's argument
+ * is a string and a `)` in it is not the end of the annotation.
  *
  * The argument is kept, not just the name: `@get:JvmName("title")` decides what a
  * Java caller has to call, and dropping the argument made that declaration read
@@ -35934,27 +36082,30 @@ function stripLeadingAnnotations(text: string): {
 } {
   const annotations: KotlinAnnotation[] = []
   const names: string[] = []
-  let cursor = 0
-  while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
-  let guard = 0
-  while (cursor < text.length && text[cursor] === '@' && guard < 32) {
-    guard += 1
-    const match = KT_ANNOTATION.exec(text.slice(cursor))
-    if (match === null) break
-    const written = match[0]
-    const argument = /^\(\s*"([^"]*)"/.exec(written.slice(written.indexOf('(') < 0 ? written.length : written.indexOf('(')))?.[1] ?? ''
-    const withoutArguments = written.replace(/\(.*$/, '')
-    const parts = withoutArguments.replace(/^@/, '').split(':')
-    const called = (parts[parts.length - 1] ?? '').split('.').pop() ?? ''
-    const target = parts.length > 1 ? (parts[0] ?? '') : ''
-    if (called !== '') {
-      names.push(called)
-      annotations.push({ name: called, target, argument })
-    }
-    cursor += written.length
-    while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+  // Most lines carry no annotation at all; not splitting them into tokens is what
+  // keeps the extra pass cheap.
+  if (!text.includes('@')) return { annotations, names, body: text, offset: 0 }
+  const tokens = tokenizeSource(text)
+  const skipSpace = (from: number): number => {
+    let index = from
+    while (index < tokens.length && (tokens[index] as Token).kind === 'space') index += 1
+    return index
   }
-  return { annotations, names, body: text.slice(cursor), offset: cursor }
+  let cursor = skipSpace(0)
+  let guard = 0
+  while (cursor < tokens.length && (tokens[cursor] as Token).text === '@' && guard < 32) {
+    guard += 1
+    const read = readAnnotationToken(tokens, cursor)
+    if (read === undefined) break
+    if (read.name !== '') {
+      names.push(read.name)
+      annotations.push({ name: read.name, target: read.target, argument: read.argument })
+    }
+    cursor = skipSpace(read.next)
+  }
+  let offset = 0
+  for (let index = 0; index < cursor; index += 1) offset += (tokens[index] as Token).text.length
+  return { annotations, names, body: text.slice(offset), offset }
 }
 
 /**
@@ -37315,6 +37466,32 @@ function extractJava(source: ProjectSource): ApiType[] {
     let pending: ApiType | undefined
     const stack: TypeScope[] = []
 
+    /**
+     * The members of a Java body that opens and closes on one line.
+     *
+     * `public class A { public int s() { return 1; } }` is legal Java, and the
+     * loop reads a line only when the depth equals the body's — a body that
+     * closes on its own line has no such line, so the type came back empty and
+     * every later type was filed inside it. The braces decide the span, not the
+     * end of the line.
+     */
+    const readInlineBody = (scope: TypeScope, index: number, line: string): void => {
+      const open = bodyBrace(line)
+      if (open < 0) return
+      const close = matchingBrace(line, open)
+      if (close < 0) return
+      const interior = line.slice(open + 1, close)
+      if (interior.trim() === '') return
+      if (scope.type.kind === 'enum') readEnumConstants(scope.type, interior.trim(), index)
+      for (const piece of splitJavaStatements(interior)) {
+        const member = parseMember(piece, index)
+        if (member === undefined) continue
+        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
+        if (visible !== 'public' && visible !== 'protected') continue
+        scope.type.members.push(visible === member.visibility ? member : { ...member, visibility: visible })
+      }
+    }
+
     for (let index = 0; index < lines.length; index += 1) {
       const raw = lines[index] as string
       const line = masked[index] ?? ''
@@ -37365,23 +37542,7 @@ function extractJava(source: ProjectSource): ApiType[] {
           // `RED,` and `RED, GREEN;` are both legal: split first, or only one of
           // the constants is read and the rest look removed once a jar is
           // compared against the same source.
-          const statement = line.trim().replace(/[;{]\s*$/, '')
-          if (!/\([^)]*\)\s*\{$/.test(line)) {
-            for (const piece of splitTopLevel(statement)) {
-              const constant = ENUM_CONSTANT.exec(piece)
-              if (constant === null || constant[1] === undefined) continue
-              scope.type.members.push({
-                kind: 'field',
-                name: constant[1],
-                params: [],
-                type: scope.type.name,
-                visibility: 'public',
-                modifiers: ['static', 'final'],
-                line: index + 1,
-                text: `public ${scope.type.name} ${constant[1]}`,
-              })
-            }
-          }
+          if (!/\([^)]*\)\s*\{$/.test(line)) readEnumConstants(scope.type, line.trim().replace(/[;{]\s*$/, ''), index)
         }
         const joined = joinSignature(masked, index, line)
         const member = parseMember(joined, index)
@@ -37399,9 +37560,16 @@ function extractJava(source: ProjectSource): ApiType[] {
       depth += delta
 
       if (pending !== undefined && (delta > 0 || line.includes('{'))) {
-        types.push(pending)
-        stack.push({ type: pending, bodyDepth: depth })
+        const opened = pending
+        types.push(opened)
+        // The body sits one level deeper than the line that opens it, even when
+        // that line closes it again (`public class A { }`): bodyDepth has to be
+        // the outer depth + 1, not the post-brace depth. With the post-brace
+        // depth a one-line body never popped, so the next type was filed inside
+        // it and its own members were never read.
+        stack.push({ type: opened, bodyDepth: depth + 1 - delta })
         pending = undefined
+        readInlineBody(stack[stack.length - 1] as TypeScope, index, line)
       }
 
       while (stack.length > 0 && depth < (stack[stack.length - 1] as TypeScope).bodyDepth) {
@@ -37552,6 +37720,50 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     awaitingBody = undefined
   }
 
+  /** A member of `scope`, when a consumer can see it. */
+  const addMember = (scope: TypeScope, member: ApiMember): void => {
+    // An interface member without a modifier is public: that is what the JLS says
+    // and what the compiler writes into the class file, so both readers have to
+    // agree on it.
+    const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
+    if (visible !== 'public' && visible !== 'protected') return
+    const entry = visible === member.visibility ? member : { ...member, visibility: visible }
+    scope.type.members.push(entry)
+    bridgeStaticMember(scope, entry)
+  }
+
+  /**
+   * The members of a body that opens and closes on one line.
+   *
+   * `class One { fun a(): Int = 1 }` is legal Kotlin, and the loop reads a line
+   * only when the depth equals the body's — a body that closes on its own line
+   * never has such a line, so the type came back empty and every member of it
+   * read as removed. The body ends where the brace count says it ends, not where
+   * the line ends, which is what makes the one-line spelling mean what the
+   * three-line spelling means.
+   */
+  const readInlineBody = (scope: TypeScope, index: number, line: string, raw: string): void => {
+    const open = bodyBrace(line)
+    if (open < 0) return
+    const close = matchingBrace(line, open)
+    if (close < 0) return
+    const interior = line.slice(open + 1, close)
+    if (interior.trim() === '') return
+    // The masked line keeps every offset of the written one, so the raw slice is
+    // the same span with its string literals still in it.
+    const written = raw.slice(open + 1, close)
+    if (scope.type.kind === 'enum') readEnumConstants(scope.type, interior.trim(), index)
+    let start = 0
+    for (const piece of splitStatements(interior)) {
+      const writtenPiece = written.slice(start, start + piece.length)
+      start += piece.length + 1
+      if (piece.trim() === '') continue
+      for (const member of parseKotlinMember(piece, index, { raw: writtenPiece, resolve: resolveAlias })) {
+        addMember(scope, member)
+      }
+    }
+  }
+
   for (let index = 0; index < lines.length; index += 1) {
     const raw = lines[index] as string
     const line = masked[index] ?? ''
@@ -37673,34 +37885,9 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
         // `RED,` and `RED, GREEN;` are both legal, so the line is split first:
         // a jar lists every constant, and reading only one would report the rest
         // as removals the moment the two sides are compared.
-        const statement = line.trim().replace(/[;{]\s*$/, '')
-        if (!/\([^)]*\)\s*\{$/.test(line)) {
-          for (const piece of splitTopLevel(statement)) {
-            const constant = ENUM_CONSTANT.exec(piece)
-            if (constant === null || constant[1] === undefined) continue
-            scope.type.members.push({
-              kind: 'field',
-              name: constant[1],
-              params: [],
-              type: scope.type.name,
-              visibility: 'public',
-              modifiers: ['static', 'final'],
-              line: index + 1,
-              text: `public ${scope.type.name} ${constant[1]}`,
-            })
-          }
-        }
+        if (!/\([^)]*\)\s*\{$/.test(line)) readEnumConstants(scope.type, line.trim().replace(/[;{]\s*$/, ''), index)
       }
-      for (const member of readMember(index, line, raw)) {
-        // An interface member without a modifier is public: that is what the JLS
-        // says and what the compiler writes into the class file, so both readers
-        // have to agree on it.
-        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
-        if (visible !== 'public' && visible !== 'protected') continue
-        const entry = visible === member.visibility ? member : { ...member, visibility: visible }
-        scope.type.members.push(entry)
-        bridgeStaticMember(scope, entry)
-      }
+      for (const member of readMember(index, line, raw)) addMember(scope, member)
     }
 
     // A declaration outside every type belongs to the file facade.
@@ -37725,8 +37912,12 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       // the outer depth + 1, not the post-brace depth, or a one-line body would
       // never be popped and every later top-level declaration would be filed
       // under this type.
-      stack.push({ type: awaitingBody, bodyDepth: depth + 1 - delta })
+      const opened = awaitingBody
+      stack.push({ type: opened, bodyDepth: depth + 1 - delta })
       awaitingBody = undefined
+      // A body that closes on its own line has no line at its own depth, so its
+      // members are read here, before the scope is popped right below.
+      readInlineBody(stack[stack.length - 1] as TypeScope, index, line, raw)
     }
 
     while (stack.length > 0 && depth < (stack[stack.length - 1] as TypeScope).bodyDepth) {
@@ -37735,6 +37926,93 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   }
   flushBodyless()
   return types
+}
+
+/**
+ * The brace that opens a declaration body: the first `{` outside a parameter
+ * list. A `{` inside one is a default value or a lambda and does not open the
+ * body, so counting from it would cut the body in the wrong place.
+ */
+function bodyBrace(text: string): number {
+  let parens = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '(' || char === '[') {
+      parens += 1
+    } else if (char === ')' || char === ']') {
+      parens = Math.max(0, parens - 1)
+    } else if (char === '{') {
+      if (parens === 0) return index
+      const close = matchingBrace(text, index)
+      if (close < 0) return -1
+      index = close
+    }
+  }
+  return -1
+}
+
+/** The declarations of a one-line body, split at top-level `;`. */
+function splitStatements(text: string): string[] {
+  const pieces: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '(' || char === '[' || char === '{' || char === '<') depth += 1
+    else if (char === ')' || char === ']' || char === '}' || char === '>') depth = Math.max(0, depth - 1)
+    else if (char === ';' && depth === 0) {
+      pieces.push(text.slice(start, index))
+      start = index + 1
+    }
+  }
+  pieces.push(text.slice(start))
+  return pieces
+}
+
+/** Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`. */
+function readEnumConstants(type: ApiType, statement: string, index: number): void {
+  for (const piece of splitTopLevel(statement)) {
+    const constant = ENUM_CONSTANT.exec(piece)
+    if (constant === null || constant[1] === undefined) continue
+    type.members.push({
+      kind: 'field',
+      name: constant[1],
+      params: [],
+      type: type.name,
+      visibility: 'public',
+      modifiers: ['static', 'final'],
+      line: index + 1,
+      text: `public ${type.name} ${constant[1]}`,
+    })
+  }
+}
+
+/**
+ * The declarations of a Java one-line body. A method ends at its closing brace,
+ * not at a `;`, so a brace that returns the depth to zero also ends a piece.
+ */
+function splitJavaStatements(text: string): string[] {
+  const pieces: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '(' || char === '[' || char === '{') {
+      depth += 1
+    } else if (char === ')' || char === ']' || char === '}') {
+      depth = Math.max(0, depth - 1)
+      // A method body ends its declaration even though it carries no `;`.
+      if (depth === 0 && text.slice(index + 1).trim() !== '') {
+        pieces.push(text.slice(start, index + 1))
+        start = index + 1
+      }
+    } else if (char === ';' && depth === 0) {
+      pieces.push(text.slice(start, index + 1))
+      start = index + 1
+    }
+  }
+  pieces.push(text.slice(start))
+  return pieces
 }
 
 function countBraces(line: string): number {
@@ -68753,11 +69031,11 @@ process.exit(failed === 0 ? 0 : 1)
  * itself, and a mask of exactly the same length, so `indexOf`, `slice` and the
  * `fromColumn` arithmetic downstream stay aligned with the raw line.
  *
- * What this version does not fix, and the tests below pin as boundaries rather
- * than promises: an annotation whose string contains `)` is still dropped
- * (`@JvmName("a)b")` falls back to the property name), and a type whose whole
- * body sits on one line still reads as having no members. Both are grammar, not
- * lexing — see `docs/maintenance/2026-12-01-syntax-tree-cost.md`.
+ * What this version did not fix, and pinned as boundaries rather than promises:
+ * an annotation whose string contains `)`, and a type whose whole body sits on
+ * one line. Both are grammar, not lexing, and v2.13.0 reads them — the [4]
+ * section below now holds the fixed reading, so these two stay as regression
+ * pins rather than as known gaps.
  */
 
 import { mkdtemp } from 'node:fs/promises'
@@ -68898,16 +69176,16 @@ await check('the single-line helper is still exported for callers outside this r
   assert(javasource.stripStringsAndComments('a "b" c') === 'a     c', 'the helper changed shape')
 })
 
-process.stdout.write('\n[4] 边界：这两条是语法问题，不是词法问题\n')
+process.stdout.write('\n[4] 这两条曾是语法边界，v2.13.0 由 token 流收掉了\n')
 
-await check('an annotation whose string holds ) is still dropped (B tier)', () => {
+await check('an annotation whose string holds ) names the accessor it names', () => {
   const types = surface('kotlin', kotlin('class Renamed {\n    @get:JvmName("a)b")\n    val name: String = "n"\n}'))
-  assert(JSON.stringify(types) === JSON.stringify(['demo.Renamed[getName]']), `got ${JSON.stringify(types)}`)
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Renamed[a)b]']), `got ${JSON.stringify(types)}`)
 })
 
-await check('a type written on one line still reports no members (B tier)', () => {
+await check('a type written on one line reports the members inside its braces', () => {
   const types = surface('kotlin', kotlin('class One { fun a(): Int = 1 }'))
-  assert(JSON.stringify(types) === JSON.stringify(['demo.One[]']), `got ${JSON.stringify(types)}`)
+  assert(JSON.stringify(types) === JSON.stringify(['demo.One[a]']), `got ${JSON.stringify(types)}`)
 })
 
 process.stdout.write(`\nv2.11.0 whole-file mask: ${passed} passed, ${failed} failed\n`)
@@ -69137,6 +69415,255 @@ await check('every file in the parser corpus masks identically and joins back', 
 })
 
 process.stdout.write(`\nv2.12.0 token stream: ${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2130.mjs
+
+```javascript
+/**
+ * v2.13.0 — two syntax boundaries fall, and both are read by token, not by pattern.
+ *
+ * Both were pinned as "still unsupported" by earlier versions, and both were
+ * pinned for the same reason: a pattern cannot see what it has not tokenised.
+ *
+ *   @get:JvmName("a)b")
+ *   val name: String = "n"      →  accessor read as `getName`, the argument lost
+ *
+ *   class One { fun a(): Int = 1 }  →  `demo.One[]`, the whole body read as empty
+ *
+ * The first happens because `KT_ANNOTATION` closed the argument list at the
+ * first `)`, and the `)` inside the string is not a punctuation mark. The second
+ * because the loop reads a line only when the brace depth equals the body's, and
+ * a body that closes on its own line never has such a line.
+ *
+ * So: the annotations are scanned as tokens, with the argument list closed by
+ * counting `(`/`)` tokens and the name taken from the first `string` token; and
+ * a body whose braces both fall on the declaration line is read at that line,
+ * split at top-level `;`, before the scope pops.
+ *
+ * The eight rows in [3] are the shapes that must not move: they are what the
+ * three-line spelling of each case already gave.
+ */
+
+import { mkdtemp } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2130-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const apisurface = await load('forward/engineering/apisurface.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+const kotlin = (body) => `package demo\n\n${body}\n`
+
+function typesOf(text, language = 'kotlin') {
+  return apisurface.extractApi([{ path: 'demo/Probe.kt', relative: 'demo/Probe.kt', text, language }])
+}
+
+/** `fqn[method:a() method:b()]` — full key, so parameters and names both show. */
+function keys(text, language = 'kotlin') {
+  return typesOf(text, language).map(
+    (type) => `${type.fqn ?? type.name}[${type.members.map((member) => apisurface.memberKey(member)).join(' ')}]`,
+  )
+}
+
+/** The type a reader can name, so a wrong type is visible and not just a wrong name. */
+function typeOfMember(text, typeName, memberName) {
+  const type = typesOf(text).find((candidate) => (candidate.fqn ?? candidate.name) === typeName)
+  const member = type?.members.find((candidate) => candidate.name === memberName)
+  return member?.type ?? ''
+}
+
+process.stdout.write('\n[1] 注解参数是一个字符串，里面的 ) 是文本\n')
+
+await check('a use-site JvmName whose argument holds ) names the accessor', () => {
+  const text = kotlin('class Api {\n    @get:JvmName("a)b")\n    val name: String = "n"\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Api[method:a)b()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a function JvmName whose argument holds ) names the function', () => {
+  const text = kotlin('class Api {\n    @JvmName("count)")\n    fun take(): Int = 1\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Api[method:count)()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('an argument that holds an unpaired ( is still the name', () => {
+  const text = kotlin('class Api {\n    @JvmName("x(y")\n    fun take(): Int = 1\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Api[method:x(y()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a JvmName after another annotation is still found', () => {
+  const text = kotlin('class Api {\n    @Suppress("unused", "a)b")\n    @JvmName("kept")\n    fun take(): Int = 1\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Api[method:kept()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a nested call inside the argument list is not mistaken for the argument', () => {
+  const text = kotlin('class Api {\n    @Suppress("x", f(y))\n    fun plain(): Int = 1\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Api[method:plain()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+process.stdout.write('\n[2] 花括号合上在同一行的体，成员照样读\n')
+
+await check('a one-line body reports the function inside it', () => {
+  const text = kotlin('class One { fun a(): Int = 1 }')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.One[method:a()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a one-line body reports both of two members, split at ;', () => {
+  const text = kotlin('class Two { val b: Int = 2; fun c(): String = "s" }')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Two[method:getB() method:c()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('a one-line body with an empty function body still reports the function', () => {
+  const text = kotlin('class Three { fun d() {} }')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Three[method:d()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a one-line enum reports its constants', () => {
+  const text = kotlin('enum class Four { A, B }')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Four[field:A field:B]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a one-line body carries the annotations inside it', () => {
+  const text = kotlin('class Six { @JvmStatic fun f() = 1 }')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Six[method:f()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a declaration after a one-line body does not land inside it', () => {
+  const text = kotlin('class Five { fun e() = 1 }\nfun after() = 2')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Five[method:e()]', 'demo.ProbeKt[method:after()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+process.stdout.write('\n[3] 守卫：这些形状本来就这样，别动\n')
+
+await check('a three-line body is unchanged', () => {
+  const text = kotlin('class Seven {\n    fun g(): Int = 1\n    val h: Int = 2\n}')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Seven[method:g() method:getH()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('an empty body followed by a top-level function still separates them', () => {
+  const text = kotlin('class Eight { }\nfun after() = 2')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Eight[]', 'demo.ProbeKt[method:after()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('an annotation on its own line still reaches the member below it', () => {
+  const text = kotlin('class Nine {\n    @JvmStatic\n    fun i(): Int = 1\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Nine[method:i()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a primary constructor property keeps its accessor when the body is one line', () => {
+  const text = kotlin('class Ten(val count: Int) { fun j() = 1 }')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Ten[method:getCount() method:j()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('a brace inside a string does not open or close a body', () => {
+  const text = kotlin('class Eleven {\n    fun k(): String = "{"\n}')
+  assert(JSON.stringify(keys(text)) === JSON.stringify(['demo.Eleven[method:k()]']), `got ${JSON.stringify(keys(text))}`)
+})
+
+await check('a lone brace in a raw string still does not swallow the next type', () => {
+  const text = kotlin('val text = """\n{\n"""\nclass Twelve { fun l() = 1 }')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.ProbeKt[method:getText()]', 'demo.Twelve[method:l()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('a one-line object reports its members', () => {
+  const text = kotlin('object Thirteen { fun m() = 1 }')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Thirteen[method:m()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('a one-line interface reports its member as public', () => {
+  const text = kotlin('interface Fourteen { fun n(): Int }')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Fourteen[method:n()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('the declared return type inside a one-line body is read', () => {
+  const text = kotlin('class Fifteen { fun p(): String = "s" }')
+  assert(typeOfMember(text, 'demo.Fifteen', 'p') === 'String', `got ${typeOfMember(text, 'demo.Fifteen', 'p')}`)
+})
+
+await check('a one-line body with a semicolon inside a string does not split there', () => {
+  const text = kotlin('class Sixteen { val q: String = "a;b"; fun r(): Int = 1 }')
+  assert(
+    JSON.stringify(keys(text)) === JSON.stringify(['demo.Sixteen[method:getQ() method:r()]']),
+    `got ${JSON.stringify(keys(text))}`,
+  )
+})
+
+await check('a Java one-line body reports the method inside it', () => {
+  const text = 'package demo;\n\npublic class Seventeen { public int s() { return 1; } }\n'
+  assert(
+    JSON.stringify(keys(text, 'java')) === JSON.stringify(['demo.Seventeen[method:s()]']),
+    `got ${JSON.stringify(keys(text, 'java'))}`,
+  )
+})
+
+await check('a type after a Java one-line body is not filed inside it', () => {
+  const text = 'package demo;\n\npublic class A1 { public int s() { return 1; } }\n\npublic class A2 { public int t() { return 1; } }\n'
+  assert(
+    JSON.stringify(keys(text, 'java')) === JSON.stringify(['demo.A1[method:s()]', 'demo.A2[method:t()]']),
+    `got ${JSON.stringify(keys(text, 'java'))}`,
+  )
+})
+
+await check('a Java one-line enum reports its constants', () => {
+  const text = 'package demo;\n\npublic enum A3 { ALPHA, BETA }\n'
+  assert(
+    JSON.stringify(keys(text, 'java')) === JSON.stringify(['demo.A3[field:ALPHA field:BETA]']),
+    `got ${JSON.stringify(keys(text, 'java'))}`,
+  )
+})
+
+process.stdout.write(`\nv2.13.0 token-read syntax boundaries: ${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
 ```
 

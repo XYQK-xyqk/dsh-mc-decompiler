@@ -199,12 +199,29 @@
  * declarations after it disappeared, a lone `}` closed the type early and its
  * members surfaced on the file facade. The mask keeps the length of the file and
  * the number of lines, so line numbers, `indexOf` and `slice` still line up with
- * the raw text. Two things stay wrong, and both are grammar rather than lexing:
- * an annotation whose string holds `)` is still dropped, and a type declared on a
- * single line still reads as having no members.
+ * the raw text.
+ *
+ * Since 2.13.0 the two things that stayed wrong are read, from tokens rather
+ * than from a pattern over the line. An annotation is scanned token by token:
+ * the dotted name after `@`, an optional use-site target after `:`, and an
+ * argument list closed by counting `(` and `)` — so `@JvmName("a)b")` names
+ * `a)b` instead of being dropped at the `)` inside the string. A type whose
+ * braces open and close on the declaring line reports the members between them,
+ * split at top-level `;` (a Java method ends at its closing brace, so a brace
+ * returning the depth to zero ends a piece too). The same reading fixed a defect
+ * that had nothing to do with one-line bodies: a Java scope pushed the depth it
+ * held *after* its opening brace, so a type opened and closed on one line never
+ * popped and every later type was filed inside it (`public class A { }` followed
+ * by `public class B` gave `demo.A.B`).
+ *
+ * This is still not a parser. A type nested inside a one-line body is not read
+ * as a member of it, an annotation contributes only its first string argument,
+ * and a declaration split across lines with no braces is still read line by
+ * line.
  */
 
 import { maskSourceLines } from '../../toolkit/mask.js'
+import { tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
 import { ZipArchive } from '../../core/zip.js'
@@ -320,9 +337,6 @@ const KT_FUN_START =
 const KT_PROPERTY_START =
   /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\b\s*(.+)$/
 
-/** Kotlin annotations in front of a declaration on the same line. */
-const KT_ANNOTATION = /^@(?:[\w.]+)(?::[\w.]+)?(?:\((?:[^()]|\([^()]*\))*\))?/
-
 /** `Foo(…)`, `Foo<T>(…)` — a constructor call, and the only call shape read as a type. */
 const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 
@@ -359,12 +373,96 @@ function jvmNameOf(annotations: readonly KotlinAnnotation[], target: string): st
 }
 
 /**
+ * Read the dotted name at `from` — `JvmName`, `kotlin.jvm.JvmName` — as tokens.
+ */
+function readDottedName(tokens: readonly Token[], from: number): { text: string; next: number } | undefined {
+  let index = from
+  let text = ''
+  for (;;) {
+    const token = tokens[index]
+    if (token === undefined || token.kind !== 'word') break
+    text += token.text
+    index += 1
+    const dot = tokens[index]
+    const after = tokens[index + 1]
+    if (dot !== undefined && dot.text === '.' && after !== undefined && after.kind === 'word') {
+      text += '.'
+      index += 1
+      continue
+    }
+    break
+  }
+  return text === '' ? undefined : { text, next: index }
+}
+
+/** The text a string literal carries, without its quotes. */
+function stringLiteralValue(token: Token): string {
+  const text = token.text
+  if (text.startsWith('"""')) {
+    const body = text.slice(3)
+    return body.endsWith('"""') ? body.slice(0, -3) : body
+  }
+  const body = text.slice(1)
+  return body.endsWith('"') ? body.slice(0, -1) : body
+}
+
+/**
+ * Read one annotation that starts with the `@` token at `at`.
+ *
+ * The argument list is closed by counting `(`/`)` tokens, so a parenthesis
+ * inside an annotation's string is text: `@get:JvmName("a)b")` names the getter
+ * `a)b`, and a pattern that stopped at the first `)` read it as no argument at
+ * all — the declaration then kept its Kotlin name.
+ */
+function readAnnotationToken(
+  tokens: readonly Token[],
+  at: number,
+): { name: string; target: string; argument: string; next: number } | undefined {
+  const first = readDottedName(tokens, at + 1)
+  if (first === undefined) return undefined
+  let identifier = first.text
+  let index = first.next
+  let target = ''
+  if (tokens[index]?.text === ':' && tokens[index + 1]?.kind === 'word') {
+    target = identifier.split('.').pop() ?? ''
+    const second = readDottedName(tokens, index + 1)
+    if (second !== undefined) {
+      identifier = second.text
+      index = second.next
+    }
+  }
+  let argument = ''
+  if (tokens[index]?.text === '(') {
+    let depth = 0
+    let cursor = index
+    while (cursor < tokens.length) {
+      const token = tokens[cursor] as Token
+      if (token.kind === 'string' && argument === '') argument = stringLiteralValue(token)
+      if (token.text === '(') {
+        depth += 1
+      } else if (token.text === ')') {
+        depth -= 1
+        cursor += 1
+        if (depth === 0) break
+        continue
+      }
+      cursor += 1
+    }
+    index = cursor
+  }
+  return { name: identifier.split('.').pop() ?? '', target, argument, next: index }
+}
+
+/**
  * Split the annotations that share a declaration line off the declaration.
  *
  * `@JvmStatic fun make(): Api = Api()` is one line in real Kotlin sources, and a
  * pattern anchored on `fun` cannot see past the annotation — the member was
  * dropped instead of read. The offset is returned as well, because the text after
  * it is where string literals have to be recovered from the unstripped line.
+ *
+ * The scan is by token rather than by pattern, because an annotation's argument
+ * is a string and a `)` in it is not the end of the annotation.
  *
  * The argument is kept, not just the name: `@get:JvmName("title")` decides what a
  * Java caller has to call, and dropping the argument made that declaration read
@@ -378,27 +476,30 @@ function stripLeadingAnnotations(text: string): {
 } {
   const annotations: KotlinAnnotation[] = []
   const names: string[] = []
-  let cursor = 0
-  while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
-  let guard = 0
-  while (cursor < text.length && text[cursor] === '@' && guard < 32) {
-    guard += 1
-    const match = KT_ANNOTATION.exec(text.slice(cursor))
-    if (match === null) break
-    const written = match[0]
-    const argument = /^\(\s*"([^"]*)"/.exec(written.slice(written.indexOf('(') < 0 ? written.length : written.indexOf('(')))?.[1] ?? ''
-    const withoutArguments = written.replace(/\(.*$/, '')
-    const parts = withoutArguments.replace(/^@/, '').split(':')
-    const called = (parts[parts.length - 1] ?? '').split('.').pop() ?? ''
-    const target = parts.length > 1 ? (parts[0] ?? '') : ''
-    if (called !== '') {
-      names.push(called)
-      annotations.push({ name: called, target, argument })
-    }
-    cursor += written.length
-    while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+  // Most lines carry no annotation at all; not splitting them into tokens is what
+  // keeps the extra pass cheap.
+  if (!text.includes('@')) return { annotations, names, body: text, offset: 0 }
+  const tokens = tokenizeSource(text)
+  const skipSpace = (from: number): number => {
+    let index = from
+    while (index < tokens.length && (tokens[index] as Token).kind === 'space') index += 1
+    return index
   }
-  return { annotations, names, body: text.slice(cursor), offset: cursor }
+  let cursor = skipSpace(0)
+  let guard = 0
+  while (cursor < tokens.length && (tokens[cursor] as Token).text === '@' && guard < 32) {
+    guard += 1
+    const read = readAnnotationToken(tokens, cursor)
+    if (read === undefined) break
+    if (read.name !== '') {
+      names.push(read.name)
+      annotations.push({ name: read.name, target: read.target, argument: read.argument })
+    }
+    cursor = skipSpace(read.next)
+  }
+  let offset = 0
+  for (let index = 0; index < cursor; index += 1) offset += (tokens[index] as Token).text.length
+  return { annotations, names, body: text.slice(offset), offset }
 }
 
 /**
@@ -1759,6 +1860,32 @@ function extractJava(source: ProjectSource): ApiType[] {
     let pending: ApiType | undefined
     const stack: TypeScope[] = []
 
+    /**
+     * The members of a Java body that opens and closes on one line.
+     *
+     * `public class A { public int s() { return 1; } }` is legal Java, and the
+     * loop reads a line only when the depth equals the body's — a body that
+     * closes on its own line has no such line, so the type came back empty and
+     * every later type was filed inside it. The braces decide the span, not the
+     * end of the line.
+     */
+    const readInlineBody = (scope: TypeScope, index: number, line: string): void => {
+      const open = bodyBrace(line)
+      if (open < 0) return
+      const close = matchingBrace(line, open)
+      if (close < 0) return
+      const interior = line.slice(open + 1, close)
+      if (interior.trim() === '') return
+      if (scope.type.kind === 'enum') readEnumConstants(scope.type, interior.trim(), index)
+      for (const piece of splitJavaStatements(interior)) {
+        const member = parseMember(piece, index)
+        if (member === undefined) continue
+        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
+        if (visible !== 'public' && visible !== 'protected') continue
+        scope.type.members.push(visible === member.visibility ? member : { ...member, visibility: visible })
+      }
+    }
+
     for (let index = 0; index < lines.length; index += 1) {
       const raw = lines[index] as string
       const line = masked[index] ?? ''
@@ -1809,23 +1936,7 @@ function extractJava(source: ProjectSource): ApiType[] {
           // `RED,` and `RED, GREEN;` are both legal: split first, or only one of
           // the constants is read and the rest look removed once a jar is
           // compared against the same source.
-          const statement = line.trim().replace(/[;{]\s*$/, '')
-          if (!/\([^)]*\)\s*\{$/.test(line)) {
-            for (const piece of splitTopLevel(statement)) {
-              const constant = ENUM_CONSTANT.exec(piece)
-              if (constant === null || constant[1] === undefined) continue
-              scope.type.members.push({
-                kind: 'field',
-                name: constant[1],
-                params: [],
-                type: scope.type.name,
-                visibility: 'public',
-                modifiers: ['static', 'final'],
-                line: index + 1,
-                text: `public ${scope.type.name} ${constant[1]}`,
-              })
-            }
-          }
+          if (!/\([^)]*\)\s*\{$/.test(line)) readEnumConstants(scope.type, line.trim().replace(/[;{]\s*$/, ''), index)
         }
         const joined = joinSignature(masked, index, line)
         const member = parseMember(joined, index)
@@ -1843,9 +1954,16 @@ function extractJava(source: ProjectSource): ApiType[] {
       depth += delta
 
       if (pending !== undefined && (delta > 0 || line.includes('{'))) {
-        types.push(pending)
-        stack.push({ type: pending, bodyDepth: depth })
+        const opened = pending
+        types.push(opened)
+        // The body sits one level deeper than the line that opens it, even when
+        // that line closes it again (`public class A { }`): bodyDepth has to be
+        // the outer depth + 1, not the post-brace depth. With the post-brace
+        // depth a one-line body never popped, so the next type was filed inside
+        // it and its own members were never read.
+        stack.push({ type: opened, bodyDepth: depth + 1 - delta })
         pending = undefined
+        readInlineBody(stack[stack.length - 1] as TypeScope, index, line)
       }
 
       while (stack.length > 0 && depth < (stack[stack.length - 1] as TypeScope).bodyDepth) {
@@ -1996,6 +2114,50 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     awaitingBody = undefined
   }
 
+  /** A member of `scope`, when a consumer can see it. */
+  const addMember = (scope: TypeScope, member: ApiMember): void => {
+    // An interface member without a modifier is public: that is what the JLS says
+    // and what the compiler writes into the class file, so both readers have to
+    // agree on it.
+    const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
+    if (visible !== 'public' && visible !== 'protected') return
+    const entry = visible === member.visibility ? member : { ...member, visibility: visible }
+    scope.type.members.push(entry)
+    bridgeStaticMember(scope, entry)
+  }
+
+  /**
+   * The members of a body that opens and closes on one line.
+   *
+   * `class One { fun a(): Int = 1 }` is legal Kotlin, and the loop reads a line
+   * only when the depth equals the body's — a body that closes on its own line
+   * never has such a line, so the type came back empty and every member of it
+   * read as removed. The body ends where the brace count says it ends, not where
+   * the line ends, which is what makes the one-line spelling mean what the
+   * three-line spelling means.
+   */
+  const readInlineBody = (scope: TypeScope, index: number, line: string, raw: string): void => {
+    const open = bodyBrace(line)
+    if (open < 0) return
+    const close = matchingBrace(line, open)
+    if (close < 0) return
+    const interior = line.slice(open + 1, close)
+    if (interior.trim() === '') return
+    // The masked line keeps every offset of the written one, so the raw slice is
+    // the same span with its string literals still in it.
+    const written = raw.slice(open + 1, close)
+    if (scope.type.kind === 'enum') readEnumConstants(scope.type, interior.trim(), index)
+    let start = 0
+    for (const piece of splitStatements(interior)) {
+      const writtenPiece = written.slice(start, start + piece.length)
+      start += piece.length + 1
+      if (piece.trim() === '') continue
+      for (const member of parseKotlinMember(piece, index, { raw: writtenPiece, resolve: resolveAlias })) {
+        addMember(scope, member)
+      }
+    }
+  }
+
   for (let index = 0; index < lines.length; index += 1) {
     const raw = lines[index] as string
     const line = masked[index] ?? ''
@@ -2117,34 +2279,9 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
         // `RED,` and `RED, GREEN;` are both legal, so the line is split first:
         // a jar lists every constant, and reading only one would report the rest
         // as removals the moment the two sides are compared.
-        const statement = line.trim().replace(/[;{]\s*$/, '')
-        if (!/\([^)]*\)\s*\{$/.test(line)) {
-          for (const piece of splitTopLevel(statement)) {
-            const constant = ENUM_CONSTANT.exec(piece)
-            if (constant === null || constant[1] === undefined) continue
-            scope.type.members.push({
-              kind: 'field',
-              name: constant[1],
-              params: [],
-              type: scope.type.name,
-              visibility: 'public',
-              modifiers: ['static', 'final'],
-              line: index + 1,
-              text: `public ${scope.type.name} ${constant[1]}`,
-            })
-          }
-        }
+        if (!/\([^)]*\)\s*\{$/.test(line)) readEnumConstants(scope.type, line.trim().replace(/[;{]\s*$/, ''), index)
       }
-      for (const member of readMember(index, line, raw)) {
-        // An interface member without a modifier is public: that is what the JLS
-        // says and what the compiler writes into the class file, so both readers
-        // have to agree on it.
-        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
-        if (visible !== 'public' && visible !== 'protected') continue
-        const entry = visible === member.visibility ? member : { ...member, visibility: visible }
-        scope.type.members.push(entry)
-        bridgeStaticMember(scope, entry)
-      }
+      for (const member of readMember(index, line, raw)) addMember(scope, member)
     }
 
     // A declaration outside every type belongs to the file facade.
@@ -2169,8 +2306,12 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       // the outer depth + 1, not the post-brace depth, or a one-line body would
       // never be popped and every later top-level declaration would be filed
       // under this type.
-      stack.push({ type: awaitingBody, bodyDepth: depth + 1 - delta })
+      const opened = awaitingBody
+      stack.push({ type: opened, bodyDepth: depth + 1 - delta })
       awaitingBody = undefined
+      // A body that closes on its own line has no line at its own depth, so its
+      // members are read here, before the scope is popped right below.
+      readInlineBody(stack[stack.length - 1] as TypeScope, index, line, raw)
     }
 
     while (stack.length > 0 && depth < (stack[stack.length - 1] as TypeScope).bodyDepth) {
@@ -2179,6 +2320,93 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   }
   flushBodyless()
   return types
+}
+
+/**
+ * The brace that opens a declaration body: the first `{` outside a parameter
+ * list. A `{` inside one is a default value or a lambda and does not open the
+ * body, so counting from it would cut the body in the wrong place.
+ */
+function bodyBrace(text: string): number {
+  let parens = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '(' || char === '[') {
+      parens += 1
+    } else if (char === ')' || char === ']') {
+      parens = Math.max(0, parens - 1)
+    } else if (char === '{') {
+      if (parens === 0) return index
+      const close = matchingBrace(text, index)
+      if (close < 0) return -1
+      index = close
+    }
+  }
+  return -1
+}
+
+/** The declarations of a one-line body, split at top-level `;`. */
+function splitStatements(text: string): string[] {
+  const pieces: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '(' || char === '[' || char === '{' || char === '<') depth += 1
+    else if (char === ')' || char === ']' || char === '}' || char === '>') depth = Math.max(0, depth - 1)
+    else if (char === ';' && depth === 0) {
+      pieces.push(text.slice(start, index))
+      start = index + 1
+    }
+  }
+  pieces.push(text.slice(start))
+  return pieces
+}
+
+/** Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`. */
+function readEnumConstants(type: ApiType, statement: string, index: number): void {
+  for (const piece of splitTopLevel(statement)) {
+    const constant = ENUM_CONSTANT.exec(piece)
+    if (constant === null || constant[1] === undefined) continue
+    type.members.push({
+      kind: 'field',
+      name: constant[1],
+      params: [],
+      type: type.name,
+      visibility: 'public',
+      modifiers: ['static', 'final'],
+      line: index + 1,
+      text: `public ${type.name} ${constant[1]}`,
+    })
+  }
+}
+
+/**
+ * The declarations of a Java one-line body. A method ends at its closing brace,
+ * not at a `;`, so a brace that returns the depth to zero also ends a piece.
+ */
+function splitJavaStatements(text: string): string[] {
+  const pieces: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '(' || char === '[' || char === '{') {
+      depth += 1
+    } else if (char === ')' || char === ']' || char === '}') {
+      depth = Math.max(0, depth - 1)
+      // A method body ends its declaration even though it carries no `;`.
+      if (depth === 0 && text.slice(index + 1).trim() !== '') {
+        pieces.push(text.slice(start, index + 1))
+        start = index + 1
+      }
+    } else if (char === ';' && depth === 0) {
+      pieces.push(text.slice(start, index + 1))
+      start = index + 1
+    }
+  }
+  pieces.push(text.slice(start))
+  return pieces
 }
 
 function countBraces(line: string): number {

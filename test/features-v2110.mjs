@@ -22,11 +22,11 @@
  * itself, and a mask of exactly the same length, so `indexOf`, `slice` and the
  * `fromColumn` arithmetic downstream stay aligned with the raw line.
  *
- * What this version does not fix, and the tests below pin as boundaries rather
- * than promises: an annotation whose string contains `)` is still dropped
- * (`@JvmName("a)b")` falls back to the property name), and a type whose whole
- * body sits on one line still reads as having no members. Both are grammar, not
- * lexing — see `docs/maintenance/2026-12-01-syntax-tree-cost.md`.
+ * What this version did not fix, and pinned as boundaries rather than promises:
+ * an annotation whose string contains `)`, and a type whose whole body sits on
+ * one line. Both are grammar, not lexing, and v2.13.0 reads them — the [4]
+ * section below now holds the fixed reading, so these two stay as regression
+ * pins rather than as known gaps.
  */
 
 import { mkdtemp } from 'node:fs/promises'
@@ -167,16 +167,16 @@ await check('the single-line helper is still exported for callers outside this r
   assert(javasource.stripStringsAndComments('a "b" c') === 'a     c', 'the helper changed shape')
 })
 
-process.stdout.write('\n[4] 边界：这两条是语法问题，不是词法问题\n')
+process.stdout.write('\n[4] 这两条曾是语法边界，v2.13.0 由 token 流收掉了\n')
 
-await check('an annotation whose string holds ) is still dropped (B tier)', () => {
+await check('an annotation whose string holds ) names the accessor it names', () => {
   const types = surface('kotlin', kotlin('class Renamed {\n    @get:JvmName("a)b")\n    val name: String = "n"\n}'))
-  assert(JSON.stringify(types) === JSON.stringify(['demo.Renamed[getName]']), `got ${JSON.stringify(types)}`)
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Renamed[a)b]']), `got ${JSON.stringify(types)}`)
 })
 
-await check('a type written on one line still reports no members (B tier)', () => {
+await check('a type written on one line reports the members inside its braces', () => {
   const types = surface('kotlin', kotlin('class One { fun a(): Int = 1 }'))
-  assert(JSON.stringify(types) === JSON.stringify(['demo.One[]']), `got ${JSON.stringify(types)}`)
+  assert(JSON.stringify(types) === JSON.stringify(['demo.One[a]']), `got ${JSON.stringify(types)}`)
 })
 
 process.stdout.write(`\nv2.11.0 whole-file mask: ${passed} passed, ${failed} failed\n`)

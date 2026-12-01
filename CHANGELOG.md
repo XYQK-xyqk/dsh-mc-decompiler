@@ -2,6 +2,45 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.13.0] — 2026-12-01
+
+### 两条语法边界（次版本：注解与单行体，Kotlin 与 Java 双端）
+
+病根一句话：**注解的边界是「第一个 `)`」，类型的边界是「行尾」** —— `KT_ANNOTATION` 用正则找收尾括号，遇到 `@JvmName("a)b")` 就在字符串里那个 `)` 上收尾，名字被截断后落回原名；主循环只在「当前深度等于体深度」时读一行，`class One { fun a(): Int = 1 }` 因此没有一行满足条件，类型读成空壳。
+
+探针 22 条（19 条原有 + 3 条 Java），改前 8 条符合期望。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 注解 | 删掉 `KT_ANNOTATION` 正则；改为 `tokenizeSource` 后按 token 走：`@` 之后的 dotted 名、`:` 之后的 use-site target、参数表靠 `(`/`)` 计数闭合，表内第一个 `string` token 的值即参数 |
+| 单行体 | `bodyBrace()` 找参数表外的第一个 `{`，`matchingBrace()` 找配对；Kotlin 按顶层 `;` 切（`splitStatements`），Java 另加「返回深度 0 的 `}` 且后面还有内容」也切（`splitJavaStatements`，Java 方法不带 `;`） |
+| Java 深度修正 | 一个类型的 `bodyDepth` 原来是**花括号之后**的深度，于是同一行开合的类型永不弹栈，后面的类型被塞进它（`public class A { }` + `public class B` 读出 `demo.A.B`）；改为 `depth + 1 - delta` |
+| 共用 | `readEnumConstants()` 从 `extractKotlin` 提到模块级，Kotlin 与 Java 共用一个 enum 常量读法 |
+
+### 行为变化
+
+| 场景 | 改前 | 改后 |
+| --- | --- | --- |
+| `@get:JvmName("a)b") val x` | 名字落回 `getName`（假报） | `a)b` |
+| `class One { fun a(): Int = 1 }` | 成员为空（假报） | 读到 `a` |
+| 单行 `enum class` / 单行 `object` / 单行 `interface` | 成员为空 | 常量与成员都读到 |
+| Java `public class A { public int s() { return 1; } }` | `demo.A[]`，且 `B` 被判成 `demo.A.B` | `demo.A[s]`，`B` 独立 |
+
+`scripts/snapshot-parser.mjs` 对拍的差异恰好是上表：4 组源码集合、6 行（`getName` → `a)b`，三个类型各补回成员）。
+
+### 兼容性
+
+工具名、模式名、参数名、错误码、finding 码一律未动，没有新增参数。`apisurface.ts` 的 `stripLeadingAnnotations` 仍导出同名函数，调用点不变。
+
+### 边界
+
+- **仍不是 parser**：单行体里嵌套的类型不读成它的成员；注解只取第一个 `string` 参数（`@Suppress("a", "b")` 仍只记一个值，虽然现在没人用它）。
+- **跨行但无花括号的声明**仍按行拼（`joinSignature` 没动）。
+- **一个 Java 行里多个方法**靠「返回深度 0 的 `}`」切；写成 `int a() { } int b() { }` 在同一行是合法的，但多行花括号体仍走原来的行扫描。
+- **单行体的判定是「声明行上同时出现 `{` 与 `}`」**：写在行尾以外、跨两行的短体仍不读。
+
 ## [2.12.0] — 2026-12-01
 
 ### token 流（次版本：为换掉行扫描打地基，不改行为）
