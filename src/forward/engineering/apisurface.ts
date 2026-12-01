@@ -214,13 +214,30 @@
  * popped and every later type was filed inside it (`public class A { }` followed
  * by `public class B` gave `demo.A.B`).
  *
- * This is still not a parser. A type nested inside a one-line body is not read
- * as a member of it, an annotation contributes only its first string argument,
- * and a declaration split across lines with no braces is still read line by
- * line.
+ * Since 2.14.0 the Kotlin side walks declarations instead of lines. One question
+ * is answered first — where does this declaration end — and the span it gets is
+ * classified afterwards. A declaration ends where its grammar ends: at the brace
+ * that closes a body, at a `;` at the top level, or at a newline with nothing
+ * left open. "Nothing left open" is decided from the written text, not the mask,
+ * because a line whose initialiser was a literal must not look unfinished; an
+ * `import` or a `package` never continues, however it ends. Because the span is
+ * now whole, `val label = when (value) { … }`, a signature written over four
+ * lines and a class head that carries its properties over three of them all read
+ * as one declaration, and the recursion into a body makes a nested type a type of
+ * its own (`demo.Outer.Inner`) rather than a member of its enclosing one. Seven
+ * special cases that had accumulated since v1.10.0 were removed with the line
+ * walk: the continuation heuristic, the receiver split, the bracket unwrap, the
+ * alias tail, `withoutAccessor`'s placement, the one-line-body pop, and the
+ * type-parameter list.
+ *
+ * This is still not a parser. A type declared inside a function body is not read
+ * at all, because only a type or companion body is recursed into; an annotation
+ * contributes only its first string argument; and where a declaration could both
+ * continue and end, the shape of the text decides — a line ending in an operator
+ * continues, anything else does not.
  */
 
-import { maskSourceLines } from '../../toolkit/mask.js'
+import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
 import { tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
@@ -335,7 +352,7 @@ const KT_FUN_START =
  * itself is scanned, because an extension property writes a receiver in front of
  * its name (`val Block.id: String`) and that receiver is a parameter on the JVM. */
 const KT_PROPERTY_START =
-  /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\b\s*(.+)$/
+  /^\s*((?:(?:public|protected|private|internal|open|override|lateinit|const|abstract|final)\s+)*)(val|var)\b\s*([\s\S]+)$/
 
 /** `Foo(…)`, `Foo<T>(…)` — a constructor call, and the only call shape read as a type. */
 const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
@@ -1823,17 +1840,6 @@ function fileFacadeName(relative: string, lines: readonly string[]): string {
   return `${first === '' ? 'File' : first.toUpperCase()}${bare.slice(1)}Kt`
 }
 
-/** How many brackets are still open at the end of this text. */
-function bracketBalance(text: string): number {
-  let balance = 0
-  for (const char of text) {
-    if (char === '(' || char === '[' || char === '{') balance += 1
-    else if (char === ')' || char === ']' || char === '}') balance -= 1
-  }
-  return balance
-}
-
-/** The assignment `=` of a declaration, skipping comparison and default values. */
 function topLevelEquals(text: string): number {
   let depth = 0
   for (let index = 0; index < text.length; index += 1) {
@@ -1988,12 +1994,24 @@ function extractJava(source: ProjectSource): ApiType[] {
 function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, TypeAlias>> = new Map()): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
-  const masked = maskSourceLines(source.text, { nestedBlockComments: true })
+  const maskedText = maskSource(source.text, { nestedBlockComments: true })
+  const masked = maskedText.split(/\r?\n/)
+  const lineStarts: number[] = [0]
+  for (let at = 0; at < maskedText.length; at += 1) {
+    if (maskedText[at] === '\n') lineStarts.push(at + 1)
+  }
+  /** The 0-based line an offset falls on. */
+  const lineAt = (offset: number): number => {
+    let low = 0
+    let high = lineStarts.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if ((lineStarts[middle] as number) <= offset) low = middle
+      else high = middle - 1
+    }
+    return low
+  }
   let packageName = packageOf(masked)
-  let depth = 0
-  let awaitingBody: ApiType | undefined
-  let pendingAnnotations: KotlinAnnotation[] = []
-  const stack: TypeScope[] = []
   const fileAliases = collectTypeAliases(masked)
   const fileImports = importsOf(masked)
   const fileScope: AliasScope = {
@@ -2031,39 +2049,6 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     }
     types.push(facade)
     return facade
-  }
-
-  /**
-   * The text after `=` may continue past its line — a `when` body opens a brace
-   * that `joinSignature` does not follow. Read forward while brackets stay open,
-   * up to 30 lines, so branch inference sees the whole expression.
-   */
-  const spanExpression = (startLine: number, fromColumn: number): string => {
-    const firstRaw = lines[startLine] as string
-    let text = firstRaw.slice(fromColumn)
-    let stripped = (masked[startLine] as string).slice(fromColumn)
-    let cursor = startLine
-    while (cursor + 1 < lines.length && bracketBalance(stripped) > 0 && cursor - startLine < 30) {
-      cursor += 1
-      const nextRaw = lines[cursor] as string
-      text = `${text}\n${nextRaw}`
-      stripped = `${stripped}\n${masked[cursor] as string}`
-    }
-    return text
-  }
-
-  /** Parse one declaration line, following its `=` when the expression runs on. */
-  const readMember = (index: number, line: string, raw: string): ApiMember[] => {
-    const leading = stripLeadingAnnotations(raw)
-    if (leading.body.trim() === '') return []
-    const joined = joinSignature(masked, index, line)
-    const carried = pendingAnnotations
-    pendingAnnotations = []
-    const equals = topLevelEquals(leading.body)
-    // The span starts at `=` so the member reader sees the same shape it sees on
-    // one line (`= expression`), just followed past the line end.
-    const expression = equals < 0 ? undefined : spanExpression(index, leading.offset + equals)
-    return parseKotlinMember(joined, index, { raw, resolve: resolveAlias, annotations: carried, expression })
   }
 
   /** The static view a Java caller gets of a top-level declaration. */
@@ -2108,12 +2093,6 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
     })
   }
 
-  const flushBodyless = (): void => {
-    if (awaitingBody === undefined) return
-    types.push(awaitingBody)
-    awaitingBody = undefined
-  }
-
   /** A member of `scope`, when a consumer can see it. */
   const addMember = (scope: TypeScope, member: ApiMember): void => {
     // An interface member without a modifier is public: that is what the JLS says
@@ -2127,199 +2106,230 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   }
 
   /**
-   * The members of a body that opens and closes on one line.
+   * Read the declarations that live in `maskedText[from, to)`, filing them under
+   * `owner` or — when there is no owner — on the file facade.
    *
-   * `class One { fun a(): Int = 1 }` is legal Kotlin, and the loop reads a line
-   * only when the depth equals the body's — a body that closes on its own line
-   * never has such a line, so the type came back empty and every member of it
-   * read as removed. The body ends where the brace count says it ends, not where
-   * the line ends, which is what makes the one-line spelling mean what the
-   * three-line spelling means.
+   * This replaces the line walk. A line is not a declaration: a type can be
+   * written on one line, a body can run past the line it starts on, and a
+   * `when` branch can hold braces of its own. Deciding a declaration's extent
+   * once (`declarationSpans`) and then reading a whole declaration is what makes
+   * those three shapes mean what their multi-line spellings mean.
    */
-  const readInlineBody = (scope: TypeScope, index: number, line: string, raw: string): void => {
-    const open = bodyBrace(line)
-    if (open < 0) return
-    const close = matchingBrace(line, open)
-    if (close < 0) return
-    const interior = line.slice(open + 1, close)
-    if (interior.trim() === '') return
-    // The masked line keeps every offset of the written one, so the raw slice is
-    // the same span with its string literals still in it.
-    const written = raw.slice(open + 1, close)
-    if (scope.type.kind === 'enum') readEnumConstants(scope.type, interior.trim(), index)
-    let start = 0
-    for (const piece of splitStatements(interior)) {
-      const writtenPiece = written.slice(start, start + piece.length)
-      start += piece.length + 1
-      if (piece.trim() === '') continue
-      for (const member of parseKotlinMember(piece, index, { raw: writtenPiece, resolve: resolveAlias })) {
-        addMember(scope, member)
+  const readDeclarations = (from: number, to: number, owner: TypeScope | undefined): void => {
+    let carried: KotlinAnnotation[] = []
+    for (const span of declarationSpans(maskedText, source.text, from, to)) {
+      const index = lineAt(span.start)
+      const maskedSpan = maskedText.slice(span.start, span.end)
+      const rawSpan = source.text.slice(span.start, span.end)
+      const maskedLeading = stripLeadingAnnotations(maskedSpan)
+      const rawLeading = stripLeadingAnnotations(rawSpan)
+      const annotations = [...carried, ...rawLeading.annotations]
+      if (maskedLeading.body.trim() === '') {
+        // An annotation on a line of its own belongs to whatever follows it, on
+        // the same line or the next one.
+        if (rawLeading.annotations.length > 0) carried = annotations
+        continue
       }
-    }
-  }
+      carried = []
+      // The masked body and the written body start at the same offset and have
+      // the same length, so an index into one is an index into the other.
+      const body = maskedLeading.body
+      const written = rawSpan.slice(rawLeading.offset)
+      const bodyAt = span.start + rawLeading.offset
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const raw = lines[index] as string
-    const line = masked[index] ?? ''
+      // A declaration now runs to the end of its body, so the header has to be
+      // flattened before a pattern written for a single line can read it: `.`
+      // does not match a newline, and a multi-line class would otherwise read as
+      // no type at all. The body itself keeps its newlines, because braces and
+      // the members inside them are read from it.
+      const headerOpen = bodyBrace(body)
+      const header = (headerOpen < 0 ? body : body.slice(0, headerOpen)).replace(/\s+/g, ' ').trim()
+      const typeMatch = KT_TYPE_DECL.exec(header)
+      const companion = /^((?:(?:public|private|protected|internal)\s+)*)companion\s+object\b/.exec(header)
+      let declared: ApiType | undefined
 
-    const packageMatch = /^\s*package\s+([\w.]+)\s*$/.exec(line)
-    if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
-
-    const leading = stripLeadingAnnotations(raw)
-    // `@JvmStatic` and friends normally sit on the line above the declaration.
-    if (leading.annotations.length > 0 && leading.body.trim() === '') pendingAnnotations.push(...leading.annotations)
-
-    const companion = /^\s*((?:(?:public|private|protected|internal)\s+)*)companion\s+object\b/.exec(line)
-    const typeMatch = KT_TYPE_DECL.exec(leading.body)
-    let declared: ApiType | undefined
-
-    if (typeMatch !== null && typeMatch[3] !== undefined) {
-      // Join the header so a primary constructor spread over lines still yields
-      // its supertypes, and so the body brace on a later line is seen.
-      let head = leading.body
-      let cursor = index
-      while (!head.includes('{') && cursor + 1 < lines.length) {
-        const nextLine = lines[cursor + 1] as string
-        const continues = parenBalance(head) > 0 || /[,:]\s*(\)|$)/.test(head.trimEnd())
-        if (!continues) break
-        cursor += 1
-        head = `${head} ${nextLine.trim()}`
-      }
-      const joinedMatch = KT_TYPE_DECL.exec(head) ?? typeMatch
-      const modifiers = (joinedMatch[1] ?? '').trim().split(/\s+/).filter(Boolean)
-      const keyword = (joinedMatch[2] ?? 'class').replace(/\s+/g, ' ')
-      const kind: ApiType['kind'] = keyword === 'interface' ? 'interface' : keyword === 'enum class' ? 'enum' : 'class'
-      const name = joinedMatch[3] as string
-      const afterName = (joinedMatch[4] ?? '').split('{')[0] ?? ''
-      const closeParen = afterName.lastIndexOf(')')
-      const tail = closeParen >= 0 ? afterName.slice(closeParen + 1) : afterName
-      const supertypes = tail
-        .replace(/^\s*:\s*/, '')
-        .split(',')
-        .map((part) => resolveAlias(simpleType(part.replace(/\bby\b.*$/, ''))))
-        .filter((part) => part !== '' && part !== 'constructor')
-      const current = stack[stack.length - 1]
-      const ownerPrefix = current === undefined ? packageName : current.type.fqn
-      declared = {
-        fqn: ownerPrefix === '' ? name : `${ownerPrefix}.${name}`,
-        name,
-        kind,
-        visibility: kotlinVisibilityOf(modifiers),
-        modifiers,
-        supertypes,
-        members: [],
-        line: index + 1,
-        relative: source.relative,
-      }
-      // A value class is one `val` in its primary constructor, and the compiler
-      // inlines that property's type into every signature that takes the class by
-      // value. Read it here so the comparator can fold the two spellings together.
-      if (kind === 'class' && (modifiers.includes('value') || modifiers.includes('inline'))) {
-        const primary = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
-        const parameters = kotlinTypeParameters(afterName)
-        const bounds = kotlinTypeParameterBounds(afterName)
-        const wrapped = splitTopLevel(primary)
-          .map((param) => /^\s*val\s+[A-Za-z_]\w*\s*:\s*([^=]+)/.exec(param)?.[1])
-          .filter((entry): entry is string => entry !== undefined && entry.trim() !== '')
-          .map((entry) => resolveAlias(simpleType(entry)))
-          .filter((entry) => entry !== '')
-        if (wrapped.length === 1) {
-          declared.valueClass = erasedUnderlying(wrapped[0] as string, parameters, bounds)
+      if (typeMatch !== null && typeMatch[3] !== undefined) {
+        const modifiers = (typeMatch[1] ?? '').trim().split(/\s+/).filter(Boolean)
+        const keyword = (typeMatch[2] ?? 'class').replace(/\s+/g, ' ')
+        const kind: ApiType['kind'] = keyword === 'interface' ? 'interface' : keyword === 'enum class' ? 'enum' : 'class'
+        const name = typeMatch[3] as string
+        const afterName = (typeMatch[4] ?? '').split('{')[0] ?? ''
+        const closeParen = afterName.lastIndexOf(')')
+        const tail = closeParen >= 0 ? afterName.slice(closeParen + 1) : afterName
+        const supertypes = tail
+          .replace(/^\s*:\s*/, '')
+          .split(',')
+          .map((part) => resolveAlias(simpleType(part.replace(/\bby\b.*$/, ''))))
+          .filter((part) => part !== '' && part !== 'constructor')
+        const ownerPrefix = owner === undefined ? packageName : owner.type.fqn
+        declared = {
+          fqn: ownerPrefix === '' ? name : `${ownerPrefix}.${name}`,
+          name,
+          kind,
+          visibility: kotlinVisibilityOf(modifiers),
+          modifiers,
+          supertypes,
+          members: [],
+          line: index + 1,
+          relative: source.relative,
+        }
+        // A value class is one `val` in its primary constructor, and the compiler
+        // inlines that property's type into every signature that takes the class
+        // by value. Read it here so the comparator can fold the two spellings.
+        if (kind === 'class' && (modifiers.includes('value') || modifiers.includes('inline'))) {
+          const primary = /\(([^)]*)\)/.exec(header)?.[1] ?? ''
+          const parameters = kotlinTypeParameters(afterName)
+          const bounds = kotlinTypeParameterBounds(afterName)
+          const wrapped = splitTopLevel(primary)
+            .map((param) => /^\s*val\s+[A-Za-z_]\w*\s*:\s*([^=]+)/.exec(param)?.[1])
+            .filter((entry): entry is string => entry !== undefined && entry.trim() !== '')
+            .map((entry) => resolveAlias(simpleType(entry)))
+            .filter((entry) => entry !== '')
+          if (wrapped.length === 1) {
+            declared.valueClass = erasedUnderlying(wrapped[0] as string, parameters, bounds)
+          }
+        }
+        // A `val` or `var` in the primary constructor is a property like any
+        // other, with the same accessors. Reading it as a field — and only when
+        // the class had no body — reported `getCount()` removed for every class
+        // that carried its state in the constructor, which is most of them.
+        const primaryParams = /\(([^)]*)\)/.exec(header)?.[1] ?? ''
+        for (const param of splitTopLevel(primaryParams)) {
+          const declaredProperty = /^\s*(?:(?:public|private|protected|internal|open|override|final)\s+)*\b(val|var)\b\s+([A-Za-z_]\w*)\s*:\s*([^=]+)/.exec(param)
+          if (declaredProperty === null) continue
+          const propertyName = declaredProperty[2] as string
+          const propertyType = resolveAlias(simpleType(declaredProperty[3] as string))
+          if (propertyType === '') continue
+          declared.members.push(...accessorMembers({
+            name: propertyName,
+            type: propertyType,
+            mutable: declaredProperty[1] === 'var',
+            visibility: 'public',
+            modifiers: [],
+            annotations: [],
+            line: index + 1,
+            prefix: [],
+          }))
+        }
+      } else if (companion !== null) {
+        const ownerPrefix = owner === undefined ? packageName : owner.type.fqn
+        declared = {
+          fqn: ownerPrefix === '' ? 'Companion' : `${ownerPrefix}.Companion`,
+          name: 'Companion',
+          kind: 'class',
+          visibility: kotlinVisibilityOf((companion[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')),
+          modifiers: ['companion'],
+          supertypes: [],
+          members: [],
+          line: index + 1,
+          relative: source.relative,
         }
       }
-      // A `val` or `var` in the primary constructor is a property like any other,
-      // with the same accessors. Reading it as a field — and only when the class
-      // had no body — reported `getCount()` removed for every class that carried
-      // its state in the constructor, which is most of them.
-      const primaryParams = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
-      for (const param of splitTopLevel(primaryParams)) {
-        const declaredProperty = /^\s*(?:(?:public|private|protected|internal|open|override|final)\s+)*\b(val|var)\b\s+([A-Za-z_]\w*)\s*:\s*([^=]+)/.exec(param)
-        if (declaredProperty === null) continue
-        const propertyName = declaredProperty[2] as string
-        const propertyType = resolveAlias(simpleType(declaredProperty[3] as string))
-        if (propertyType === '') continue
-        declared.members.push(...accessorMembers({
-          name: propertyName,
-          type: propertyType,
-          mutable: declaredProperty[1] === 'var',
-          visibility: 'public',
-          modifiers: [],
-          annotations: [],
-          line: index + 1,
-          prefix: [],
-        }))
+
+      if (declared !== undefined) {
+        types.push(declared)
+        const open = bodyBrace(body)
+        if (open >= 0) {
+          const close = matchingBrace(body, open)
+          const inner = { type: declared, bodyDepth: 0 }
+          readDeclarations(bodyAt + open + 1, close < 0 ? span.end : bodyAt + close, inner)
+        }
+        continue
       }
-    } else if (companion !== null) {
-      const current = stack[stack.length - 1]
-      const ownerPrefix = current === undefined ? packageName : current.type.fqn
-      declared = {
-        fqn: ownerPrefix === '' ? 'Companion' : `${ownerPrefix}.Companion`,
-        name: 'Companion',
-        kind: 'class',
-        visibility: kotlinVisibilityOf((companion[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')),
-        modifiers: ['companion'],
-        supertypes: [],
-        members: [],
-        line: index + 1,
-        relative: source.relative,
+
+      if (owner !== undefined && owner.type.kind === 'enum' && !body.includes('{')) {
+        // `RED,` and `RED, GREEN;` are both legal, so the span is split first: a
+        // jar lists every constant, and reading only one would report the rest as
+        // removals the moment the two sides are compared.
+        readEnumConstants(owner.type, body.trim().replace(/[;{]\s*$/, ''), index)
+        continue
       }
-    }
 
-    if (declared !== undefined) {
-      flushBodyless()
-      awaitingBody = declared
-      pendingAnnotations = []
-    }
-
-    const delta = countBraces(line)
-
-    const scope = stack[stack.length - 1]
-    if (declared === undefined && scope !== undefined && depth === scope.bodyDepth && line.trim() !== '' && !line.trim().startsWith('}')) {
-      if (scope.type.kind === 'enum') {
-        // `RED,` and `RED, GREEN;` are both legal, so the line is split first:
-        // a jar lists every constant, and reading only one would report the rest
-        // as removals the moment the two sides are compared.
-        if (!/\([^)]*\)\s*\{$/.test(line)) readEnumConstants(scope.type, line.trim().replace(/[;{]\s*$/, ''), index)
+      // An initializer that runs past its line is handed over whole: the span ends
+      // where the declaration ends, so there is no line to follow.
+      const equals = topLevelEquals(body)
+      const expression = equals < 0 ? undefined : written.slice(equals)
+      const members = parseKotlinMember(body, index, { raw: written, resolve: resolveAlias, annotations, expression })
+      if (members.length === 0) continue
+      if (owner !== undefined) {
+        for (const member of members) addMember(owner, member)
+        continue
       }
-      for (const member of readMember(index, line, raw)) addMember(scope, member)
-    }
-
-    // A declaration outside every type belongs to the file facade.
-    if (declared === undefined && scope === undefined && depth === 0 && line.trim() !== '' && !line.trim().startsWith('}')) {
-      const topLevels = readMember(index, line, raw).filter(
-        (member) => member.visibility === 'public' || member.visibility === 'protected',
-      )
-      if (topLevels.length > 0) {
-        // A bodyless type kept from the previous line must close first, or the
-        // braces of this body would be taken for its own.
-        flushBodyless()
-        for (const topLevel of topLevels) ensureFacade().members.push(asTopLevelMember(topLevel))
+      // A declaration outside every type belongs to the file facade.
+      for (const member of members) {
+        if (member.visibility !== 'public' && member.visibility !== 'protected') continue
+        ensureFacade().members.push(asTopLevelMember(member))
       }
-    }
-
-    depth += delta
-
-    if (awaitingBody !== undefined && line.includes('{')) {
-      types.push(awaitingBody)
-      // The body sits one level deeper than the line that opens it, even when
-      // that same line closes it again (`class Api { }`): bodyDepth has to be
-      // the outer depth + 1, not the post-brace depth, or a one-line body would
-      // never be popped and every later top-level declaration would be filed
-      // under this type.
-      const opened = awaitingBody
-      stack.push({ type: opened, bodyDepth: depth + 1 - delta })
-      awaitingBody = undefined
-      // A body that closes on its own line has no line at its own depth, so its
-      // members are read here, before the scope is popped right below.
-      readInlineBody(stack[stack.length - 1] as TypeScope, index, line, raw)
-    }
-
-    while (stack.length > 0 && depth < (stack[stack.length - 1] as TypeScope).bodyDepth) {
-      stack.pop()
     }
   }
-  flushBodyless()
+
+  readDeclarations(0, maskedText.length, undefined)
   return types
+}
+
+/**
+ * The extent of every declaration in `text[from, to)`.
+ *
+ * Kotlin ends a declaration at a newline when nothing is left open — that is
+ * grammar, not a guess — so the two real decisions are made here: a body ends
+ * where its matching brace is, whatever line that is on, and a line that is
+ * still open (a trailing `,` `=` `:` operator, an unclosed bracket) belongs to
+ * the declaration it continues. A `}` that returns to the top level ends a
+ * declaration too, unless the next token continues the same expression
+ * (`else`, `catch`, `.` and friends), which is the one place a declaration body
+ * is allowed to be followed by more of itself.
+ */
+function declarationSpans(
+  text: string,
+  raw: string,
+  from: number,
+  to: number,
+): Array<{ start: number; end: number }> {
+  const spans: Array<{ start: number; end: number }> = []
+  let opened = -1
+  let braces = 0
+  let brackets = 0
+  const close = (at: number): void => {
+    if (opened >= 0 && text.slice(opened, at).trim() !== '') spans.push({ start: opened, end: at })
+    opened = -1
+  }
+  for (let cursor = from; cursor < to; cursor += 1) {
+    const char = text[cursor] as string
+    if (opened < 0) {
+      if (/\s/.test(char)) continue
+      opened = cursor
+    }
+    if (char === '(' || char === '[') {
+      brackets += 1
+    } else if (char === ')' || char === ']') {
+      brackets = Math.max(0, brackets - 1)
+    } else if (char === '{') {
+      braces += 1
+    } else if (char === '}') {
+      braces = Math.max(0, braces - 1)
+      if (braces === 0 && brackets === 0) {
+        const rest = text.slice(cursor + 1, to)
+        if (!/^\s*(?:else\b|catch\b|finally\b|while\b|\.|\?\.|\?:|&&|\|\||[+\-*/])/.test(rest)) close(cursor + 1)
+      }
+    } else if (char === ';' && braces === 0 && brackets === 0) {
+      close(cursor + 1)
+    } else if (char === '\n' && braces === 0 && brackets === 0) {
+      // The continuation test reads the raw text: a masked line ends with `=`
+      // whenever its initialiser was a literal, and treating that as unfinished
+      // swallows the rest of the file into one declaration.
+      const written = raw.slice(opened, cursor).trimEnd()
+      const last = written === '' ? '' : (written.slice(-1) as string)
+      // An `import` or a `package` is one line, always — `import demo.types.*`
+      // ends in an operator character and would otherwise swallow what follows.
+      const alone = /^(?:import|package)\b/.test(written.trimStart())
+      const continues = !alone && (/[,=:(+\-*/|&.<\[]/.test(last) || written.endsWith('->'))
+      const next = /^\s*(\S)/.exec(text.slice(cursor + 1, to))?.[1] ?? ''
+      const nextContinues = /\.|,|\)|\]|\?:|&&|\|\|/.test(next)
+      if (!continues && (alone || !nextContinues)) close(cursor)
+    }
+  }
+  close(to)
+  return spans
 }
 
 /**
@@ -2343,24 +2353,6 @@ function bodyBrace(text: string): number {
     }
   }
   return -1
-}
-
-/** The declarations of a one-line body, split at top-level `;`. */
-function splitStatements(text: string): string[] {
-  const pieces: string[] = []
-  let depth = 0
-  let start = 0
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    if (char === '(' || char === '[' || char === '{' || char === '<') depth += 1
-    else if (char === ')' || char === ']' || char === '}' || char === '>') depth = Math.max(0, depth - 1)
-    else if (char === ';' && depth === 0) {
-      pieces.push(text.slice(start, index))
-      start = index + 1
-    }
-  }
-  pieces.push(text.slice(start))
-  return pieces
 }
 
 /** Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`. */

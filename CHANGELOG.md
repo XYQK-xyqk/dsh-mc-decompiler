@@ -2,6 +2,50 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.14.0] — 2026-12-01
+
+### 按声明读 Kotlin（次版本：行扫描换成声明级递归）
+
+病根一句话：**Kotlin 侧的循环问的是「这一行的深度对不对」，而不是「这个声明到哪结束」** —— 于是每个对不上的形状都要一条特例：v1.10.0 的跨行签名、v1.11.0 的接收者切分、v1.15.0 的括号脱壳、v1.14→1.15 的别名尾巴、v1.18.0 的 `withoutAccessor`、v1.19.0 的单行体不弹栈、v2.5.0 的类型参数表，七条全是同一个病。这一版把顺序反过来：先答「声明到哪结束」，再给拿到的整段分类。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 分界 | 新增 `declarationSpans()`：`} ` 回到顶层且后面不是 `else`/`catch`/`finally`/`while`/`.` 之类就结束；顶层 `;` 结束；顶层换行结束，除非行尾是 `, = : ( + - * / \| & . < [` 或以 `->` 结尾，或下一行以 `.` `,` `)` `]` `?:` `&&` `\|\|` 开头 |
+| 续行判定读原文 | 掩码后的行若以字面量收尾会留下 `=`，看着像没写完——所以续行判定用未掩码的原文；`import` / `package` 一律单行，不以字符判断 |
+| 递归 | `readDeclarations(from, to, owner)` 对每个 span 分类：类型头 → 建 `ApiType` 并递归进它的体；`companion object` 同样；其余交给 `parseKotlinMember` |
+| 嵌套类型 | 递归的直接结果：`class Outer { class Inner }` 里 `Inner` 现在是一个类型（`demo.Outer.Inner`），不再是外层的一个成员 |
+| 头部压平 | 类型头在跑 `KT_TYPE_DECL` 之前把换行压成空格——`(.*)$` 里的 `.` 不匹配 `\n`，否则多行类会一个都读不出来；主构造器参数从压平后的头部取，不从体里取（`value class Id(val raw: Int)` 曾因此被记成外层的 `getRaw()`） |
+| 属性正则 | `KT_PROPERTY_START` 的尾巴从 `(.+)$` 改为 `([\s\S]+)$`，`when` / lambda / `by lazy` 初始化器跨行时属性不再丢失 |
+| 删掉的死代码 | `spanExpression`、`readMember`、`flushBodyless`、行循环状态（`depth` / `awaitingBody` / `pendingAnnotations` / `stack`）、`splitStatements`、`bracketBalance` |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| `class Outer { class Inner { … } }` | `Inner` 不是类型 | `demo.Outer.Inner`，成员在它自己身上 |
+| `val label = when (…) { … }` | 属性消失 | `getLabel()` |
+| `val h: () -> Unit = { … }` | 属性消失 | `getH()` |
+| `val x by lazy { … }` | 属性消失 | `getX()` |
+| `fun take(a: Int, b: String)` 写跨四行 | 签名读错 | `take(Int, String)` |
+| 类头跨行带 `val a` / `val b` | 少一个属性 | 两个都在 |
+| `import kotlin.math.*` 紧接类声明 | 类被并进 import，整型丢失 | 正常读 |
+
+没有新增工具、模式、参数、错误码或 finding 码。回归基线（`test/fixtures/parser/`）的 421 组源码集合从 596 个类型变成 614 个，**每个既有类型的成员一个都没变** —— 增长的 18 个全是嵌套类型。
+
+### 边界
+
+- 仍然不是 parser：只有类型体与 companion 体被递归进去，函数体里的类型不读。
+- 注解只取第一个 string 参数。
+- 一个声明既能续行又能结束时，按文本形状判：行尾是运算符就续，否则不续。
+- 基线是「上一版的输出」，不是「正确答案」；这一版把 18 行差异逐条核对过才接受。
+
+### 测试
+
+新增 `test/features-v2140.mjs` 19 项：嵌套类型 6（类中类、三层、object 里、companion 里、类中 enum、空嵌套类）／按语法定界 6（`when`、lambda、`by lazy`、跨行签名、跨行类头、通配 import）／不变 7（单行体、独行体、顶层函数的门面、扩展属性、单行体后的成员、字符串里的 `{`、独行注解）。
+全量 45 个套件 **1482 → 1501 项检查**，全绿。
+
 ## [2.13.0] — 2026-12-01
 
 ### 两条语法边界（次版本：注解与单行体，Kotlin 与 Java 双端）
