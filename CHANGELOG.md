@@ -2,6 +2,66 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.19.0] — 2026-12-01
+
+### 子句边界来自 token 流（次版本：`apisurface.ts` 的父类型切分不再靠搜索关键字）
+
+病根一句话：**v2.18.0 修「丢接口」的办法是一条正则，把整段头部里的 `extends` / `implements` 都换成逗号** —— 那是一次文本替换，不是一次边界判断。而一个 Java 头部里还有两组括号**根本不是子句**：
+
+- **类型参数表**：`class Repo<T extends Comparable<T>> implements Store<T>` 里的 `extends` 是上界的写法，换掉它只是恰好没坏事（残片会被 `simpleType()` 丢掉）。
+- **record 组件表**：`public record R(int a, String b)` 一个父类型都没有，却报出 `supertypes: ["int a, String b"]` —— 因为括号里的东西不是类型，但它照样是一段非空文本。**一个 record 凭空多出一个父类型**，`compareWith` 会把它当成真实存在的关系。
+
+Kotlin 读器是同一个病的另一面，两处都是既有的：
+
+- 它按**最后一个** `)` 切头。`class K<T : Comparable<T>> : Base<T>(), Other` 结尾是父类型的构造调用，于是切在 `Base<T>()` 的右括号上，`tail` 只剩 `, Other` —— **`Base<T>` 整个消失**。
+- 父类型列表用**裸 `split(',')`**。`class G : Map<String, Int>(), Other` 于是被切成 `Map<String` 与 `Int>()` 两片，两片都读不成类型 —— **两个父类型一起消失**。
+- `class D : Base by helper, Other()` 与 `class P private constructor(val x: Int) : Base(x)` 直接读出空数组。
+
+丢父类型不是少写一行注释：一个类从 `Base` 上摘下来，报告里什么都不说。
+
+现在边界由 `tokenizeSource()` 给出：`supertypeClauseText()` 走一遍 token，头部两组括号按配对整组跳过，`extends` / `implements` 只在**角度深度零**且 token 是 `word` 时才换成逗号。Kotlin 侧 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器，父类型列表改用 `splitAtTopLevel(tail, ',', { angles: true })`，每个条目再由 `supertypeEntry()` 去掉尾部构造调用与 `by` 委托。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `apisurface.ts` | 新增 `supertypeClauseText(afterName)`：token 流上跳过 `<…>` / `(…)` 两组头部括号，只在角度深度零把两个关键字换成逗号。**修掉「record 组件表被当成父类型」** |
+| `apisurface.ts` | 新增 `kotlinSupertypeTail(afterName)`：按配对依次跳过 `<…>` 与 `(…)`（先吃掉 `private constructor` 这类修饰），返回 `:` 之后的列表。删掉 `lastIndexOf(')')` |
+| `apisurface.ts` | 新增 `supertypeEntry(entry)`：去掉条目尾部的构造调用 `(…)` 与 `by …` 委托；父类型列表的切分带上 `{ angles: true }` |
+| `apisurface.ts` | 父类型子句不再用 `.replace(/\b(?:extends\|implements)\b/g, ',')`，改用上面那个函数；`isCodeToken` 进 import |
+| `test/features-v2190.mjs` | 新增 23 项 |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| Java `public record R(int a, String b) {}` | `["int a, String b"]` | `[]` |
+| Java `public record P<T>(T a, T b) implements Comparable<P<T>>` | `["Comparable<P<?>>"]` | 不变 |
+| Java `class Repo<T extends Comparable<T>> implements Store<T>` | `["Store<?>"]` | 不变 |
+| Java `class A extends Base<List<String>> implements Tagged` | `["Base<List<String>>","Tagged"]` | 不变 |
+| Kotlin `class K<T : Comparable<T>> : Base<T>(), Other` | `["Other"]` | `["Base<?>","Other"]` |
+| Kotlin `class G : Map<String, Int>(), Other` | `["Other"]` | `["Map<String,Int>","Other"]` |
+| Kotlin `class D : Base by helper, Other()` | `[]` | `["Base","Other"]` |
+| Kotlin `class E : Base by helper(), Other` | `[]` | `["Base","Other"]` |
+| Kotlin `interface I<T> : Base<T>, Other` | `["Other"]` | `["Base<?>","Other"]` |
+| Kotlin `class P private constructor(val x: Int) : Base(x)` | `[]` | `["Base"]` |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`supertypeClauseText()`、`kotlinSupertypeTail()`、`supertypeEntry()` 全是 `apisurface.ts` 的私有函数；`scan.ts`、`tokens.ts` 无改动。
+
+### 边界
+
+- **关键字只在角度深度零才算**：`extends` / `implements` 必须是 `word` token 且不在任何 `<…>` 里才当分隔符。如果哪天需要读类型参数的**上界**，`supertypeClauseText()` 的产物里没有它——那个 `extends` 被整组跳过了。
+- **record 组件整组丢掉**：`supertypes` 因此不再有假父类型，但组件的访问器（`a()` / `b()`）也没被建模进 `members`，这一版没补。
+- **Kotlin 只认前两组括号**：类型参数与主构造器；构造器前的 `private` / `public` / `protected` / `internal` 与 `constructor` 会被吃掉，写在类名前的注解由 `stripLeadingAnnotations()` 处理。`where` 子句没建模，落在最后一段里由 `simpleType()` 过滤掉而不是被识别。
+- **`by` 之后的委托表达式不进 API**：`Base by helper` 的父类型是 `Base`，`helper` 不出现（委托目标本来也不是类型面的一部分）。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型，改前改后 digest 相同，因为语料里既没有 record 组件表，也没有 Kotlin 构造调用形式的父类型。这次修复的证据是定向探针（11 个形状，5 处读数改变、6 处不变），不是回归基线。
+
+### 测试
+
+`test/features-v2190.mjs` 新增 23 项：头部两组括号不是子句 5（record 无子句、record 带一个接口、只有上界、上界与子句并存、泛型实参里的上界）、两个关键字就是关键字 5（extends+implements、只 extends、只 implements、interface 的父列表、enum 的两个接口）、Kotlin 头是「类型参数然后构造器」7（构造调用、泛型列表、两种委托、私有构造器、interface、无子句）、声明其余部分不动 6（唯一性、修饰符、成员、两个父类型、enum 的父类型、常量仍为字段）。全量 1616 → **1639**。
+
 ## [2.18.0] — 2026-12-01
 
 ### 最后一份手写切分（次版本：`apisurface.ts` 收进 `scan.ts`，顺手掉出两个真缺陷）

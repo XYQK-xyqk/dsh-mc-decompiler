@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.18.0
+# FULL SOURCE — dsh-mc-decompiler v2.19.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（225 files，共 76638 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（226 files，共 76998 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2319 |
+| CHANGELOG.md | 2379 |
 | LICENSE | 28 |
-| README.md | 2121 |
+| README.md | 2131 |
 | cordis.patch.yml | 60 |
-| package.json | 110 |
+| package.json | 111 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -110,7 +110,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3124 |
+| src/forward/engineering/apisurface.ts | 3225 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -208,6 +208,7 @@
 | test/features-v2160.mjs | 134 |
 | test/features-v2170.mjs | 186 |
 | test/features-v2180.mjs | 209 |
+| test/features-v2190.mjs | 188 |
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
@@ -252,6 +253,66 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.19.0] — 2026-12-01
+
+### 子句边界来自 token 流（次版本：`apisurface.ts` 的父类型切分不再靠搜索关键字）
+
+病根一句话：**v2.18.0 修「丢接口」的办法是一条正则，把整段头部里的 `extends` / `implements` 都换成逗号** —— 那是一次文本替换，不是一次边界判断。而一个 Java 头部里还有两组括号**根本不是子句**：
+
+- **类型参数表**：`class Repo<T extends Comparable<T>> implements Store<T>` 里的 `extends` 是上界的写法，换掉它只是恰好没坏事（残片会被 `simpleType()` 丢掉）。
+- **record 组件表**：`public record R(int a, String b)` 一个父类型都没有，却报出 `supertypes: ["int a, String b"]` —— 因为括号里的东西不是类型，但它照样是一段非空文本。**一个 record 凭空多出一个父类型**，`compareWith` 会把它当成真实存在的关系。
+
+Kotlin 读器是同一个病的另一面，两处都是既有的：
+
+- 它按**最后一个** `)` 切头。`class K<T : Comparable<T>> : Base<T>(), Other` 结尾是父类型的构造调用，于是切在 `Base<T>()` 的右括号上，`tail` 只剩 `, Other` —— **`Base<T>` 整个消失**。
+- 父类型列表用**裸 `split(',')`**。`class G : Map<String, Int>(), Other` 于是被切成 `Map<String` 与 `Int>()` 两片，两片都读不成类型 —— **两个父类型一起消失**。
+- `class D : Base by helper, Other()` 与 `class P private constructor(val x: Int) : Base(x)` 直接读出空数组。
+
+丢父类型不是少写一行注释：一个类从 `Base` 上摘下来，报告里什么都不说。
+
+现在边界由 `tokenizeSource()` 给出：`supertypeClauseText()` 走一遍 token，头部两组括号按配对整组跳过，`extends` / `implements` 只在**角度深度零**且 token 是 `word` 时才换成逗号。Kotlin 侧 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器，父类型列表改用 `splitAtTopLevel(tail, ',', { angles: true })`，每个条目再由 `supertypeEntry()` 去掉尾部构造调用与 `by` 委托。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `apisurface.ts` | 新增 `supertypeClauseText(afterName)`：token 流上跳过 `<…>` / `(…)` 两组头部括号，只在角度深度零把两个关键字换成逗号。**修掉「record 组件表被当成父类型」** |
+| `apisurface.ts` | 新增 `kotlinSupertypeTail(afterName)`：按配对依次跳过 `<…>` 与 `(…)`（先吃掉 `private constructor` 这类修饰），返回 `:` 之后的列表。删掉 `lastIndexOf(')')` |
+| `apisurface.ts` | 新增 `supertypeEntry(entry)`：去掉条目尾部的构造调用 `(…)` 与 `by …` 委托；父类型列表的切分带上 `{ angles: true }` |
+| `apisurface.ts` | 父类型子句不再用 `.replace(/\b(?:extends\|implements)\b/g, ',')`，改用上面那个函数；`isCodeToken` 进 import |
+| `test/features-v2190.mjs` | 新增 23 项 |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| Java `public record R(int a, String b) {}` | `["int a, String b"]` | `[]` |
+| Java `public record P<T>(T a, T b) implements Comparable<P<T>>` | `["Comparable<P<?>>"]` | 不变 |
+| Java `class Repo<T extends Comparable<T>> implements Store<T>` | `["Store<?>"]` | 不变 |
+| Java `class A extends Base<List<String>> implements Tagged` | `["Base<List<String>>","Tagged"]` | 不变 |
+| Kotlin `class K<T : Comparable<T>> : Base<T>(), Other` | `["Other"]` | `["Base<?>","Other"]` |
+| Kotlin `class G : Map<String, Int>(), Other` | `["Other"]` | `["Map<String,Int>","Other"]` |
+| Kotlin `class D : Base by helper, Other()` | `[]` | `["Base","Other"]` |
+| Kotlin `class E : Base by helper(), Other` | `[]` | `["Base","Other"]` |
+| Kotlin `interface I<T> : Base<T>, Other` | `["Other"]` | `["Base<?>","Other"]` |
+| Kotlin `class P private constructor(val x: Int) : Base(x)` | `[]` | `["Base"]` |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`supertypeClauseText()`、`kotlinSupertypeTail()`、`supertypeEntry()` 全是 `apisurface.ts` 的私有函数；`scan.ts`、`tokens.ts` 无改动。
+
+### 边界
+
+- **关键字只在角度深度零才算**：`extends` / `implements` 必须是 `word` token 且不在任何 `<…>` 里才当分隔符。如果哪天需要读类型参数的**上界**，`supertypeClauseText()` 的产物里没有它——那个 `extends` 被整组跳过了。
+- **record 组件整组丢掉**：`supertypes` 因此不再有假父类型，但组件的访问器（`a()` / `b()`）也没被建模进 `members`，这一版没补。
+- **Kotlin 只认前两组括号**：类型参数与主构造器；构造器前的 `private` / `public` / `protected` / `internal` 与 `constructor` 会被吃掉，写在类名前的注解由 `stripLeadingAnnotations()` 处理。`where` 子句没建模，落在最后一段里由 `simpleType()` 过滤掉而不是被识别。
+- **`by` 之后的委托表达式不进 API**：`Base by helper` 的父类型是 `Base`，`helper` 不出现（委托目标本来也不是类型面的一部分）。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型，改前改后 digest 相同，因为语料里既没有 record 组件表，也没有 Kotlin 构造调用形式的父类型。这次修复的证据是定向探针（11 个形状，5 处读数改变、6 处不变），不是回归基线。
+
+### 测试
+
+`test/features-v2190.mjs` 新增 23 项：头部两组括号不是子句 5（record 无子句、record 带一个接口、只有上界、上界与子句并存、泛型实参里的上界）、两个关键字就是关键字 5（extends+implements、只 extends、只 implements、interface 的父列表、enum 的两个接口）、Kotlin 头是「类型参数然后构造器」7（构造调用、泛型列表、两种委托、私有构造器、interface、无子句）、声明其余部分不动 6（唯一性、修饰符、成员、两个父类型、enum 的父类型、常量仍为字段）。全量 1616 → **1639**。
 
 ## [2.18.0] — 2026-12-01
 
@@ -2906,6 +2967,7 @@ dsh-mc-decompiler/
 │   ├── features-v2160.mjs # 26 项检查（v2.16.0：四个模块各写一遍的「数括号」收进 `src/toolkit/scan.ts`——`matchingIndex`/`braceDelta`/`splitAtTopLevel` 先在掩码上配对、再切原文；`branchtests` 因此不再丢掉「方法体里有字面量 `}`」的方法）
 │   ├── features-v2170.mjs # 43 项检查（v2.17.0：`scan.ts` 补上 `blockBody`/`braceBalance`/`splitAtTopLevelMatch`；`bridge/` 里漏掉的两份 `sliceBody` 收进——字面量 `}` 不再截断方法体，`semantic-diff` 不再把一个字的改动报成「整个体被删」，`extract-logic` 不再把碰平台类型的方法判成纯方法）
 │   ├── features-v2180.mjs # 27 项检查（v2.18.0：`apisurface.ts` 自己那份 `splitTopLevel` 收进 `scan.ts`，尖括号改成显式开关；`implements A, B` 不再只剩第一个接口，`fun <K : Comparable<K>, V>` 不再整个成员消失）
+│   ├── features-v2190.mjs # 23 项检查（v2.19.0：父类型子句的边界改从 token 流读——类型参数表与 record 组件表不再当成子句，`extends`/`implements` 只在角度深度零算是关键字；Kotlin 侧按配对跳过类型参数与主构造器，`Base<T>()`、`Map<String, Int>()`、`Base by helper` 不再丢父类型）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3082,10 +3144,11 @@ node test/features-v2150.mjs      # 19 项（v2.15.0：Java 读器同形状改�
 node test/features-v2160.mjs      # 26 项（v2.16.0：一个括号原语——`scan.ts` 的 `matchingIndex`/`braceDelta`/`splitAtTopLevel`，四份手写扫描退休；`branchtests` 里字面量 `}` 截断方法体的缺陷已修）
 node test/features-v2170.mjs      # 43 项（v2.17.0：括号原语第二批——`blockBody`/`braceBalance`/`splitAtTopLevelMatch`，`bridge/` 两份漏掉的 `sliceBody` 收进，`license.ts` 与 `checker.ts` 的两处纯去重；`semantic-diff` 把字面量改动判回 `identical`，`extract-logic` 不再复制碰平台类型的方法）
 node test/features-v2180.mjs      # 27 项（v2.18.0：`splitAtTopLevel` 的 `angles` 开关与掩码，`apisurface.ts` 十六个调用点收进；`implements Runnable, Comparable<Wide>` 三个父类型都读得出，`fun <T : Comparable<T>> maxOf` 不再被丢掉）
+node test/features-v2190.mjs      # 23 项（v2.19.0：父类型子句边界交给 token 流——Java 头部的类型参数表与 record 组件表按配对跳过，两个关键字只在角度深度零匹配；Kotlin 头部的类型参数与主构造器按配对跳过，父类型列表改用带尖括号的切分，`Base<T>()` 与 `Map<String, Int>()` 与 `Base by helper` 都读得出）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1616 项检查
-本机实测结果：**1616 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1639 项检查
+本机实测结果：**1639 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 **解析器回归基线**（v2.11.0 起，为「换掉行扫描」准备）：`test/fixtures/parser/corpus.jsonl` 收了 421 组源码集合 —— 就是把 API 套件真实喂给 `extractApi` 的那些输入抓下来去重，`baseline.json` 记的是当时的完整输出（v2.14.0 起 614 个类型）。`node scripts/snapshot-parser.mjs` 会把 corpus 重读一遍、与 baseline 逐成员对拍：一致时只打一行摘要，不一致时按「类型增删 / 成员增删 / 成员改名与类型变化 / 类型顺序」列出来并以 1 退出。`--write` 接受当前读法为新基线，`--only <id>` 只看一组，`--report <file>` 把差异写成 Markdown。
@@ -4184,6 +4247,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.19.0 追加限制：子句边界来自 token，头部两组括号是跳过而不是解析
+
+- **关键字只在角度深度零才算**：`extends` / `implements` 必须是 `word` token 且不在任何 `<…>` 里才当分隔符。代价是：如果源码写成 `class A extends Base /* implements X */ implements Y`，注释被掩码抹平，两个关键字都能看见——这仍然对；但 `<T extends Foo>` 里的那个 `extends` 现在**不**换逗号，如果某天需要读上界，得另开一条路，不能指望 `supertypeClauseText()` 的产物。
+- **record 的组件表整组丢掉**：`record R(int a, String b)` 的组件不是父类型，所以 `supertypes` 是空数组（之前是 `["int a, String b"]`）。但组件本身也没被建模成 API——record 的访问器 `a()` / `b()` 不在 `members` 里，这一版没补。
+- **Kotlin 侧只认前两组括号**：类型参数 `<…>` 与主构造器 `(…)`，构造器前的 `private` / `public` / `protected` / `internal` 与 `constructor` 关键词会被吃掉；写在类名前的注解不在这个函数的视野里（那由 `stripLeadingAnnotations()` 处理）。`where` 子句没建模：它落在最后一段里，由 `simpleType()` 过滤掉而不是被识别。
+- **`by` 之后的委托表达式不进 API**：`class D : Base by helper` 的父类型是 `Base`，`helper` 不出现——委托目标本来也不是类型面的一部分。
+- **语料零漂移**：421 组源码集合 / 614 个类型改前改后 digest 相同，因为语料里既没有 record 组件表，也没有 Kotlin 构造调用形式的父类型。这一版的证据是定向探针（11 个形状，5 处读数改变），不是回归基线。
+
 ### v2.18.0 追加限制：尖括号是一个开关，不是一层推断
 
 - **`angles` 默认关闭**：`<` 与小于号同形，猜错一次就把一串类型切碎。只有已经知道是类型或参数表的文本才该开 —— `apisurface.ts` 十六个调用点全部是这种文本。
@@ -4795,7 +4866,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.18.0",
+  "version": "2.19.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4824,7 +4895,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4874,7 +4945,8 @@ livedemo/
     "features-v2150": "node test/features-v2150.mjs",
     "features-v2160": "node test/features-v2160.mjs",
     "features-v2170": "node test/features-v2170.mjs",
-    "features-v2180": "node test/features-v2180.mjs"
+    "features-v2180": "node test/features-v2180.mjs",
+    "features-v2190": "node test/features-v2190.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -20609,7 +20681,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.18.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.19.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -36037,7 +36109,7 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
 import { splitAtTopLevel } from '../../toolkit/scan.js'
-import { tokenizeSource, type Token } from '../../toolkit/tokens.js'
+import { isCodeToken, tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
 import { ZipArchive } from '../../core/zip.js'
@@ -36760,6 +36832,103 @@ function matchingAngle(text: string, open: number): number {
     }
   }
   return -1
+}
+
+/**
+ * The text after a Java type's name, with the parts that can never be a
+ * supertype dropped and the two clause keywords turned into commas.
+ *
+ * A head is `Name [<type params>] [(record components)] [extends A]
+ * [implements B, C]`, and only the last two parts describe supertypes. The
+ * bracketed groups are found by matching rather than by a pattern, so a bound
+ * such as `<T extends Comparable<T>>` cannot be read as a clause. The record
+ * component list is dropped for the same reason: `record R(int a, String b)`
+ * used to report `int a, String b` as its supertype, because a fragment that is
+ * not a type is still a fragment.
+ *
+ * Tokens decide the rest: a keyword only counts when it is a word at angle
+ * depth zero, so nothing inside a type argument or a type parameter's bound can
+ * start a clause. This is the boundary the previous release approximated by
+ * replacing every `extends` / `implements` in the whole clause text.
+ */
+function supertypeClauseText(afterName: string): string {
+  const parts: string[] = []
+  let angle = 0
+  let skip: '' | '<' | '(' = ''
+  let skipDepth = 0
+  let inClause = false
+  for (const token of tokenizeSource(afterName)) {
+    const text = token.text
+    if (skip === '<' || skip === '(') {
+      if (text === skip) skipDepth += 1
+      else if (skip === '<' ? text === '>' : text === ')') {
+        skipDepth -= 1
+        if (skipDepth === 0) skip = ''
+      }
+      continue
+    }
+    if (isCodeToken(token)) {
+      if (!inClause && (text === '<' || text === '(')) {
+        skip = text
+        skipDepth = 1
+        continue
+      }
+      if (angle === 0 && token.kind === 'word' && (text === 'extends' || text === 'implements')) {
+        inClause = true
+        parts.push(',')
+        continue
+      }
+    }
+    if (text === '<') angle += 1
+    else if (text === '>') angle = Math.max(0, angle - 1)
+    parts.push(text)
+  }
+  return parts.join('')
+}
+
+/**
+ * One entry of a Kotlin supertype list. `Base<T>()` calls a supertype
+ * constructor and `Foo by delegate` delegates to it; neither spelling is part of
+ * the type's name, and a constructor call left in place made the entry read as
+ * no type at all.
+ */
+function supertypeEntry(entry: string): string {
+  const trimmed = entry.replace(/\bby\b.*$/, '').trim()
+  if (!trimmed.endsWith(')')) return trimmed
+  let depth = 0
+  for (let index = trimmed.length - 1; index >= 0; index -= 1) {
+    const char = trimmed[index]
+    if (char === ')') depth += 1
+    else if (char === '(') {
+      depth -= 1
+      if (depth === 0) return trimmed.slice(0, index).trim()
+    }
+  }
+  return trimmed
+}
+
+/**
+ * The supertype list of a Kotlin type declaration, with the type parameters, the
+ * primary constructor and the leading `:` taken off.
+ *
+ * A Kotlin head is `Name [<type params>] [constructor] [(primary params)]
+ * [: A, B]`, and every group carries the character the naive search looks for: a
+ * bound contains `>`, and a supertype call contains `)`. Matching each group in
+ * order is what keeps `class K<T : Comparable<T>> : Base<T>(), Other` from
+ * losing `Base<T>`.
+ */
+function kotlinSupertypeTail(afterName: string): string {
+  const cleaned = afterName.replace(/^\s*(?:(?:public|private|protected|internal)\s+)?constructor\b/, '')
+  let cursor = 0
+  for (;;) {
+    const rest = cleaned.slice(cursor).trimStart()
+    cursor = cleaned.length - rest.length
+    const group = rest.startsWith('<') ? '<' : rest.startsWith('(') ? '(' : ''
+    if (group === '') return rest.replace(/^\s*:\s*/, '')
+    const close = group === '<' ? matchingAngle(cleaned, cursor) : matchingParen(cleaned, cursor)
+    if (close < 0) return rest.replace(/^\s*:\s*/, '')
+    cursor = close + 1
+  }
 }
 
 /**
@@ -37708,9 +37877,11 @@ function extractJava(source: ProjectSource): ApiType[] {
         // for the splitter: cutting the whole clause on commas kept
         // `extends Base<…> implements Runnable` as one part, so the first
         // supertype swallowed the keyword and every interface after it was lost
-        // — a dropped interface is a breaking change nobody would see. Both
-        // keywords become separators here, so each supertype stands alone.
-        const suffix = (typeMatch[4] ?? '').replace(/\b(?:extends|implements)\b/g, ',')
+        // — a dropped interface is a breaking change nobody would see. The two
+        // keywords become separators, but only where they really are keywords:
+        // `supertypeClauseText()` reads them off the token stream at angle depth
+        // zero and drops the head groups that are not supertypes at all.
+        const suffix = supertypeClauseText(typeMatch[4] ?? '')
         const supertypes = splitTopLevel(suffix)
           .map((part) => simpleType(part))
           .filter((part) => part !== '')
@@ -38022,12 +38193,14 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
         const kind: ApiType['kind'] = keyword === 'interface' ? 'interface' : keyword === 'enum class' ? 'enum' : 'class'
         const name = typeMatch[3] as string
         const afterName = (typeMatch[4] ?? '').split('{')[0] ?? ''
-        const closeParen = afterName.lastIndexOf(')')
-        const tail = closeParen >= 0 ? afterName.slice(closeParen + 1) : afterName
-        const supertypes = tail
-          .replace(/^\s*:\s*/, '')
-          .split(',')
-          .map((part) => resolveAlias(simpleType(part.replace(/\bby\b.*$/, ''))))
+        // The head is `Name [<type params>] [(primary constructor)] [: supertypes]`.
+        // Both bracketed groups are skipped by matching, in that order: a type
+        // parameter's bound carries its own `>`, and a supertype call carries its
+        // own `)`, so slicing the tail by searching for the last `)` or the first
+        // `:` read the wrong thing and dropped whole supertypes.
+        const tail = kotlinSupertypeTail(afterName)
+        const supertypes = splitAtTopLevel(tail, ',', { angles: true })
+          .map((part) => resolveAlias(simpleType(supertypeEntry(part))))
           .filter((part) => part !== '' && part !== 'constructor')
         const ownerPrefix = owner === undefined ? packageName : owner.type.fqn
         declared = {
@@ -71067,6 +71240,199 @@ check('no leftover bracket becomes a parameter', bounded?.members[0]?.params, ['
 process.stdout.write('\n[8] the licence reader keeps its own rule\n')
 check('angles stay off by default for a pattern separator', scan.splitAtTopLevelMatch('A<B, C>', /,/, {}), ['A<B', ' C>'])
 check('masking applies to a pattern separator too', scan.splitAtTopLevelMatch('"a, b"', /,/), ['"a, b"'])
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+process.exit(failed === 0 ? 0 : 1)
+```
+
+## test/features-v2190.mjs
+
+```javascript
+/**
+ * v2.19.0 — a supertype clause boundary comes from the token stream, not from a
+ * search for keywords.
+ *
+ * v2.18.0 turned `extends` and `implements` into commas with one regular
+ * expression over the whole head of the declaration. That was enough for the
+ * interface that used to be swallowed, and wrong for everything else a Java head
+ * can carry: the type-parameter list and a record's component list are not
+ * clauses at all, and a `extends` inside a bound would have started one.
+ *
+ * The Kotlin reader had the same shape of defect from the other side: it cut the
+ * head at the *last* `)` and split the supertype list on a plain comma, so a
+ * supertype that calls a constructor (`Base<T>()`), a list whose first entry is
+ * generic (`Map<String, Int>()`) or a delegation (`Base by helper`) either lost
+ * entries or lost the whole list.
+ *
+ * What this release does *not* claim: `scripts/snapshot-parser.mjs` compares all
+ * 421 corpus source sets and their 614 types against the baseline, and the digest
+ * is identical before and after — no shape in the corpus carries a record
+ * component list or a Kotlin constructor call as a supertype. The evidence for
+ * the six repaired readings is the before/after table in the probe, not the
+ * corpus.
+ */
+
+import path from 'node:path'
+
+process.env.MC_WORKSPACE_HOME ??= path.join(path.sep, 'tmp', 'mc-workspace-v2190')
+
+async function load(relative) {
+  return import(new URL(`../lib/${relative}`, import.meta.url).href)
+}
+
+const apisurface = await load('forward/engineering/apisurface.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message}\n`)
+}
+
+function check(message, actual, expected) {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} — got ${JSON.stringify(actual)}`)
+}
+
+function java(text, name) {
+  return apisurface.extractApi([{ relative: `src/main/java/demo/${name}.java`, text, language: 'java' }])
+}
+
+function kotlin(text, name) {
+  return apisurface.extractApi([{ relative: `src/main/kotlin/demo/${name}.kt`, text, language: 'kotlin' }])
+}
+
+function supertypesOf(types, name) {
+  return types.find((type) => type.name === name)?.supertypes
+}
+
+process.stdout.write('\n[1] a head group is not a supertype\n')
+check(
+  'a record component list is not a supertype',
+  supertypesOf(java('package demo;\npublic record R(int a, String b) {\n}\n', 'R'), 'R'),
+  [],
+)
+check(
+  'a record with an interface keeps only the interface',
+  supertypesOf(java('package demo;\npublic record P<T>(T first, T second) implements Comparable<P<T>> {\n}\n', 'P'), 'P'),
+  ['Comparable<P<?>>'],
+)
+check(
+  'a bounded type parameter is not a supertype either',
+  supertypesOf(java('package demo;\npublic class B<T extends Comparable<T>> {\n}\n', 'B'), 'B'),
+  [],
+)
+check(
+  'a bound and a clause do not mix',
+  supertypesOf(java('package demo;\npublic class Repo<T extends Comparable<T>> implements Store<T> {\n}\n', 'Repo'), 'Repo'),
+  ['Store<?>'],
+)
+check(
+  'a bound inside a type argument does not start a clause',
+  supertypesOf(
+    java('package demo;\npublic class A extends Base<java.util.List<String>> implements Tagged {\n}\n', 'A'),
+    'A',
+  ),
+  ['Base<List<String>>', 'Tagged'],
+)
+
+process.stdout.write('\n[2] the two clause keywords are keywords, wherever they stand\n')
+check(
+  'extends and implements both separate',
+  supertypesOf(
+    java(
+      'package demo;\npublic class Wide extends Base<String, Integer> implements Runnable, Comparable<Wide> {\n}\n',
+      'Wide',
+    ),
+    'Wide',
+  ),
+  ['Base<String,Integer>', 'Runnable', 'Comparable<Wide>'],
+)
+check(
+  'extends alone',
+  supertypesOf(java('package demo;\npublic class S extends Base {\n}\n', 'S'), 'S'),
+  ['Base'],
+)
+check(
+  'implements alone',
+  supertypesOf(java('package demo;\npublic class T implements Runnable {\n}\n', 'T'), 'T'),
+  ['Runnable'],
+)
+check(
+  'an interface lists its parents the same way',
+  supertypesOf(java('package demo;\npublic interface I extends Base, Other {\n}\n', 'I'), 'I'),
+  ['Base', 'Other'],
+)
+check(
+  'an enum keeps both interfaces',
+  supertypesOf(java('package demo;\npublic enum E implements Runnable, Comparable<E> {\n  A, B;\n}\n', 'E'), 'E'),
+  ['Runnable', 'Comparable<?>'],
+)
+
+process.stdout.write('\n[3] a Kotlin head is type parameters then a constructor\n')
+check(
+  'a supertype that calls its constructor keeps its name',
+  supertypesOf(kotlin('package demo\n\nclass K<T : Comparable<T>> : Base<T>(), Other {\n}\n', 'K.kt'), 'K'),
+  ['Base<?>', 'Other'],
+)
+check(
+  'a generic supertype is one entry, not two',
+  supertypesOf(kotlin('package demo\n\nclass G : Map<String, Int>(), Other {\n}\n', 'G.kt'), 'G'),
+  ['Map<String,Int>', 'Other'],
+)
+check(
+  'a delegation keeps the type it delegates to',
+  supertypesOf(kotlin('package demo\n\nclass D : Base by helper, Other() {\n}\n', 'D.kt'), 'D'),
+  ['Base', 'Other'],
+)
+check(
+  'a delegation to a call keeps it too',
+  supertypesOf(kotlin('package demo\n\nclass E : Base by helper(), Other {\n}\n', 'E.kt'), 'E'),
+  ['Base', 'Other'],
+)
+check(
+  'a private constructor does not hide the supertype',
+  supertypesOf(kotlin('package demo\n\nclass P private constructor(val x: Int) : Base(x) {\n}\n', 'P.kt'), 'P'),
+  ['Base'],
+)
+check(
+  'an interface without a constructor keeps its list',
+  supertypesOf(kotlin('package demo\n\ninterface I<T> : Base<T>, Other {\n}\n', 'I.kt'), 'I'),
+  ['Base<?>', 'Other'],
+)
+check(
+  'no clause is still no supertype',
+  supertypesOf(kotlin('package demo\n\nclass Q<T : Comparable<T>>(val x: T) {\n}\n', 'Q.kt'), 'Q'),
+  [],
+)
+
+process.stdout.write('\n[4] nothing else about a declaration moved\n')
+const wide = java(
+  'package demo;\n/** Doc. */\n@Deprecated\npublic class Wide extends Base implements Runnable {\n  public void go() {}\n}\n',
+  'Wide.java',
+)
+const declared = wide.find((type) => type.name === 'Wide')
+check('the declaration is still found once', wide.length, 1)
+check('its modifiers survive', declared?.modifiers, ['public'])
+check('its members survive', declared?.members.map((member) => member.name), ['go'])
+check('both supertypes are read', declared?.supertypes, ['Base', 'Runnable'])
+
+const enumType = java(
+  'package demo;\npublic enum Kind implements Tagged {\n  RED("r, red"),\n  GREEN("g");\n\n  private final String label;\n  Kind(String label) { this.label = label; }\n}\n',
+  'Kind.java',
+)
+const kind = enumType.find((type) => type.name === 'Kind')
+check('an enum with one interface keeps it', kind?.supertypes, ['Tagged'])
+check(
+  'its constants are still the fields',
+  kind?.members.filter((member) => member.kind === 'field').map((member) => member.name),
+  ['RED', 'GREEN'],
+)
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 process.exit(failed === 0 ? 0 : 1)

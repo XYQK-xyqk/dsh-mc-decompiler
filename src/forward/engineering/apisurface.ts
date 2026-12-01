@@ -257,7 +257,7 @@
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
 import { splitAtTopLevel } from '../../toolkit/scan.js'
-import { tokenizeSource, type Token } from '../../toolkit/tokens.js'
+import { isCodeToken, tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
 import { ZipArchive } from '../../core/zip.js'
@@ -980,6 +980,103 @@ function matchingAngle(text: string, open: number): number {
     }
   }
   return -1
+}
+
+/**
+ * The text after a Java type's name, with the parts that can never be a
+ * supertype dropped and the two clause keywords turned into commas.
+ *
+ * A head is `Name [<type params>] [(record components)] [extends A]
+ * [implements B, C]`, and only the last two parts describe supertypes. The
+ * bracketed groups are found by matching rather than by a pattern, so a bound
+ * such as `<T extends Comparable<T>>` cannot be read as a clause. The record
+ * component list is dropped for the same reason: `record R(int a, String b)`
+ * used to report `int a, String b` as its supertype, because a fragment that is
+ * not a type is still a fragment.
+ *
+ * Tokens decide the rest: a keyword only counts when it is a word at angle
+ * depth zero, so nothing inside a type argument or a type parameter's bound can
+ * start a clause. This is the boundary the previous release approximated by
+ * replacing every `extends` / `implements` in the whole clause text.
+ */
+function supertypeClauseText(afterName: string): string {
+  const parts: string[] = []
+  let angle = 0
+  let skip: '' | '<' | '(' = ''
+  let skipDepth = 0
+  let inClause = false
+  for (const token of tokenizeSource(afterName)) {
+    const text = token.text
+    if (skip === '<' || skip === '(') {
+      if (text === skip) skipDepth += 1
+      else if (skip === '<' ? text === '>' : text === ')') {
+        skipDepth -= 1
+        if (skipDepth === 0) skip = ''
+      }
+      continue
+    }
+    if (isCodeToken(token)) {
+      if (!inClause && (text === '<' || text === '(')) {
+        skip = text
+        skipDepth = 1
+        continue
+      }
+      if (angle === 0 && token.kind === 'word' && (text === 'extends' || text === 'implements')) {
+        inClause = true
+        parts.push(',')
+        continue
+      }
+    }
+    if (text === '<') angle += 1
+    else if (text === '>') angle = Math.max(0, angle - 1)
+    parts.push(text)
+  }
+  return parts.join('')
+}
+
+/**
+ * One entry of a Kotlin supertype list. `Base<T>()` calls a supertype
+ * constructor and `Foo by delegate` delegates to it; neither spelling is part of
+ * the type's name, and a constructor call left in place made the entry read as
+ * no type at all.
+ */
+function supertypeEntry(entry: string): string {
+  const trimmed = entry.replace(/\bby\b.*$/, '').trim()
+  if (!trimmed.endsWith(')')) return trimmed
+  let depth = 0
+  for (let index = trimmed.length - 1; index >= 0; index -= 1) {
+    const char = trimmed[index]
+    if (char === ')') depth += 1
+    else if (char === '(') {
+      depth -= 1
+      if (depth === 0) return trimmed.slice(0, index).trim()
+    }
+  }
+  return trimmed
+}
+
+/**
+ * The supertype list of a Kotlin type declaration, with the type parameters, the
+ * primary constructor and the leading `:` taken off.
+ *
+ * A Kotlin head is `Name [<type params>] [constructor] [(primary params)]
+ * [: A, B]`, and every group carries the character the naive search looks for: a
+ * bound contains `>`, and a supertype call contains `)`. Matching each group in
+ * order is what keeps `class K<T : Comparable<T>> : Base<T>(), Other` from
+ * losing `Base<T>`.
+ */
+function kotlinSupertypeTail(afterName: string): string {
+  const cleaned = afterName.replace(/^\s*(?:(?:public|private|protected|internal)\s+)?constructor\b/, '')
+  let cursor = 0
+  for (;;) {
+    const rest = cleaned.slice(cursor).trimStart()
+    cursor = cleaned.length - rest.length
+    const group = rest.startsWith('<') ? '<' : rest.startsWith('(') ? '(' : ''
+    if (group === '') return rest.replace(/^\s*:\s*/, '')
+    const close = group === '<' ? matchingAngle(cleaned, cursor) : matchingParen(cleaned, cursor)
+    if (close < 0) return rest.replace(/^\s*:\s*/, '')
+    cursor = close + 1
+  }
 }
 
 /**
@@ -1928,9 +2025,11 @@ function extractJava(source: ProjectSource): ApiType[] {
         // for the splitter: cutting the whole clause on commas kept
         // `extends Base<…> implements Runnable` as one part, so the first
         // supertype swallowed the keyword and every interface after it was lost
-        // — a dropped interface is a breaking change nobody would see. Both
-        // keywords become separators here, so each supertype stands alone.
-        const suffix = (typeMatch[4] ?? '').replace(/\b(?:extends|implements)\b/g, ',')
+        // — a dropped interface is a breaking change nobody would see. The two
+        // keywords become separators, but only where they really are keywords:
+        // `supertypeClauseText()` reads them off the token stream at angle depth
+        // zero and drops the head groups that are not supertypes at all.
+        const suffix = supertypeClauseText(typeMatch[4] ?? '')
         const supertypes = splitTopLevel(suffix)
           .map((part) => simpleType(part))
           .filter((part) => part !== '')
@@ -2242,12 +2341,14 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
         const kind: ApiType['kind'] = keyword === 'interface' ? 'interface' : keyword === 'enum class' ? 'enum' : 'class'
         const name = typeMatch[3] as string
         const afterName = (typeMatch[4] ?? '').split('{')[0] ?? ''
-        const closeParen = afterName.lastIndexOf(')')
-        const tail = closeParen >= 0 ? afterName.slice(closeParen + 1) : afterName
-        const supertypes = tail
-          .replace(/^\s*:\s*/, '')
-          .split(',')
-          .map((part) => resolveAlias(simpleType(part.replace(/\bby\b.*$/, ''))))
+        // The head is `Name [<type params>] [(primary constructor)] [: supertypes]`.
+        // Both bracketed groups are skipped by matching, in that order: a type
+        // parameter's bound carries its own `>`, and a supertype call carries its
+        // own `)`, so slicing the tail by searching for the last `)` or the first
+        // `:` read the wrong thing and dropped whole supertypes.
+        const tail = kotlinSupertypeTail(afterName)
+        const supertypes = splitAtTopLevel(tail, ',', { angles: true })
+          .map((part) => resolveAlias(simpleType(supertypeEntry(part))))
           .filter((part) => part !== '' && part !== 'constructor')
         const ownerPrefix = owner === undefined ? packageName : owner.type.fqn
         declared = {
