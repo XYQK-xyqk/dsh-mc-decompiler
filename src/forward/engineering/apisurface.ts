@@ -88,9 +88,10 @@
  * constructor, and the folding happens at comparison time on a whole type only —
  * inside `List<Meter>`, an array or a function type the compiler boxes the value
  * class, so those keep the class name. A name two packages define over different
- * types is not folded at all, and Kotlin's name mangling of a function that takes
- * a value class is not modelled: equal names compare, different names are a
- * removal.
+ * types is not folded at all. Kotlin's name mangling of a function that takes a
+ * value class used to make every such function read as removed; since 2.3.0 a
+ * name that differs only before the first dash is matched, and two value-class
+ * overloads of one name still are not.
  *
  * Since 1.18.0 an extension property is the accessor it compiles to — a `val` is
  * `getId(Block)` and a `var` also gives `setLabel(Block, value)`, with the
@@ -146,6 +147,18 @@
  * property differs from an extension property only in having no receiver, so
  * both now share one path. A top-level property goes to the facade class the
  * same way, as `UtilsKt.getX()`.
+ *
+ * Since 2.3.0 the two things a value class does to a signature are stated where
+ * they are used. A value class is boxed whenever it is used as another type, so
+ * `Box<Meter>`, `List<Meter>`, `Array<Meter>` and `Meter?` keep the class name
+ * and stay different from `Int` — only a whole type folds to the underlying one,
+ * and a nullable type is refused by name instead of falling out of the lookup.
+ * A function that takes a value class by value is renamed by the compiler to
+ * `take-<hashcode>`, which made every such function read as removed when a
+ * Kotlin source was compared against its own jar; a member whose name differs
+ * only before the first dash now matches, after every same-name candidate has
+ * been tried. The hash is not reproducible, so two value-class overloads of one
+ * name still read as removed rather than guessed.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -2015,6 +2028,19 @@ export function memberKey(member: ApiMember): string {
 }
 
 /**
+ * The name a class file carries for a function that takes a value class by
+ * value: the compiler appends `-<hashcode>` to it, so `fun take(m: Meter)` is
+ * `take-abc1234(int)` in the bytecode. `-` cannot appear in a Java or Kotlin
+ * identifier, so a dash is always the compiler's and never the author's; but the
+ * hash itself is not documented and is not recomputed here, which is why only
+ * the part before the first dash is compared.
+ */
+function mangledBaseName(name: string): string {
+  const dash = name.indexOf('-')
+  return dash === -1 ? name : name.slice(0, dash)
+}
+
+/**
  * The member that replaces `oldMember`. An exact signature wins. Otherwise a
  * single member with the same kind, name and arity whose parameters are the same
  * types under `comparableType` is taken as the same member written in the other
@@ -2022,6 +2048,12 @@ export function memberKey(member: ApiMember): string {
  * receiver is the first parameter on one side and not the other. When two
  * candidates answer that description the lookup gives up instead of guessing, so
  * an overload set is never collapsed into one member.
+ *
+ * A name that only differs by the compiler's value-class suffix (`take-abc1234`
+ * against `take`) is matched in a second round, after every same-name candidate
+ * has been tried, so an ordinary overload is never displaced by a mangled one.
+ * The hash is not reproducible, so two value-class overloads still look alike and
+ * stay reported rather than guessed.
  */
 export function matchMember(
   currentMembers: ReadonlyMap<string, ApiMember>,
@@ -2031,16 +2063,28 @@ export function matchMember(
 ): ApiMember | undefined {
   const exact = currentMembers.get(memberKey(oldMember))
   if (exact !== undefined) return exact
-  const candidates: ApiMember[] = []
-  for (const candidate of currentMembers.values()) {
-    if (candidate.kind !== oldMember.kind || candidate.name !== oldMember.name) continue
-    if (candidate.params.length !== oldMember.params.length) continue
-    const same = candidate.params.every(
-      (type, index) => !typesDiffer(oldMember.params[index] ?? '', type, oldValueClasses, currentValueClasses),
-    )
-    if (same) candidates.push(candidate)
+  const collect = (acrossNames: boolean): ApiMember[] => {
+    const found: ApiMember[] = []
+    for (const candidate of currentMembers.values()) {
+      if (candidate.kind !== oldMember.kind) continue
+      if (candidate.params.length !== oldMember.params.length) continue
+      if (candidate.name !== oldMember.name) {
+        if (!acrossNames) continue
+        if (mangledBaseName(candidate.name) !== mangledBaseName(oldMember.name)) continue
+      }
+      const same = candidate.params.every(
+        (type, index) => !typesDiffer(oldMember.params[index] ?? '', type, oldValueClasses, currentValueClasses),
+      )
+      if (same) found.push(candidate)
+    }
+    return found
   }
-  return candidates.length === 1 ? candidates[0] : undefined
+  // Round one keeps the name — an ordinary overload whose spelling changed.
+  // Round two lets the compiler's value-class suffix be the only difference.
+  const named = collect(false)
+  if (named.length > 0) return named.length === 1 ? named[0] : undefined
+  const mangled = collect(true)
+  return mangled.length === 1 ? mangled[0] : undefined
 }
 
 /**
@@ -2214,12 +2258,15 @@ export function valueClassUnderlyings(types: readonly ApiType[]): ReadonlyMap<st
 
 /**
  * A value class by value is its underlying type: `fun take(m: Meter)` compiles to
- * `take(int)`. Only a whole type folds — `List<Meter>` stays boxed, and an
- * argument written as the underlying type already matches.
+ * `take(int)`. Only a whole type folds — the compiler boxes a value class whenever
+ * it is used as another type, so `List<Meter>`, `Array<Meter>`, `Box<Meter>` and
+ * `Meter?` all keep the class name and stay distinct from `Int`. A nullable type
+ * is refused explicitly rather than by a table miss: `Meter?` is the wrapper, and
+ * folding it to `int` would hide a real change between the two.
  */
 function foldValueClass(type: string, valueClasses: ReadonlyMap<string, string>): string {
   const bare = type.trim()
-  if (bare === '' || bare.includes('<') || bare.includes('[')) return bare
+  if (bare === '' || bare.includes('<') || bare.includes('[') || bare.endsWith('?')) return bare
   return valueClasses.get(bare) ?? bare
 }
 
