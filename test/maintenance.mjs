@@ -12,7 +12,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -23,6 +23,7 @@ import { normalizeConfig } from '../lib/config.js'
 import { pruneCache } from '../lib/core/mappings.js'
 import { readModMetadata } from '../lib/core/loader.js'
 import { pruneBatchRegistry } from '../lib/core/batch.js'
+import { writeJsonAtomic } from '../lib/util/fsx.js'
 import { ZipArchive } from '../lib/core/zip.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -222,6 +223,35 @@ try {
     'comma separated excludePatterns split into two entries',
     listConfig.excludePatterns.length === 2 && listConfig.excludePatterns[0] === 'com/example/**',
     JSON.stringify(listConfig.excludePatterns),
+  )
+  /* -------------------------------------------- concurrent state writes -- */
+  process.stdout.write('\n[10] one writer per state file\n')
+  const queueDir = path.join(work, 'concurrency')
+  await mkdir(queueDir, { recursive: true })
+  const queueFile = path.join(queueDir, 'queue.json')
+  const writes = []
+  for (let index = 0; index < 200; index += 1) writes.push(writeJsonAtomic(queueFile, { index }))
+
+  const settled = await Promise.all(
+    writes.map((write) =>
+      write.then(
+        () => undefined,
+        (error) => error,
+      ),
+    ),
+  )
+  const failures = settled.filter((outcome) => outcome !== undefined)
+  check(
+    'two hundred concurrent writes to one state file all settle',
+    failures.length === 0,
+    failures.length > 0 ? `${failures.length} failed, first ${failures[0].code}: ${failures[0].message}` : undefined,
+  )
+
+  const litter = (await readdir(queueDir)).filter((name) => name.endsWith('.tmp'))
+  check(
+    'no temp file is left behind by a concurrent writer',
+    litter.length === 0,
+    litter.slice(0, 3).join(', '),
   )
 } finally {
   await rm(work, { recursive: true, force: true })

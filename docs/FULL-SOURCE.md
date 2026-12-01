@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.8.0
+# FULL SOURCE — dsh-mc-decompiler v2.9.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（211 files，共 72669 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（212 files，共 73143 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1874 |
+| CHANGELOG.md | 1924 |
 | LICENSE | 28 |
-| README.md | 2023 |
+| README.md | 2032 |
 | cordis.patch.yml | 60 |
-| package.json | 99 |
+| package.json | 100 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -23,7 +23,7 @@
 | src/audit/deep/rulesdsl.ts | 496 |
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 96 |
-| src/audit/license.ts | 1084 |
+| src/audit/license.ts | 1140 |
 | src/audit/locate.ts | 254 |
 | src/audit/mixin-conflict.ts | 499 |
 | src/audit/mixin-trace.ts | 464 |
@@ -161,7 +161,7 @@
 | src/toolkit/toml.ts | 362 |
 | src/toolkit/types.ts | 71 |
 | src/types.ts | 599 |
-| src/util/fsx.ts | 72 |
+| src/util/fsx.ts | 145 |
 | src/util/json.ts | 69 |
 | src/util/limit.ts | 76 |
 | src/util/spawn.ts | 196 |
@@ -202,6 +202,7 @@
 | test/features-v260.mjs | 282 |
 | test/features-v270.mjs | 317 |
 | test/features-v280.mjs | 261 |
+| test/features-v290.mjs | 255 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -210,7 +211,7 @@
 | test/features-v9.mjs | 556 |
 | test/features.mjs | 399 |
 | test/load.mjs | 127 |
-| test/maintenance.mjs | 250 |
+| test/maintenance.mjs | 280 |
 | test/regressions-v100.mjs | 252 |
 | test/regressions-v110.mjs | 372 |
 | test/smoke.mjs | 149 |
@@ -238,6 +239,56 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.9.0] — 2026-12-01
+
+### 例外分两类：链接与工具产出（次版本：一句假话 + 一次真修）
+
+病根一句话：**理由句写死成「覆盖链接」** —— `GCC-exception-3.1`、`Autoconf-exception-3.0`、`Bison-exception` 三条根本不认识，于是落到「`X` is not an exception this audit applies to GPL-3.0」这句**假话**上：它们正是为 GPL 写的。探针实测这三条的 verdict 在 GPL-3.0 / GPL-2.0 / MIT / Apache-2.0 / 闭源五种主包下**全是 `review`，加规则不会翻转任何一条判定** —— 所以本轮买到的不是更少的 `review`，而是**正确的理由**、正确的档位（strong → weak）、和归一的 label。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 例外表 | `ExceptionRule` 加 `kind: 'linking' \| 'output'`；新增三条 `output` 规则：`GCC-exception-3.1`（含 `GCC Runtime Library Exception` 散文写法）、`Autoconf-exception-3.0`、`Bison-exception-2.2`（`Bison-exception` 无版本也认），均挂 gpl-2.0 / gpl-3.0、降到 weak；原三条 classpath / openjdk-assembly / llvm 标为 `linking` |
+| 求值 | `evaluateExpression()` 把 `rule.kind` 传成 `exceptionKind`；`EvaluatedExpression` 与 `LicenseComponent` 都加 `exceptionKind?` |
+| 身份 | `boundComponent()` 的 label 与 exception 都改用 `rule.label`，作者怎么拼都归一到同一名字（`gpl-3.0 with gcc-exception-3.1` → `GPL-3.0 WITH GCC-exception-3.1`） |
+| 判定 | `compatibility()` 的弱档理由按 kind 分句：`output` 说「覆盖工具生成或随附的东西，不是写给它的代码，所以 GPL 的强制力不经那条产出到达 bundle」；`linking` 仍说「覆盖链接」 |
+| 报告 | `report.data.license` 的 main 与 embedded 都带 `exceptionKind` |
+| 文档 | `license.ts` 文件头加 `Since 2.9.0` 段 |
+
+判定为什么必须分两类：这三个例外放松的是**工具的产出**（GCC 运行时库与编译产物、Autoconf 生成的 `configure`、Bison 生成的 parser），不是「把库链进 bundle」。用同一句「covers linking」回答两个不同问题，会在报告里给用户一个查不到对应条款的理由。
+
+### 行为变化
+
+- `GPL-3.0 WITH GCC-exception-3.1`、`GPL-2.0 WITH Autoconf-exception-3.0`、`GPL-2.0 WITH Bison-exception`：档位 strong → weak，`exceptionRelaxed` 由 false → true，理由从「不是本审计认识的例外」变成「覆盖工具产出」，verdict 仍是 `review`（弱档本来就 review）。
+- label 归一：`Bison-exception` → `Bison-exception-2.2`；散文 `GCC Runtime Library Exception` → `GCC-exception-3.1`；小写拼法也一样。
+- `MIT WITH GCC-exception-3.1` 仍拒绝（例外不挂 MIT），`MIT AND GPL-3.0 WITH GCC-exception-3.1` 仍只 `review`（例外不能挂合取）。
+- classpath 的措辞与 `gpl-ce` 族名一字未动。
+
+### 顺手修掉的：一个被当成 flaky 的真缺陷
+
+`npm test` 连续两轮红在 `test/features-v110.mjs` 的 batch recovery 上，报 `ENOENT: rename '…batchrecover02.json.<pid>.<ts>.tmp' -> '…batchrecover02.json'`。复现脚本用 200 个并发 `writeJsonAtomic()` 打同一个文件：**132/200 失败**。两层根因，都不是「偶发」：
+
+1. 临时文件名是 `${file}.${pid}.${Date.now().toString(36)}.tmp` —— 同一个进程里同一毫秒的两个写入者拿到**同一个临时路径**，先到者把它 rename 走了，后到者于是 ENOENT。
+2. 补上自增序号后仍有 **43/200 EPERM**，并留下 43 个 `.tmp` 残骸：Windows 不允许把 rename 落到另一个写入者正在替换的同一目标上。
+
+修法（`src/util/fsx.ts`）：按目标文件串行（`writeQueues` + `inOrder()`，一个文件同时只有一个写入者）、临时名加进程内自增序号、rename 对 EPERM/ENOENT 做五次退避重试（杀软或短暂读者持句柄时会自己清掉）、失败时尽力删掉临时文件。验证：200 并发 × 5 轮 **0 失败、0 残骸、结果仍是合法 JSON**；batch recovery 套件连跑 8 次全绿。`test/maintenance.mjs` 新增一节「one writer per state file」两条断言把这个行为钉住。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变；没有新 finding 码 —— 三条新例外只影响已有 `LICENSE_CONFLICT` 的理由与档位。
+
+### 兼容性与边界
+
+- 例外表只多三条，仍不解析例外全文，只认名称的常见拼法。
+- 输出例外只降档到 weak，不会让 `GPL-2.0-only` 与 `GPL-3.0` 变成兼容 —— 版本轴照旧先跑。
+- `exceptionKind` 只对认得出来的例外有值；正文里识别出的族仍没有例外信息。
+- fsx 的串行只在本进程内成立；两个 CLI 进程同时写同一个状态文件仍可能撞上重试预算，只是概率从「每次都能撞上」降到「重试五次之后才放弃」。
+
+### 测试
+
+`test/features-v290.mjs` 新增 18 项（三个输出例外各降 weak 且理由含 `generates` 与 `not the code written against it`、且**不含** `covers linking` / 拼法归一 / 链接与产出两类句子分开 / 身份与版本轴仍在 / 过真 jar / v2.8.0 三条守卫）。`test/maintenance.mjs` 24 → 26 项。全量 1374 → **1394 项**。
 
 ## [2.8.0] — 2026-12-01
 
@@ -2436,6 +2487,7 @@ dsh-mc-decompiler/
 │   ├── features-v260.mjs  # 19 项检查（v2.6.0：双许可取最宽松的那一臂 / Classpath Exception 自成 weak 一族 / CC-BY-NC 一档 noncommercial）
 │   ├── features-v270.mjs  # 30 项检查（v2.7.0：AND 各臂取最严 / OR 取最宽松 / AND 比 OR 更紧 / -only 与 -or-later 的版本轴 / 认不出的臂让整条变 unknown）
 │   ├── features-v280.mjs  # 20 项检查（v2.8.0：WITH 是语法的一部分 / 三个例外只动传染档位不换许可证 / 例外只能挂单许可 / 认不出的例外保持档位报 review）
+│   ├── features-v290.mjs  # 18 项检查（v2.9.0：GCC / Autoconf / Bison 三条工具产出例外 / 理由句分「覆盖链接」与「覆盖工具产出」两类 / 例外名归一到规则里的写法）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2602,10 +2654,11 @@ node test/features-v250.mjs       # 34 项（v2.5.0：函数类型里的值类�
 node test/features-v260.mjs       # 19 项（v2.6.0：MIT OR Apache-2.0 取最宽松臂 / GPL+Classpath Exception / CC-BY-NC）
 node test/features-v270.mjs       # 30 项（v2.7.0：MIT AND All Rights Reserved 是冲突 / GPL-2.0-only 对 GPL-3.0 是冲突 / GPL-2.0-or-later 是 ok）
 node test/features-v280.mjs       # 20 项（v2.8.0：GPL-2.0 WITH Classpath-exception-2.0 不再是冲突 / LLVM 例外对 Apache 是 ok / 认不出的例外只报 review）
+node test/features-v290.mjs       # 18 项（v2.9.0：GCC-exception-3.1 等三条降到 weak 且理由说「覆盖工具产出」/ Bison-exception 归一成 Bison-exception-2.2 / classpath 仍说「覆盖链接」）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1374 项检查
-本机实测结果：**1374 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1394 项检查
+本机实测结果：**1394 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -3452,7 +3505,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 - **Java 签名跨行也算一个成员**：`apisurface.ts` 原来一行一个成员，`public int compute(` 后面两行参数会被整条丢掉；现在按圆括号/泛型层级把后续行接到括号平衡为止（最多 40 行），多行方法/构造器签名、`enum` 常量声明（`RED,` / `GREEN(1, 2)`）都读得出来。
 - **Kotlin 工程能答 api-compat / semver / mkdocs**：`projectSources` 同时收 `src/main/kotlin/**/*.kt`，解析器认 `class` / `object` / `interface` / `enum class` / `fun` / `val` / `var` 与 `public`（默认）/ `private` / `internal` / `protected`；`registry-graph` 认 `val BLOCKS: DeferredRegister<T> = DeferredRegister.create(...)` 与 `val X by DeferredRegister.create(...)`，`config-drift` 对 `.kt` 里的 `define` / `defineInRange` 使用同一套文本规则。
-- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。v2.6.0 起声明按 `OR` / Classpath Exception / CC-BY-NC 三族读（`LICENSE_DUAL` info、`LICENSE_NONCOMMERCIAL` warning），v2.7.0 起再按 SPDX 表达式求值（`AND` 取最严、`OR` 取最宽松）并认 `-only` / `-or-later` 的版本轴。v2.8.0 起 `WITH` 进入语法：三个例外（`Classpath-exception-2.0`、`OpenJDK-assembly-exception-1.0`、`LLVM-exception`）只把传染档位往下挪、不替换许可证本身，认不出或挂错许可证的例外保持原档位并报 `review`。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
+- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。v2.6.0 起声明按 `OR` / Classpath Exception / CC-BY-NC 三族读（`LICENSE_DUAL` info、`LICENSE_NONCOMMERCIAL` warning），v2.7.0 起再按 SPDX 表达式求值（`AND` 取最严、`OR` 取最宽松）并认 `-only` / `-or-later` 的版本轴。v2.8.0 起 `WITH` 进入语法：三个例外（`Classpath-exception-2.0`、`OpenJDK-assembly-exception-1.0`、`LLVM-exception`）只把传染档位往下挪、不替换许可证本身，认不出或挂错许可证的例外保持原档位并报 `review`。v2.9.0 起例外分两类：`Classpath` / `OpenJDK-assembly` / `LLVM` 是**链接**例外，`GCC-exception-3.1` / `Autoconf-exception-3.0` / `Bison-exception` 是**工具产出**例外（覆盖编译器运行时、生成的 `configure`、生成的 parser），两类降到同一个 weak 档但理由句必须说明是哪种。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
 - **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `jarPath` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
 - **`refactor-patch` 可选 `patchMode: "autofix"`（默认 `comment`，与 v0.12.0 完全一致）**：`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk（`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`），其余仍降级成 `// TODO(refactor):` 注释。**它只写 patch 文件，不在原地改源码**；需要新 import 的行仍要你审一遍。
 - **计数**：工具 7、模式 105（audit 26 / forward 24 / workspace 6 / 其余不变）、检查 697 → **711**。
@@ -3633,6 +3686,13 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **只建模三个例外**：`Classpath-exception-2.0`、`OpenJDK-assembly-exception-1.0`、`LLVM-exception`。其余一律「档位不动 + `review`」，理由写明「不是本审计认识、应用到这个许可证上的例外，它放宽了什么无法在不读条款的情况下排除」—— 不认识就猜 `no` 会误报，猜 `ok` 会漏报。
 - **例外只能挂单个许可证**：`(A OR B) WITH E` 按 SPDX 语法非法，报 `review` 而不是替用户挑一条臂去挂；`MIT AND GPL-2.0 WITH Classpath-exception-2.0` 里例外只作用于 GPL 那一臂，整个合取仍是 `review`。
 - **不看例外全文**：只认例外名称的几种常见拼法（`Classpath-exception-2.0` / `Classpath Exception` / `GPLv2+CE` 的简写路径），三者落到同一族；从许可**正文**识别出来的族带族名但不带 `exception` 字段，因为它只知道「这是个 GPL + 例外」。
+
+### v2.9.0 追加限制：例外分两类
+
+- **链接例外与产出例外回答问题不同**：`GPL-2.0 WITH Classpath-exception-2.0` 说的是「这个库可以链进任何 bundle」，`GPL-3.0 WITH GCC-exception-3.1` 说的是「编译器自己跑出来的东西不带 GPL 条款」。两者都降到 `weak`，但报告里的理由句按 `exceptionKind` 分开写 —— 用同一句「covers linking」回答后者会给用户一个查不到的条款。
+- **加这三条例外不会让任何判定变 `ok`**：它们的 verdict 在任何主包组合下都仍是 `review`（探针逐对实测）。本轮买到的是正确的理由、正确的档位（`strong` → `weak`）和归一的例外名，不是更少的 `review`。
+- **例外名归一到规则写法**：作者写 `Bison-exception`（无版本）、`gpl-3.0 with gcc-exception-3.1`（小写）或散文 `GCC Runtime Library Exception`，label 都变成 `GCC-exception-3.1` / `Bison-exception-2.2` 这类规范写法，同一个 payload 不会因为拼法不同读成两种。
+- **仍然不读例外全文**：只认名称的常见拼法；例外挂错许可证（如 `MIT WITH GCC-exception-3.1`）仍是「档位不动 + `review`」，不去猜它放宽了什么。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -4238,7 +4298,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4267,7 +4327,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4304,6 +4364,7 @@ livedemo/
     "features-v260": "node test/features-v260.mjs",
     "features-v270": "node test/features-v270.mjs",
     "features-v280": "node test/features-v280.mjs",
+    "features-v290": "node test/features-v290.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -8378,6 +8439,16 @@ export function makeAuditTool(config: PluginConfig): ToolDefinition {
  * written for, leaves the tier where it was and returns a review rather than an
  * answer nobody can check. `WITH` binds tighter than `AND`, which is why the text
  * is split on the operators loosest-first and `WITH` last.
+ *
+ * Since 2.9.0 an exception also records *what* it relaxes. The GPL's linking
+ * exceptions (classpath, OpenJDK assembly) and its output exceptions
+ * (`GCC-exception-3.1`, `Autoconf-exception-3.0`, `Bison-exception-2.2`) all drop
+ * the tier to weak, but they answer different questions: one says the payload may
+ * be linked into the bundle, the other says what the tool generates or ships
+ * beside it carries no terms of its own. Reporting the second as "covers linking"
+ * is a true tier under a false sentence, which is worse than the false review it
+ * replaced — so `kind` decides the wording, and the label is canonicalised from
+ * the rule rather than copied from however the author spelled it.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -8448,6 +8519,8 @@ export interface LicenseComponent {
    * left alone and a human has to read the terms.
    */
   exceptionRelaxed?: boolean
+  /** What the exception relaxes, so the reason can say the right thing. */
+  exceptionKind?: 'linking' | 'output'
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -8533,6 +8606,13 @@ const SPLIT_WITH = /\s+WITH\s+/i
 
 interface ExceptionRule {
   label: string
+  /**
+   * What the exception relaxes. A linking exception says the payload may be linked
+   * into the bundle without pulling it under the licence; an output exception says
+   * what the tool generates or ships alongside it carries no terms of its own.
+   * The two answer different questions, so the reason text has to say which.
+   */
+  kind: 'linking' | 'output'
   /** The families this exception is written for. Applied elsewhere, it is reported, not trusted. */
   applies: readonly LicenseFamily[]
   /** The tier the payload falls to once the exception is understood. */
@@ -8554,6 +8634,13 @@ interface ExceptionRule {
  * the GPL and drop it to weak: the bundle is not pulled in, but the payload's own
  * terms still apply. `LLVM-exception` is written for Apache-2.0 and only restates
  * that linking does not trigger the licence, so the tier stays permissive.
+ *
+ * The three added in 2.9.0 relax something else: what the tool emits. `GCC-
+ * exception-3.1` covers the runtime library a compiler links in and what it
+ * compiles, `Autoconf-exception-3.0` covers the generated `configure` script, and
+ * `Bison-exception-2.2` covers the parser Bison generates. They are all written
+ * for the GPL and all drop it to weak — but the sentence that explains them must
+ * not say "covers linking", because nothing is being linked into the bundle.
  */
 const EXCEPTIONS: Array<{ pattern: RegExp; rule: ExceptionRule }> = [
   {
@@ -8562,16 +8649,31 @@ const EXCEPTIONS: Array<{ pattern: RegExp; rule: ExceptionRule }> = [
       label: 'Classpath-exception-2.0',
       applies: ['gpl-2.0', 'gpl-3.0', 'lgpl-2.1', 'lgpl-3.0', 'gpl-ce'],
       tier: 'weak',
+      kind: 'linking',
       family: 'gpl-ce',
     },
   },
   {
     pattern: /^openjdk[\s-]*assembly[\s-]*exception(?:[\s-]*1(?:[.\s-]?0)?)?$/i,
-    rule: { label: 'OpenJDK-assembly-exception-1.0', applies: ['gpl-2.0'], tier: 'weak' },
+    rule: { label: 'OpenJDK-assembly-exception-1.0', applies: ['gpl-2.0'], tier: 'weak', kind: 'linking' },
   },
   {
     pattern: /^llvm[\s-]*exception$/i,
-    rule: { label: 'LLVM-exception', applies: ['apache-2.0', 'bsd', 'mit', 'unlicense'], tier: 'none' },
+    rule: { label: 'LLVM-exception', applies: ['apache-2.0', 'bsd', 'mit', 'unlicense'], tier: 'none', kind: 'linking' },
+  },
+  {
+    // The SPDX id is `GCC-exception-3.1`; the prose form the FSF writes is
+    // "GCC Runtime Library Exception", and both have to land on one name.
+    pattern: /^gcc[\s-]*(?:runtime[\s-]*library[\s-]*)?exception(?:[\s-]*3(?:[.\s-]?1)?)?$/i,
+    rule: { label: 'GCC-exception-3.1', applies: ['gpl-2.0', 'gpl-3.0'], tier: 'weak', kind: 'output' },
+  },
+  {
+    pattern: /^autoconf[\s-]*exception(?:[\s-]*3(?:[.\s-]?0)?)?$/i,
+    rule: { label: 'Autoconf-exception-3.0', applies: ['gpl-2.0', 'gpl-3.0'], tier: 'weak', kind: 'output' },
+  },
+  {
+    pattern: /^bison[\s-]*exception(?:[\s-]*2(?:[.\s-]?2)?)?$/i,
+    rule: { label: 'Bison-exception-2.2', applies: ['gpl-2.0', 'gpl-3.0'], tier: 'weak', kind: 'output' },
   },
 ]
 
@@ -8792,6 +8894,8 @@ interface EvaluatedExpression {
   /** Set by a `WITH` node: the exception's own name, and whether it moved the tier. */
   exception?: string
   relaxed?: boolean
+  /** And what it relaxed, so the reason does not call an output exception a link. */
+  exceptionKind?: 'linking' | 'output'
 }
 
 function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
@@ -8804,9 +8908,9 @@ function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
     // on a licence it was not written for, it is reported rather than applied: the
     // tier stays where it was and a human reads the terms.
     if (node.rule === undefined || !node.rule.applies.includes(base.governing.family)) {
-      return { ...base, exception: node.exception, relaxed: false }
+      return { ...base, exception: node.exception, exceptionKind: node.rule?.kind, relaxed: false }
     }
-    return { ...base, tier: node.rule.tier, exception: node.exception, relaxed: true }
+    return { ...base, tier: node.rule.tier, exception: node.exception, exceptionKind: node.rule.kind, relaxed: true }
   }
   const left = evaluateExpression(node.left)
   const right = evaluateExpression(node.right)
@@ -8864,6 +8968,7 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     suffix: evaluated.governing.suffix,
     ...(evaluated.exception === undefined ? {} : { exception: evaluated.exception }),
     ...(evaluated.relaxed === undefined ? {} : { exceptionRelaxed: evaluated.relaxed }),
+    ...(evaluated.exceptionKind === undefined ? {} : { exceptionKind: evaluated.exceptionKind }),
   }
 }
 
@@ -8877,18 +8982,24 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
 function boundComponent(raw: string, node: Extract<LicenceExpression, { kind: 'with' }> & { base: Extract<LicenceExpression, { kind: 'arm' }> }): LicenseComponent {
   const arm = node.base.arm
   const evaluated = evaluateExpression(node)
-  const settled = evaluated.relaxed === true ? ', which covers linking into the bundle' : ''
+  const settled =
+    evaluated.relaxed === true
+      ? node.rule?.kind === 'output'
+        ? ', which covers what the tool generates rather than what links into the bundle'
+        : ', which covers linking into the bundle'
+      : ''
   return {
     name: 'declared',
     license: node.rule?.family ?? arm.family,
-    label: `${arm.label} WITH ${node.exception}`,
+    label: `${arm.label} WITH ${node.rule?.label ?? node.exception}`,
     copyleft: evaluated.tier,
     evidence: `declared "${raw.trim()}" — ${arm.label} carries ${node.exception}${settled}`,
     declared: true,
     governing: arm.family,
     suffix: arm.suffix,
-    exception: node.exception,
+    exception: node.rule?.label ?? node.exception,
     exceptionRelaxed: evaluated.relaxed === true,
+    ...(node.rule === undefined ? {} : { exceptionKind: node.rule.kind }),
   }
 }
 
@@ -9119,9 +9230,13 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
         }
       }
       const forced = embedded.license === 'gpl-ce' ? 'the GPL' : licence
+      const relaxed =
+        embedded.exceptionKind === 'output'
+          ? `covers what the tool generates or ships alongside it, not the code written against it, so ${forced} does not reach the bundle through that output`
+          : `covers linking, so the bundle is not forced to ${forced}`
       return {
         verdict: 'review',
-        reason: `${spelled} covers linking, so the bundle is not forced to ${forced}, but the payload keeps its own terms — source availability, notices, published modifications`,
+        reason: `${spelled} ${relaxed}; the payload keeps its own terms — source availability, notices, published modifications`,
       }
     }
     return {
@@ -9376,6 +9491,7 @@ export async function runLicenseAudit(
         combination: main.combination,
         suffix: main.suffix,
         exception: main.exception,
+        exceptionKind: main.exceptionKind,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -9388,6 +9504,7 @@ export async function runLicenseAudit(
         combination: payload.combination,
         suffix: payload.suffix,
         exception: payload.exception,
+        exceptionKind: payload.exceptionKind,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
@@ -19737,7 +19854,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.8.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.9.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -54706,13 +54823,15 @@ export type { ClassCode, MethodCode, ResolvedPool } from './core/code-reader.js'
 /**
  * Small filesystem helpers shared by the cache, batch queue and audit log.
  *
- * Everything here is deliberately boring: no watchers, no locks, no retries.
- * The only subtlety is that JSON state files are written through a temp file
- * and renamed, so a crashed writer never leaves a half-written queue behind.
+ * Everything here is deliberately boring: no watchers, no retries. The only
+ * subtlety is that JSON state files are written through a temp file and renamed, so
+ * a crashed writer never leaves a half-written queue behind — and that one file is
+ * only ever written by one writer at a time, because two renames onto the same path
+ * is a race Windows resolves with EPERM.
  */
 
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
-import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 /** `mkdir -p` with a single call site. */
@@ -54729,12 +54848,83 @@ export async function readJsonFile<T>(file: string): Promise<T | undefined> {
   }
 }
 
+/**
+ * A counter, because `Date.now()` is not enough to keep two temp names apart.
+ *
+ * Two writers in the same process can reach this function in the same millisecond.
+ * The pid is the same by definition, so a timestamp-only suffix gives both of them
+ * the same temp path: the first rename consumes it and the second fails with
+ * ENOENT. That surfaced as a batch-queue test that failed about once every few full
+ * runs, which is exactly the shape of a bug that gets written off as a flaky test.
+ */
+let tempSerial = 0
+
+/**
+ * The tail of the write queue for each file.
+ *
+ * Unique temp names alone are not enough. Two writers renaming onto the same
+ * destination still collide, and on Windows the loser gets EPERM ("operation not
+ * permitted") while the winner's file is being replaced — a queue that fails about
+ * one full test run in five, which reads exactly like a flaky test and is not one.
+ * Serialising per file costs nothing here: these are a handful of small state files.
+ */
+const writeQueues = new Map<string, Promise<void>>()
+
+/** Run `work` after every earlier write to the same key has settled. */
+function inOrder(key: string, work: () => Promise<void>): Promise<void> {
+  const previous = writeQueues.get(key) ?? Promise.resolve()
+  const next = previous.then(work, work)
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  writeQueues.set(key, settled)
+  void settled.then(() => {
+    if (writeQueues.get(key) === settled) writeQueues.delete(key)
+  })
+  return next
+}
+
+/** How many times a refused rename is retried before the failure is real. */
+const REPLACE_ATTEMPTS = 5
+
+/**
+ * Rename `temp` onto `file`, retrying a refusal that is not about our own code.
+ *
+ * Serialising writers fixes our own collisions, but Windows can still refuse to
+ * replace a file because something else — an antivirus scanner, a reader that has
+ * the file open for a moment — is holding it. That arrives as EPERM or ENOENT and
+ * clears on its own within a few milliseconds; retrying is what turns it from a test
+ * that fails twice a week into one that does not fail at all.
+ */
+async function replace(temp: string, file: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await rename(temp, file)
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (attempt >= REPLACE_ATTEMPTS || (code !== 'EPERM' && code !== 'ENOENT')) throw error
+      await new Promise((resolve) => setTimeout(resolve, attempt * 10))
+    }
+  }
+}
+
 /** Write JSON atomically (temp file in the same directory, then rename). */
 export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
-  await ensureDir(path.dirname(file))
-  const temp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`
-  await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
-  await rename(temp, file)
+  return inOrder(file, async () => {
+    await ensureDir(path.dirname(file))
+    tempSerial += 1
+    const temp = `${file}.${process.pid}.${tempSerial.toString(36)}.${Date.now().toString(36)}.tmp`
+    try {
+      await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
+      await replace(temp, file)
+    } catch (error) {
+      // A failed write should not leave a temp file behind for the next scan to find.
+      await unlink(temp).catch(() => undefined)
+      throw error
+    }
+  })
 }
 
 /** Append one line, creating the parent directory when needed. */
@@ -69689,6 +69879,266 @@ process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' fa
 if (failed > 0) process.exitCode = 1
 ```
 
+## test/features-v290.mjs
+
+```javascript
+/**
+ * v2.9.0 — a GPL exception does not always mean "linking".
+ *
+ * `GCC-exception-3.1`, `Autoconf-exception-3.0` and `Bison-exception-2.2` are
+ * written for the GPL and all drop it to weak, exactly like the classpath
+ * exception. What they relax is different though: not a link into the bundle, but
+ * what the tool generates or ships beside it. Before this round they were
+ * unrecognised, so a payload that legitimately carries one was reported as "not an
+ * exception this audit applies to GPL-3.0" — a false sentence under a defensible
+ * verdict. The tier and the sentence are what this suite pins.
+ *
+ * Every archive is written by this suite from plain strings; no third-party jar is
+ * opened and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v290-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const zipper = await load('core/zipper.js')
+const auditSchema = await load('audit/schema.js')
+const auditRun = await load('audit/run.js')
+const license = await load('audit/license.js')
+
+const auditArgs = (raw) => auditSchema.parseAuditArgs({ ...raw, iOwnRights: undefined, iOwnTheRights: true }, { cwd: base, enabled: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+const M = (declaration) => license.classifyDeclaration(declaration)
+const verdictOf = (declaration, mainDeclaration = 'MIT') =>
+  license.compatibility(M(mainDeclaration), M(declaration))
+const byCode = (report, code) => report.findings.filter((entry) => entry.code === code)
+
+const MANIFEST = 'Manifest-Version: 1.0\nCreated-By: dsh-mc-decompiler tests\n'
+const MIT_TEXT = 'MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\n'
+
+async function payloadJar(relative, declaration) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await zipper.writeZip(target, [
+    { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+    { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: path.basename(relative, '.jar'), version: '1.0.0', license: declaration }) },
+  ])
+  return target
+}
+
+const OUTPUT_EXCEPTIONS = [
+  ['GPL-3.0-only WITH GCC-exception-3.1', 'GCC-exception-3.1', 'gpl-3.0'],
+  ['GPL-3.0-only WITH Autoconf-exception-3.0', 'Autoconf-exception-3.0', 'gpl-3.0'],
+  ['GPL-3.0-only WITH Bison-exception-2.2', 'Bison-exception-2.2', 'gpl-3.0'],
+]
+
+/* ------------------------------- [1] the three output exceptions */
+
+process.stdout.write('\n[1] the three output exceptions\n')
+
+await check('a compiler runtime exception drops the tier to weak', async () => {
+  const got = M('GPL-3.0-only WITH GCC-exception-3.1')
+  assert(got.license === 'gpl-3.0', 'family is ' + got.license)
+  assert(got.copyleft === 'weak', 'copyleft is ' + got.copyleft)
+  assert(got.exception === 'GCC-exception-3.1', 'exception is ' + got.exception)
+  assert(got.exceptionRelaxed === true, 'the exception was not applied')
+})
+
+await check('a generated configure script exception does too', async () => {
+  const got = M('GPL-3.0-only WITH Autoconf-exception-3.0')
+  assert(got.license === 'gpl-3.0', 'family is ' + got.license)
+  assert(got.copyleft === 'weak', 'copyleft is ' + got.copyleft)
+  assert(got.exceptionRelaxed === true, 'the exception was not applied')
+})
+
+await check('a generated parser exception does too, on both GPL versions', async () => {
+  for (const declaration of ['GPL-3.0-only WITH Bison-exception-2.2', 'GPL-2.0-only WITH Bison-exception-2.2']) {
+    const got = M(declaration)
+    assert(got.copyleft === 'weak', declaration + ' has copyleft ' + got.copyleft)
+    assert(got.exceptionRelaxed === true, declaration + ' was not applied')
+  }
+})
+
+await check('all three say what the tool generates, never what links in', async () => {
+  for (const [declaration, name] of OUTPUT_EXCEPTIONS) {
+    const verdict = verdictOf(declaration)
+    assert(verdict.verdict === 'review', declaration + ' verdict is ' + verdict.verdict)
+    assert(verdict.reason.includes('generates'), declaration + ' reason lost "generates": ' + verdict.reason)
+    assert(verdict.reason.includes('not the code written against it'), declaration + ' reason lost the distinction')
+    assert(!/covers linking/.test(verdict.reason), declaration + ' still says it covers linking: ' + verdict.reason)
+    assert(verdict.reason.includes(name), declaration + ' reason does not name the exception')
+  }
+})
+
+/* ------------------------------------------- [2] the spellings */
+
+process.stdout.write('\n[2] the spellings that have to land on one name\n')
+
+await check('the SPDX id without a version still resolves', async () => {
+  const got = M('GPL-3.0-only WITH Bison-exception')
+  assert(got.exception === 'Bison-exception-2.2', 'exception is ' + got.exception)
+  assert(got.label === 'GPL-3.0-only WITH Bison-exception-2.2', 'label is ' + got.label)
+})
+
+await check('the prose form the FSF writes resolves to the same name', async () => {
+  const got = M('GPL-3.0 with GCC Runtime Library Exception')
+  assert(got.exception === 'GCC-exception-3.1', 'exception is ' + got.exception)
+  assert(got.copyleft === 'weak', 'copyleft is ' + got.copyleft)
+  assert(got.label === 'GPL-3.0 WITH GCC-exception-3.1', 'label is ' + got.label)
+})
+
+await check('lower case resolves and the label is canonical', async () => {
+  const got = M('gpl-3.0 with gcc-exception-3.1')
+  assert(got.exception === 'GCC-exception-3.1', 'exception is ' + got.exception)
+  assert(got.label === 'GPL-3.0 WITH GCC-exception-3.1', 'label is ' + got.label)
+})
+
+/* ------------------------------------- [3] the two kinds differ */
+
+process.stdout.write('\n[3] linking and output are two different sentences\n')
+
+await check('a linking exception still says it covers linking', async () => {
+  const verdict = verdictOf('GPL-2.0 WITH Classpath-exception-2.0')
+  assert(verdict.reason.includes('covers linking'), 'the classpath sentence moved: ' + verdict.reason)
+  assert(!verdict.reason.includes('generates'), 'the classpath sentence borrowed the output wording')
+})
+
+await check('the two kinds are recorded apart', async () => {
+  const linking = M('GPL-2.0 WITH Classpath-exception-2.0')
+  const output = M('GPL-3.0-only WITH GCC-exception-3.1')
+  assert(linking.exceptionKind === 'linking', 'classpath kind is ' + linking.exceptionKind)
+  assert(output.exceptionKind === 'output', 'GCC kind is ' + output.exceptionKind)
+  assert(M('Apache-2.0 WITH LLVM-exception').exceptionKind === 'linking', 'LLVM is a linking exception')
+})
+
+await check('an exception on the wrong licence is still refused', async () => {
+  for (const declaration of ['MIT WITH GCC-exception-3.1', 'Apache-2.0 WITH Bison-exception-2.2']) {
+    const got = M(declaration)
+    assert(got.exceptionRelaxed === false, declaration + ' was applied anyway')
+    assert(got.copyleft === (declaration.startsWith('MIT') ? 'none' : 'none'), declaration + ' tier moved to ' + got.copyleft)
+    const verdict = verdictOf(declaration)
+    assert(verdict.reason.includes('is not an exception this audit applies to'), declaration + ' lost the refusal sentence: ' + verdict.reason)
+  }
+})
+
+/* --------------------------------------------- [4] the identity */
+
+process.stdout.write('\n[4] the licence keeps its identity\n')
+
+await check('the family and the version suffix survive', async () => {
+  const got = M('GPL-3.0-only WITH GCC-exception-3.1')
+  assert(got.license === 'gpl-3.0', 'family is ' + got.license)
+  assert(got.suffix === 'only', 'suffix is ' + got.suffix)
+  assert(got.governing === 'gpl-3.0', 'governing is ' + got.governing)
+  assert(got.arms === undefined, 'the exception invented arms')
+})
+
+await check('the version axis still runs on a bound licence', async () => {
+  const verdict = verdictOf('GPL-3.0-only WITH GCC-exception-3.1', 'GPL-2.0')
+  assert(verdict.verdict === 'review', 'verdict is ' + verdict.verdict)
+  assert(verdict.reason.includes('generates'), 'the version axis dropped the exception sentence: ' + verdict.reason)
+})
+
+/* --------------------------------------------- [5] through a jar */
+
+process.stdout.write('\n[5] a payload through a real jar\n')
+
+const gccPayload = await payloadJar('lic/gcc-lib.jar', 'GPL-3.0-only WITH GCC-exception-3.1')
+const bisonPayload = await payloadJar('lic/bison-lib.jar', 'GPL-3.0-only WITH Bison-exception-2.2')
+const hostJar = path.join(base, 'lic', 'host.jar')
+await zipper.writeZip(hostJar, [
+  { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+  { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'gcc-host', version: '1.0.0', license: 'MIT' }) },
+  { name: 'LICENSE', data: MIT_TEXT },
+  { name: 'META-INF/jars/gcc-lib.jar', data: new Uint8Array(await readFile(gccPayload)) },
+  { name: 'META-INF/jars/bison-lib.jar', data: new Uint8Array(await readFile(bisonPayload)) },
+])
+
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
+
+await check('an output exception is a review row, not a conflict', async () => {
+  const errors = byCode(bundle, 'LICENSE_CONFLICT').filter((entry) => String(entry.sourceJar).includes('gcc-lib'))
+  assert(errors.length === 0, 'the GCC payload was reported as a conflict')
+  const row = rowOf('gcc-lib')
+  assert(row !== undefined, 'the gcc row is missing')
+  assert(row.verdict === 'review', 'gcc row verdict is ' + row.verdict)
+  assert(row.copyleft === 'weak', 'gcc row copyleft is ' + row.copyleft)
+  assert(row.reason.includes('generates'), 'the row does not explain what was relaxed: ' + row.reason)
+})
+
+await check('the bison payload reads the same way', async () => {
+  const row = rowOf('bison-lib')
+  assert(row !== undefined, 'the bison row is missing')
+  assert(row.verdict === 'review', 'bison row verdict is ' + row.verdict)
+  assert(row.reason.includes('Bison-exception-2.2'), 'the row names the wrong exception: ' + row.reason)
+})
+
+await check('the report data carries the exception and its kind', async () => {
+  const gcc = bundle.data.license.embedded.find((entry) => String(entry.name).includes('gcc-lib'))
+  assert(gcc !== undefined, 'the embedded entry is missing')
+  assert(gcc.exception === 'GCC-exception-3.1', 'the data lost the exception: ' + gcc.exception)
+  assert(gcc.exceptionKind === 'output', 'the data lost the kind: ' + gcc.exceptionKind)
+  assert(bundle.data.license.main.exceptionKind === undefined, 'the host invented a kind')
+})
+
+/* ------------------------------------------------ [6] guard rails */
+
+process.stdout.write('\n[6] what v2.8.0 already decided\n')
+
+await check('the classpath family is still gpl-ce', async () => {
+  const got = M('GPL-2.0 WITH Classpath-exception-2.0')
+  assert(got.license === 'gpl-ce', 'family is ' + got.license)
+  assert(got.copyleft === 'weak', 'copyleft is ' + got.copyleft)
+  assert(verdictOf('GPL-2.0 WITH Classpath-exception-2.0').reason.includes('Classpath Exception'), 'the classpath sentence moved')
+})
+
+await check('an exception nobody models is still a bare review', async () => {
+  const got = M('GPL-2.0 WITH Foo-exception')
+  assert(got.copyleft === 'strong', 'the tier moved: ' + got.copyleft)
+  assert(got.exceptionRelaxed === false, 'an unknown exception was applied')
+  assert(got.exceptionKind === undefined, 'an unknown exception grew a kind')
+})
+
+await check('an exception on a conjunction is still only a review', async () => {
+  const verdict = verdictOf('MIT AND GPL-3.0 WITH GCC-exception-3.1')
+  assert(verdict.verdict === 'review', 'verdict is ' + verdict.verdict)
+  assert(verdict.reason.includes('exception attaches to a single licence'), 'the reason moved: ' + verdict.reason)
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
 ## test/features-v4.mjs
 
 ```javascript
@@ -72743,7 +73193,7 @@ void disposed
  */
 
 import { spawnSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -72754,6 +73204,7 @@ import { normalizeConfig } from '../lib/config.js'
 import { pruneCache } from '../lib/core/mappings.js'
 import { readModMetadata } from '../lib/core/loader.js'
 import { pruneBatchRegistry } from '../lib/core/batch.js'
+import { writeJsonAtomic } from '../lib/util/fsx.js'
 import { ZipArchive } from '../lib/core/zip.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -72953,6 +73404,35 @@ try {
     'comma separated excludePatterns split into two entries',
     listConfig.excludePatterns.length === 2 && listConfig.excludePatterns[0] === 'com/example/**',
     JSON.stringify(listConfig.excludePatterns),
+  )
+  /* -------------------------------------------- concurrent state writes -- */
+  process.stdout.write('\n[10] one writer per state file\n')
+  const queueDir = path.join(work, 'concurrency')
+  await mkdir(queueDir, { recursive: true })
+  const queueFile = path.join(queueDir, 'queue.json')
+  const writes = []
+  for (let index = 0; index < 200; index += 1) writes.push(writeJsonAtomic(queueFile, { index }))
+
+  const settled = await Promise.all(
+    writes.map((write) =>
+      write.then(
+        () => undefined,
+        (error) => error,
+      ),
+    ),
+  )
+  const failures = settled.filter((outcome) => outcome !== undefined)
+  check(
+    'two hundred concurrent writes to one state file all settle',
+    failures.length === 0,
+    failures.length > 0 ? `${failures.length} failed, first ${failures[0].code}: ${failures[0].message}` : undefined,
+  )
+
+  const litter = (await readdir(queueDir)).filter((name) => name.endsWith('.tmp'))
+  check(
+    'no temp file is left behind by a concurrent writer',
+    litter.length === 0,
+    litter.slice(0, 3).join(', '),
   )
 } finally {
   await rm(work, { recursive: true, force: true })

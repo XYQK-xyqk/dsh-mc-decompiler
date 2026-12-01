@@ -43,6 +43,16 @@
  * written for, leaves the tier where it was and returns a review rather than an
  * answer nobody can check. `WITH` binds tighter than `AND`, which is why the text
  * is split on the operators loosest-first and `WITH` last.
+ *
+ * Since 2.9.0 an exception also records *what* it relaxes. The GPL's linking
+ * exceptions (classpath, OpenJDK assembly) and its output exceptions
+ * (`GCC-exception-3.1`, `Autoconf-exception-3.0`, `Bison-exception-2.2`) all drop
+ * the tier to weak, but they answer different questions: one says the payload may
+ * be linked into the bundle, the other says what the tool generates or ships
+ * beside it carries no terms of its own. Reporting the second as "covers linking"
+ * is a true tier under a false sentence, which is worse than the false review it
+ * replaced — so `kind` decides the wording, and the label is canonicalised from
+ * the rule rather than copied from however the author spelled it.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -113,6 +123,8 @@ export interface LicenseComponent {
    * left alone and a human has to read the terms.
    */
   exceptionRelaxed?: boolean
+  /** What the exception relaxes, so the reason can say the right thing. */
+  exceptionKind?: 'linking' | 'output'
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -198,6 +210,13 @@ const SPLIT_WITH = /\s+WITH\s+/i
 
 interface ExceptionRule {
   label: string
+  /**
+   * What the exception relaxes. A linking exception says the payload may be linked
+   * into the bundle without pulling it under the licence; an output exception says
+   * what the tool generates or ships alongside it carries no terms of its own.
+   * The two answer different questions, so the reason text has to say which.
+   */
+  kind: 'linking' | 'output'
   /** The families this exception is written for. Applied elsewhere, it is reported, not trusted. */
   applies: readonly LicenseFamily[]
   /** The tier the payload falls to once the exception is understood. */
@@ -219,6 +238,13 @@ interface ExceptionRule {
  * the GPL and drop it to weak: the bundle is not pulled in, but the payload's own
  * terms still apply. `LLVM-exception` is written for Apache-2.0 and only restates
  * that linking does not trigger the licence, so the tier stays permissive.
+ *
+ * The three added in 2.9.0 relax something else: what the tool emits. `GCC-
+ * exception-3.1` covers the runtime library a compiler links in and what it
+ * compiles, `Autoconf-exception-3.0` covers the generated `configure` script, and
+ * `Bison-exception-2.2` covers the parser Bison generates. They are all written
+ * for the GPL and all drop it to weak — but the sentence that explains them must
+ * not say "covers linking", because nothing is being linked into the bundle.
  */
 const EXCEPTIONS: Array<{ pattern: RegExp; rule: ExceptionRule }> = [
   {
@@ -227,16 +253,31 @@ const EXCEPTIONS: Array<{ pattern: RegExp; rule: ExceptionRule }> = [
       label: 'Classpath-exception-2.0',
       applies: ['gpl-2.0', 'gpl-3.0', 'lgpl-2.1', 'lgpl-3.0', 'gpl-ce'],
       tier: 'weak',
+      kind: 'linking',
       family: 'gpl-ce',
     },
   },
   {
     pattern: /^openjdk[\s-]*assembly[\s-]*exception(?:[\s-]*1(?:[.\s-]?0)?)?$/i,
-    rule: { label: 'OpenJDK-assembly-exception-1.0', applies: ['gpl-2.0'], tier: 'weak' },
+    rule: { label: 'OpenJDK-assembly-exception-1.0', applies: ['gpl-2.0'], tier: 'weak', kind: 'linking' },
   },
   {
     pattern: /^llvm[\s-]*exception$/i,
-    rule: { label: 'LLVM-exception', applies: ['apache-2.0', 'bsd', 'mit', 'unlicense'], tier: 'none' },
+    rule: { label: 'LLVM-exception', applies: ['apache-2.0', 'bsd', 'mit', 'unlicense'], tier: 'none', kind: 'linking' },
+  },
+  {
+    // The SPDX id is `GCC-exception-3.1`; the prose form the FSF writes is
+    // "GCC Runtime Library Exception", and both have to land on one name.
+    pattern: /^gcc[\s-]*(?:runtime[\s-]*library[\s-]*)?exception(?:[\s-]*3(?:[.\s-]?1)?)?$/i,
+    rule: { label: 'GCC-exception-3.1', applies: ['gpl-2.0', 'gpl-3.0'], tier: 'weak', kind: 'output' },
+  },
+  {
+    pattern: /^autoconf[\s-]*exception(?:[\s-]*3(?:[.\s-]?0)?)?$/i,
+    rule: { label: 'Autoconf-exception-3.0', applies: ['gpl-2.0', 'gpl-3.0'], tier: 'weak', kind: 'output' },
+  },
+  {
+    pattern: /^bison[\s-]*exception(?:[\s-]*2(?:[.\s-]?2)?)?$/i,
+    rule: { label: 'Bison-exception-2.2', applies: ['gpl-2.0', 'gpl-3.0'], tier: 'weak', kind: 'output' },
   },
 ]
 
@@ -457,6 +498,8 @@ interface EvaluatedExpression {
   /** Set by a `WITH` node: the exception's own name, and whether it moved the tier. */
   exception?: string
   relaxed?: boolean
+  /** And what it relaxed, so the reason does not call an output exception a link. */
+  exceptionKind?: 'linking' | 'output'
 }
 
 function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
@@ -469,9 +512,9 @@ function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
     // on a licence it was not written for, it is reported rather than applied: the
     // tier stays where it was and a human reads the terms.
     if (node.rule === undefined || !node.rule.applies.includes(base.governing.family)) {
-      return { ...base, exception: node.exception, relaxed: false }
+      return { ...base, exception: node.exception, exceptionKind: node.rule?.kind, relaxed: false }
     }
-    return { ...base, tier: node.rule.tier, exception: node.exception, relaxed: true }
+    return { ...base, tier: node.rule.tier, exception: node.exception, exceptionKind: node.rule.kind, relaxed: true }
   }
   const left = evaluateExpression(node.left)
   const right = evaluateExpression(node.right)
@@ -529,6 +572,7 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     suffix: evaluated.governing.suffix,
     ...(evaluated.exception === undefined ? {} : { exception: evaluated.exception }),
     ...(evaluated.relaxed === undefined ? {} : { exceptionRelaxed: evaluated.relaxed }),
+    ...(evaluated.exceptionKind === undefined ? {} : { exceptionKind: evaluated.exceptionKind }),
   }
 }
 
@@ -542,18 +586,24 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
 function boundComponent(raw: string, node: Extract<LicenceExpression, { kind: 'with' }> & { base: Extract<LicenceExpression, { kind: 'arm' }> }): LicenseComponent {
   const arm = node.base.arm
   const evaluated = evaluateExpression(node)
-  const settled = evaluated.relaxed === true ? ', which covers linking into the bundle' : ''
+  const settled =
+    evaluated.relaxed === true
+      ? node.rule?.kind === 'output'
+        ? ', which covers what the tool generates rather than what links into the bundle'
+        : ', which covers linking into the bundle'
+      : ''
   return {
     name: 'declared',
     license: node.rule?.family ?? arm.family,
-    label: `${arm.label} WITH ${node.exception}`,
+    label: `${arm.label} WITH ${node.rule?.label ?? node.exception}`,
     copyleft: evaluated.tier,
     evidence: `declared "${raw.trim()}" — ${arm.label} carries ${node.exception}${settled}`,
     declared: true,
     governing: arm.family,
     suffix: arm.suffix,
-    exception: node.exception,
+    exception: node.rule?.label ?? node.exception,
     exceptionRelaxed: evaluated.relaxed === true,
+    ...(node.rule === undefined ? {} : { exceptionKind: node.rule.kind }),
   }
 }
 
@@ -784,9 +834,13 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
         }
       }
       const forced = embedded.license === 'gpl-ce' ? 'the GPL' : licence
+      const relaxed =
+        embedded.exceptionKind === 'output'
+          ? `covers what the tool generates or ships alongside it, not the code written against it, so ${forced} does not reach the bundle through that output`
+          : `covers linking, so the bundle is not forced to ${forced}`
       return {
         verdict: 'review',
-        reason: `${spelled} covers linking, so the bundle is not forced to ${forced}, but the payload keeps its own terms — source availability, notices, published modifications`,
+        reason: `${spelled} ${relaxed}; the payload keeps its own terms — source availability, notices, published modifications`,
       }
     }
     return {
@@ -1041,6 +1095,7 @@ export async function runLicenseAudit(
         combination: main.combination,
         suffix: main.suffix,
         exception: main.exception,
+        exceptionKind: main.exceptionKind,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -1053,6 +1108,7 @@ export async function runLicenseAudit(
         combination: payload.combination,
         suffix: payload.suffix,
         exception: payload.exception,
+        exceptionKind: payload.exceptionKind,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,

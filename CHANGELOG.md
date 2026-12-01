@@ -2,6 +2,56 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.9.0] — 2026-12-01
+
+### 例外分两类：链接与工具产出（次版本：一句假话 + 一次真修）
+
+病根一句话：**理由句写死成「覆盖链接」** —— `GCC-exception-3.1`、`Autoconf-exception-3.0`、`Bison-exception` 三条根本不认识，于是落到「`X` is not an exception this audit applies to GPL-3.0」这句**假话**上：它们正是为 GPL 写的。探针实测这三条的 verdict 在 GPL-3.0 / GPL-2.0 / MIT / Apache-2.0 / 闭源五种主包下**全是 `review`，加规则不会翻转任何一条判定** —— 所以本轮买到的不是更少的 `review`，而是**正确的理由**、正确的档位（strong → weak）、和归一的 label。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 例外表 | `ExceptionRule` 加 `kind: 'linking' \| 'output'`；新增三条 `output` 规则：`GCC-exception-3.1`（含 `GCC Runtime Library Exception` 散文写法）、`Autoconf-exception-3.0`、`Bison-exception-2.2`（`Bison-exception` 无版本也认），均挂 gpl-2.0 / gpl-3.0、降到 weak；原三条 classpath / openjdk-assembly / llvm 标为 `linking` |
+| 求值 | `evaluateExpression()` 把 `rule.kind` 传成 `exceptionKind`；`EvaluatedExpression` 与 `LicenseComponent` 都加 `exceptionKind?` |
+| 身份 | `boundComponent()` 的 label 与 exception 都改用 `rule.label`，作者怎么拼都归一到同一名字（`gpl-3.0 with gcc-exception-3.1` → `GPL-3.0 WITH GCC-exception-3.1`） |
+| 判定 | `compatibility()` 的弱档理由按 kind 分句：`output` 说「覆盖工具生成或随附的东西，不是写给它的代码，所以 GPL 的强制力不经那条产出到达 bundle」；`linking` 仍说「覆盖链接」 |
+| 报告 | `report.data.license` 的 main 与 embedded 都带 `exceptionKind` |
+| 文档 | `license.ts` 文件头加 `Since 2.9.0` 段 |
+
+判定为什么必须分两类：这三个例外放松的是**工具的产出**（GCC 运行时库与编译产物、Autoconf 生成的 `configure`、Bison 生成的 parser），不是「把库链进 bundle」。用同一句「covers linking」回答两个不同问题，会在报告里给用户一个查不到对应条款的理由。
+
+### 行为变化
+
+- `GPL-3.0 WITH GCC-exception-3.1`、`GPL-2.0 WITH Autoconf-exception-3.0`、`GPL-2.0 WITH Bison-exception`：档位 strong → weak，`exceptionRelaxed` 由 false → true，理由从「不是本审计认识的例外」变成「覆盖工具产出」，verdict 仍是 `review`（弱档本来就 review）。
+- label 归一：`Bison-exception` → `Bison-exception-2.2`；散文 `GCC Runtime Library Exception` → `GCC-exception-3.1`；小写拼法也一样。
+- `MIT WITH GCC-exception-3.1` 仍拒绝（例外不挂 MIT），`MIT AND GPL-3.0 WITH GCC-exception-3.1` 仍只 `review`（例外不能挂合取）。
+- classpath 的措辞与 `gpl-ce` 族名一字未动。
+
+### 顺手修掉的：一个被当成 flaky 的真缺陷
+
+`npm test` 连续两轮红在 `test/features-v110.mjs` 的 batch recovery 上，报 `ENOENT: rename '…batchrecover02.json.<pid>.<ts>.tmp' -> '…batchrecover02.json'`。复现脚本用 200 个并发 `writeJsonAtomic()` 打同一个文件：**132/200 失败**。两层根因，都不是「偶发」：
+
+1. 临时文件名是 `${file}.${pid}.${Date.now().toString(36)}.tmp` —— 同一个进程里同一毫秒的两个写入者拿到**同一个临时路径**，先到者把它 rename 走了，后到者于是 ENOENT。
+2. 补上自增序号后仍有 **43/200 EPERM**，并留下 43 个 `.tmp` 残骸：Windows 不允许把 rename 落到另一个写入者正在替换的同一目标上。
+
+修法（`src/util/fsx.ts`）：按目标文件串行（`writeQueues` + `inOrder()`，一个文件同时只有一个写入者）、临时名加进程内自增序号、rename 对 EPERM/ENOENT 做五次退避重试（杀软或短暂读者持句柄时会自己清掉）、失败时尽力删掉临时文件。验证：200 并发 × 5 轮 **0 失败、0 残骸、结果仍是合法 JSON**；batch recovery 套件连跑 8 次全绿。`test/maintenance.mjs` 新增一节「one writer per state file」两条断言把这个行为钉住。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变；没有新 finding 码 —— 三条新例外只影响已有 `LICENSE_CONFLICT` 的理由与档位。
+
+### 兼容性与边界
+
+- 例外表只多三条，仍不解析例外全文，只认名称的常见拼法。
+- 输出例外只降档到 weak，不会让 `GPL-2.0-only` 与 `GPL-3.0` 变成兼容 —— 版本轴照旧先跑。
+- `exceptionKind` 只对认得出来的例外有值；正文里识别出的族仍没有例外信息。
+- fsx 的串行只在本进程内成立；两个 CLI 进程同时写同一个状态文件仍可能撞上重试预算，只是概率从「每次都能撞上」降到「重试五次之后才放弃」。
+
+### 测试
+
+`test/features-v290.mjs` 新增 18 项（三个输出例外各降 weak 且理由含 `generates` 与 `not the code written against it`、且**不含** `covers linking` / 拼法归一 / 链接与产出两类句子分开 / 身份与版本轴仍在 / 过真 jar / v2.8.0 三条守卫）。`test/maintenance.mjs` 24 → 26 项。全量 1374 → **1394 项**。
+
 ## [2.8.0] — 2026-12-01
 
 ### 许可证例外：`WITH` 进入语法（次版本：九条假报收口）
