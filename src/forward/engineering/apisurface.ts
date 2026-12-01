@@ -1367,26 +1367,39 @@ function parseMember(line: string, index: number): ApiMember | undefined {
   if (parenIndex >= 0) {
     const before = rest.slice(0, parenIndex).trim()
     const closeIndex = matchingParen(rest, parenIndex)
-    if (closeIndex < 0) return undefined
-    const head = before.split(' ')
-    if (head.length === 0) return undefined
+    // A `(` is not the start of a parameter list when an `=` came first: that is
+    // an initialiser, and `List.of("a", "b")` must stay a field.
+    const head = closeIndex < 0 || before.includes('=') ? [] : before.split(' ')
     const name = head[head.length - 1] as string
-    if (!/^[A-Za-z_$][\w$]*$/.test(name)) return undefined
-    if (name === 'record' || name === 'class' || name === 'interface' || name === 'enum') return undefined
-    const returnType = head.length > 1 ? head.slice(0, -1).join(' ') : ''
-    // A constructor has no return type; name must equal the enclosing type, but we
-    // cannot know that here, so constructors are reported with an empty type and
-    // the comparator matches them by name + params.
-    const params = paramsOf(rest.slice(parenIndex + 1, closeIndex))
-    return {
-      kind: 'method',
-      name,
-      params,
-      type: returnType === '' ? '' : simpleType(returnType),
-      visibility,
-      modifiers,
-      line: index + 1,
-      text: `${visibility} ${name}(${params.join(', ')})`,
+    const usable =
+      head.length === 0
+        ? undefined
+        : /^[A-Za-z_$][\w$]*$/.test(name) &&
+            name !== 'record' &&
+            name !== 'class' &&
+            name !== 'interface' &&
+            name !== 'enum'
+          ? name
+          : undefined
+    // A declaration that does not name a method falls through: `private final
+    // Logger LOG = LoggerFactory.get();` is a field, not a method called `get`.
+    if (usable === undefined && !withoutAnnotations.endsWith(';')) return undefined
+    if (usable !== undefined) {
+      const returnType = head.length > 1 ? head.slice(0, -1).join(' ') : ''
+      // A constructor has no return type; name must equal the enclosing type, but
+      // we cannot know that here, so constructors are reported with an empty type
+      // and the comparator matches them by name + params.
+      const params = paramsOf(rest.slice(parenIndex + 1, closeIndex))
+      return {
+        kind: 'method',
+        name,
+        params,
+        type: returnType === '' ? '' : simpleType(returnType),
+        visibility,
+        modifiers,
+        line: index + 1,
+        text: `${visibility} ${name}(${params.join(', ')})`,
+      }
     }
   }
 
@@ -1734,38 +1747,7 @@ function matchingParen(text: string, open: number): number {
   return -1
 }
 
-function parenBalance(text: string): number {
-  let depth = 0
-  for (const char of text) {
-    if (char === '(') depth += 1
-    else if (char === ')') depth = Math.max(0, depth - 1)
-  }
-  return depth
-}
 
-/**
- * Join a declaration that spans several lines.
- *
- * `parseMember` needs the whole `name(params)` head, and the one-parameter-per-
- * line style is the norm in mod sources, so a line whose parentheses are still
- * open is glued to the following lines until they balance. The starting line
- * number is kept, because that is the line a reader will jump to.
- */
-function joinSignature(
-  masked: readonly string[],
-  index: number,
-  first: string,
-): string {
-  let text = first
-  let cursor = index
-  let guard = 0
-  while (parenBalance(text) > 0 && cursor + 1 < masked.length && guard < 40) {
-    cursor += 1
-    guard += 1
-    text = `${text} ${masked[cursor] as string}`
-  }
-  return text
-}
 
 interface TypeScope {
   type: ApiType
@@ -1858,49 +1840,47 @@ function topLevelEquals(text: string): number {
 
 function extractJava(source: ProjectSource): ApiType[] {
   const types: ApiType[] = []
-  {
-    const lines = source.text.split(/\r?\n/)
-    const masked = maskSourceLines(source.text)
-    let packageName = ''
-    let depth = 0
-    let pending: ApiType | undefined
-    const stack: TypeScope[] = []
-
-    /**
-     * The members of a Java body that opens and closes on one line.
-     *
-     * `public class A { public int s() { return 1; } }` is legal Java, and the
-     * loop reads a line only when the depth equals the body's — a body that
-     * closes on its own line has no such line, so the type came back empty and
-     * every later type was filed inside it. The braces decide the span, not the
-     * end of the line.
-     */
-    const readInlineBody = (scope: TypeScope, index: number, line: string): void => {
-      const open = bodyBrace(line)
-      if (open < 0) return
-      const close = matchingBrace(line, open)
-      if (close < 0) return
-      const interior = line.slice(open + 1, close)
-      if (interior.trim() === '') return
-      if (scope.type.kind === 'enum') readEnumConstants(scope.type, interior.trim(), index)
-      for (const piece of splitJavaStatements(interior)) {
-        const member = parseMember(piece, index)
-        if (member === undefined) continue
-        const visible = member.visibility === 'package' && scope.type.kind === 'interface' ? 'public' : member.visibility
-        if (visible !== 'public' && visible !== 'protected') continue
-        scope.type.members.push(visible === member.visibility ? member : { ...member, visibility: visible })
-      }
+  const maskedText = maskSource(source.text)
+  const lineStarts: number[] = [0]
+  for (let at = 0; at < maskedText.length; at += 1) {
+    if (maskedText[at] === '\n') lineStarts.push(at + 1)
+  }
+  /** The 1-based line an offset falls on. */
+  const lineAt = (offset: number): number => {
+    let low = 0
+    let high = lineStarts.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if ((lineStarts[middle] as number) <= offset) low = middle
+      else high = middle - 1
     }
+    return low + 1
+  }
+  const packageMatch = /(?:^|[\r\n])[ \t]*package\s+([\w.]+)\s*;/.exec(maskedText)
+  const packageName = packageMatch?.[1] ?? ''
 
-    for (let index = 0; index < lines.length; index += 1) {
-      const raw = lines[index] as string
-      const line = masked[index] ?? ''
+  /**
+   * One pass over a body, one declaration at a time.
+   *
+   * A Java declaration ends at a `;` outside every bracket, or at the `}` that
+   * closes its body — never at the end of a line. A `{` on the next line, a
+   * signature broken after the comma, and a body that opens and closes on the
+   * same line are all the same thing to this reader.
+   */
+  const readDeclarations = (from: number, to: number, owner: TypeScope | undefined): void => {
+    for (const span of javaDeclarationSpans(maskedText, from, to)) {
+      const leading = stripLeadingAnnotations(maskedText.slice(span.start, span.end))
+      const body = leading.body
+      const bodyAt = span.start + leading.offset
+      const head = body.trim()
+      if (head === '' || head.startsWith('package ') || head.startsWith('import ')) continue
+      const line = lineAt(bodyAt)
 
-      const packageMatch = /^\s*package\s+([\w.]+)\s*;/.exec(line)
-      if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
-
-      const current = stack[stack.length - 1]
-      const typeMatch = TYPE_DECL.exec(raw)
+      const bodyOpen = bodyBrace(body)
+      // The header is flattened: a class declaration may break after `extends`,
+      // and every header pattern below is written for one line.
+      const header = (bodyOpen < 0 ? body : body.slice(0, bodyOpen)).replace(/\s+/g, ' ').trim()
+      const typeMatch = TYPE_DECL.exec(header)
       if (typeMatch !== null && typeMatch[3] !== undefined) {
         const modifiers = (typeMatch[1] ?? '').trim().split(/\s+/).filter(Boolean)
         const keyword = typeMatch[2] ?? 'class'
@@ -1916,11 +1896,11 @@ function extractJava(source: ProjectSource): ApiType[] {
                   : 'record'
         const name = typeMatch[3]
         const suffix = typeMatch[4] ?? ''
-        const supertypes = splitTopLevel(suffix.split('{')[0] ?? '')
+        const supertypes = splitTopLevel(suffix)
           .map((part) => simpleType(part.replace(/^\s*(?:extends|implements)\b/, '')))
           .filter((part) => part !== '')
-        const ownerPrefix = current === undefined ? packageName : current.type.fqn
-        pending = {
+        const ownerPrefix = owner === undefined ? packageName : owner.type.fqn
+        const declared: ApiType = {
           fqn: ownerPrefix === '' ? name : `${ownerPrefix}.${name}`,
           name,
           kind,
@@ -1928,56 +1908,129 @@ function extractJava(source: ProjectSource): ApiType[] {
           modifiers,
           supertypes,
           members: [],
-          line: index + 1,
+          line,
           relative: source.relative,
         }
-      }
-
-      const delta = countBraces(line)
-
-      // Members are read before the depth moves: a member line opens its own body.
-      const scope = stack[stack.length - 1]
-      if (pending === undefined && scope !== undefined && depth === scope.bodyDepth && line.trim() !== '' && !line.trim().startsWith('}')) {
-        if (scope.type.kind === 'enum') {
-          // `RED,` and `RED, GREEN;` are both legal: split first, or only one of
-          // the constants is read and the rest look removed once a jar is
-          // compared against the same source.
-          if (!/\([^)]*\)\s*\{$/.test(line)) readEnumConstants(scope.type, line.trim().replace(/[;{]\s*$/, ''), index)
+        types.push(declared)
+        if (bodyOpen >= 0) {
+          const bodyClose = matchingBrace(body, bodyOpen)
+          const interiorEnd = bodyClose < 0 ? body.length : bodyClose
+          let interiorFrom = bodyOpen + 1
+          if (declared.kind === 'enum') {
+            // Constants come first and end at the first `;` at that depth; a
+            // constant may carry arguments and a body of its own.
+            const semi = topLevelSemicolon(body, interiorFrom, interiorEnd)
+            const constantsEnd = semi < 0 ? interiorEnd : semi
+            readEnumConstants(declared, body.slice(interiorFrom, constantsEnd).replace(/\s+/g, ' '), line)
+            interiorFrom = semi < 0 ? interiorEnd : semi + 1
+          }
+          readDeclarations(bodyAt + interiorFrom, bodyAt + interiorEnd, { type: declared, bodyDepth: 0 })
         }
-        const joined = joinSignature(masked, index, line)
-        const member = parseMember(joined, index)
-        // An interface member without a modifier is public by the JLS, and that is
-        // how the compiler writes it: without this the two readers disagree about
-        // every method an interface does not spell `public`.
-        const visible = member !== undefined && member.visibility === 'package' && scope.type.kind === 'interface'
-          ? 'public'
-          : member?.visibility
-        if (member !== undefined && (visible === 'public' || visible === 'protected')) {
-          scope.type.members.push(visible === member.visibility ? member : { ...member, visibility: visible })
-        }
+        continue
       }
 
-      depth += delta
-
-      if (pending !== undefined && (delta > 0 || line.includes('{'))) {
-        const opened = pending
-        types.push(opened)
-        // The body sits one level deeper than the line that opens it, even when
-        // that line closes it again (`public class A { }`): bodyDepth has to be
-        // the outer depth + 1, not the post-brace depth. With the post-brace
-        // depth a one-line body never popped, so the next type was filed inside
-        // it and its own members were never read.
-        stack.push({ type: opened, bodyDepth: depth + 1 - delta })
-        pending = undefined
-        readInlineBody(stack[stack.length - 1] as TypeScope, index, line)
-      }
-
-      while (stack.length > 0 && depth < (stack[stack.length - 1] as TypeScope).bodyDepth) {
-        stack.pop()
-      }
+      const member = parseMember(body.replace(/\s+/g, ' '), line)
+      if (member === undefined) continue
+      // An interface member without a modifier is public by the JLS, and that is
+      // how the compiler writes it: without this the two readers disagree about
+      // every method an interface does not spell `public`.
+      const visible = member.visibility === 'package' && owner?.type.kind === 'interface'
+        ? 'public'
+        : member.visibility
+      if (visible !== 'public' && visible !== 'protected') continue
+      const placed = visible === member.visibility ? member : { ...member, visibility: visible }
+      if (owner === undefined) continue
+      owner.type.members.push(placed)
     }
   }
+
+  readDeclarations(0, maskedText.length, undefined)
   return types
+}
+
+/**
+ * Where each Java declaration ends.
+ *
+ * The rule is the grammar's, not the line's: a declaration runs to the `;` that
+ * sits outside every bracket, or to the `}` that closes the body it opened. This
+ * is the whole difference between reading a class and guessing at one.
+ */
+function javaDeclarationSpans(
+  text: string,
+  from: number,
+  to: number,
+): Array<{ start: number; end: number }> {
+  const spans: Array<{ start: number; end: number }> = []
+  let start = -1
+  let braces = 0
+  let brackets = 0
+  let parens = 0
+  for (let cursor = from; cursor < to; cursor += 1) {
+    const char = text[cursor] as string
+    if (start < 0) {
+      if (/\s/.test(char)) continue
+      start = cursor
+    }
+    if (char === '{') {
+      braces += 1
+      continue
+    }
+    if (char === '}') {
+      braces -= 1
+      if (braces <= 0 && brackets === 0 && parens === 0) {
+        braces = 0
+        // A `}` that closes an initialiser is not the end of the declaration:
+        // `Runnable job = new Runnable() { … };` runs on to its `;`.
+        let after = cursor + 1
+        while (after < to && /\s/.test(text[after] as string)) after += 1
+        const ends = after < to && text[after] === ';' ? after + 1 : cursor + 1
+        spans.push({ start, end: ends })
+        cursor = ends - 1
+        start = -1
+      }
+      continue
+    }
+    if (char === '[') {
+      brackets += 1
+      continue
+    }
+    if (char === ']') {
+      brackets -= 1
+      continue
+    }
+    if (char === '(') {
+      parens += 1
+      continue
+    }
+    if (char === ')') {
+      parens -= 1
+      continue
+    }
+    if (char === ';' && braces === 0 && brackets === 0 && parens === 0) {
+      spans.push({ start, end: cursor + 1 })
+      start = -1
+    }
+  }
+  if (start >= 0) spans.push({ start, end: to })
+  return spans
+}
+
+/** The first `;` of a body that belongs to the body itself, not to something inside it. */
+function topLevelSemicolon(text: string, from: number, to: number): number {
+  let braces = 0
+  let brackets = 0
+  let parens = 0
+  for (let cursor = from; cursor < to; cursor += 1) {
+    const char = text[cursor] as string
+    if (char === '{') braces += 1
+    else if (char === '}') braces -= 1
+    else if (char === '[') brackets += 1
+    else if (char === ']') brackets -= 1
+    else if (char === '(') parens += 1
+    else if (char === ')') parens -= 1
+    else if (char === ';' && braces === 0 && brackets === 0 && parens === 0) return cursor
+  }
+  return -1
 }
 
 /**
@@ -2358,7 +2411,11 @@ function bodyBrace(text: string): number {
 /** Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`. */
 function readEnumConstants(type: ApiType, statement: string, index: number): void {
   for (const piece of splitTopLevel(statement)) {
-    const constant = ENUM_CONSTANT.exec(piece)
+    // `RED(1) { … }` is a constant with a body; the body says nothing about the
+    // constant's name and the braces before it are what the pattern cannot read.
+    const open = piece.indexOf('{')
+    const text = (open < 0 ? piece : piece.slice(0, open)).replace(/;\s*$/, '')
+    const constant = ENUM_CONSTANT.exec(text)
     if (constant === null || constant[1] === undefined) continue
     type.members.push({
       kind: 'field',
@@ -2373,42 +2430,7 @@ function readEnumConstants(type: ApiType, statement: string, index: number): voi
   }
 }
 
-/**
- * The declarations of a Java one-line body. A method ends at its closing brace,
- * not at a `;`, so a brace that returns the depth to zero also ends a piece.
- */
-function splitJavaStatements(text: string): string[] {
-  const pieces: string[] = []
-  let depth = 0
-  let start = 0
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    if (char === '(' || char === '[' || char === '{') {
-      depth += 1
-    } else if (char === ')' || char === ']' || char === '}') {
-      depth = Math.max(0, depth - 1)
-      // A method body ends its declaration even though it carries no `;`.
-      if (depth === 0 && text.slice(index + 1).trim() !== '') {
-        pieces.push(text.slice(start, index + 1))
-        start = index + 1
-      }
-    } else if (char === ';' && depth === 0) {
-      pieces.push(text.slice(start, index + 1))
-      start = index + 1
-    }
-  }
-  pieces.push(text.slice(start))
-  return pieces
-}
 
-function countBraces(line: string): number {
-  let delta = 0
-  for (const char of line) {
-    if (char === '{') delta += 1
-    else if (char === '}') delta -= 1
-  }
-  return delta
-}
 
 /** Stable key: the thing a consumer's call site depends on. */
 export function memberKey(member: ApiMember): string {

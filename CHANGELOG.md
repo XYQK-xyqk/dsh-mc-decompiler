@@ -2,6 +2,50 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.15.0] — 2026-12-01
+
+### 按声明读 Java（次版本：两侧读器同一形状）
+
+病根一句话：**Kotlin 侧的循环换成声明级之后，Java 侧还在按行猜** —— `joinSignature` 靠数括号把签名拼回来、开在下一行的体看不见、字段的初始化器里一有括号就被读成一个方法（`private final List<String> NAMES = List.of(…)` 读成方法 `of`）。两侧读器问的问题不同，同一个形状就要修两遍。
+
+这一版把 v2.14.0 的形状搬到 Java：先答「这个声明到哪结束」，再给拿到的整段分类。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 分界 | 新增 `javaDeclarationSpans()`：声明结束在**括号外**的 `;`，或结束在关掉它自己那个体的 `}`；`}` 之后紧跟的 `;` 一并收进这一段（`Runnable r = new Runnable() { … };` 的 `;` 属于这条字段） |
+| 递归 | `readDeclarations(from, to, owner)` 与 Kotlin 侧同名同形：类型头建 `ApiType` 并递归进体，其余交给 `parseMember` |
+| enum | 常量区结束在体内第一个 `;`（新增 `topLevelSemicolon()`），常量可以带参数与体（`RED(1) { … }`），体之后才是成员 |
+| 头部压平 | 类型头压成一行再跑 `TYPE_DECL`，`extends` / `implements` 写在下一行也读得到 |
+| 字段与方法 | `parseMember()` 不再把 `(` 一律当参数表：`=` 出现在 `(` 之前就是初始化器；方法名不成立时退回字段（`Logger LOG = LoggerFactory.get();` 是字段，不是方法 `get`） |
+| 删掉的死代码 | `joinSignature`、`parenBalance`、`countBraces`、Java 侧的 `splitJavaStatements` 与按行读成员的整段循环（`depth` / `pending` / `stack` / `readInlineBody`） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| `public class A\n{\n  public int w;\n}`（体的 `{` 在下一行） | 成员一个都读不到 | `A[field:w]` |
+| 签名写跨三行 | 靠 `joinSignature` 补，界不稳 | 一条成员 |
+| `public int x = List.of(1);` | 读成方法 `of` 或直接丢 | 字段 `x` |
+| `public Runnable r = new Runnable() { … };` | 读成方法 `Runnable` | 字段 `r` |
+| `enum E { RED(1) { … }, GREEN(2); }` | `RED` 丢 | 两个常量都在 |
+| 一行里两个方法 | 只读第一个 | 两个都在 |
+
+没有新增工具、模式、参数、错误码或 finding 码。回归基线（`test/fixtures/parser/`）**一行都没变**：421 组源码集合、614 个类型，成员逐条相同 —— 这一版改的是读法，不是答案，除非上面那几行原本读错。
+
+### 边界
+
+- 仍然不是 parser：只递归类型体；方法体里的匿名类不被当成成员读，函数体里的本地类不读。
+- enum 常量区按「体内第一个 `;`」切，常量本身带 `;` 的写法（不合法）会切错。
+- 注解只取第一个 string 参数（两侧同一条规则）。
+- 基线是「上一版的输出」，不是「正确答案」；这一版基线无差异，所以没有可接受的差异清单。
+
+### 测试
+
+新增 `test/features-v2150.mjs` 19 项：按语法定界 6（Allman 体、跨行签名、一行两方法、跨行 `extends`、嵌套类、类中 enum）／字段是字段 3（初始化器带括号、匿名类字段、名字像调用的字段）／enum 常量 3（带体、`;` 之后是成员、只有常量）／不许动 7（私有成员、静态初始化块、接口默认可见性、record、独行注解、字符串里的 `;`、`package` 不算类型）。
+全量 46 个套件 **1501 → 1520 项检查**，全绿。
+
 ## [2.14.0] — 2026-12-01
 
 ### 按声明读 Kotlin（次版本：行扫描换成声明级递归）
