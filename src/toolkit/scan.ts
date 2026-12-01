@@ -103,19 +103,12 @@ export function braceDelta(text: string, options: MaskOptions = {}): number {
   return braceBalance(text, options).delta
 }
 
-/**
- * The one splitting loop. A separator counts only at depth zero; inside a
- * literal or a comment it never counts at all, because the text is masked first.
- *
- * A stray `)` drives the depth negative and keeps it there: the text is then not
- * a well-formed list, and splitting it would hand the caller fragments it cannot
- * read. Reporting one part lets that caller say "this whole thing is unreadable",
- * which is what the licence reader does with it.
- */
+/** The one splitting loop. See `splitAtTopLevel` for the depth rules. */
 function splitAtDepthZero(
   text: string,
   masked: string,
   matchLengthAt: (masked: string, index: number) => number,
+  angles: boolean,
 ): string[] {
   const parts: string[] = []
   let depth = 0
@@ -126,8 +119,19 @@ function splitAtDepthZero(
       depth += 1
       continue
     }
+    // A `>` only ever closes an angle bracket, so a `->` arrow or a comparison
+    // outside one is clamped instead of driving the depth negative: type lists
+    // live in syntax where those two characters are everywhere.
+    if (angles && character === '>') {
+      depth = Math.max(0, depth - 1)
+      continue
+    }
     if (character === ')' || character === ']' || character === '}') {
       depth -= 1
+      continue
+    }
+    if (angles && character === '<') {
+      depth += 1
       continue
     }
     if (depth !== 0) continue
@@ -141,17 +145,43 @@ function splitAtDepthZero(
   return parts
 }
 
+/** Masking options, plus whether `<` and `>` pair as brackets. */
+export interface SplitOptions extends MaskOptions {
+  /**
+   * Count `<` and `>` as a bracket pair. Off by default, because `<` is a
+   * comparison at least as often as it opens a type argument and a list split on
+   * the wrong reading hands the caller fragments it cannot use.
+   *
+   * Turn it on only for text already known to be a type or parameter list
+   * (`Map<String, Integer>`, `fun <T> take(item: T)`), where a comparison cannot
+   * appear. A `>` is clamped at zero inside that mode, because `->` and `>=` do
+   * appear in the same text.
+   */
+  readonly angles?: boolean
+}
+
 /**
  * Split on a separator that appears at bracket depth zero.
  *
- * Depth counts `()`, `[]` and `{}`; a separator inside a literal or a comment
- * never counts at all, because the text is masked first. Angle brackets are
- * deliberately not counted: `<` is a comparison as often as it opens a type,
- * so a caller that wants generics has to say so itself.
+ * Depth counts `()`, `[]` and `{}`, plus `<`/`>` when `angles` is set; a
+ * separator inside a literal or a comment never counts at all, because the text
+ * is masked first.
+ *
+ * A stray `)` drives the depth negative and keeps it there: the text is then not
+ * a well-formed list, and splitting it would hand the caller fragments it cannot
+ * read. Reporting one part lets that caller say "this whole thing is unreadable",
+ * which is what the licence reader does with it. Angle brackets are the opposite
+ * case — they are clamped, because the same text holds arrows.
  */
-export function splitAtTopLevel(text: string, separator: string, options: MaskOptions = {}): string[] {
+export function splitAtTopLevel(text: string, separator: string, options: SplitOptions = {}): string[] {
   const masked = maskSource(text, options)
-  return splitAtDepthZero(text, masked, (source, index) => (source.startsWith(separator, index) ? separator.length : 0))
+  const angles = options.angles === true
+  return splitAtDepthZero(
+    text,
+    masked,
+    (source, index) => (source.startsWith(separator, index) ? separator.length : 0),
+    angles,
+  )
 }
 
 /**
@@ -164,12 +194,12 @@ export function splitAtTopLevel(text: string, separator: string, options: MaskOp
  * hold nothing but the spacing around an operator, and the callers upstream
  * treat a segment as a licence identifier.
  */
-export function splitAtTopLevelMatch(text: string, separator: RegExp, options: MaskOptions = {}): string[] {
+export function splitAtTopLevelMatch(text: string, separator: RegExp, options: SplitOptions = {}): string[] {
   const masked = maskSource(text, options)
   const sticky = new RegExp(separator.source, `${separator.flags.replace(/[gy]/g, '')}y`)
   return splitAtDepthZero(text, masked, (source, index) => {
     sticky.lastIndex = index
     const match = sticky.exec(source)
     return match === null || match[0].trim() === '' ? 0 : match[0].length
-  })
+  }, options.angles === true)
 }

@@ -256,6 +256,7 @@
  */
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
+import { splitAtTopLevel } from '../../toolkit/scan.js'
 import { tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
@@ -920,22 +921,23 @@ function kotlinVisibilityOf(modifiers: readonly string[]): ApiVisibility {
   return 'public'
 }
 
-function splitTopLevel(text: string, separator = ','): string[] {
-  const out: string[] = []
-  let depth = 0
-  let current = ''
-  for (const char of text) {
-    if (char === '<' || char === '(' || char === '[') depth += 1
-    else if (char === '>' || char === ')' || char === ']') depth = Math.max(0, depth - 1)
-    if (char === separator && depth === 0) {
-      out.push(current)
-      current = ''
-      continue
-    }
-    current += char
-  }
-  if (current.trim() !== '') out.push(current)
-  return out
+/**
+ * Split a type or parameter list on its commas.
+ *
+ * Masked and split by `scan.ts`, with angles counted: this reader only ever
+ * hands in text it already knows is a list of types (`Map<String, Integer>`, a
+ * type-parameter list, a signature's parameters), so a `<` here opens a generic
+ * rather than comparing. The shared loop also masks first, which the old local
+ * copy did not — a `,` inside a string literal used to split a one-line
+ * statement in two.
+ *
+ * The tail rule is kept: a list written with a trailing comma (`f(a,)`,
+ * `enum E { A, B, }`) produces no blank last part.
+ */
+function splitTopLevel(text: string): string[] {
+  const parts = splitAtTopLevel(text, ',', { angles: true })
+  if (parts.length > 0 && (parts[parts.length - 1] as string).trim() === '') parts.pop()
+  return parts
 }
 
 /** Drop generic arguments: `Map<String, List<Foo>>` → `Map`. */
@@ -1618,7 +1620,15 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     if (open < 0) return []
     const head = text.slice(afterFun, open)
     const generics = kotlinTypeParameters(head)
-    const withoutGenerics = head.trim().replace(/^<[^>]*>/, '')
+    // The type-parameter list is cut by bracket, not by pattern: `fun <K :
+    // Comparable<K>, V> pairOf(…)` has a `>` inside its own bound, and
+    // `/^<[^>]*>/` stopped there — the residue `, V> pairOf` then read as a
+    // receiver, the signature could not be parsed, and the member was dropped
+    // from the surface entirely. A dropped member makes a breaking change
+    // invisible to the diff.
+    const headText = head.trim()
+    const headAngle = headText.startsWith('<') ? matchingAngle(headText, 0) : -1
+    const withoutGenerics = headAngle < 0 ? headText : headText.slice(headAngle + 1).trim()
     const signature = splitKotlinSignatureHead(withoutGenerics)
     if (signature === undefined) return []
     const close = matchingParen(text, open)
@@ -1913,9 +1923,16 @@ function extractJava(source: ProjectSource): ApiType[] {
                   ? 'enum'
                   : 'record'
         const name = typeMatch[3]
-        const suffix = typeMatch[4] ?? ''
+        // `extends Base<String, Integer> implements Runnable, Comparable<Wide>`
+        // is one clause, and only the commas of the *last* list are separators
+        // for the splitter: cutting the whole clause on commas kept
+        // `extends Base<…> implements Runnable` as one part, so the first
+        // supertype swallowed the keyword and every interface after it was lost
+        // — a dropped interface is a breaking change nobody would see. Both
+        // keywords become separators here, so each supertype stands alone.
+        const suffix = (typeMatch[4] ?? '').replace(/\b(?:extends|implements)\b/g, ',')
         const supertypes = splitTopLevel(suffix)
-          .map((part) => simpleType(part.replace(/^\s*(?:extends|implements)\b/, '')))
+          .map((part) => simpleType(part))
           .filter((part) => part !== '')
         const ownerPrefix = owner === undefined ? packageName : owner.type.fqn
         const declared: ApiType = {

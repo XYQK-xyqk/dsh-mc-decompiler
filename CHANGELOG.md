@@ -2,6 +2,55 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.18.0] — 2026-12-01
+
+### 最后一份手写切分（次版本：`apisurface.ts` 收进 `scan.ts`，顺手掉出两个真缺陷）
+
+病根一句话：**`apisurface.ts` 还留着自己那份 `splitTopLevel()`** —— 它是全库最后一份「按深度切逗号」的手写循环，十六个调用点全靠它（`extends`/`implements` 后缀、类型参数表、函数参数、构造实参、enum 常量表、typealias 参数与实参）。与 v2.16.0 / v2.17.0 收掉的六份不同，这一份**不掩码**（字面量与注释里的逗号一样会切），而且**自己数尖括号**（`<` 加一、`>` 夹零减一），和 `scan.ts` 的规则各写一遍。
+
+把十六个调用点改道到 `scan.ts` 的过程中掉出两个缺陷，两个都是**改前改后都存在**的既有缺陷，不是这次重构带来的：
+
+- **`implements` 后面的接口被吞掉**：`splitTopLevel(suffix)` 把 `extends Base<String, Integer> implements Runnable, Comparable<Wide>` 整段按逗号切，于是第一片是 `extends Base<…> implements Runnable`，`simpleType()` 只认开头那个类型，`Runnable` 消失。**丢一个接口等于漏报一次破坏性变更** —— 一个类把 `implements Runnable` 去掉，报告里什么都不说。
+- **带上下界的类型参数让整个成员消失**：`fun <K : Comparable<K>, V> pairOf(…)` 在读器里返回空数组。`withoutGenerics` 用 `/^<[^>]*>/` 截类型参数表，而 `K : Comparable<K>` 自带一个 `>`，正则截在 `Comparable<K` 后的那个 `>`，残渣 `, V> pairOf` 被当成接收者，签名解析失败 —— 成员被丢掉。同样，丢掉成员就是漏报。
+
+尖括号因此不再由调用方各数一遍，而是 `splitAtTopLevel(text, ',', { angles: true })` 上**一个显式开关**：`<` 是类型参数的开头还是小于号，只有调用方知道；而 `>` 在开关里**夹零**，因为同一段文本里 `->` 与 `>=` 到处都是。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `scan.ts` | 新增 `SplitOptions extends MaskOptions { angles?: boolean }`；私有核心 `splitAtDepthZero()` 多一个 `angles` 参数（开时 `<` 加一、`>` 夹零减一），`splitAtTopLevel()` 与 `splitAtTopLevelMatch()` 都透传。默认关闭，`splitAtTopLevelMatch()` 的行为对许可一侧完全不变 |
+| `apisurface.ts` | 私有 `splitTopLevel()` 删除（44 行变 11 行薄委托），十六个调用点不动；委托带 `{ angles: true }`，并保住旧的尾规则 —— `f(a,)`、`enum E { A, B, }` 不产出空片 |
+| `apisurface.ts` | 父类型子句在切之前把 `extends` / `implements` 换成逗号，**修掉丢接口** |
+| `apisurface.ts` | 类型参数表改按 `matchingAngle()` 截断，不再用 `/^<[^>]*>/`，**修掉成员消失** |
+| `tokens.ts` | 文件头「nothing imports it yet」是过时注释（v2.13.0 起 `apisurface.ts` 已在读注解 token），改为写明唯一调用方与仍未改行的部分。**只改注释，无代码变化** |
+| `test/fixtures/parser/baseline.json` | 因「成员消失」修好后答案变好而重写：421 组源码集合里**只有 1 组变了**（`demo.ExtKt method:maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是正则截断留下的残渣） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| Java `class Wide extends Base<String,Integer> implements Runnable, Comparable<Wide>` | `["Base<String,Integer>","Comparable<Wide>"]`（`Runnable` 消失） | `["Base<String,Integer>","Runnable","Comparable<Wide>"]` |
+| Kotlin `fun <K : Comparable<K>, V> pairOf(first: K, second: V)` | 成员不存在 | `public fun pairOf(K, V)` |
+| Kotlin `fun <T : Comparable<T>> maxOf(a: T, b: T)` | `public fun static maxOf(> T)`（残渣成了参数） | `public fun maxOf(T, T)` |
+| `splitAtTopLevel()` 默认参数 | 只数 `()[]{}` | 不变（`angles` 默认关） |
+| `splitAtTopLevelMatch()` | 只数 `()[]{}` | 不变（许可表达式四条前后对拍一致） |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`scan.ts` 与 `tokens.ts` 仍是内部模块。
+
+### 边界
+
+- **`angles` 默认关闭**：`<` 与小于号同形，猜错一次就把一串类型切碎，所以只有已经知道是类型表的文本才开。`apisurface.ts` 的十六个调用点全部是这种文本。
+- **开关里 `>` 夹零、`<` 直接加一**：`(a) -> b, c` 与 `x >= 1, y` 因此仍在逗号处切开；代价是失衡文本不会被判成「整段不可读」，这一点与 `)` 的规则相反，因为类型表里箭头与比较号太常见。
+- **`extends` / `implements` 在切之前换成逗号**：`implements` 若出现在泛型实参里（不合法但源码里见过）会被误切；这是用「丢接口」换来的取舍。
+- **类型参数表按括号截断**：`matchingAngle()` 找不到闭合时当作没有类型参数，成员仍按无泛型的形状读 —— 比整段解析失败、成员消失要好。
+- **`>>` 仍不是词法记号**：`Map<String, List<Foo>>` 靠两个 `>` 各自减一；间距被掩码抹平后 `> >` 与 `>>` 不可区分。
+
+### 测试
+
+`test/features-v2180.mjs` 新增 27 项：`angles` 关闭时三种形状 3、开启后四种 4、箭头与比较号三种 3、掩码在先三种 3、十六个调用点五个端到端 5、父类型四种（多接口、单接口、无子句、只有 `extends`）4、自引用上界 2、许可一侧不变 2。回归基线 `scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型，改后只有 1 组、2 行差异（即上面那条 `maxOf`），已按其结果重写。全量 1589 → **1616**。
 ## [2.17.0] — 2026-12-01
 
 ### 括号原语的第二批（次版本：v2.16.0 漏掉的四处收进来）

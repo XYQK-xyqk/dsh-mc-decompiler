@@ -10,10 +10,11 @@
  * they fail on exactly the shapes a line cannot express: an annotation whose
  * string holds `)`, a type whose body sits on one line.
  *
- * This module is the base for replacing them. It is additive in this version:
- * nothing imports it yet, so the surface a reader produces is byte-identical to
- * v2.11.0 (see `scripts/snapshot-parser.mjs`, which compares whole surfaces over
- * 421 source sets).
+ * This module is the base for replacing them. v2.13.0 made the first move:
+ * `apisurface.ts` reads a declaration's leading annotations as tokens, because an
+ * annotation's argument is a string and a `)` inside it is not the end of the
+ * annotation. That is still the only caller — every other decision is a line
+ * scanner — so the header below stays as written for the callers still to come.
  *
  * Two invariants make it safe to adopt incrementally:
  *
