@@ -2,6 +2,52 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.21.0] — 2026-12-01
+
+### 体在边界处就切掉（次版本：成员读取器不再看见体）
+
+病根一句话：**v2.20.0 用一份 27 个语句关键字组成的黑名单挡住了「体里的语句冒充成员」，那挡住的是症状** —— `readDeclarations` 把整个声明跨度（连体一起）交给成员读取器，黑名单只是在读错地方之后再猜「这一条看着像语句」。
+
+黑名单一定会漏，因为它要猜的是「哪些词开头的不是成员」，而正确答案是「体里的东西都不是成员」。漏的第一例就在 v2.20.0 的限制里写着：`public record C(int a) { public C { validate(a); } }` 的紧凑构造器体里那句 `validate(a);`，`validate` 不是关键字，于是**发明成员又回来了** —— 一个叫 `validate`、返回类型叫 `C {` 的方法。**凭空多出的成员比漏掉的更坏：没有任何源码能匹配它。**
+
+这一版改的是范围，不是名单：带体的声明在开那个体的 `{` 处读作结束。体到不了成员读取器，语句开头的词是什么就不重要了，`NON_MEMBER_WORDS` 于是缩回它本来的四个类型关键字。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `apisurface.ts` | `readDeclarations()` 的非类型分支：`const headerOnly = bodyOpen >= 0 && !body.trimEnd().endsWith(';')`，带体的声明只把 `body.slice(0, bodyOpen)` 交给 `parseMember()`；以 `;` 结尾的仍交全文 |
+| `apisurface.ts` | `NON_MEMBER_WORDS` 从 27 个词缩回 `new Set(['class', 'interface', 'enum', 'record'])` |
+| `test/features-v2210.mjs` | 新增 20 项 |
+
+以 `;` 结尾的保留全文，是因为 `Runnable job = new Runnable() { … };` 也是带花括号的字段 —— 切在 `{` 会把它的类型读丢。判据不是「有没有花括号」，而是「这个声明的结束符是不是 `;`」。
+
+### 行为变化
+
+| 形状（紧凑构造器体内） | 之前 | 现在 |
+| --- | --- | --- |
+| `validate(a);` | `a():int` + 发明成员 `validate(a):C {` | `a():int` |
+| `new Object();` | `a():int` + 发明成员 `Object():C { new` | `a():int` |
+| `try { validate(a); } catch (RuntimeException e) { } finally { }` | `a():int` + 发明成员 `validate(a):C { try {` | `a():int` |
+| `if (a < 0) throw new IllegalArgumentException("neg");` | `a():int`（被黑名单挡住） | `a():int` |
+| `for` / `while` / `switch` / `synchronized` 块 | `a():int`（被黑名单挡住） | `a():int` |
+
+上表最后两行是这一版的意义所在：它们以前对，是名单恰好命中；现在对，是因为语句根本到不了那里。
+
+带体声明本身一条没变（`Everything` 那个 100 行大文件改前改后读数逐字相同）：构造器仍是空返回类型的成员、`throws` 不妨碍、varargs 与数组返回 `grow(int[]):int[]`、`abstract` 与接口 `default` 仍读、匿名类字段与 lambda 字段与数组初始化仍是字段、静态块与实例块仍不产出成员、方法体里的局部类仍不读。
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。改的是 `apisurface.ts` 里的三行范围判断与一个集合；`scan.ts`、`tokens.ts`、`classfile.ts`、`javaDeclarationSpans()` 本身无改动。
+
+### 边界
+
+- **声明跨度没换，只是多了一条边界**：`javaDeclarationSpans()` 仍按括号外的 `;` 与关掉自己那个体的 `}` 定界。这一版加的是「带体的声明在开那个体的 `{` 处读作结束」，span 本身照样覆盖整个体，任何还要看体的调用方（如 `bodyBrace()`）行为不变。
+- **以 `;` 结尾的声明保留全文**：字段的初始化器可能带花括号，切掉会丢类型。
+- **`NON_MEMBER_WORDS` 回到四个类型关键字**：它现在挡的是「整条声明根本不是成员」（比如被误当成声明跨度的类型头），不再是「这条看着像语句」。若哪天又出现发明成员，先怀疑范围，别往这份名单里加词。
+- **方法体里的局部类型仍不读**：`public Object make() { class Local { … } }` 里的 `class Local` 被切在方法体的 `{`，`Local` 不出现。这不是这一版的范围 —— 要读它得先读方法体。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型改前改后 digest 相同 —— 语料里没有紧凑构造器，也没有体里的调用语句。证据是定向探针（12 个形状逐字不变；8 个紧凑构造器体里 3 处发明成员消失）与 `test/features-v2210.mjs` 的 20 项，不是回归基线。
+
 ## [2.20.0] — 2026-12-01
 
 ### 组件就是访问器（次版本：record 的组件第一次进入 `members`）

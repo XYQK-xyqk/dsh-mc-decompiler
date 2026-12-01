@@ -141,7 +141,7 @@
 ```bash
 cd dsh-mc-decompiler
 mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要（工程内已就位时跳过）
-npm test                                                 # 1658 checks 目前应全绿
+npm test                                                 # 1678 checks 目前应全绿
 ./node_modules/.bin/tsc -p tsconfig.json
 mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依赖
 ```

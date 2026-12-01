@@ -1463,46 +1463,21 @@ function kotlinParamsOf(list: string, resolve: (type: string) => string = simple
 }
 
 /**
- * Words that can end up where a member name stands, and that are never one.
+ * Words that are never a member name, whatever the context.
  *
- * A compact constructor (`public Compact { … }`) has no parameter list, so the
- * span scanner runs past it to the first `;` and hands the reader a "declaration"
- * that begins with the constructor and ends with a statement from its body. The
- * `if` in that statement then read as a method called `if` returning a type
- * called `Compact {` — an invented member, which is worse than a missing one
- * because nothing in the source can ever match it. These words drop such a
- * declaration instead of inventing a member from it. `record` and `class` were
- * the first four entries of this list, spelled out one `!==` at a time.
+ * These four are the type keywords. A declaration that starts with one of them
+ * is a type declaration, and the type branch above has already taken it — so a
+ * member reader that still sees one here was handed the wrong range, and
+ * inventing a member from it is worse than dropping it: nothing in the source
+ * can ever match an invented member.
+ *
+ * The statement keywords (`if`, `for`, `return`, `new`, …) used to be in this
+ * list. v2.21.0 made that unnecessary: a declaration that carries a body now
+ * ends at the brace that opens it, so a statement can no longer reach the
+ * member reader at all. Keeping them would have hidden a real range error
+ * behind a longer blacklist.
  */
-const NON_MEMBER_WORDS = new Set([
-  'class',
-  'interface',
-  'enum',
-  'record',
-  'package',
-  'import',
-  'if',
-  'else',
-  'for',
-  'while',
-  'do',
-  'switch',
-  'case',
-  'default',
-  'try',
-  'catch',
-  'finally',
-  'throw',
-  'throws',
-  'return',
-  'break',
-  'continue',
-  'assert',
-  'synchronized',
-  'new',
-  'super',
-  'this',
-])
+const NON_MEMBER_WORDS = new Set(['class', 'interface', 'enum', 'record'])
 
 function parseMember(line: string, index: number): ApiMember | undefined {
   const withoutAnnotations = line.replace(/@[\w.]+(?:\([^)]*\))?/g, ' ').replace(/\s+/g, ' ').trim()
@@ -2185,7 +2160,16 @@ function extractJava(source: ProjectSource): ApiType[] {
         continue
       }
 
-      const member = parseMember(body.replace(/\s+/g, ' '), line)
+      // A declaration that carries a body ends at the brace that opens it. The
+      // statements inside that body are not declarations, and handing them to
+      // the member reader is how `public Compact { validate(a); }` invented a
+      // method called `validate` whose return type was `Compact {`. A
+      // declaration that ends with `;` keeps its whole text: an initialiser with
+      // an anonymous class body (`Runnable job = new Runnable() { … };`) has a
+      // brace too, and the `;` is what proves it is a field rather than a
+      // method.
+      const headerOnly = bodyOpen >= 0 && !body.trimEnd().endsWith(';')
+      const member = parseMember((headerOnly ? body.slice(0, bodyOpen) : body).replace(/\s+/g, ' '), line)
       if (member === undefined) continue
       // An interface member without a modifier is public by the JLS, and that is
       // how the compiler writes it: without this the two readers disagree about
