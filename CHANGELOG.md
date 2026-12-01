@@ -2,6 +2,47 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.6.0] — 2026-12-01
+
+### 许可证家族：双许可、Classpath Exception、CC-BY-NC（次版本：三族 + 两个新 finding 码）
+
+病根一句话：**`license-audit` 把声明的 license 字段当成「一个标识」来读** —— 于是 `MIT OR Apache-2.0` 被当成以 `MIT` 开头的字符串去撞规则表、撞不上就落到 `custom`，而 `(MIT OR GPL-3.0)` 撞上的却是 `gpl-3.0`，一个可以任选 MIT 的依赖被判成 `LICENSE_CONFLICT`（error）。同一处还有两个洞：`GPL-2.0 with Classpath Exception` 读成 `gpl-2.0` 的强传染，而例外恰恰就是「链接不受 GPL 约束」；`CC-BY-NC-*` 不属任何已知族，落到 `unknown`，可它对「带广告 / 付费下载」的模组是硬约束。
+
+不猜的地方才是关键：双许可只有**两侧都识别成许可**时才成立，否则 `MIT/Apache-2.0` 这种单个标识会被 `/` 拆坏。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 家族表 | `LicenseFamily` 加 `gpl-ce` / `cc-by-nc` / `dual`；`Copyleft` 加一档 `noncommercial`（none / weak / noncommercial / strong / proprietary / unknown） |
+| 声明解析 | 新增 `classifyArm()`（单标识规则）、`dualArms()`（`OR` / `\|` / `/` / `and/or`，先去括号，必须认出 ≥2 臂）、`dualComponent()`（label 保留作者顺序，arms 按限制强弱排，copyleft 取最宽松臂） |
+| 文本识别 | `TEXT` 表加两条带前瞻的签名正则：GPL 正文 + `Classpath Exception` → `gpl-ce`；`Attribution-NonCommercial` / `Creative Commons … NonCommercial` → `cc-by-nc` |
+| 策略表 | `compatibility()` 新增 `gpl-ce` 分支（`review`，说明例外只覆盖链接、payload 自己的义务照旧）与 `noncommercial` 分支（`review`，说明它挡付费下载·广告·付费托管）；`dual` 全强传染时给专属措辞 |
+| 报告 | 新增 `LICENSE_DUAL`（info，列出可选臂 + 提醒署名义务还在）与 `LICENSE_NONCOMMERCIAL`（warning）；`report.data.license` 的 main 与 embedded 都带 `arms`（单许可时 `undefined`） |
+| 文档 | `license.ts` 文件头加一段：不是单一标识的声明、`OR` 取最宽松臂、例外只覆盖链接、CC-BY-NC 自带一档 |
+
+### 行为变化（两处假报收口，一处漏报收口）
+
+- **假报收口（双许可）**：`MIT OR Apache-2.0`、`GPL-2.0 OR MIT`、`(MIT OR GPL-3.0)` 从此读成 `dual` / `none`，对内嵌于 MIT 模组是 `ok` 而不是 error；`GPL-2.0 OR GPL-3.0` 仍是 `no`（每臂都强传染），但措辞改成「选哪一臂都还是要 GPL」。
+- **假报收口（例外）**：`GPL-2.0 with Classpath Exception` 与 `GPLv2+CE` 是 `gpl-ce` / `weak` / `review`；带例外的 GPL 正文也不再读成 `gpl-2.0`。
+- **漏报收口（非商业）**：`CC-BY-NC-4.0`、`CC BY-NC-SA 4.0` 从 `unknown` 变成 `cc-by-nc` / `noncommercial` / `review`，并单独出 `LICENSE_NONCOMMERCIAL` warning。
+- **不变**：`MIT`、`Apache-2.0`、`GPL-3.0`、`All Rights Reserved`、空字段的判定逐字不变；纯 GPL 与闭源 payload 仍是 error。
+
+### 新增两个 finding 码（向后兼容的新增）
+
+`LICENSE_DUAL`（info）与 `LICENSE_NONCOMMERCIAL`（warning）。既有四个码（`LICENSE_CONFLICT` / `LICENSE_ARR_EMBEDDED` / `LICENSE_UNKNOWN` / `LICENSE_REVIEW`）的语义与严重度不变。
+
+### 没有新增工具、模式、参数
+
+7 个工具 / 105 个模式不变，`license-audit` 的参数集不变。
+
+### 兼容性与边界
+
+- 判定仍来自策略表，不是法律意见；这一轮把「三族」补进表里，没有把策略本身做细。
+- 只认 `OR` 家族的分隔符与括号：`AND` 组合、`-only` / `-or-later` 的区别、完整 SPDX 表达式语法、专利与商标条款都不读。
+- 许可文本靠签名正则匹配，不是全文解析：例外与 CC-NC 两条都要求正文里出现对应词组，个别许可文件如果没有这段措辞仍会落回 `unknown`。
+- `-SA` / `-ND` 修饰不改变档位（都是 `noncommercial`），所以 CC-BY-ND 与 CC-BY-NC-SA 在这一层不可区分。
+
 ## [2.5.0] — 2026-12-01
 
 ### 值类的底层类型：链跟随到底、泛型按擦除读（次版本：两处少报收口 + 一处假报收口）

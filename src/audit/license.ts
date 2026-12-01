@@ -11,6 +11,15 @@
  * `LICENSE*` / `COPYING*` / `UNLICENSE*` file in each archive. It never
  * inspects or judges the code itself, and its compatibility verdicts are a
  * policy table, not legal advice.
+ *
+ * A declaration is not always one identifier. `MIT OR Apache-2.0` is a dual
+ * licence: the consumer picks one arm, so the bundle is held to the most
+ * permissive one — reading the first arm instead turned `GPL-2.0 OR MIT` into a
+ * conflict that does not exist. A GNU licence followed by the Classpath
+ * Exception covers linking, so it does not infect the bundle the way plain
+ * copyleft does. A Creative Commons `NonCommercial` licence is not OSI open
+ * source and forbids the monetised distribution most mods rely on, so it gets
+ * its own tier instead of being folded into `weak`.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -33,12 +42,15 @@ export type LicenseFamily =
   | 'lgpl-2.1'
   | 'gpl-3.0'
   | 'gpl-2.0'
+  | 'gpl-ce'
+  | 'cc-by-nc'
+  | 'dual'
   | 'arr'
   | 'custom'
   | 'unknown'
   | 'none'
 
-export type Copyleft = 'none' | 'weak' | 'strong' | 'proprietary' | 'unknown'
+export type Copyleft = 'none' | 'weak' | 'noncommercial' | 'strong' | 'proprietary' | 'unknown'
 
 /** One component of the bundle: the mod itself or one embedded jar. */
 export interface LicenseComponent {
@@ -53,6 +65,8 @@ export interface LicenseComponent {
   evidence: string
   /** True when the label was read from a declared metadata field. */
   declared: boolean
+  /** The arms of a dual licence, most permissive first. */
+  arms?: LicenseFamily[]
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -75,6 +89,9 @@ const LABELS: Record<LicenseFamily, string> = {
   'lgpl-2.1': 'LGPL-2.1',
   'gpl-3.0': 'GPL-3.0',
   'gpl-2.0': 'GPL-2.0',
+  'gpl-ce': 'GPL + Classpath Exception',
+  'cc-by-nc': 'CC-BY-NC',
+  dual: 'Dual',
   arr: 'All Rights Reserved',
   custom: 'Custom',
   unknown: 'Unknown',
@@ -91,10 +108,88 @@ const COPYLEFT_OF: Record<LicenseFamily, Copyleft> = {
   'lgpl-2.1': 'weak',
   'gpl-3.0': 'strong',
   'gpl-2.0': 'strong',
+  'gpl-ce': 'weak',
+  'cc-by-nc': 'noncommercial',
+  // A dual licence takes the tier of its most permissive arm: `dualComponent`
+  // decides it from the arms, so this value is only a fallback.
+  dual: 'none',
   arr: 'proprietary',
   custom: 'unknown',
   unknown: 'unknown',
   none: 'unknown',
+}
+
+/** From least to most restrictive, used to pick the arm a dual licence allows. */
+const RESTRICTION: Record<Copyleft, number> = {
+  none: 0,
+  weak: 1,
+  noncommercial: 2,
+  unknown: 3,
+  strong: 4,
+  proprietary: 5,
+}
+
+/**
+ * The GS/LGPL Classpath Exception, as metadata or as a licence body writes it:
+ * `GPL-2.0 with Classpath Exception`, `GPLv2+CE`, `GPLv2 only with the ... CE`.
+ * `\bCE\b` is how the short form spells it, so a bare `GPL` has to be present
+ * as well before this rule is allowed to fire.
+ */
+const CLASS_PATH_EXCEPTION = /class\s*path\s+exception|\bCE\b/i
+const GPL_ANYWHERE = /\bgpl|\bgnu\s+(?:lesser\s+|affero\s+)?general\s+public/i
+/** Creative Commons NonCommercial, in either the metadata or the legal code form. */
+const NON_COMMERCIAL = /cc[\s_-]*by[\s_-]*nc\b|attribution[\s-]*non-?commercial|creative\s+commons[\s\S]{0,80}?non-?commercial/i
+/** How an SPDX `OR` expression, or the common mod-metadata shorthand, joins arms. */
+const DUAL_SEPARATORS = [/\s+(?:or|and\/or)\s+/i, /\s*\|\s*/, /\s*\/\s*/]
+
+/** One arm of a declaration. Never re-enters the dual check. */
+function classifyArm(raw: string): LicenseFamily | undefined {
+  const text = raw.trim()
+  if (text === '') return undefined
+  if (CLASS_PATH_EXCEPTION.test(text) && GPL_ANYWHERE.test(text)) return 'gpl-ce'
+  if (NON_COMMERCIAL.test(text)) return 'cc-by-nc'
+  for (const rule of DECLARED) {
+    if (rule.pattern.test(text)) return rule.family
+  }
+  return undefined
+}
+
+/**
+ * The arms of a dual licence, or `undefined` when the declaration is one
+ * identifier. Two arms have to be recognised before a separator counts: a slash
+ * is also how some authors write `MIT/Apache-2.0`, and a loose split would
+ * invent arms out of a single unrecognised string.
+ */
+function dualArms(text: string): LicenseFamily[] | undefined {
+  const cleaned = text.replace(/[()]/g, ' ').trim()
+  for (const separator of DUAL_SEPARATORS) {
+    const parts = cleaned
+      .split(separator)
+      .map((part) => part.trim())
+      .filter((part) => part !== '')
+    if (parts.length < 2) continue
+    const arms = parts.map((part) => classifyArm(part)).filter((arm): arm is LicenseFamily => arm !== undefined)
+    if (arms.length >= 2) return arms
+  }
+  return undefined
+}
+
+/** A dual licence, with the tier of the arm a consumer may choose. */
+function dualComponent(raw: string, arms: LicenseFamily[]): LicenseComponent {
+  const declared = [...new Set(arms)]
+  const byRestriction = [...declared].sort((left, right) => RESTRICTION[COPYLEFT_OF[left]] - RESTRICTION[COPYLEFT_OF[right]])
+  const chosen: LicenseFamily = byRestriction[0] ?? 'custom'
+  return {
+    name: 'declared',
+    license: 'dual',
+    // The label keeps the order the author wrote; only the tier is decided by
+    // which arm is the least restrictive.
+    label: declared.map((arm) => LABELS[arm]).join(' OR '),
+    copyleft: COPYLEFT_OF[chosen],
+    evidence: `declared "${raw.trim()}" — a dual licence, so the bundle may pick ${LABELS[chosen]}`,
+    declared: true,
+    arms: byRestriction,
+  }
 }
 
 /** Metadata strings mapped to a family. Order matters: the longest ids first. */
@@ -114,6 +209,10 @@ const DECLARED: Array<{ pattern: RegExp; family: LicenseFamily }> = [
 
 /** Text signatures, checked in order so LGPL is not swallowed by GPL. */
 const TEXT: Array<{ pattern: RegExp; family: LicenseFamily }> = [
+  // Look ahead for GPL so a file that only mentions the exception somewhere is
+  // not classified as a GNU licence it never carried.
+  { pattern: /^(?=[\s\S]*GNU\s+(?:LESSER\s+|AFFERO\s+)?GENERAL\s+PUBLIC)[\s\S]*class\s*path\s+exception/i, family: 'gpl-ce' },
+  { pattern: /attribution[\s-]*non-?commercial|creative\s+commons[\s\S]{0,80}?non-?commercial/i, family: 'cc-by-nc' },
   { pattern: /GNU\s+LESSER\s+GENERAL\s+PUBLIC\s+LICENSE[\s\S]{0,400}?Version\s+3/i, family: 'lgpl-3.0' },
   { pattern: /GNU\s+LESSER\s+GENERAL\s+PUBLIC\s+LICENSE[\s\S]{0,400}?Version\s+2\.1/i, family: 'lgpl-2.1' },
   { pattern: /GNU\s+AFFERO\s+GENERAL\s+PUBLIC\s+LICENSE[\s\S]{0,400}?Version\s+3/i, family: 'gpl-3.0' },
@@ -143,9 +242,10 @@ function component(name: string, family: LicenseFamily, evidence: string, declar
 export function classifyDeclaration(raw: string): LicenseComponent {
   const text = raw.trim()
   if (text === '') return component('declared', 'unknown', 'an empty licence field', true)
-  for (const rule of DECLARED) {
-    if (rule.pattern.test(text)) return component('declared', rule.family, `declared "${text}"`, true)
-  }
+  const arms = dualArms(text)
+  if (arms !== undefined) return dualComponent(text, arms)
+  const single = classifyArm(text)
+  if (single !== undefined) return component('declared', single, `declared "${text}"`, true)
   return component('declared', 'custom', `declared "${text}"`, true)
 }
 
@@ -231,6 +331,12 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
     return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
   }
   if (embedded.copyleft === 'strong' && main.copyleft !== 'strong') {
+    if (embedded.license === 'dual') {
+      return {
+        verdict: 'no',
+        reason: `every arm of ${embedded.label} is strong copyleft, so choosing between them still forces the bundle to GPL terms, while the mod is ${main.label}`,
+      }
+    }
     return {
       verdict: 'no',
       reason: `strong copyleft would force the whole bundle to ${embedded.label}, but the mod is ${main.label}`,
@@ -240,7 +346,19 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
     return { verdict: 'review', reason: 'both sides are strong copyleft: check they are the same version and compatible' }
   }
   if (embedded.copyleft === 'weak') {
+    if (embedded.license === 'gpl-ce') {
+      return {
+        verdict: 'review',
+        reason: `the Classpath Exception covers linking, so the bundle is not forced to the GPL, but the payload's own terms — source availability, notices, published modifications — still ship`,
+      }
+    }
     return { verdict: 'review', reason: `${embedded.label} allows embedding, but the payload must stay replaceable` }
+  }
+  if (embedded.copyleft === 'noncommercial') {
+    return {
+      verdict: 'review',
+      reason: `${embedded.label} forbids commercial use: it may ship only while the bundle stays free of paid downloads, ads and paid hosting`,
+    }
   }
   if (embedded.copyleft === 'unknown') {
     return { verdict: 'unknown', reason: 'the payload licence could not be identified' }
@@ -389,6 +507,20 @@ export async function runLicenseAudit(
           suggestion: compatibility(main, payload).reason,
         }),
       )
+    } else if (payload.copyleft === 'noncommercial') {
+      report.findings.push(
+        finding('warning', 'LICENSE_NONCOMMERCIAL', `${payload.name} (${payload.label}) forbids commercial use`, {
+          sourceJar: payload.entry,
+          suggestion: compatibility(main, payload).reason,
+        }),
+      )
+    } else if (payload.license === 'dual') {
+      report.findings.push(
+        finding('info', 'LICENSE_DUAL', `${payload.name} (${payload.label}) offers a choice of terms`, {
+          sourceJar: payload.entry,
+          suggestion: `Ship under one arm and comply with it (${(payload.arms ?? []).map((arm) => LABELS[arm]).join(' or ')}); attribution is still required, and the matrix compares the most permissive arm.`,
+        }),
+      )
     } else if (payload.copyleft === 'unknown') {
       report.findings.push(
         finding('warning', 'LICENSE_UNKNOWN', `${payload.name} (${payload.label}) has no identifiable licence`, {
@@ -415,6 +547,7 @@ export async function runLicenseAudit(
         family: main.license,
         copyleft: main.copyleft,
         evidence: main.evidence,
+        arms: main.arms,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -423,6 +556,7 @@ export async function runLicenseAudit(
         family: payload.license,
         copyleft: payload.copyleft,
         evidence: payload.evidence,
+        arms: payload.arms,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,

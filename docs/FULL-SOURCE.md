@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.5.0
+# FULL SOURCE — dsh-mc-decompiler v2.6.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（208 files，共 71033 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（209 files，共 71500 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1758 |
+| CHANGELOG.md | 1799 |
 | LICENSE | 28 |
-| README.md | 1996 |
+| README.md | 2005 |
 | cordis.patch.yml | 60 |
-| package.json | 96 |
+| package.json | 97 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -23,7 +23,7 @@
 | src/audit/deep/rulesdsl.ts | 496 |
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 96 |
-| src/audit/license.ts | 454 |
+| src/audit/license.ts | 588 |
 | src/audit/locate.ts | 254 |
 | src/audit/mixin-conflict.ts | 499 |
 | src/audit/mixin-trace.ts | 464 |
@@ -199,6 +199,7 @@
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
+| test/features-v260.mjs | 282 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -235,6 +236,47 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.6.0] — 2026-12-01
+
+### 许可证家族：双许可、Classpath Exception、CC-BY-NC（次版本：三族 + 两个新 finding 码）
+
+病根一句话：**`license-audit` 把声明的 license 字段当成「一个标识」来读** —— 于是 `MIT OR Apache-2.0` 被当成以 `MIT` 开头的字符串去撞规则表、撞不上就落到 `custom`，而 `(MIT OR GPL-3.0)` 撞上的却是 `gpl-3.0`，一个可以任选 MIT 的依赖被判成 `LICENSE_CONFLICT`（error）。同一处还有两个洞：`GPL-2.0 with Classpath Exception` 读成 `gpl-2.0` 的强传染，而例外恰恰就是「链接不受 GPL 约束」；`CC-BY-NC-*` 不属任何已知族，落到 `unknown`，可它对「带广告 / 付费下载」的模组是硬约束。
+
+不猜的地方才是关键：双许可只有**两侧都识别成许可**时才成立，否则 `MIT/Apache-2.0` 这种单个标识会被 `/` 拆坏。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 家族表 | `LicenseFamily` 加 `gpl-ce` / `cc-by-nc` / `dual`；`Copyleft` 加一档 `noncommercial`（none / weak / noncommercial / strong / proprietary / unknown） |
+| 声明解析 | 新增 `classifyArm()`（单标识规则）、`dualArms()`（`OR` / `\|` / `/` / `and/or`，先去括号，必须认出 ≥2 臂）、`dualComponent()`（label 保留作者顺序，arms 按限制强弱排，copyleft 取最宽松臂） |
+| 文本识别 | `TEXT` 表加两条带前瞻的签名正则：GPL 正文 + `Classpath Exception` → `gpl-ce`；`Attribution-NonCommercial` / `Creative Commons … NonCommercial` → `cc-by-nc` |
+| 策略表 | `compatibility()` 新增 `gpl-ce` 分支（`review`，说明例外只覆盖链接、payload 自己的义务照旧）与 `noncommercial` 分支（`review`，说明它挡付费下载·广告·付费托管）；`dual` 全强传染时给专属措辞 |
+| 报告 | 新增 `LICENSE_DUAL`（info，列出可选臂 + 提醒署名义务还在）与 `LICENSE_NONCOMMERCIAL`（warning）；`report.data.license` 的 main 与 embedded 都带 `arms`（单许可时 `undefined`） |
+| 文档 | `license.ts` 文件头加一段：不是单一标识的声明、`OR` 取最宽松臂、例外只覆盖链接、CC-BY-NC 自带一档 |
+
+### 行为变化（两处假报收口，一处漏报收口）
+
+- **假报收口（双许可）**：`MIT OR Apache-2.0`、`GPL-2.0 OR MIT`、`(MIT OR GPL-3.0)` 从此读成 `dual` / `none`，对内嵌于 MIT 模组是 `ok` 而不是 error；`GPL-2.0 OR GPL-3.0` 仍是 `no`（每臂都强传染），但措辞改成「选哪一臂都还是要 GPL」。
+- **假报收口（例外）**：`GPL-2.0 with Classpath Exception` 与 `GPLv2+CE` 是 `gpl-ce` / `weak` / `review`；带例外的 GPL 正文也不再读成 `gpl-2.0`。
+- **漏报收口（非商业）**：`CC-BY-NC-4.0`、`CC BY-NC-SA 4.0` 从 `unknown` 变成 `cc-by-nc` / `noncommercial` / `review`，并单独出 `LICENSE_NONCOMMERCIAL` warning。
+- **不变**：`MIT`、`Apache-2.0`、`GPL-3.0`、`All Rights Reserved`、空字段的判定逐字不变；纯 GPL 与闭源 payload 仍是 error。
+
+### 新增两个 finding 码（向后兼容的新增）
+
+`LICENSE_DUAL`（info）与 `LICENSE_NONCOMMERCIAL`（warning）。既有四个码（`LICENSE_CONFLICT` / `LICENSE_ARR_EMBEDDED` / `LICENSE_UNKNOWN` / `LICENSE_REVIEW`）的语义与严重度不变。
+
+### 没有新增工具、模式、参数
+
+7 个工具 / 105 个模式不变，`license-audit` 的参数集不变。
+
+### 兼容性与边界
+
+- 判定仍来自策略表，不是法律意见；这一轮把「三族」补进表里，没有把策略本身做细。
+- 只认 `OR` 家族的分隔符与括号：`AND` 组合、`-only` / `-or-later` 的区别、完整 SPDX 表达式语法、专利与商标条款都不读。
+- 许可文本靠签名正则匹配，不是全文解析：例外与 CC-NC 两条都要求正文里出现对应词组，个别许可文件如果没有这段措辞仍会落回 `unknown`。
+- `-SA` / `-ND` 修饰不改变档位（都是 `noncommercial`），所以 CC-BY-ND 与 CC-BY-NC-SA 在这一层不可区分。
 
 ## [2.5.0] — 2026-12-01
 
@@ -2314,6 +2356,7 @@ dsh-mc-decompiler/
 │   ├── features-v230.mjs  # 21 项检查（v2.3.0：值类装箱位置表 / 名字 mangling 两轮匹配 / 两个值类重载不猜）
 │   ├── features-v240.mjs  # 32 项检查（v2.4.0：函数类型归一成 FunctionN / 接收者作第一参数 / suspend 的多一个 Continuation）
 │   ├── features-v250.mjs  # 34 项检查（v2.5.0：值类在函数类型里保持装箱 / 底层链跟随到底 / 泛型底层按上界擦除 / 构造器属性是访问器）
+│   ├── features-v260.mjs  # 19 项检查（v2.6.0：双许可取最宽松的那一臂 / Classpath Exception 自成 weak 一族 / CC-BY-NC 一档 noncommercial）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2477,10 +2520,11 @@ node test/features-v220.mjs       # 17 项（v2.2.0：类内属性读成 getX()�
 node test/features-v230.mjs       # 21 项（v2.3.0：值类装箱表 / jar 里 take-<hash> 认回 take / 两个值类重载仍报）
 node test/features-v240.mjs       # 32 项（v2.4.0：(A) -> B 归一成 FunctionN / 接收者是第一参数 / suspend 多一个 Continuation）
 node test/features-v250.mjs       # 34 项（v2.5.0：函数类型里的值类是装箱的 / 底层链与泛型上界 / 构造器属性是 getX()）
+node test/features-v260.mjs       # 19 项（v2.6.0：MIT OR Apache-2.0 取最宽松臂 / GPL+Classpath Exception / CC-BY-NC）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1305 项检查
-本机实测结果：**1305 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1324 项检查
+本机实测结果：**1324 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -3488,6 +3532,13 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **可空引用型底层不动**：`value class StrId(val value: String)` 的 `StrId` 与 `String` 是同一个签名（不报），而 `StrId?` 对 `String` 仍报 —— 引用型底层的可空到底写成 `String` 还是包装类，本轮没有从产物里定论，所以保持原样而不是猜。底层是基础类型时 `Meter?` 一定保留包装类，这一条是确定的。
 - **构造器属性与 `int`/`Integer` 的近亲**：主构造器里的 `val` / `var` 现在是访问器（`class Holder(val count: Int)` 是 `getCount()`），类有没有花括号体都一样；因为全仓库把 `int`、`Integer`、`Int` 归一成一个类型，值类折到 `Int` 之后也接受一个装箱的 `Integer` 槽位 —— 这是既有的少报，不是本轮引入。
 
+### v2.6.0 追加限制：许可证家族
+
+- **双许可按「可任选一臂」判**：声明里出现 `OR`（也接受 `/`、`|`、`and/or`，括号被忽略）且**两侧都能识别成许可**时，读成 `dual` 一族，传染性取最宽松的那一臂 —— `GPL-2.0 OR MIT` 因此是 `ok`，`GPL-2.0 OR GPL-3.0` 仍是 `no`（每一臂都是强传染）。新增 `LICENSE_DUAL`（info）把可选臂列出来，并提醒署名义务不会因为选了另一臂而消失。**必须两侧都识别才算双许可**，否则 `MIT/Apache-2.0` 这种单个标识会被误拆。
+- **Classpath Exception 不是强传染**：`gpl-ce` 自成一族、传染性 `weak`（`review` 而不是 `error`），理由是例外只覆盖「链接」这件事，payload 自己的义务（源码可得、声明保留、修改公开）照旧随包发出。许可文本里同时出现 GPL 与 Classpath Exception 时按这一族读，不再读成 `gpl-2.0`。
+- **CC-BY-NC 是一档，不是 OSI 开源**：`noncommercial` 介于 `weak` 与 `unknown` 之间，判定 `review` 并新增 `LICENSE_NONCOMMERCIAL`（warning）—— 它会挡掉付费下载、广告与付费托管，但不阻止免费分发。`-SA` / `-ND` 这些修饰不改变这一档。
+- **只建模这些形状**：`AND` 组合、`-only` / `-or-later` 的区别、完整 SPDX 表达式语法、专利与商标条款都不读；许可文本靠签名正则匹配，不是全文解析。判定仍来自策略表，不是法律意见。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -4092,7 +4143,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4121,7 +4172,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4155,6 +4206,7 @@ livedemo/
     "features-v230": "node test/features-v230.mjs",
     "features-v240": "node test/features-v240.mjs",
     "features-v250": "node test/features-v250.mjs",
+    "features-v260": "node test/features-v260.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -8197,6 +8249,15 @@ export function makeAuditTool(config: PluginConfig): ToolDefinition {
  * `LICENSE*` / `COPYING*` / `UNLICENSE*` file in each archive. It never
  * inspects or judges the code itself, and its compatibility verdicts are a
  * policy table, not legal advice.
+ *
+ * A declaration is not always one identifier. `MIT OR Apache-2.0` is a dual
+ * licence: the consumer picks one arm, so the bundle is held to the most
+ * permissive one — reading the first arm instead turned `GPL-2.0 OR MIT` into a
+ * conflict that does not exist. A GNU licence followed by the Classpath
+ * Exception covers linking, so it does not infect the bundle the way plain
+ * copyleft does. A Creative Commons `NonCommercial` licence is not OSI open
+ * source and forbids the monetised distribution most mods rely on, so it gets
+ * its own tier instead of being folded into `weak`.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -8219,12 +8280,15 @@ export type LicenseFamily =
   | 'lgpl-2.1'
   | 'gpl-3.0'
   | 'gpl-2.0'
+  | 'gpl-ce'
+  | 'cc-by-nc'
+  | 'dual'
   | 'arr'
   | 'custom'
   | 'unknown'
   | 'none'
 
-export type Copyleft = 'none' | 'weak' | 'strong' | 'proprietary' | 'unknown'
+export type Copyleft = 'none' | 'weak' | 'noncommercial' | 'strong' | 'proprietary' | 'unknown'
 
 /** One component of the bundle: the mod itself or one embedded jar. */
 export interface LicenseComponent {
@@ -8239,6 +8303,8 @@ export interface LicenseComponent {
   evidence: string
   /** True when the label was read from a declared metadata field. */
   declared: boolean
+  /** The arms of a dual licence, most permissive first. */
+  arms?: LicenseFamily[]
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -8261,6 +8327,9 @@ const LABELS: Record<LicenseFamily, string> = {
   'lgpl-2.1': 'LGPL-2.1',
   'gpl-3.0': 'GPL-3.0',
   'gpl-2.0': 'GPL-2.0',
+  'gpl-ce': 'GPL + Classpath Exception',
+  'cc-by-nc': 'CC-BY-NC',
+  dual: 'Dual',
   arr: 'All Rights Reserved',
   custom: 'Custom',
   unknown: 'Unknown',
@@ -8277,10 +8346,88 @@ const COPYLEFT_OF: Record<LicenseFamily, Copyleft> = {
   'lgpl-2.1': 'weak',
   'gpl-3.0': 'strong',
   'gpl-2.0': 'strong',
+  'gpl-ce': 'weak',
+  'cc-by-nc': 'noncommercial',
+  // A dual licence takes the tier of its most permissive arm: `dualComponent`
+  // decides it from the arms, so this value is only a fallback.
+  dual: 'none',
   arr: 'proprietary',
   custom: 'unknown',
   unknown: 'unknown',
   none: 'unknown',
+}
+
+/** From least to most restrictive, used to pick the arm a dual licence allows. */
+const RESTRICTION: Record<Copyleft, number> = {
+  none: 0,
+  weak: 1,
+  noncommercial: 2,
+  unknown: 3,
+  strong: 4,
+  proprietary: 5,
+}
+
+/**
+ * The GS/LGPL Classpath Exception, as metadata or as a licence body writes it:
+ * `GPL-2.0 with Classpath Exception`, `GPLv2+CE`, `GPLv2 only with the ... CE`.
+ * `\bCE\b` is how the short form spells it, so a bare `GPL` has to be present
+ * as well before this rule is allowed to fire.
+ */
+const CLASS_PATH_EXCEPTION = /class\s*path\s+exception|\bCE\b/i
+const GPL_ANYWHERE = /\bgpl|\bgnu\s+(?:lesser\s+|affero\s+)?general\s+public/i
+/** Creative Commons NonCommercial, in either the metadata or the legal code form. */
+const NON_COMMERCIAL = /cc[\s_-]*by[\s_-]*nc\b|attribution[\s-]*non-?commercial|creative\s+commons[\s\S]{0,80}?non-?commercial/i
+/** How an SPDX `OR` expression, or the common mod-metadata shorthand, joins arms. */
+const DUAL_SEPARATORS = [/\s+(?:or|and\/or)\s+/i, /\s*\|\s*/, /\s*\/\s*/]
+
+/** One arm of a declaration. Never re-enters the dual check. */
+function classifyArm(raw: string): LicenseFamily | undefined {
+  const text = raw.trim()
+  if (text === '') return undefined
+  if (CLASS_PATH_EXCEPTION.test(text) && GPL_ANYWHERE.test(text)) return 'gpl-ce'
+  if (NON_COMMERCIAL.test(text)) return 'cc-by-nc'
+  for (const rule of DECLARED) {
+    if (rule.pattern.test(text)) return rule.family
+  }
+  return undefined
+}
+
+/**
+ * The arms of a dual licence, or `undefined` when the declaration is one
+ * identifier. Two arms have to be recognised before a separator counts: a slash
+ * is also how some authors write `MIT/Apache-2.0`, and a loose split would
+ * invent arms out of a single unrecognised string.
+ */
+function dualArms(text: string): LicenseFamily[] | undefined {
+  const cleaned = text.replace(/[()]/g, ' ').trim()
+  for (const separator of DUAL_SEPARATORS) {
+    const parts = cleaned
+      .split(separator)
+      .map((part) => part.trim())
+      .filter((part) => part !== '')
+    if (parts.length < 2) continue
+    const arms = parts.map((part) => classifyArm(part)).filter((arm): arm is LicenseFamily => arm !== undefined)
+    if (arms.length >= 2) return arms
+  }
+  return undefined
+}
+
+/** A dual licence, with the tier of the arm a consumer may choose. */
+function dualComponent(raw: string, arms: LicenseFamily[]): LicenseComponent {
+  const declared = [...new Set(arms)]
+  const byRestriction = [...declared].sort((left, right) => RESTRICTION[COPYLEFT_OF[left]] - RESTRICTION[COPYLEFT_OF[right]])
+  const chosen: LicenseFamily = byRestriction[0] ?? 'custom'
+  return {
+    name: 'declared',
+    license: 'dual',
+    // The label keeps the order the author wrote; only the tier is decided by
+    // which arm is the least restrictive.
+    label: declared.map((arm) => LABELS[arm]).join(' OR '),
+    copyleft: COPYLEFT_OF[chosen],
+    evidence: `declared "${raw.trim()}" — a dual licence, so the bundle may pick ${LABELS[chosen]}`,
+    declared: true,
+    arms: byRestriction,
+  }
 }
 
 /** Metadata strings mapped to a family. Order matters: the longest ids first. */
@@ -8300,6 +8447,10 @@ const DECLARED: Array<{ pattern: RegExp; family: LicenseFamily }> = [
 
 /** Text signatures, checked in order so LGPL is not swallowed by GPL. */
 const TEXT: Array<{ pattern: RegExp; family: LicenseFamily }> = [
+  // Look ahead for GPL so a file that only mentions the exception somewhere is
+  // not classified as a GNU licence it never carried.
+  { pattern: /^(?=[\s\S]*GNU\s+(?:LESSER\s+|AFFERO\s+)?GENERAL\s+PUBLIC)[\s\S]*class\s*path\s+exception/i, family: 'gpl-ce' },
+  { pattern: /attribution[\s-]*non-?commercial|creative\s+commons[\s\S]{0,80}?non-?commercial/i, family: 'cc-by-nc' },
   { pattern: /GNU\s+LESSER\s+GENERAL\s+PUBLIC\s+LICENSE[\s\S]{0,400}?Version\s+3/i, family: 'lgpl-3.0' },
   { pattern: /GNU\s+LESSER\s+GENERAL\s+PUBLIC\s+LICENSE[\s\S]{0,400}?Version\s+2\.1/i, family: 'lgpl-2.1' },
   { pattern: /GNU\s+AFFERO\s+GENERAL\s+PUBLIC\s+LICENSE[\s\S]{0,400}?Version\s+3/i, family: 'gpl-3.0' },
@@ -8329,9 +8480,10 @@ function component(name: string, family: LicenseFamily, evidence: string, declar
 export function classifyDeclaration(raw: string): LicenseComponent {
   const text = raw.trim()
   if (text === '') return component('declared', 'unknown', 'an empty licence field', true)
-  for (const rule of DECLARED) {
-    if (rule.pattern.test(text)) return component('declared', rule.family, `declared "${text}"`, true)
-  }
+  const arms = dualArms(text)
+  if (arms !== undefined) return dualComponent(text, arms)
+  const single = classifyArm(text)
+  if (single !== undefined) return component('declared', single, `declared "${text}"`, true)
   return component('declared', 'custom', `declared "${text}"`, true)
 }
 
@@ -8417,6 +8569,12 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
     return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
   }
   if (embedded.copyleft === 'strong' && main.copyleft !== 'strong') {
+    if (embedded.license === 'dual') {
+      return {
+        verdict: 'no',
+        reason: `every arm of ${embedded.label} is strong copyleft, so choosing between them still forces the bundle to GPL terms, while the mod is ${main.label}`,
+      }
+    }
     return {
       verdict: 'no',
       reason: `strong copyleft would force the whole bundle to ${embedded.label}, but the mod is ${main.label}`,
@@ -8426,7 +8584,19 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
     return { verdict: 'review', reason: 'both sides are strong copyleft: check they are the same version and compatible' }
   }
   if (embedded.copyleft === 'weak') {
+    if (embedded.license === 'gpl-ce') {
+      return {
+        verdict: 'review',
+        reason: `the Classpath Exception covers linking, so the bundle is not forced to the GPL, but the payload's own terms — source availability, notices, published modifications — still ship`,
+      }
+    }
     return { verdict: 'review', reason: `${embedded.label} allows embedding, but the payload must stay replaceable` }
+  }
+  if (embedded.copyleft === 'noncommercial') {
+    return {
+      verdict: 'review',
+      reason: `${embedded.label} forbids commercial use: it may ship only while the bundle stays free of paid downloads, ads and paid hosting`,
+    }
   }
   if (embedded.copyleft === 'unknown') {
     return { verdict: 'unknown', reason: 'the payload licence could not be identified' }
@@ -8575,6 +8745,20 @@ export async function runLicenseAudit(
           suggestion: compatibility(main, payload).reason,
         }),
       )
+    } else if (payload.copyleft === 'noncommercial') {
+      report.findings.push(
+        finding('warning', 'LICENSE_NONCOMMERCIAL', `${payload.name} (${payload.label}) forbids commercial use`, {
+          sourceJar: payload.entry,
+          suggestion: compatibility(main, payload).reason,
+        }),
+      )
+    } else if (payload.license === 'dual') {
+      report.findings.push(
+        finding('info', 'LICENSE_DUAL', `${payload.name} (${payload.label}) offers a choice of terms`, {
+          sourceJar: payload.entry,
+          suggestion: `Ship under one arm and comply with it (${(payload.arms ?? []).map((arm) => LABELS[arm]).join(' or ')}); attribution is still required, and the matrix compares the most permissive arm.`,
+        }),
+      )
     } else if (payload.copyleft === 'unknown') {
       report.findings.push(
         finding('warning', 'LICENSE_UNKNOWN', `${payload.name} (${payload.label}) has no identifiable licence`, {
@@ -8601,6 +8785,7 @@ export async function runLicenseAudit(
         family: main.license,
         copyleft: main.copyleft,
         evidence: main.evidence,
+        arms: main.arms,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -8609,6 +8794,7 @@ export async function runLicenseAudit(
         family: payload.license,
         copyleft: payload.copyleft,
         evidence: payload.evidence,
+        arms: payload.arms,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
@@ -18958,7 +19144,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.5.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.6.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -68030,6 +68216,292 @@ const OPAQUE = await kotlinSurface([
 await check('a value class is still read off the primary constructor, and only when it has one', () => {
   const withoutPrimary = apisurface.valueClassUnderlyings(OPAQUE)
   assert(withoutPrimary.get('Opaque') === 'Int', 'Opaque reads ' + String(withoutPrimary.get('Opaque')))
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v260.mjs
+
+```javascript
+/**
+ * v2.6.0 — the licence policy table learns three families.
+ *
+ * A declared licence is not always one identifier: `MIT OR Apache-2.0` is a
+ * choice, a GNU licence can carry the Classpath Exception, and a Creative
+ * Commons NonCommercial licence forbids the monetised distribution most mods
+ * rely on. Every archive here is written by this suite from plain strings; no
+ * third-party jar is opened and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v260-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const zipper = await load('core/zipper.js')
+const auditSchema = await load('audit/schema.js')
+const auditRun = await load('audit/run.js')
+const license = await load('audit/license.js')
+
+const auditArgs = (raw) => auditSchema.parseAuditArgs({ ...raw, iOwnTheRights: true }, { cwd: base, enabled: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+const codes = (report) => report.findings.map((entry) => entry.code)
+const byCode = (report, code) => report.findings.filter((entry) => entry.code === code)
+
+const MANIFEST = 'Manifest-Version: 1.0\nCreated-By: dsh-mc-decompiler tests\n'
+const MIT_TEXT = 'MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\n'
+const GPL_TEXT = 'GNU GENERAL PUBLIC LICENSE\nVersion 2, June 1991\n'
+const CE_TEXT = 'GNU GENERAL PUBLIC LICENSE\nVersion 2, June 1991\n\nClasspath Exception\nLinking this library statically or dynamically with other modules is making a combined work.\n'
+const CC_NC_TEXT = 'Creative Commons Attribution-NonCommercial 4.0 International Public License\n'
+
+/** One JiJ payload with a declared licence and an optional licence file. */
+async function payloadJar(relative, declaration, licenseText) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  const entries = [
+    { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+    { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: path.basename(relative, '.jar'), version: '1.0.0', license: declaration }) },
+  ]
+  if (licenseText !== undefined) entries.push({ name: 'LICENSE', data: licenseText })
+  await zipper.writeZip(target, entries)
+  return target
+}
+
+/* ------------------------------------------- [1] declared licence families */
+
+process.stdout.write('\n[1] declared licence families\n')
+
+await check('a dual licence keeps both arms and the permissive tier', async () => {
+  const got = license.classifyDeclaration('MIT OR Apache-2.0')
+  assert(got.license === 'dual', 'family is ' + got.license)
+  assert(got.copyleft === 'none', 'copyleft is ' + got.copyleft)
+  assert(got.label === 'MIT OR Apache-2.0', 'label is ' + got.label)
+  assert(Array.isArray(got.arms) && got.arms.length === 2, 'arms are ' + JSON.stringify(got.arms))
+  assert(got.arms[0] === 'mit', 'the least restrictive arm should come first: ' + JSON.stringify(got.arms))
+})
+
+await check('a strong-first dual is not a conflict, because one arm may be chosen', async () => {
+  const got = license.classifyDeclaration('GPL-2.0 OR MIT')
+  assert(got.license === 'dual', 'family is ' + got.license)
+  assert(got.copyleft === 'none', 'copyleft is ' + got.copyleft)
+  const verdict = license.compatibility(license.classifyDeclaration('MIT'), got)
+  assert(verdict.verdict === 'ok', 'verdict is ' + verdict.verdict + ' — ' + verdict.reason)
+  assert(verdict.reason.includes('MIT'), 'the reason does not name the chosen arm: ' + verdict.reason)
+})
+
+await check('a slash-joined and a parenthesised dual are both read as dual', async () => {
+  const slash = license.classifyDeclaration('MIT/Apache-2.0')
+  assert(slash.license === 'dual', 'slash form family is ' + slash.license)
+  assert(slash.arms.join(',') === 'mit,apache-2.0', 'slash arms are ' + slash.arms.join(','))
+  const parens = license.classifyDeclaration('(MIT OR GPL-3.0)')
+  assert(parens.license === 'dual', 'parenthesised family is ' + parens.license)
+  assert(parens.copyleft === 'none', 'parenthesised copyleft is ' + parens.copyleft)
+})
+
+await check('a dual whose arms are all strong copyleft stays strong', async () => {
+  const got = license.classifyDeclaration('GPL-2.0 OR GPL-3.0')
+  assert(got.license === 'dual', 'family is ' + got.license)
+  assert(got.copyleft === 'strong', 'copyleft is ' + got.copyleft)
+  const verdict = license.compatibility(license.classifyDeclaration('MIT'), got)
+  assert(verdict.verdict === 'no', 'verdict is ' + verdict.verdict)
+  assert(verdict.reason.includes('every arm'), 'the reason should say every arm is copyleft: ' + verdict.reason)
+})
+
+await check('the Classpath Exception is its own family and does not infect the bundle', async () => {
+  const got = license.classifyDeclaration('GPL-2.0 with Classpath Exception')
+  assert(got.license === 'gpl-ce', 'family is ' + got.license)
+  assert(got.copyleft === 'weak', 'copyleft is ' + got.copyleft)
+  const verdict = license.compatibility(license.classifyDeclaration('MIT'), got)
+  assert(verdict.verdict === 'review', 'verdict is ' + verdict.verdict)
+  assert(verdict.reason.includes('Classpath Exception'), 'the reason does not mention the exception: ' + verdict.reason)
+})
+
+await check('the short form GPLv2+CE is recognised', async () => {
+  const got = license.classifyDeclaration('GPLv2+CE')
+  assert(got.license === 'gpl-ce', 'family is ' + got.license)
+  assert(got.copyleft === 'weak', 'copyleft is ' + got.copyleft)
+})
+
+await check('CC-BY-NC is noncommercial rather than unidentified', async () => {
+  const hyphenated = license.classifyDeclaration('CC-BY-NC-4.0')
+  assert(hyphenated.license === 'cc-by-nc', 'family is ' + hyphenated.license)
+  assert(hyphenated.copyleft === 'noncommercial', 'copyleft is ' + hyphenated.copyleft)
+  const spaced = license.classifyDeclaration('CC BY-NC-SA 4.0')
+  assert(spaced.license === 'cc-by-nc', 'spaced form family is ' + spaced.license)
+  const verdict = license.compatibility(license.classifyDeclaration('MIT'), hyphenated)
+  assert(verdict.verdict === 'review', 'verdict is ' + verdict.verdict)
+  assert(verdict.reason.includes('commercial'), 'the reason does not mention commercial use: ' + verdict.reason)
+})
+
+await check('single identifiers are unchanged', async () => {
+  assert(license.classifyDeclaration('MIT').license === 'mit', 'MIT changed')
+  assert(license.classifyDeclaration('MIT').arms === undefined, 'a single licence grew arms')
+  assert(license.classifyDeclaration('GPL-3.0').copyleft === 'strong', 'GPL-3.0 changed')
+  assert(license.classifyDeclaration('All Rights Reserved').copyleft === 'proprietary', 'All Rights Reserved changed')
+  assert(license.classifyDeclaration('').license === 'unknown', 'the empty field changed')
+  assert(license.classifyDeclaration('WTFPL').license === 'custom', 'an unknown id should stay custom')
+})
+
+/* ------------------------------------------------- [2] payloads in a matrix */
+
+process.stdout.write('\n[2] payloads through a real jar\n')
+
+const dualPayload = await payloadJar('lic/dual-lib.jar', 'GPL-2.0 OR MIT')
+const cePayload = await payloadJar('lic/ce-lib.jar', 'GPL-2.0 with Classpath Exception')
+const ncPayload = await payloadJar('lic/nc-lib.jar', 'CC-BY-NC-4.0')
+const gplPayload = await payloadJar('lic/gpl-lib.jar', 'GPL-3.0')
+const arrPayload = await payloadJar('lic/closed-lib.jar', 'All Rights Reserved')
+const mitPayload = await payloadJar('lic/mit-lib.jar', 'MIT')
+
+const hostJar = path.join(base, 'lic', 'host.jar')
+await zipper.writeZip(hostJar, [
+  { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+  { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'lichost', version: '1.0.0', license: 'MIT' }) },
+  { name: 'LICENSE', data: MIT_TEXT },
+  { name: 'META-INF/jars/dual-lib.jar', data: await readFile(dualPayload) },
+  { name: 'META-INF/jars/ce-lib.jar', data: await readFile(cePayload) },
+  { name: 'META-INF/jars/nc-lib.jar', data: await readFile(ncPayload) },
+  { name: 'META-INF/jars/gpl-lib.jar', data: await readFile(gplPayload) },
+  { name: 'META-INF/jars/closed-lib.jar', data: await readFile(arrPayload) },
+  { name: 'META-INF/jars/mit-lib.jar', data: await readFile(mitPayload) },
+])
+
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
+
+await check('a dual payload is not a conflict and is reported as a choice', async () => {
+  const conflicts = byCode(bundle, 'LICENSE_CONFLICT').filter((entry) => String(entry.sourceJar).includes('dual-lib'))
+  assert(conflicts.length === 0, 'the dual payload was reported as a conflict')
+  const dual = byCode(bundle, 'LICENSE_DUAL')
+  assert(dual.length === 1 && dual[0].severity === 'info', 'expected one LICENSE_DUAL info, got ' + dual.length)
+  assert(dual[0].message.includes('GPL-2.0 OR MIT'), 'the finding does not carry the arms: ' + dual[0].message)
+  const row = rowOf('dual-lib')
+  assert(row !== undefined && row.verdict === 'ok', 'dual row verdict is ' + (row && row.verdict))
+})
+
+await check('a classpath-exception payload is a review, not an error', async () => {
+  const errors = byCode(bundle, 'LICENSE_CONFLICT').filter((entry) => String(entry.sourceJar).includes('ce-lib'))
+  assert(errors.length === 0, 'the exception payload was reported as a conflict')
+  const row = rowOf('ce-lib')
+  assert(row !== undefined, 'the ce row is missing')
+  assert(row.verdict === 'review', 'ce row verdict is ' + row.verdict)
+  assert(row.copyleft === 'weak', 'ce row copyleft is ' + row.copyleft)
+  assert(row.reason.includes('Classpath Exception'), 'the row does not explain the exception: ' + row.reason)
+})
+
+await check('a CC-BY-NC payload is a warning, not an error', async () => {
+  const nc = byCode(bundle, 'LICENSE_NONCOMMERCIAL')
+  assert(nc.length === 1 && nc[0].severity === 'warning', 'expected one LICENSE_NONCOMMERCIAL warning, got ' + nc.length)
+  assert(nc[0].message.includes('CC-BY-NC'), 'the warning does not name the licence: ' + nc[0].message)
+  const row = rowOf('nc-lib')
+  assert(row !== undefined && row.copyleft === 'noncommercial', 'nc row copyleft is ' + (row && row.copyleft))
+  assert(row.verdict === 'review', 'nc row verdict is ' + row.verdict)
+})
+
+await check('the matrix carries the new tiers side by side with the old ones', async () => {
+  assert(bundle.data.license.conflicts === 1, 'conflict count is ' + bundle.data.license.conflicts)
+  assert(bundle.data.license.arrEmbedded === 1, 'arrEmbedded is ' + bundle.data.license.arrEmbedded)
+  assert(bundle.data.license.unknown === 0, 'unknown count is ' + bundle.data.license.unknown)
+  const dual = bundle.data.license.embedded.find((entry) => entry.name.includes('dual-lib'))
+  assert(dual !== undefined && dual.family === 'dual', 'the payload entry lost its family')
+  assert(Array.isArray(dual.arms) && dual.arms.length === 2, 'the payload entry lost its arms')
+  const table = bundle.data.tables.find((entry) => entry.title === 'Licence matrix')
+  assert(table !== undefined && table.rows.some((row) => row.join(' ').includes('noncommercial')), 'the matrix table has no noncommercial row')
+})
+
+/* ------------------------------------------------------ [3] licence bodies */
+
+process.stdout.write('\n[3] licence files\n')
+
+await check('a GPL body carrying the classpath exception reads as gpl-ce', async () => {
+  assert(license.classifyText(CE_TEXT) === 'gpl-ce', 'the exception body read as ' + license.classifyText(CE_TEXT))
+  assert(license.classifyText(GPL_TEXT) === 'gpl-2.0', 'the plain GPL body changed')
+})
+
+await check('a CC-BY-NC legal code reads as cc-by-nc', async () => {
+  assert(license.classifyText(CC_NC_TEXT) === 'cc-by-nc', 'the legal code read as ' + license.classifyText(CC_NC_TEXT))
+})
+
+await check('a payload without a declared licence falls back to its file', async () => {
+  const target = path.join(base, 'lic', 'text-lib.jar')
+  await mkdir(path.dirname(target), { recursive: true })
+  await zipper.writeZip(target, [
+    { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+    { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'textlib', version: '1.0.0' }) },
+    { name: 'LICENSE', data: CC_NC_TEXT },
+  ])
+  const host = path.join(base, 'lic', 'text-host.jar')
+  await zipper.writeZip(host, [
+    { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+    { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'texthost', version: '1.0.0', license: 'MIT' }) },
+    { name: 'META-INF/jars/text-lib.jar', data: await readFile(target) },
+  ])
+  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: host }))
+  const row = report.data.matrix.find((entry) => entry.component.includes('text-lib'))
+  assert(row !== undefined && row.copyleft === 'noncommercial', 'the file fallback did not reach the noncommercial tier: ' + (row && row.copyleft))
+  assert(byCode(report, 'LICENSE_NONCOMMERCIAL').length === 1, 'the file-only payload produced no warning')
+})
+
+/* ------------------------------------------------------------- [4] guards */
+
+process.stdout.write('\n[4] what must not change\n')
+
+await check('a plain GPL payload is still a conflict', async () => {
+  const conflicts = byCode(bundle, 'LICENSE_CONFLICT').filter((entry) => String(entry.sourceJar).includes('gpl-lib'))
+  assert(conflicts.length === 1 && conflicts[0].severity === 'error', 'the plain GPL payload is no longer an error')
+  assert(rowOf('gpl-lib').verdict === 'no', 'the GPL row verdict is ' + rowOf('gpl-lib').verdict)
+})
+
+await check('a closed payload is still a hard error', async () => {
+  const closed = byCode(bundle, 'LICENSE_ARR_EMBEDDED')
+  assert(closed.length === 1 && closed[0].severity === 'error', 'the closed payload is no longer an error')
+})
+
+await check('a permissive payload is still ok', async () => {
+  assert(rowOf('mit-lib').verdict === 'ok', 'the MIT row verdict is ' + rowOf('mit-lib').verdict)
+  assert(byCode(bundle, 'LICENSE_AUDIT').length === 1, 'the overview finding is missing')
+  assert(bundle.data.mainLicense === 'MIT', 'the main licence is ' + bundle.data.mainLicense)
+})
+
+/* ------------------------------------------------------------ [5] contract */
+
+process.stdout.write('\n[5] contract\n')
+
+await check('the report keeps its shape and gains arms only for a dual licence', async () => {
+  assert(bundle.data.license.main.arms === undefined, 'a single-licence mod grew arms')
+  assert(typeof bundle.data.license.main.evidence === 'string' && bundle.data.license.main.evidence.includes('declared'), 'the evidence is missing')
+  assert(bundle.summary.includes('main MIT'), 'the summary lost its shape: ' + bundle.summary)
+  assert(bundle.nextSteps.some((step) => step.includes('policy table')), 'the legal-advice disclaimer is gone')
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
