@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.4.0
+# FULL SOURCE — dsh-mc-decompiler v2.5.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（207 files，共 70483 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（208 files，共 71033 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1718 |
+| CHANGELOG.md | 1758 |
 | LICENSE | 28 |
-| README.md | 1987 |
+| README.md | 1996 |
 | cordis.patch.yml | 60 |
-| package.json | 95 |
+| package.json | 96 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -109,7 +109,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 2728 |
+| src/forward/engineering/apisurface.ts | 2840 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -185,7 +185,7 @@
 | test/features-v1140.mjs | 345 |
 | test/features-v1150.mjs | 295 |
 | test/features-v1160.mjs | 270 |
-| test/features-v1170.mjs | 336 |
+| test/features-v1170.mjs | 338 |
 | test/features-v1180.mjs | 353 |
 | test/features-v1190.mjs | 312 |
 | test/features-v12.mjs | 618 |
@@ -198,6 +198,7 @@
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
+| test/features-v250.mjs | 386 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -234,6 +235,46 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.5.0] — 2026-12-01
+
+### 值类的底层类型：链跟随到底、泛型按擦除读（次版本：两处少报收口 + 一处假报收口）
+
+病根一句话：**值类只在「按值传递」时等于它的底层类型，而读取器只折一层、也不擦除类型参数** —— `value class Outer(val inner: Meter)` 被读成 `Meter`，编译器却一路内联到 `int`；`value class UserId<T>(val value: T)` 被读成 `T`，编译器写的是上界、没有上界就是 `Object`。于是「Kotlin 源码 vs 它自己编出的 jar」在这两类值类上都会报出一堆描述符变更。同一轮的端到端断言还撞出一个更常见的假报：**主构造器里的 `val` / `var` 被读成字段，而且只在类没有花括号体时读得到** —— 每个把状态放在构造器里的类，`getCount()` 都被报成移除。
+
+坐实这件事的不是文档而是产物：`kotlin.Result<T>` 的字段描述符是 `Ljava/lang/Object;`，`fun <T> throwOnFailure(result: Result<T>)` 编成 `throwOnFailure(java.lang.Object)`；KEEP-0104 写明嵌套内联值类的映射是「→ mapped type of `IC`」（传递内联）。本机 69 个真 jar / 131 个 `@JvmInline` 类里，签名同时含 `FunctionN` 与已知值类的成员 41 个，**无一例外写包装类名** —— 也就是说「函数类型里的值类」这一问，答案本来就是「装箱、保持类名」，本轮把它钉住而已。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 底层链 | `foldValueClass()` 改成循环到不动点（`seen` 防环、上限 8 步）：先取 `<` 前的 head 查表，命中就替换整条再查下一层 |
+| 泛型底层 | 新增 `kotlinTypeParameterBounds()`（`<T : Number>` → `T -> Number`）与 `erasedUnderlying()`（有界用界、无界 `Object`，只对声明里真写出的参数名生效）；`typeParameterList()` 用 `matchingAngle` 平衡扫描，替掉 `/^<([^>]*)>/` |
+| 构造器属性 | 抽出 `accessorMembers()`，类内属性与主构造器属性共用同一条访问器路径；构造器属性不再读成字段，也不再看类有没有花括号体 |
+| 文档 | `apisurface.ts` 文件头新增 `Since 2.5.0` 段；`apicompat.ts` 的 types notes 补底层链、擦除与构造器属性三句 |
+
+### 行为变化（两处少报收口，一处假报收口）
+
+- **少报（传递）**：`value class Outer(val inner: Meter)` 现在按 `int` 比；`take(Outer)` 对上 jar 里的 `take(int)` 不再报。
+- **少报（擦除）**：`UserId<String>` 按 `Object` 比、`Bounded<Int>` 按 `Number` 比；`UserId<String>` 与 `UserId<Int>` 是同一个签名（实参不影响擦除），而 `UserId<String>` 与 `String` 仍是不同类型。
+- **假报（构造器属性）**：`class Holder(val count: Int)` 的成员从此是 `getCount()`，类带不带 `{}` 都一样；此前不带体时读成 `field:count`、带体时**什么都不读**。
+- **仍不报**：函数类型里的值类保持包装类名，所以 `(Meter) -> Unit` 里改 `Meter` 的底层类型不报（那是对的）；可空 + 引用型底层（`StrId?` 对 `String`）保持原行为 —— 引用型底层的可空到底写成 `String` 还是包装类，本轮没有产物可对照，选择不猜。
+- 三条旧断言按新模型改写（`test/features-v1170.mjs` 的构造器属性、`test/features-v180.mjs` 的 bodyless data class、`test/features-v190.mjs` 的 bodyless class），其余 36 个套件逐字不动。
+
+### 没有新增工具、模式、参数或 finding 码
+
+7 个工具 / 105 个模式不变，无新参数、无新 finding 码。
+
+### 兼容性与边界
+
+- 只改读取与比较，报告结构与 finding 码不变。
+- 可空 + 引用型底层不折也不报，保持 v2.3.0 的行为；基础类型底层的 `Meter?` 一定保留包装类（这条是确定的）。
+- 构造器参数上的注解（`@JvmField val x`）不读；`vararg` 构造器参数不是属性，不产出成员。
+- 嵌套值类在采样到的 131 个真值类里 0 例，传递链只在本地 fixture 上验过。
+
+### 测试
+
+新增 `test/features-v250.mjs`（34 项）：装箱表 17 行双向、底层链与擦除 12 项、源码对自己 jar 1 项、边界 2 项、契约 2 项。全量 36 个套件 1271 项 → **37 个套件 1305 项**，0 failed。
 
 ## [2.4.0] — 2026-12-01
 
@@ -2272,6 +2313,7 @@ dsh-mc-decompiler/
 │   ├── features-v220.mjs  # 17 项检查（v2.2.0：类内属性读成访问器 / const 与 @JvmField 保持字段 / 顶层属性落在文件门面类上）
 │   ├── features-v230.mjs  # 21 项检查（v2.3.0：值类装箱位置表 / 名字 mangling 两轮匹配 / 两个值类重载不猜）
 │   ├── features-v240.mjs  # 32 项检查（v2.4.0：函数类型归一成 FunctionN / 接收者作第一参数 / suspend 的多一个 Continuation）
+│   ├── features-v250.mjs  # 34 项检查（v2.5.0：值类在函数类型里保持装箱 / 底层链跟随到底 / 泛型底层按上界擦除 / 构造器属性是访问器）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2434,10 +2476,11 @@ node test/features-v210.mjs       # 43 项（v2.1.0：泛型变型与上下界 /
 node test/features-v220.mjs       # 17 项（v2.2.0：类内属性读成 getX()·setX() / const 与 @JvmField 保持字段）
 node test/features-v230.mjs       # 21 项（v2.3.0：值类装箱表 / jar 里 take-<hash> 认回 take / 两个值类重载仍报）
 node test/features-v240.mjs       # 32 项（v2.4.0：(A) -> B 归一成 FunctionN / 接收者是第一参数 / suspend 多一个 Continuation）
+node test/features-v250.mjs       # 34 项（v2.5.0：函数类型里的值类是装箱的 / 底层链与泛型上界 / 构造器属性是 getX()）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1271 项检查
-本机实测结果：**1271 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1305 项检查
+本机实测结果：**1305 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -3211,7 +3254,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。v2.3.0 起值类的装箱位置写成显式规则并被测试钉住：泛型实参、数组元素、可空类型、函数类型里都是包装类（`Box<Meter>` 不等于 `Box<Int>`、`Meter?` 不等于 `Meter`），只有按值传递的位置（参数、返回、接收者）才折成底层类型；同时 jar 里被 Kotlin 改名成 `take-<hashcode>` 的函数能认回源码的 `take`——`-` 不可能是作者写的标识符，所以只比第一个 `-` 之前的部分，而两个同底层值类的重载看起来一样，仍报为移除。v2.4.0 起函数类型也按它编译出的接口比：表面仍写 `(Int) -> String`，比较时折成 `Function1<Int,String>`；接收者是第一个类型实参（`String.(Int) -> Unit` 即 `Function2<String,Int,Unit>`），`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object` —— 于是改接收者、改 suspend 从此都报，而源码对自己 jar 不再报描述符变更。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。v2.3.0 起值类的装箱位置写成显式规则并被测试钉住：泛型实参、数组元素、可空类型、函数类型里都是包装类（`Box<Meter>` 不等于 `Box<Int>`、`Meter?` 不等于 `Meter`），只有按值传递的位置（参数、返回、接收者）才折成底层类型；同时 jar 里被 Kotlin 改名成 `take-<hashcode>` 的函数能认回源码的 `take`——`-` 不可能是作者写的标识符，所以只比第一个 `-` 之前的部分，而两个同底层值类的重载看起来一样，仍报为移除。v2.4.0 起函数类型也按它编译出的接口比：表面仍写 `(Int) -> String`，比较时折成 `Function1<Int,String>`；接收者是第一个类型实参（`String.(Int) -> Unit` 即 `Function2<String,Int,Unit>`），`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object` —— 于是改接收者、改 suspend 从此都报，而源码对自己 jar 不再报描述符变更。v2.5.0 起值类的底层类型按编译器内联的样子读：链跟随到底（`value class Outer(val inner: Meter)` 就是 `int`，不是 `Meter`），声明在类型参数上的值类读成那个参数的上界、没有上界就是 `Object`（`kotlin.Result<T>` 的字段是 `Object`，`throwOnFailure(Result<T>)` 编成 `throwOnFailure(java.lang.Object)`），而值类一旦被当作另一种类型使用就装箱 —— 泛型实参、数组、函数类型、可空里都保留类名，所以 `(Meter) -> Unit` 里 `Meter` 的底层改了不报（那是对的），`StrId?` 这类可空引用型底层保持旧行为。同一版把主构造器里的 `val` / `var` 也按访问器读：它此前被读成字段，而且只在类没有花括号体时读得到，于是「Kotlin 源码 vs 它自己编出的 jar」对每个把状态放在构造器里的类都报 `getCount()` 被移除。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -3437,6 +3480,13 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **接收者是第一个类型实参**：`String.(Int) -> Unit` 编译成 `Function2<String,Int,Unit>`，与手写折叠形式 `(String, Int) -> Unit` 是同一个描述符，两者互比不报。改接收者类型会报。
 - **`suspend` 多一个参数、结果槽是 `Object`**：`suspend () -> R` 是 `Function1<Continuation<? super R>, Object>`，`suspend (A) -> R` 是 `Function2<A, Continuation<? super R>, Object>`；带接收者时接收者排最前。依据是本机 7 个真 Kotlin jar / 4313 个类里读到的真实签名（`CoroutineScope.() -> Unit` → `Function2<CoroutineScope, Continuation<? super Unit>, Object>`，命中 176 次），本机没有 `kotlinc` 可对照源码侧。
 - **一处仍不报、两处已知缺口**：一侧带投影另一侧普通时照旧不报（2.1.0 的对称性放宽，对函数类型的类型实参同样生效）；`List<suspend () -> Unit>` 这种把 suspend 塞进泛型实参的写法不认（只认参数表开头那个 `suspend`）；`suspend` 函数的**名字** mangling 仍未建模（本轮只归一类型）。
+
+### v2.5.0 追加限制：值类的底层与构造器属性
+
+- **装箱位置是硬的**：值类按值传递时折成底层类型，一旦被当作「另一种类型」使用就是包装类 —— 泛型实参、数组元素、函数类型（含接收者与 suspend 的 `Continuation`）、可空类型。所以 `(Meter) -> Unit` 里改 `Meter` 的底层类型**不报**，改 `Meter` 自己的声明才报。
+- **底层链跟随到底，泛型底层按擦除读**：`value class A(val b: B)`、`value class B(val c: Int)` 让 `A` 读成 `Int`；`value class UserId<T>(val value: T)` 读成 `Object`，`<T : Number>` 读成 `Number`。依据是真 stdlib 的 `Result<T>`（字段 `Ljava/lang/Object;`）与 KEEP-0104 的传递内联规则，本机没有 `kotlinc` 可对照源码侧。
+- **可空引用型底层不动**：`value class StrId(val value: String)` 的 `StrId` 与 `String` 是同一个签名（不报），而 `StrId?` 对 `String` 仍报 —— 引用型底层的可空到底写成 `String` 还是包装类，本轮没有从产物里定论，所以保持原样而不是猜。底层是基础类型时 `Meter?` 一定保留包装类，这一条是确定的。
+- **构造器属性与 `int`/`Integer` 的近亲**：主构造器里的 `val` / `var` 现在是访问器（`class Holder(val count: Int)` 是 `getCount()`），类有没有花括号体都一样；因为全仓库把 `int`、`Integer`、`Int` 归一成一个类型，值类折到 `Int` 之后也接受一个装箱的 `Integer` 槽位 —— 这是既有的少报，不是本轮引入。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -4042,7 +4092,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4071,7 +4121,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4104,6 +4154,7 @@ livedemo/
     "features-v220": "node test/features-v220.mjs",
     "features-v230": "node test/features-v230.mjs",
     "features-v240": "node test/features-v240.mjs",
+    "features-v250": "node test/features-v250.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -18907,7 +18958,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.4.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.5.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -34074,7 +34125,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     'Nullability is not part of a JVM descriptor: a Kotlin `String?`, a Kotlin `String` and a Java platform type read as one type, so a change that only adds or removes the mark is not reported.',
     'A top-level Kotlin declaration is read on the facade class its file compiles to (`Utils.kt` -> `UtilsKt`, `@file:JvmName` renames it) as a static member, and a `when` or `if` body is read only when every branch settles the same type.',
     'The receiver of a Kotlin extension function is read as its first parameter, because that is the descriptor a Java caller links against (`fun Block.reset(n: Int)` is `reset(Block, int)`); a signature that matches only after that is taken as the same member, unless two old members would land on one current member — then both are reported removed rather than guessing.',
-    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A variance is compared by the bound it compiles to: a Kotlin `List<out Foo>` and a Java `List<? extends Foo>` are one argument, and so are `List<in Foo>` and `List<? super Foo>`, while flipping the direction or moving the bound is reported. One side projected and the other plain is not reported, because a Kotlin `List<Foo>` reaches the JVM as `List<? extends Foo>` and calling that a change would mark every Kotlin upgrade breaking. `?` is kept for the spellings that carry no bound at all — a star projection (`List<*>`), an unbounded wildcard (`List<?>`), an `out` projection of `Any?` and an `in` projection of `Nothing` — and `?` accepts any argument, so none of them is ever the reason a change is reported. A projection on an array element is dropped rather than reported, because a signature writes `Array<out Foo>` and `Foo[]` as the same `[Ldemo/Foo;`. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; inside a generic argument, an array or a function type the value class is boxed and keeps its name. A Kotlin function type is the interface the compiler writes into the signature: `(Int) -> String` is `Function1<Int,String>`, a receiver is the first parameter of that interface (`String.(Int) -> Unit` is `Function2<String,Int,Unit>`), and a `suspend` function type carries one extra parameter, `Continuation<? super R>`, with `Object` in the result slot — so changing a receiver, or suspending one, is reported as a changed descriptor while the readable spelling stays on the surface. A Kotlin property is the accessor method the compiler emits, not a field: a member `val count` is `getCount()` and a `var` also gives `setCount(int)`, a `val isOpen` is `isOpen()`, a top-level property lands on the file facade class as a static accessor, and an extension property carries the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). Only a `const val` and a `@JvmField` keep a field, because the compiler leaves one. A Kotlin extension property has no field either: it is the same accessor with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). So a Java getter and a Kotlin property of the same shape are one signature, while a Java field and a Kotlin property are two different link targets and rewriting one into the other is reported. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal. A `@JvmOverloads` function also emits one Java entry point per trailing parameter that has a default, and those entry points are compared as methods; the synthetic `$default` bridges are not part of the surface, so adding or removing a default value alone is not a change. A `const val` initialised with a plain literal carries its value, and a changed value is listed under changed constants instead of breaking changes — it is inlined into compiled callers, but it does not stop one from linking.',
+    'Types are compared across languages through a fixed table (`int`/`Integer`/`Int`, `void`/`Void`/`Unit`, `Any`/`Object`), so a Java-only signature that switches between a primitive and its box is not reported. An array is compared by its shape: `ByteArray` is `byte[]`, `Array<String>` is `String[]`, `IntArray` is `int[]` while `Array<Int>` is `Integer[]` and a vararg is an array — so two spellings of one descriptor are not reported, and a primitive array never collapses onto its boxed counterpart. A generic argument is compared (`List<String>` is not `List`), while a raw type and a wildcard accept any parameterisation and a type parameter is unknown. A variance is compared by the bound it compiles to: a Kotlin `List<out Foo>` and a Java `List<? extends Foo>` are one argument, and so are `List<in Foo>` and `List<? super Foo>`, while flipping the direction or moving the bound is reported. One side projected and the other plain is not reported, because a Kotlin `List<Foo>` reaches the JVM as `List<? extends Foo>` and calling that a change would mark every Kotlin upgrade breaking. `?` is kept for the spellings that carry no bound at all — a star projection (`List<*>`), an unbounded wildcard (`List<?>`), an `out` projection of `Any?` and an `in` projection of `Nothing` — and `?` accepts any argument, so none of them is ever the reason a change is reported. A projection on an array element is dropped rather than reported, because a signature writes `Array<out Foo>` and `Foo[]` as the same `[Ldemo/Foo;`. A Kotlin value class stands for its underlying type where the compiler passes it by value, so `take(Meter)` and `take(int)` are one signature and a changed underlying type is reported on the class itself; the chain is followed to its end (`value class Outer(val inner: Meter)` is `int`, not `Meter`), a value class declared over a type parameter is read as that parameter bound or as `Object` when it has none because the parameter is erased (`kotlin.Result<T>` carries `Object`), and inside a generic argument, an array, a function type or a nullable the value class is boxed and keeps its name. A Kotlin function type is the interface the compiler writes into the signature: `(Int) -> String` is `Function1<Int,String>`, a receiver is the first parameter of that interface (`String.(Int) -> Unit` is `Function2<String,Int,Unit>`), and a `suspend` function type carries one extra parameter, `Continuation<? super R>`, with `Object` in the result slot — so changing a receiver, or suspending one, is reported as a changed descriptor while the readable spelling stays on the surface. A Kotlin property is the accessor method the compiler emits, not a field: a member `val count` is `getCount()`, a `val` or `var` in a primary constructor is that same accessor pair and a `var` also gives `setCount(int)`, a `val isOpen` is `isOpen()`, a top-level property lands on the file facade class as a static accessor, and an extension property carries the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). Only a `const val` and a `@JvmField` keep a field, because the compiler leaves one. A Kotlin extension property has no field either: it is the same accessor with the receiver as the first parameter (`val Block.id` is `getId(Block)`, a `var` also gives `setLabel(Block, value)`). So a Java getter and a Kotlin property of the same shape are one signature, while a Java field and a Kotlin property are two different link targets and rewriting one into the other is reported. `@JvmName` renames what a Java caller links against, including a `@get:` / `@set:` target on an extension property, so a renamed declaration is compared under the annotated name rather than reported as a removal. A `@JvmOverloads` function also emits one Java entry point per trailing parameter that has a default, and those entry points are compared as methods; the synthetic `$default` bridges are not part of the surface, so adding or removing a default value alone is not a change. A `const val` initialised with a plain literal carries its value, and a changed value is listed under changed constants instead of breaking changes — it is inlined into compiled callers, but it does not stop one from linking.',
   )
 
   const markdown = compatMarkdown(report.summary, breaking, added)
@@ -34311,6 +34362,25 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * were read off real coroutine signatures. Before this the receiver was dropped
  * (the reader took `String.` for a package qualifier) and `suspend` was swallowed
  * as a modifier, so changing either was invisible.
+ *
+ * Since 2.5.0 the underlying type of a value class is read the way the compiler
+ * inlines it. The chain is followed to its end, so `value class Outer(val inner:
+ * Meter)` is `int` rather than `Meter`; and a class declared over a type
+ * parameter is read as that parameter's bound, or as `Object` when it has none,
+ * because a type parameter is erased — `kotlin.Result<T>` carries `Object` and
+ * `throwOnFailure(Result<T>)` is compiled as `throwOnFailure(java.lang.Object)`.
+ * A value class used as another type is boxed, so nothing inside a generic
+ * argument, an array, a function type or a nullable is folded: `(Meter) -> Unit`
+ * reaches the signature as `Function1<Ldemo/Meter;Lkotlin/Unit;>` and a change of
+ * Meter's own underlying type is invisible there. Which representation a nullable
+ * value class over a reference type takes was not settled from artefacts, so it
+ * stays as it was rather than being guessed.
+ *
+ * A `val` or `var` in a primary constructor is a property like any other, and
+ * since this version it is read as its accessors. It used to be read as a field,
+ * and only when the class had no body, so a project comparing itself against its
+ * own jar saw `getCount()` removed for every class that carried its state in the
+ * constructor.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -35235,13 +35305,40 @@ function kotlinParameterListOpen(text: string, afterFun: number): number {
  * `K` and `V`. What such a name stands for is decided at the call site, so a type
  * written as one of them is unknown here rather than a type of its own.
  */
+/** The `<...>` of a declaration head, brackets excluded — empty when there is none. */
+function typeParameterList(source: string): string {
+  const trimmed = source.trim()
+  if (!trimmed.startsWith('<')) return ''
+  const close = matchingAngle(trimmed, 0)
+  return close < 0 ? '' : trimmed.slice(1, close)
+}
+
 function kotlinTypeParameters(source: string): string[] {
-  const match = /^<([^>]*)>/.exec(source.trim())
-  if (match === null) return []
-  return (match[1] ?? '')
-    .split(',')
+  return splitTopLevel(typeParameterList(source))
     .map((part) => (part.split(':')[0] ?? '').trim())
     .filter((name) => /^[A-Za-z_]\w*$/.test(name))
+}
+
+/**
+ * The bounds of a declaration's own type parameters, by name: `<T : Number>`
+ * gives `T -> Number`. A parameter without a bound is absent, because the
+ * difference between "bounded by nothing" and "bounded by `Any?`" is the
+ * difference between `Object` and a bound this reader would have to guess.
+ */
+function kotlinTypeParameterBounds(source: string): ReadonlyMap<string, string> {
+  const bounds = new Map<string, string>()
+  for (const part of splitTopLevel(typeParameterList(source))) {
+    const colon = part.indexOf(':')
+    if (colon < 0) continue
+    const name = part.slice(0, colon).trim()
+    const bound = part
+      .slice(colon + 1)
+      .replace(/\bwhere\b.*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (name !== '' && bound !== '') bounds.set(name, bound)
+  }
+  return bounds
 }
 
 /**
@@ -35483,6 +35580,51 @@ function kotlinDefaultMask(list: string): boolean[] {
   })
 }
 
+/**
+ * The accessor pair a Kotlin property compiles to: `getX(): T`, plus `setX(v: T)`
+ * for a `var`. `isX` keeps its name rather than becoming `getIsX`, and a
+ * `@get:JvmName` / `@set:JvmName` renames one accessor of the pair. An extension
+ * property differs only in the receiver the compiler puts in front.
+ */
+function accessorMembers(options: {
+  name: string
+  type: string
+  mutable: boolean
+  visibility: ApiVisibility
+  modifiers: string[]
+  annotations: readonly KotlinAnnotation[]
+  line: number
+  prefix: string[]
+}): ApiMember[] {
+  const names = accessorNames(options.name)
+  const getterName = jvmNameOf(options.annotations, 'get') ?? names.getter
+  const setterName = jvmNameOf(options.annotations, 'set') ?? names.setter
+  const getter: ApiMember = {
+    kind: 'method',
+    name: getterName,
+    params: options.prefix,
+    type: options.type,
+    visibility: options.visibility,
+    modifiers: options.modifiers,
+    line: options.line,
+    text: `${options.visibility} fun ${getterName}(${options.prefix.join(', ')})${options.type === '' ? '' : `: ${options.type}`}`,
+  }
+  if (!options.mutable) return [getter]
+  return [
+    getter,
+    {
+      kind: 'method',
+      name: setterName,
+      params: [...options.prefix, options.type],
+      type: 'void',
+      visibility: options.visibility,
+      modifiers: options.modifiers,
+      line: options.line,
+      text: `${options.visibility} fun ${setterName}(${[...options.prefix, options.type].join(', ')})`,
+    },
+  ]
+}
+
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
 function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
@@ -35623,40 +35765,19 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
         },
       ]
     }
-    // Every other property is the accessor pair: `getX()`/`setX(v)`, or `isX()`
-    // when the property is called `isX`. A member property and an extension
-    // property differ only in the receiver the extension puts in front — a
-    // member property has none. A `var` is two methods.
-    const names = accessorNames(signature.name)
-    const prefix = receiver === '' ? [] : [receiver]
-    // `@get:JvmName` / `@set:JvmName` rename one accessor each; the Kotlin name
-    // stays what the property itself is called.
-    const getterName = jvmNameOf(annotations, 'get') ?? names.getter
-    const setterName = jvmNameOf(annotations, 'set') ?? names.setter
-    const getter: ApiMember = {
-      kind: 'method',
-      name: getterName,
-      params: prefix,
+    // Every other property is the accessor pair, and a member property and an
+    // extension property differ only in the receiver the extension puts in front
+    // — a member property has none.
+    return accessorMembers({
+      name: signature.name,
       type,
+      mutable: keyword === 'var',
       visibility,
       modifiers,
+      annotations,
       line: index + 1,
-      text: `${visibility} fun ${getterName}(${prefix.join(', ')})${type === '' ? '' : `: ${type}`}`,
-    }
-    if (keyword === 'val') return [getter]
-    return [
-      getter,
-      {
-        kind: 'method',
-        name: setterName,
-        params: [...prefix, type],
-        type: 'void',
-        visibility,
-        modifiers,
-        line: index + 1,
-        text: `${visibility} fun ${setterName}(${[...prefix, type].join(', ')})`,
-      },
-    ]
+      prefix: receiver === '' ? [] : [receiver],
+    })
   }
   return []
 }
@@ -36117,31 +36238,38 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       // value. Read it here so the comparator can fold the two spellings together.
       if (kind === 'class' && (modifiers.includes('value') || modifiers.includes('inline'))) {
         const primary = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
+        const parameters = kotlinTypeParameters(afterName)
+        const bounds = kotlinTypeParameterBounds(afterName)
         const wrapped = splitTopLevel(primary)
           .map((param) => /^\s*val\s+[A-Za-z_]\w*\s*:\s*([^=]+)/.exec(param)?.[1])
           .filter((entry): entry is string => entry !== undefined && entry.trim() !== '')
           .map((entry) => resolveAlias(simpleType(entry)))
           .filter((entry) => entry !== '')
-        if (wrapped.length === 1) declared.valueClass = wrapped[0] as string
-      }
-      // A bodyless declaration still exposes its primary-constructor properties.
-      if (!head.includes('{')) {
-        const params = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
-        for (const param of splitTopLevel(params)) {
-          const named = /^\s*(?:(?:val|var)\s+)?([A-Za-z_]\w*)\s*:\s*([^=]+)/.exec(param)
-          if (named?.[1] === undefined || named[2] === undefined) continue
-          if (!/\b(?:val|var)\b/.test(param)) continue
-          declared.members.push({
-            kind: 'field',
-            name: named[1],
-            params: [],
-            type: resolveAlias(simpleType(named[2])),
-            visibility: 'public',
-            modifiers: ['final'],
-            line: index + 1,
-            text: `public val ${named[1]}: ${resolveAlias(simpleType(named[2]))}`,
-          })
+        if (wrapped.length === 1) {
+          declared.valueClass = erasedUnderlying(wrapped[0] as string, parameters, bounds)
         }
+      }
+      // A `val` or `var` in the primary constructor is a property like any other,
+      // with the same accessors. Reading it as a field — and only when the class
+      // had no body — reported `getCount()` removed for every class that carried
+      // its state in the constructor, which is most of them.
+      const primaryParams = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
+      for (const param of splitTopLevel(primaryParams)) {
+        const declaredProperty = /^\s*(?:(?:public|private|protected|internal|open|override|final)\s+)*\b(val|var)\b\s+([A-Za-z_]\w*)\s*:\s*([^=]+)/.exec(param)
+        if (declaredProperty === null) continue
+        const propertyName = declaredProperty[2] as string
+        const propertyType = resolveAlias(simpleType(declaredProperty[3] as string))
+        if (propertyType === '') continue
+        declared.members.push(...accessorMembers({
+          name: propertyName,
+          type: propertyType,
+          mutable: declaredProperty[1] === 'var',
+          visibility: 'public',
+          modifiers: [],
+          annotations: [],
+          line: index + 1,
+          prefix: [],
+        }))
       }
     } else if (companion !== null) {
       const current = stack[stack.length - 1]
@@ -36481,17 +36609,52 @@ export function valueClassUnderlyings(types: readonly ApiType[]): ReadonlyMap<st
 }
 
 /**
+ * What a value class over a type parameter is represented by. A type parameter
+ * used as an underlying value is erased — to its bound, or to `Object` when it
+ * has none: `kotlin.Result<T>` carries `private final Object value`, and
+ * `fun <T> throwOnFailure(result: Result<T>)` is compiled as
+ * `throwOnFailure(java.lang.Object)`, which is where this reading comes from.
+ */
+function erasedUnderlying(
+  type: string,
+  parameters: readonly string[],
+  bounds: ReadonlyMap<string, string>,
+): string {
+  if (!parameters.includes(type)) return type
+  return bounds.get(type) ?? 'Object'
+}
+
+/**
  * A value class by value is its underlying type: `fun take(m: Meter)` compiles to
- * `take(int)`. Only a whole type folds — the compiler boxes a value class whenever
- * it is used as another type, so `List<Meter>`, `Array<Meter>`, `Box<Meter>` and
- * `Meter?` all keep the class name and stay distinct from `Int`. A nullable type
- * is refused explicitly rather than by a table miss: `Meter?` is the wrapper, and
- * folding it to `int` would hide a real change between the two.
+ * `take(int)`. Three details decide what "its underlying type" means:
+ *
+ * - the chain is followed to its end, because the compiler inlines through it:
+ *   `value class Outer(val inner: Meter)` is taken as `int`, not as `Meter`;
+ * - a type argument is dropped before the lookup, because a value class declared
+ *   over `T` erases to `Object` (or to its bound) whatever the argument was;
+ * - a whole type is folded and nothing narrower. The compiler boxes a value class
+ *   whenever it is used as another type, so `List<Meter>`, `Box<Meter>` and
+ *   `Array<Meter>` keep the class name. `Meter?` is the wrapper too, and it is
+ *   refused explicitly rather than by a table miss: folding it to `int` would
+ *   hide a real change between the two. Whether a nullable value class over a
+ *   reference type keeps its wrapper is not settled here — this reader does not
+ *   fold it either way.
  */
 function foldValueClass(type: string, valueClasses: ReadonlyMap<string, string>): string {
-  const bare = type.trim()
-  if (bare === '' || bare.includes('<') || bare.includes('[') || bare.endsWith('?')) return bare
-  return valueClasses.get(bare) ?? bare
+  const original = type.trim()
+  if (original === '' || original.endsWith('?') || original.includes('[')) return original
+  let current = original
+  const seen = new Set<string>()
+  for (let step = 0; step < 8; step += 1) {
+    const open = current.indexOf('<')
+    const head = (open < 0 ? current : current.slice(0, open)).trim()
+    if (seen.has(head)) return original
+    const target = valueClasses.get(head)
+    if (target === undefined) return current
+    seen.add(head)
+    current = target
+  }
+  return original
 }
 
 export function typesDiffer(
@@ -62188,11 +62351,13 @@ await check('a value class records the type it wraps', async () => {
   assert(typeOf(types, 'demo.Meter').valueClass === 'Int', 'valueClass is ' + String(typeOf(types, 'demo.Meter').valueClass))
 })
 
-await check('the primary constructor property is still a field', async () => {
+await check('the primary constructor property is its accessor, like any other property', async () => {
   const types = await surfaceOf(meter())
-  const field = memberOf(types, 'demo.Meter', 'value')
-  assert(field.kind === 'field', 'kind is ' + field.kind)
-  assert(field.type === 'Int', 'type is ' + field.type)
+  const getter = memberOf(types, 'demo.Meter', 'getValue')
+  assert(getter.kind === 'method', 'kind is ' + getter.kind)
+  assert(getter.type === 'Int', 'type is ' + getter.type)
+  const memberNames = typeOf(types, 'demo.Meter').members.map((entry) => entry.name)
+  assert(!memberNames.includes('value'), 'a field named value is still in the surface: ' + memberNames.join(','))
 })
 
 await check('the older spelling without @JvmInline reads the same', async () => {
@@ -64670,14 +64835,14 @@ await check('a companion keeps the visibility it declares', async () => {
   assert(companion.visibility === 'package', 'companion visibility is ' + companion.visibility)
 })
 
-await check('a bodyless data class still exposes its constructor properties', async () => {
+await check('a bodyless data class exposes its constructor properties as accessors', async () => {
   const types = await surface(kotlin(lines(
     'package demo',
     '',
     'data class Point(val x: Int, val y: Int)',
   )))
-  assert(member(types, 'Point', 'x').type === 'Int', 'x was not read')
-  assert(member(types, 'Point', 'y').type === 'Int', 'y was not read')
+  assert(member(types, 'Point', 'getX').type === 'Int', 'x was not read')
+  assert(member(types, 'Point', 'getY').type === 'Int', 'y was not read')
 })
 
 /* --------------------------------------------- [2] expression-body return types */
@@ -65208,7 +65373,7 @@ await check('a bodyless class before a top-level function keeps its own body', a
   const types = await surfaceOf({
     'src/main/kotlin/demo/Mixed.kt': lines('package demo', '', 'class Data(val x: Int)', '', 'fun helper() {', '    val local = 1', '}'),
   })
-  assert(names(types, 'demo.Data') === 'x', 'Data exports ' + names(types, 'demo.Data'))
+  assert(names(types, 'demo.Data') === 'getX', 'Data exports ' + names(types, 'demo.Data'))
   assert(names(types, 'demo.MixedKt') === 'helper', 'MixedKt exports ' + names(types, 'demo.MixedKt'))
 })
 
@@ -67474,6 +67639,397 @@ await check('the surface still reads a function type the way the source wrote it
   assert(plain !== undefined && plain.params[0] === '(Int) -> String', 'plain reads ' + JSON.stringify(plain?.params))
   const suspended = api.members.find((member) => member.name === 'suspended')
   assert(suspended !== undefined && suspended.params[0] === 'suspend (Int) -> String', 'suspended reads ' + JSON.stringify(suspended?.params))
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v250.mjs
+
+```javascript
+/**
+ * v2.5.0 — a value class is inlined where it is used by value, and only there.
+ *
+ * 1. Inside a function type it is boxed, so the wrapper name is what the
+ *    signature carries: `fun take(f: (Meter) -> Unit)` is
+ *    `take(Function1<Ldemo/Meter;Lkotlin/Unit;>)`, never `take(Function1<II>)`.
+ *    Changing Meter's own underlying type is therefore invisible there, which is
+ *    correct and is what the first table pins. 41 members in real jars mix
+ *    `FunctionN` with a known value class and all of them name the wrapper.
+ * 2. Two families of underlying type were wrong before this version. A chain was
+ *    not followed: `value class Outer(val inner: Meter)` was taken as `Meter`
+ *    while the compiler inlines through to `int`. And a type parameter was not
+ *    erased: `value class UserId<T>(val value: T)` was taken as `T` while the
+ *    compiler writes the bound, or `Object` when there is none — `Result<T>` in
+ *    the standard library carries `Object`, and `throwOnFailure(Result<T>)` is
+ *    compiled as `throwOnFailure(java.lang.Object)`.
+ * 3. Boundaries this version does not move. A nullable value class over a
+ *    primitive underlying still keeps its wrapper, and one over a reference
+ *    underlying is reported against the reference type; which representation the
+ *    compiler picks there was not settled from artefacts, so it is stated rather
+ *    than guessed. `int` and `Integer` are one type everywhere in this reader, so
+ *    a value class folding to `Int` also matches a boxed `Integer` slot.
+ *
+ * No jar published by someone else is opened: the jar side is built here from
+ * sources this file writes and compiles with the local JDK, and the platform
+ * types those sources mention are stubs written here as well.
+ */
+
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+
+const run = promisify(execFile)
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v250-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const forwardSchema = await load('forward/schema.js')
+const forwardRun = await load('forward/run.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const zipper = await load('core/zipper.js')
+
+const forwardArgs = (raw) => forwardSchema.parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+let projectCounter = 0
+
+async function project(files) {
+  projectCounter += 1
+  const root = path.join(base, 'p' + String(projectCounter))
+  await mkdir(root, { recursive: true })
+  await writeFile(path.join(root, 'gradle.properties'), 'mod_id=demo\nmod_version=1.0.0\n', 'utf8')
+  for (const [name, text] of Object.entries(files)) {
+    const target = path.join(root, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  return root
+}
+
+async function kotlinSurface(text) {
+  return apisurface.extractApi([
+    { path: 'demo/Api.kt', relative: 'demo/Api.kt', text, language: 'kotlin' },
+  ])
+}
+
+async function compat(older, current) {
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older }))
+  const rows = report.data?.tables?.find((table) => table.title === 'Breaking changes')?.rows ?? []
+  return { report, rows, breaking: Number(report.data?.breaking ?? 0) }
+}
+
+const javacPath = process.env.JAVA_HOME === undefined
+  ? 'C:/Program Files/Java/jdk-25/bin/javac.exe'
+  : path.join(process.env.JAVA_HOME, 'bin', 'javac.exe')
+const javac = existsSync(javacPath) ? javacPath : 'javac'
+
+/**
+ * The platform types a Kotlin signature mentions, written here so the jar side
+ * needs nothing from this machine. They are compiled to a class path of their
+ * own and deliberately left out of the jar, so the comparison sees exactly the
+ * types the Kotlin source declares.
+ */
+const STUBS = {
+  'kotlin/Unit.java': 'package kotlin;\n\npublic final class Unit {\n  public static final Unit INSTANCE = new Unit();\n  private Unit() { }\n}\n',
+  'kotlin/jvm/functions/Function1.java': 'package kotlin.jvm.functions;\n\npublic interface Function1<P1, R> {\n  R invoke(P1 p1);\n}\n',
+}
+
+async function javaFiles(directory) {
+  const found = []
+  async function walk(current) {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else if (entry.name.endsWith('.java')) found.push(full)
+    }
+  }
+  await walk(directory)
+  return found
+}
+
+async function buildJar(root, jarPath) {
+  projectCounter += 1
+  const scratch = path.join(base, 'jar' + String(projectCounter))
+  const stubSources = path.join(scratch, 'stub-src')
+  const stubClasses = path.join(scratch, 'stub-classes')
+  const classes = path.join(scratch, 'classes')
+  await mkdir(stubClasses, { recursive: true })
+  await mkdir(classes, { recursive: true })
+  for (const [name, text] of Object.entries(STUBS)) {
+    const target = path.join(stubSources, name)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text, 'utf8')
+  }
+  await run(javac, ['-d', stubClasses, ...(await javaFiles(stubSources))], { windowsHide: true })
+  await run(javac, ['-d', classes, '-cp', stubClasses, ...(await javaFiles(path.join(root, 'src', 'main', 'java')))], {
+    windowsHide: true,
+  })
+  const entries = []
+  async function pack(directory, prefix) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name)
+      const name = prefix === '' ? entry.name : prefix + '/' + entry.name
+      if (entry.isDirectory()) await pack(full, name)
+      else if (entry.name.endsWith('.class') && name.startsWith('demo/')) {
+        entries.push({ name, data: await readFile(full) })
+      }
+    }
+  }
+  await pack(classes, '')
+  await zipper.writeZip(jarPath, entries)
+  return jarPath
+}
+
+const EMPTY = new Map()
+
+process.stdout.write('\n[1] a value class inside a function type is boxed')
+
+const INT = new Map([['Meter', 'Int'], ['Tag', 'String']])
+const LONG = new Map([['Meter', 'Long'], ['Tag', 'String']])
+
+const FUNCTION_ROWS = [
+  ['direct use, the underlying moves Int -> Long', 'Meter', 'Meter', INT, LONG, true],
+  ['a function type, the underlying moves', '(Meter) -> Unit', '(Meter) -> Unit', INT, LONG, false],
+  ['a function result, the underlying moves', '() -> Meter', '() -> Meter', INT, LONG, false],
+  ['List<Meter>, the underlying moves', 'List<Meter>', 'List<Meter>', INT, LONG, false],
+  ['an explicit Function1, the underlying moves', 'Function1<Meter,Unit>', 'Function1<Meter,Unit>', INT, LONG, false],
+  ['the arrow spelling against the jar spelling', '(Meter) -> Unit', 'Function1<Meter,Unit>', INT, INT, false],
+  ['against Function1<Int,Unit>', '(Meter) -> Unit', 'Function1<Int,Unit>', INT, INT, true],
+  ['against Function1<Integer,Unit>', '(Meter) -> Unit', 'Function1<Integer,Unit>', INT, INT, true],
+  ['() -> Meter against Function0<Meter>', '() -> Meter', 'Function0<Meter>', INT, INT, false],
+  ['() -> Meter against Function0<Int>', '() -> Meter', 'Function0<Int>', INT, INT, true],
+  ['a receiver that is a value class', 'Meter.(Int) -> Unit', 'Function2<Meter,Int,Unit>', INT, INT, false],
+  ['suspend with a value class', 'suspend (Meter) -> Meter', 'Function2<Meter,Continuation<? super Meter>,Object>', INT, INT, false],
+  ['two value classes', '(Meter, Tag) -> Unit', 'Function2<Meter,Tag,Unit>', INT, INT, false],
+  ['one value class swapped for the other', '(Meter) -> Unit', '(Tag) -> Unit', INT, INT, true],
+  ['the wrapper against its own underlying', '(Meter) -> Unit', 'Function1<Meter,Unit>', INT, LONG, false],
+  ['a function type nested in a generic', 'List<(Meter) -> Unit>', 'List<Function1<Meter,Unit>>', INT, INT, false],
+  ['a nullable argument, as everywhere else', '(Meter?) -> Unit', '(Meter) -> Unit', INT, INT, false],
+]
+
+for (const [label, left, right, oldVC, newVC, expect] of FUNCTION_ROWS) {
+  await check(label, () => {
+    assert(
+      apisurface.typesDiffer(left, right, oldVC, newVC) === expect,
+      left + ' vs ' + right + ' read as a change: ' + String(!expect),
+    )
+    assert(
+      apisurface.typesDiffer(right, left, newVC, oldVC) === expect,
+      'the reverse direction disagrees: ' + right + ' vs ' + left,
+    )
+  })
+}
+
+process.stdout.write('\n[2] the two families of underlying type')
+
+const CHAIN = {
+  relative: 'demo/Chain.kt',
+  text: `
+package demo
+
+import kotlin.jvm.JvmInline
+
+@JvmInline
+value class Meter(val value: Int)
+
+@JvmInline
+value class Outer(val inner: Meter)
+
+@JvmInline
+value class UserId<T>(val value: T)
+
+@JvmInline
+value class Bounded<T : Number>(val value: T)
+
+@JvmInline
+value class Wrapped(val list: List<Int>)
+
+@JvmInline
+value class MaybeInt(val value: Int?)
+
+class Chain {
+    fun takeMeter(m: Meter) {}
+    fun takeOuter(o: Outer) {}
+    fun takeUserId(u: UserId<String>) {}
+    fun takeBounded(b: Bounded<Int>) {}
+    fun takeWrapped(w: Wrapped) {}
+    fun takeMaybeInt(m: MaybeInt) {}
+}
+`,
+}
+
+const chainSource = await kotlinSurface(CHAIN.text)
+const chainTable = apisurface.valueClassUnderlyings(chainSource)
+
+await check('the table follows a chain one step at a time, never collapsing it', () => {
+  const entries = [...chainTable].map(([name, underlying]) => name + '=' + underlying).join(', ')
+  assert(entries === 'Meter=Int, Outer=Meter, UserId=Object, Bounded=Number, Wrapped=List<Int>, MaybeInt=Int', 'table is ' + entries)
+})
+
+const CHAIN_ROWS = [
+  ['one level, take(Meter) is take(int)', 'Meter', 'int', false],
+  ['two levels, take(Outer) is take(int)', 'Outer', 'int', false],
+  ['two levels against the middle class', 'Outer', 'Meter', false],
+  ['a generic underlying erases to Object', 'UserId<String>', 'Object', false],
+  ['the argument does not reach the erase', 'UserId<String>', 'UserId<Int>', false],
+  ['a different erase is a different type', 'UserId<String>', 'String', true],
+  ['a bounded parameter erases to its bound', 'Bounded<Int>', 'Number', false],
+  ['the bound is not Object', 'Bounded<Int>', 'Object', true],
+  ['a list underlying folds to the list', 'Wrapped', 'List<Int>', false],
+  ['a nullable underlying loses its mark, as everywhere else', 'MaybeInt', 'Integer', false],
+]
+
+for (const [label, left, right, expect] of CHAIN_ROWS) {
+  await check(label, () => {
+    assert(
+      apisurface.typesDiffer(left, right, chainTable, chainTable) === expect,
+      left + ' vs ' + right + ' disagrees',
+    )
+    assert(
+      apisurface.typesDiffer(right, left, chainTable, chainTable) === expect,
+      'the reverse direction disagrees: ' + right + ' vs ' + left,
+    )
+  })
+}
+
+await check('a value class folding to Int matches a boxed Integer, because int and Integer are one type here', () => {
+  assert(apisurface.typesDiffer('Outer', 'Integer', chainTable, chainTable) === false, 'Outer vs Integer is reported')
+})
+
+process.stdout.write('\n[3] a source against its own jar')
+
+const OWN_KOTLIN = [
+  'package demo',
+  '',
+  'import kotlin.jvm.JvmInline',
+  '',
+  '@JvmInline',
+  'value class Meter(val value: Int)',
+  '',
+  '@JvmInline',
+  'value class Tag(val text: String)',
+  '',
+  'class Deep {',
+  '    fun takeMeter(m: Meter) {}',
+  '    fun takeTag(t: Tag) {}',
+  '    fun takeFunction(f: (Meter) -> Unit) {}',
+  '    fun takeFunctionOfTag(f: (Tag) -> Unit) {}',
+  '}',
+  '',
+].join('\n')
+
+const OWN_JAVA = {
+  'src/main/java/demo/Meter.java': 'package demo;\n\npublic final class Meter {\n  public int getValue() { return 0; }\n}\n',
+  'src/main/java/demo/Tag.java': 'package demo;\n\npublic final class Tag {\n  public String getText() { return ""; }\n}\n',
+  'src/main/java/demo/Deep.java': [
+    'package demo;',
+    '',
+    'import kotlin.jvm.functions.Function1;',
+    'import kotlin.Unit;',
+    '',
+    'public class Deep {',
+    '  public void takeMeter(int m) { }',
+    '  public void takeTag(String t) { }',
+    '  public void takeFunction(Function1<Meter, Unit> f) { }',
+    '  public void takeFunctionOfTag(Function1<Tag, Unit> f) { }',
+    '}',
+    '',
+  ].join('\n'),
+}
+
+await check('a class taking value classes and functions of them reports nothing against its own jar', async () => {
+  const older = await project(OWN_JAVA)
+  const jar = await buildJar(older, path.join(older, 'deep.jar'))
+  const current = await project({ 'src/main/kotlin/demo/Deep.kt': OWN_KOTLIN })
+  const result = await compat(jar, current)
+  assert(result.breaking === 0, 'breaking is ' + String(result.breaking) + ' — ' + JSON.stringify(result.rows))
+})
+
+process.stdout.write('\n[4] the boundaries this version leaves standing')
+
+const NULLABLE = {
+  relative: 'demo/Nul.kt',
+  text: `
+package demo
+
+import kotlin.jvm.JvmInline
+
+@JvmInline
+value class Meter(val value: Int)
+
+@JvmInline
+value class StrId(val value: String)
+
+class Nul {
+    fun takeMeterNullable(m: Meter?) {}
+    fun takeStr(s: StrId) {}
+    fun takeStrNullable(s: StrId?) {}
+}
+`,
+}
+
+const nullableTable = apisurface.valueClassUnderlyings(await kotlinSurface(NULLABLE.text))
+
+await check('a nullable value class over a primitive still keeps its wrapper', () => {
+  assert(apisurface.typesDiffer('Meter?', 'int', nullableTable, nullableTable) === true, 'Meter? vs int is not reported')
+  assert(apisurface.typesDiffer('Meter?', 'Integer', nullableTable, nullableTable) === true, 'Meter? vs Integer is not reported')
+})
+
+await check('a nullable value class over a reference is still reported against that reference', () => {
+  assert(apisurface.typesDiffer('StrId', 'String', nullableTable, nullableTable) === false, 'StrId vs String is reported')
+  assert(apisurface.typesDiffer('StrId?', 'String', nullableTable, nullableTable) === true, 'StrId? vs String is no longer reported')
+})
+
+process.stdout.write('\n[5] contract')
+
+await check('the stored spelling of a function type is untouched by this version', () => {
+  assert(apisurface.canonicalType('(Meter) -> Unit') === '(Meter) -> Unit', 'stored as ' + apisurface.canonicalType('(Meter) -> Unit'))
+  assert(apisurface.canonicalType('(Meter) -> Unit', true) === 'Function1<Meter,Unit>', 'compared as ' + apisurface.canonicalType('(Meter) -> Unit', true))
+})
+
+const OPAQUE = await kotlinSurface([
+  'package demo',
+  '',
+  'import kotlin.jvm.JvmInline',
+  '',
+  '@JvmInline',
+  'value class Opaque private constructor(val value: Int)',
+  '',
+].join('\n'))
+
+await check('a value class is still read off the primary constructor, and only when it has one', () => {
+  const withoutPrimary = apisurface.valueClassUnderlyings(OPAQUE)
+  assert(withoutPrimary.get('Opaque') === 'Int', 'Opaque reads ' + String(withoutPrimary.get('Opaque')))
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')

@@ -229,14 +229,14 @@ await check('a companion keeps the visibility it declares', async () => {
   assert(companion.visibility === 'package', 'companion visibility is ' + companion.visibility)
 })
 
-await check('a bodyless data class still exposes its constructor properties', async () => {
+await check('a bodyless data class exposes its constructor properties as accessors', async () => {
   const types = await surface(kotlin(lines(
     'package demo',
     '',
     'data class Point(val x: Int, val y: Int)',
   )))
-  assert(member(types, 'Point', 'x').type === 'Int', 'x was not read')
-  assert(member(types, 'Point', 'y').type === 'Int', 'y was not read')
+  assert(member(types, 'Point', 'getX').type === 'Int', 'x was not read')
+  assert(member(types, 'Point', 'getY').type === 'Int', 'y was not read')
 })
 
 /* --------------------------------------------- [2] expression-body return types */

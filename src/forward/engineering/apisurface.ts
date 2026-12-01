@@ -171,6 +171,25 @@
  * were read off real coroutine signatures. Before this the receiver was dropped
  * (the reader took `String.` for a package qualifier) and `suspend` was swallowed
  * as a modifier, so changing either was invisible.
+ *
+ * Since 2.5.0 the underlying type of a value class is read the way the compiler
+ * inlines it. The chain is followed to its end, so `value class Outer(val inner:
+ * Meter)` is `int` rather than `Meter`; and a class declared over a type
+ * parameter is read as that parameter's bound, or as `Object` when it has none,
+ * because a type parameter is erased — `kotlin.Result<T>` carries `Object` and
+ * `throwOnFailure(Result<T>)` is compiled as `throwOnFailure(java.lang.Object)`.
+ * A value class used as another type is boxed, so nothing inside a generic
+ * argument, an array, a function type or a nullable is folded: `(Meter) -> Unit`
+ * reaches the signature as `Function1<Ldemo/Meter;Lkotlin/Unit;>` and a change of
+ * Meter's own underlying type is invisible there. Which representation a nullable
+ * value class over a reference type takes was not settled from artefacts, so it
+ * stays as it was rather than being guessed.
+ *
+ * A `val` or `var` in a primary constructor is a property like any other, and
+ * since this version it is read as its accessors. It used to be read as a field,
+ * and only when the class had no body, so a project comparing itself against its
+ * own jar saw `getCount()` removed for every class that carried its state in the
+ * constructor.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -1095,13 +1114,40 @@ function kotlinParameterListOpen(text: string, afterFun: number): number {
  * `K` and `V`. What such a name stands for is decided at the call site, so a type
  * written as one of them is unknown here rather than a type of its own.
  */
+/** The `<...>` of a declaration head, brackets excluded — empty when there is none. */
+function typeParameterList(source: string): string {
+  const trimmed = source.trim()
+  if (!trimmed.startsWith('<')) return ''
+  const close = matchingAngle(trimmed, 0)
+  return close < 0 ? '' : trimmed.slice(1, close)
+}
+
 function kotlinTypeParameters(source: string): string[] {
-  const match = /^<([^>]*)>/.exec(source.trim())
-  if (match === null) return []
-  return (match[1] ?? '')
-    .split(',')
+  return splitTopLevel(typeParameterList(source))
     .map((part) => (part.split(':')[0] ?? '').trim())
     .filter((name) => /^[A-Za-z_]\w*$/.test(name))
+}
+
+/**
+ * The bounds of a declaration's own type parameters, by name: `<T : Number>`
+ * gives `T -> Number`. A parameter without a bound is absent, because the
+ * difference between "bounded by nothing" and "bounded by `Any?`" is the
+ * difference between `Object` and a bound this reader would have to guess.
+ */
+function kotlinTypeParameterBounds(source: string): ReadonlyMap<string, string> {
+  const bounds = new Map<string, string>()
+  for (const part of splitTopLevel(typeParameterList(source))) {
+    const colon = part.indexOf(':')
+    if (colon < 0) continue
+    const name = part.slice(0, colon).trim()
+    const bound = part
+      .slice(colon + 1)
+      .replace(/\bwhere\b.*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (name !== '' && bound !== '') bounds.set(name, bound)
+  }
+  return bounds
 }
 
 /**
@@ -1343,6 +1389,51 @@ function kotlinDefaultMask(list: string): boolean[] {
   })
 }
 
+/**
+ * The accessor pair a Kotlin property compiles to: `getX(): T`, plus `setX(v: T)`
+ * for a `var`. `isX` keeps its name rather than becoming `getIsX`, and a
+ * `@get:JvmName` / `@set:JvmName` renames one accessor of the pair. An extension
+ * property differs only in the receiver the compiler puts in front.
+ */
+function accessorMembers(options: {
+  name: string
+  type: string
+  mutable: boolean
+  visibility: ApiVisibility
+  modifiers: string[]
+  annotations: readonly KotlinAnnotation[]
+  line: number
+  prefix: string[]
+}): ApiMember[] {
+  const names = accessorNames(options.name)
+  const getterName = jvmNameOf(options.annotations, 'get') ?? names.getter
+  const setterName = jvmNameOf(options.annotations, 'set') ?? names.setter
+  const getter: ApiMember = {
+    kind: 'method',
+    name: getterName,
+    params: options.prefix,
+    type: options.type,
+    visibility: options.visibility,
+    modifiers: options.modifiers,
+    line: options.line,
+    text: `${options.visibility} fun ${getterName}(${options.prefix.join(', ')})${options.type === '' ? '' : `: ${options.type}`}`,
+  }
+  if (!options.mutable) return [getter]
+  return [
+    getter,
+    {
+      kind: 'method',
+      name: setterName,
+      params: [...options.prefix, options.type],
+      type: 'void',
+      visibility: options.visibility,
+      modifiers: options.modifiers,
+      line: options.line,
+      text: `${options.visibility} fun ${setterName}(${[...options.prefix, options.type].join(', ')})`,
+    },
+  ]
+}
+
 /** A Kotlin `fun`, `val` or `var` at type-body depth. */
 function parseKotlinMember(line: string, index: number, options: KotlinMemberOptions = {}): ApiMember[] {
   const leading = stripLeadingAnnotations(line)
@@ -1483,40 +1574,19 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
         },
       ]
     }
-    // Every other property is the accessor pair: `getX()`/`setX(v)`, or `isX()`
-    // when the property is called `isX`. A member property and an extension
-    // property differ only in the receiver the extension puts in front — a
-    // member property has none. A `var` is two methods.
-    const names = accessorNames(signature.name)
-    const prefix = receiver === '' ? [] : [receiver]
-    // `@get:JvmName` / `@set:JvmName` rename one accessor each; the Kotlin name
-    // stays what the property itself is called.
-    const getterName = jvmNameOf(annotations, 'get') ?? names.getter
-    const setterName = jvmNameOf(annotations, 'set') ?? names.setter
-    const getter: ApiMember = {
-      kind: 'method',
-      name: getterName,
-      params: prefix,
+    // Every other property is the accessor pair, and a member property and an
+    // extension property differ only in the receiver the extension puts in front
+    // — a member property has none.
+    return accessorMembers({
+      name: signature.name,
       type,
+      mutable: keyword === 'var',
       visibility,
       modifiers,
+      annotations,
       line: index + 1,
-      text: `${visibility} fun ${getterName}(${prefix.join(', ')})${type === '' ? '' : `: ${type}`}`,
-    }
-    if (keyword === 'val') return [getter]
-    return [
-      getter,
-      {
-        kind: 'method',
-        name: setterName,
-        params: [...prefix, type],
-        type: 'void',
-        visibility,
-        modifiers,
-        line: index + 1,
-        text: `${visibility} fun ${setterName}(${[...prefix, type].join(', ')})`,
-      },
-    ]
+      prefix: receiver === '' ? [] : [receiver],
+    })
   }
   return []
 }
@@ -1977,31 +2047,38 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       // value. Read it here so the comparator can fold the two spellings together.
       if (kind === 'class' && (modifiers.includes('value') || modifiers.includes('inline'))) {
         const primary = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
+        const parameters = kotlinTypeParameters(afterName)
+        const bounds = kotlinTypeParameterBounds(afterName)
         const wrapped = splitTopLevel(primary)
           .map((param) => /^\s*val\s+[A-Za-z_]\w*\s*:\s*([^=]+)/.exec(param)?.[1])
           .filter((entry): entry is string => entry !== undefined && entry.trim() !== '')
           .map((entry) => resolveAlias(simpleType(entry)))
           .filter((entry) => entry !== '')
-        if (wrapped.length === 1) declared.valueClass = wrapped[0] as string
-      }
-      // A bodyless declaration still exposes its primary-constructor properties.
-      if (!head.includes('{')) {
-        const params = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
-        for (const param of splitTopLevel(params)) {
-          const named = /^\s*(?:(?:val|var)\s+)?([A-Za-z_]\w*)\s*:\s*([^=]+)/.exec(param)
-          if (named?.[1] === undefined || named[2] === undefined) continue
-          if (!/\b(?:val|var)\b/.test(param)) continue
-          declared.members.push({
-            kind: 'field',
-            name: named[1],
-            params: [],
-            type: resolveAlias(simpleType(named[2])),
-            visibility: 'public',
-            modifiers: ['final'],
-            line: index + 1,
-            text: `public val ${named[1]}: ${resolveAlias(simpleType(named[2]))}`,
-          })
+        if (wrapped.length === 1) {
+          declared.valueClass = erasedUnderlying(wrapped[0] as string, parameters, bounds)
         }
+      }
+      // A `val` or `var` in the primary constructor is a property like any other,
+      // with the same accessors. Reading it as a field — and only when the class
+      // had no body — reported `getCount()` removed for every class that carried
+      // its state in the constructor, which is most of them.
+      const primaryParams = /\(([^)]*)\)/.exec(head)?.[1] ?? ''
+      for (const param of splitTopLevel(primaryParams)) {
+        const declaredProperty = /^\s*(?:(?:public|private|protected|internal|open|override|final)\s+)*\b(val|var)\b\s+([A-Za-z_]\w*)\s*:\s*([^=]+)/.exec(param)
+        if (declaredProperty === null) continue
+        const propertyName = declaredProperty[2] as string
+        const propertyType = resolveAlias(simpleType(declaredProperty[3] as string))
+        if (propertyType === '') continue
+        declared.members.push(...accessorMembers({
+          name: propertyName,
+          type: propertyType,
+          mutable: declaredProperty[1] === 'var',
+          visibility: 'public',
+          modifiers: [],
+          annotations: [],
+          line: index + 1,
+          prefix: [],
+        }))
       }
     } else if (companion !== null) {
       const current = stack[stack.length - 1]
@@ -2341,17 +2418,52 @@ export function valueClassUnderlyings(types: readonly ApiType[]): ReadonlyMap<st
 }
 
 /**
+ * What a value class over a type parameter is represented by. A type parameter
+ * used as an underlying value is erased — to its bound, or to `Object` when it
+ * has none: `kotlin.Result<T>` carries `private final Object value`, and
+ * `fun <T> throwOnFailure(result: Result<T>)` is compiled as
+ * `throwOnFailure(java.lang.Object)`, which is where this reading comes from.
+ */
+function erasedUnderlying(
+  type: string,
+  parameters: readonly string[],
+  bounds: ReadonlyMap<string, string>,
+): string {
+  if (!parameters.includes(type)) return type
+  return bounds.get(type) ?? 'Object'
+}
+
+/**
  * A value class by value is its underlying type: `fun take(m: Meter)` compiles to
- * `take(int)`. Only a whole type folds — the compiler boxes a value class whenever
- * it is used as another type, so `List<Meter>`, `Array<Meter>`, `Box<Meter>` and
- * `Meter?` all keep the class name and stay distinct from `Int`. A nullable type
- * is refused explicitly rather than by a table miss: `Meter?` is the wrapper, and
- * folding it to `int` would hide a real change between the two.
+ * `take(int)`. Three details decide what "its underlying type" means:
+ *
+ * - the chain is followed to its end, because the compiler inlines through it:
+ *   `value class Outer(val inner: Meter)` is taken as `int`, not as `Meter`;
+ * - a type argument is dropped before the lookup, because a value class declared
+ *   over `T` erases to `Object` (or to its bound) whatever the argument was;
+ * - a whole type is folded and nothing narrower. The compiler boxes a value class
+ *   whenever it is used as another type, so `List<Meter>`, `Box<Meter>` and
+ *   `Array<Meter>` keep the class name. `Meter?` is the wrapper too, and it is
+ *   refused explicitly rather than by a table miss: folding it to `int` would
+ *   hide a real change between the two. Whether a nullable value class over a
+ *   reference type keeps its wrapper is not settled here — this reader does not
+ *   fold it either way.
  */
 function foldValueClass(type: string, valueClasses: ReadonlyMap<string, string>): string {
-  const bare = type.trim()
-  if (bare === '' || bare.includes('<') || bare.includes('[') || bare.endsWith('?')) return bare
-  return valueClasses.get(bare) ?? bare
+  const original = type.trim()
+  if (original === '' || original.endsWith('?') || original.includes('[')) return original
+  let current = original
+  const seen = new Set<string>()
+  for (let step = 0; step < 8; step += 1) {
+    const open = current.indexOf('<')
+    const head = (open < 0 ? current : current.slice(0, open)).trim()
+    if (seen.has(head)) return original
+    const target = valueClasses.get(head)
+    if (target === undefined) return current
+    seen.add(head)
+    current = target
+  }
+  return original
 }
 
 export function typesDiffer(

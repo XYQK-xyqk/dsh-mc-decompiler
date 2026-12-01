@@ -2,6 +2,46 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.5.0] — 2026-12-01
+
+### 值类的底层类型：链跟随到底、泛型按擦除读（次版本：两处少报收口 + 一处假报收口）
+
+病根一句话：**值类只在「按值传递」时等于它的底层类型，而读取器只折一层、也不擦除类型参数** —— `value class Outer(val inner: Meter)` 被读成 `Meter`，编译器却一路内联到 `int`；`value class UserId<T>(val value: T)` 被读成 `T`，编译器写的是上界、没有上界就是 `Object`。于是「Kotlin 源码 vs 它自己编出的 jar」在这两类值类上都会报出一堆描述符变更。同一轮的端到端断言还撞出一个更常见的假报：**主构造器里的 `val` / `var` 被读成字段，而且只在类没有花括号体时读得到** —— 每个把状态放在构造器里的类，`getCount()` 都被报成移除。
+
+坐实这件事的不是文档而是产物：`kotlin.Result<T>` 的字段描述符是 `Ljava/lang/Object;`，`fun <T> throwOnFailure(result: Result<T>)` 编成 `throwOnFailure(java.lang.Object)`；KEEP-0104 写明嵌套内联值类的映射是「→ mapped type of `IC`」（传递内联）。本机 69 个真 jar / 131 个 `@JvmInline` 类里，签名同时含 `FunctionN` 与已知值类的成员 41 个，**无一例外写包装类名** —— 也就是说「函数类型里的值类」这一问，答案本来就是「装箱、保持类名」，本轮把它钉住而已。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 底层链 | `foldValueClass()` 改成循环到不动点（`seen` 防环、上限 8 步）：先取 `<` 前的 head 查表，命中就替换整条再查下一层 |
+| 泛型底层 | 新增 `kotlinTypeParameterBounds()`（`<T : Number>` → `T -> Number`）与 `erasedUnderlying()`（有界用界、无界 `Object`，只对声明里真写出的参数名生效）；`typeParameterList()` 用 `matchingAngle` 平衡扫描，替掉 `/^<([^>]*)>/` |
+| 构造器属性 | 抽出 `accessorMembers()`，类内属性与主构造器属性共用同一条访问器路径；构造器属性不再读成字段，也不再看类有没有花括号体 |
+| 文档 | `apisurface.ts` 文件头新增 `Since 2.5.0` 段；`apicompat.ts` 的 types notes 补底层链、擦除与构造器属性三句 |
+
+### 行为变化（两处少报收口，一处假报收口）
+
+- **少报（传递）**：`value class Outer(val inner: Meter)` 现在按 `int` 比；`take(Outer)` 对上 jar 里的 `take(int)` 不再报。
+- **少报（擦除）**：`UserId<String>` 按 `Object` 比、`Bounded<Int>` 按 `Number` 比；`UserId<String>` 与 `UserId<Int>` 是同一个签名（实参不影响擦除），而 `UserId<String>` 与 `String` 仍是不同类型。
+- **假报（构造器属性）**：`class Holder(val count: Int)` 的成员从此是 `getCount()`，类带不带 `{}` 都一样；此前不带体时读成 `field:count`、带体时**什么都不读**。
+- **仍不报**：函数类型里的值类保持包装类名，所以 `(Meter) -> Unit` 里改 `Meter` 的底层类型不报（那是对的）；可空 + 引用型底层（`StrId?` 对 `String`）保持原行为 —— 引用型底层的可空到底写成 `String` 还是包装类，本轮没有产物可对照，选择不猜。
+- 三条旧断言按新模型改写（`test/features-v1170.mjs` 的构造器属性、`test/features-v180.mjs` 的 bodyless data class、`test/features-v190.mjs` 的 bodyless class），其余 36 个套件逐字不动。
+
+### 没有新增工具、模式、参数或 finding 码
+
+7 个工具 / 105 个模式不变，无新参数、无新 finding 码。
+
+### 兼容性与边界
+
+- 只改读取与比较，报告结构与 finding 码不变。
+- 可空 + 引用型底层不折也不报，保持 v2.3.0 的行为；基础类型底层的 `Meter?` 一定保留包装类（这条是确定的）。
+- 构造器参数上的注解（`@JvmField val x`）不读；`vararg` 构造器参数不是属性，不产出成员。
+- 嵌套值类在采样到的 131 个真值类里 0 例，传递链只在本地 fixture 上验过。
+
+### 测试
+
+新增 `test/features-v250.mjs`（34 项）：装箱表 17 行双向、底层链与擦除 12 项、源码对自己 jar 1 项、边界 2 项、契约 2 项。全量 36 个套件 1271 项 → **37 个套件 1305 项**，0 failed。
+
 ## [2.4.0] — 2026-12-01
 
 ### 函数类型归一：`(Int) -> String` 读成它编译出的那个接口（次版本：新增能力 + 两处少报收口）

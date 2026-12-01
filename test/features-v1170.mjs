@@ -155,11 +155,13 @@ await check('a value class records the type it wraps', async () => {
   assert(typeOf(types, 'demo.Meter').valueClass === 'Int', 'valueClass is ' + String(typeOf(types, 'demo.Meter').valueClass))
 })
 
-await check('the primary constructor property is still a field', async () => {
+await check('the primary constructor property is its accessor, like any other property', async () => {
   const types = await surfaceOf(meter())
-  const field = memberOf(types, 'demo.Meter', 'value')
-  assert(field.kind === 'field', 'kind is ' + field.kind)
-  assert(field.type === 'Int', 'type is ' + field.type)
+  const getter = memberOf(types, 'demo.Meter', 'getValue')
+  assert(getter.kind === 'method', 'kind is ' + getter.kind)
+  assert(getter.type === 'Int', 'type is ' + getter.type)
+  const memberNames = typeOf(types, 'demo.Meter').members.map((entry) => entry.name)
+  assert(!memberNames.includes('value'), 'a field named value is still in the surface: ' + memberNames.join(','))
 })
 
 await check('the older spelling without @JvmInline reads the same', async () => {

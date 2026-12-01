@@ -189,7 +189,7 @@ await check('a bodyless class before a top-level function keeps its own body', a
   const types = await surfaceOf({
     'src/main/kotlin/demo/Mixed.kt': lines('package demo', '', 'class Data(val x: Int)', '', 'fun helper() {', '    val local = 1', '}'),
   })
-  assert(names(types, 'demo.Data') === 'x', 'Data exports ' + names(types, 'demo.Data'))
+  assert(names(types, 'demo.Data') === 'getX', 'Data exports ' + names(types, 'demo.Data'))
   assert(names(types, 'demo.MixedKt') === 'helper', 'MixedKt exports ' + names(types, 'demo.MixedKt'))
 })
 
