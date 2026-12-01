@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.6.0
+# FULL SOURCE — dsh-mc-decompiler v2.7.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（209 files，共 71500 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（210 files，共 72174 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1799 |
+| CHANGELOG.md | 1837 |
 | LICENSE | 28 |
-| README.md | 2005 |
+| README.md | 2014 |
 | cordis.patch.yml | 60 |
-| package.json | 97 |
+| package.json | 98 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -23,7 +23,7 @@
 | src/audit/deep/rulesdsl.ts | 496 |
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 96 |
-| src/audit/license.ts | 588 |
+| src/audit/license.ts | 897 |
 | src/audit/locate.ts | 254 |
 | src/audit/mixin-conflict.ts | 499 |
 | src/audit/mixin-trace.ts | 464 |
@@ -200,6 +200,7 @@
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
 | test/features-v260.mjs | 282 |
+| test/features-v270.mjs | 317 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -236,6 +237,44 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.7.0] — 2026-12-01
+
+### 许可证表达式与版本轴：`AND` / `OR` 求值，`-only` / `-or-later`（次版本：两处假报收口 + 一处漏报收口）
+
+病根一句话：**声明的 license 字段被当成「一个标识」按规则表顺序取第一个命中，而许可的版本后缀在分类前就被丢掉了** —— 于是 `MIT AND All Rights Reserved` 读成 `MIT`，报告会说「permissive payload inside a MIT bundle」，正好说反；`MIT AND SomeCustomLicense` 里认不出的那臂被整条丢掉，结论变成可以发布；`GPL-2.0` / `-only` / `-or-later` / `+` 四种写法塌成同一个 `gpl-2.0`，而它们能不能与 GPL-3.0 组合恰恰是这一层唯一要回答的问题。
+
+判定契约按 SPDX 写的，**不是本机实测**：`AND` 各臂取最严、`OR` 取最宽松、优先级 `WITH` > `AND` > `OR`、`-only` 只此版本而 `-or-later` 与裸 `+` 可升版。外部规范这次抓不到（`spdx.github.io` 需要 key、`gnu.org` 返回空、`web_fetch` 404），本机也没有 SPDX 解析器，所以契约写在探针 §0 并标注「非实测」。可验证的那一半来自产物：本机 69 个真 jar 的签名里两种投影写法并存（`Function1<X,R>` 71 次与 `Function1<-X,R>` 77 次），归一与投影放宽互不冲突。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 表达式 | 新增 `parseExpression()`：先按 `OR` 切、再按 `AND` 切（这就是 `AND` 更紧的优先级），`stripOuterParens()` 与 `splitTopLevel()` 按括号深度走，`WITH` 暂不建模 |
+| 求值 | 新增 `evaluateExpression()`：`AND` 取 `RESTRICTION` 大的臂、`OR` 取小的，平手保持左臂；`renderExpression()` 只在「析取嵌在合取里」时补括号，所以 `A AND (B OR C)` 保留括号、`A OR B AND C` 不加多余括号 |
+| 后缀 | 新增 `VERSIONED` 表（只有 `gpl-2.0` / `gpl-3.0` / `lgpl-2.1` / `lgpl-3.0`）与 `parseLeaf()`：`-only` → `only`、`-or-later` 与裸 `+` → `or-later`，**没有版本的许可（`MIT+`）直接丢掉后缀**，label 保留后缀 |
+| 判定 | 新增 `versionVerdict()`，插在 proprietary 之后、强传染之前：版本相同 → `ok`；`-or-later` 且更旧 → `ok`；`-only` 且不同版本 → `no`；`-or-later` 且更新 → `no`；裸写 → `review`；根不同（GPL vs LGPL）→ 落回档位表 |
+| 报告 | `LicenseComponent` 加 `combination` / `suffix` / `governing`；`LICENSE_DUAL` 按运算符分两句（合取写「requires every one of its terms」，句式与建议都用 `and` 连接）；强传染合取的 `LICENSE_CONFLICT` 建议里说明「合取一次全部生效」；`report.data.license` 的 main 与 embedded 都带 `combination` 与 `suffix` |
+| 文档 | `license.ts` 文件头加 `Since 2.7.0` 段：表达式求值、`AND` 更紧、认不出的臂让整条成为 `custom`、版本后缀属于身份 |
+
+### 行为变化（两处假报收口，一处漏报收口）
+
+- **假报收口（合取）**：`MIT AND All Rights Reserved` 从 `ok` 变成 `proprietary` / `no`；`MIT AND GPL-3.0` 从「按规则表序取到 GPL」变成明确的 `strong` / `no`，并在建议里说明合取全部生效；`MIT AND SomeCustomLicense` 从 `ok` 变成 `unknown`。
+- **假报收口（后缀）**：`GPL-2.0-only` 对 GPL-3.0 主包从 `review` 变成 `no`，措辞说「固定在这个版本」；`GPL-3.0-only` 对同版本主包从 `review` 变成 `ok`。
+- **漏报收口（可升版）**：`GPL-2.0-or-later` 与 `GPL-2.0+` 对 GPL-3.0 主包从 `review` 变成 `ok`，措辞说「可以按主包已在用的更新版本取得」。
+- **仍报 `review`**：裸 `GPL-2.0` 对 GPL-3.0 —— 裸标识没说能不能升版，不替用户猜。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变，`license-audit` 的参数集不变；`LICENSE_DUAL` 的严重度仍是 `info`，只是文案按运算符分岔。
+
+### 兼容性与边界
+
+- 单许可的 `arms` 仍是 `undefined`，`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写，只认整词运算符（`and/or` 不会被当成表达式）。
+- `WITH`（`GPL-2.0 WITH Classpath-exception-2.0`）不建模，所以 SPDX 的完整优先级只实现到 `AND` > `OR`。
+- 版本轴只覆盖 GPL / LGPL 两族；`MIT`、`Apache-2.0` 这类没有版本后缀的许可即使写了 `-only` 也会被丢掉。
+- `versionVerdict()` 需要两侧都有 `governing`：从许可**正文**识别出来的族没有后缀信息，所以「文件说 GPL-2.0、声明说 GPL-3.0」仍落到 `review`。
+- 判定仍来自策略表，不是法律意见。
 
 ## [2.6.0] — 2026-12-01
 
@@ -2357,6 +2396,7 @@ dsh-mc-decompiler/
 │   ├── features-v240.mjs  # 32 项检查（v2.4.0：函数类型归一成 FunctionN / 接收者作第一参数 / suspend 的多一个 Continuation）
 │   ├── features-v250.mjs  # 34 项检查（v2.5.0：值类在函数类型里保持装箱 / 底层链跟随到底 / 泛型底层按上界擦除 / 构造器属性是访问器）
 │   ├── features-v260.mjs  # 19 项检查（v2.6.0：双许可取最宽松的那一臂 / Classpath Exception 自成 weak 一族 / CC-BY-NC 一档 noncommercial）
+│   ├── features-v270.mjs  # 30 项检查（v2.7.0：AND 各臂取最严 / OR 取最宽松 / AND 比 OR 更紧 / -only 与 -or-later 的版本轴 / 认不出的臂让整条变 unknown）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2521,10 +2561,11 @@ node test/features-v230.mjs       # 21 项（v2.3.0：值类装箱表 / jar 里 
 node test/features-v240.mjs       # 32 项（v2.4.0：(A) -> B 归一成 FunctionN / 接收者是第一参数 / suspend 多一个 Continuation）
 node test/features-v250.mjs       # 34 项（v2.5.0：函数类型里的值类是装箱的 / 底层链与泛型上界 / 构造器属性是 getX()）
 node test/features-v260.mjs       # 19 项（v2.6.0：MIT OR Apache-2.0 取最宽松臂 / GPL+Classpath Exception / CC-BY-NC）
+node test/features-v270.mjs       # 30 项（v2.7.0：MIT AND All Rights Reserved 是冲突 / GPL-2.0-only 对 GPL-3.0 是冲突 / GPL-2.0-or-later 是 ok）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1324 项检查
-本机实测结果：**1324 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1354 项检查
+本机实测结果：**1354 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 14 + 47 + 24 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -3371,7 +3412,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 - **Java 签名跨行也算一个成员**：`apisurface.ts` 原来一行一个成员，`public int compute(` 后面两行参数会被整条丢掉；现在按圆括号/泛型层级把后续行接到括号平衡为止（最多 40 行），多行方法/构造器签名、`enum` 常量声明（`RED,` / `GREEN(1, 2)`）都读得出来。
 - **Kotlin 工程能答 api-compat / semver / mkdocs**：`projectSources` 同时收 `src/main/kotlin/**/*.kt`，解析器认 `class` / `object` / `interface` / `enum class` / `fun` / `val` / `var` 与 `public`（默认）/ `private` / `internal` / `protected`；`registry-graph` 认 `val BLOCKS: DeferredRegister<T> = DeferredRegister.create(...)` 与 `val X by DeferredRegister.create(...)`，`config-drift` 对 `.kt` 里的 `define` / `defineInRange` 使用同一套文本规则。
-- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
+- **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。v2.6.0 起声明按 `OR` / Classpath Exception / CC-BY-NC 三族读（`LICENSE_DUAL` info、`LICENSE_NONCOMMERCIAL` warning），v2.7.0 起再按 SPDX 表达式求值（`AND` 取最严、`OR` 取最宽松）并认 `-only` / `-or-later` 的版本轴。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
 - **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `jarPath` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
 - **`refactor-patch` 可选 `patchMode: "autofix"`（默认 `comment`，与 v0.12.0 完全一致）**：`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk（`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`），其余仍降级成 `// TODO(refactor):` 注释。**它只写 patch 文件，不在原地改源码**；需要新 import 的行仍要你审一遍。
 - **计数**：工具 7、模式 105（audit 26 / forward 24 / workspace 6 / 其余不变）、检查 697 → **711**。
@@ -3537,7 +3578,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **双许可按「可任选一臂」判**：声明里出现 `OR`（也接受 `/`、`|`、`and/or`，括号被忽略）且**两侧都能识别成许可**时，读成 `dual` 一族，传染性取最宽松的那一臂 —— `GPL-2.0 OR MIT` 因此是 `ok`，`GPL-2.0 OR GPL-3.0` 仍是 `no`（每一臂都是强传染）。新增 `LICENSE_DUAL`（info）把可选臂列出来，并提醒署名义务不会因为选了另一臂而消失。**必须两侧都识别才算双许可**，否则 `MIT/Apache-2.0` 这种单个标识会被误拆。
 - **Classpath Exception 不是强传染**：`gpl-ce` 自成一族、传染性 `weak`（`review` 而不是 `error`），理由是例外只覆盖「链接」这件事，payload 自己的义务（源码可得、声明保留、修改公开）照旧随包发出。许可文本里同时出现 GPL 与 Classpath Exception 时按这一族读，不再读成 `gpl-2.0`。
 - **CC-BY-NC 是一档，不是 OSI 开源**：`noncommercial` 介于 `weak` 与 `unknown` 之间，判定 `review` 并新增 `LICENSE_NONCOMMERCIAL`（warning）—— 它会挡掉付费下载、广告与付费托管，但不阻止免费分发。`-SA` / `-ND` 这些修饰不改变这一档。
-- **只建模这些形状**：`AND` 组合、`-only` / `-or-later` 的区别、完整 SPDX 表达式语法、专利与商标条款都不读；许可文本靠签名正则匹配，不是全文解析。判定仍来自策略表，不是法律意见。
+- **只建模这些形状**：`AND` 组合、`-only` / `-or-later` 的区别、完整 SPDX 表达式语法、专利与商标条款都不读；许可文本靠签名正则匹配，不是全文解析。判定仍来自策略表，不是法律意见。**其中 `AND` 组合与版本后缀已在 v2.7.0 补上，见下一节**。
+
+### v2.7.0 追加限制：许可证表达式与版本轴
+
+- **声明是表达式，不是标识**：按 SPDX 求值 —— `A AND B` 要同时满足，取最严的那一臂；`A OR B` 可任选一臂，取最宽松的那一臂。优先级 `AND` 比 `OR` 紧（所以 `MIT OR GPL-2.0 AND GPL-3.0` 是「MIT 或 GPL」而不是「(MIT 或 GPL-2.0) 且 GPL-3.0」），标签按原顺序重建、只在「析取嵌在合取里」时补括号。
+- **认不出的臂不吞掉**：出现运算符但有一臂不是本工具能命名的许可时，整条读成 `unknown` —— `MIT AND SomeCustomLicense` 不能因为前半截像 MIT 就当成 MIT。旧的「按规则表顺序取第一个命中」正好在这里说反话（`MIT AND All Rights Reserved` 曾读成 `MIT`）。
+- **版本属于身份**：`-only` 固定在该版本，`-or-later` 与裸 `+` 可升版，裸写两者都不承诺（保持 `review`）。版本轴只在 GPL / LGPL 两族之间有定义，根不同（GPL vs LGPL）落回档位表；从许可**正文**识别出来的族没有后缀信息，所以「文件说 2.0、声明说 3.0」仍是 `review`。
+- **`WITH` 不建模**：`GPL-2.0 WITH Classpath-exception-2.0` 这类例外组合仍靠文本签名正则，优先级只实现到 `AND` > `OR`；专利与商标条款、`-SA` / `-ND` 的差别照旧不读。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -4143,7 +4191,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4172,7 +4220,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4207,6 +4255,7 @@ livedemo/
     "features-v240": "node test/features-v240.mjs",
     "features-v250": "node test/features-v250.mjs",
     "features-v260": "node test/features-v260.mjs",
+    "features-v270": "node test/features-v270.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -8258,6 +8307,18 @@ export function makeAuditTool(config: PluginConfig): ToolDefinition {
  * copyleft does. A Creative Commons `NonCommercial` licence is not OSI open
  * source and forbids the monetised distribution most mods rely on, so it gets
  * its own tier instead of being folded into `weak`.
+ *
+ * Since 2.7.0 the declaration is read as the expression SPDX defines rather than
+ * as "whichever rule matched first": `A OR B` may pick either arm, so the more
+ * permissive one decides, while `A AND B` has to satisfy both, so the stricter
+ * one does. `AND` binds tighter than `OR`, which is why the text is split on
+ * `OR` first. A part that is not a licence makes the whole expression `custom`
+ * instead of silently dropping it — `MIT AND All Rights Reserved` used to read as
+ * a permissive payload inside an MIT bundle, the exact opposite of the truth.
+ * The version suffixes are part of the identity too: `GPL-2.0-only` cannot join a
+ * GPL-3.0 bundle, `GPL-2.0-or-later` may be taken under version 3, and a bare
+ * `GPL-2.0` says neither, so it stays a review. `license: 'dual'` now means "more
+ * than one arm" for both operators, and `combination` says which one joined them.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -8303,8 +8364,17 @@ export interface LicenseComponent {
   evidence: string
   /** True when the label was read from a declared metadata field. */
   declared: boolean
-  /** The arms of a dual licence, most permissive first. */
+  /** The arms of a multi-arm declaration, most permissive first. */
   arms?: LicenseFamily[]
+  /**
+   * The operator that joined those arms. `A OR B` lets a consumer pick one arm;
+   * `A AND B` applies every arm at once, which is why the tier goes the other way.
+   */
+  combination?: 'and' | 'or'
+  /** The `-only` / `-or-later` suffix written on the arm that decided the tier. */
+  suffix?: 'only' | 'or-later'
+  /** The arm whose tier decided this component, when several arms were given. */
+  governing?: LicenseFamily
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -8427,6 +8497,201 @@ function dualComponent(raw: string, arms: LicenseFamily[]): LicenseComponent {
     evidence: `declared "${raw.trim()}" — a dual licence, so the bundle may pick ${LABELS[chosen]}`,
     declared: true,
     arms: byRestriction,
+    combination: 'or',
+    governing: chosen,
+  }
+}
+
+/**
+ * The GNU families carry a version, and that version decides whether two of them
+ * can be combined: `GPL-2.0-only` cannot join a GPL-3.0 bundle, while
+ * `GPL-2.0-or-later` may be taken under version 3. Every other family here has a
+ * single version, so it never enters this table.
+ */
+const VERSIONED: Partial<Record<LicenseFamily, { root: 'gpl' | 'lgpl'; major: number; minor: number }>> = {
+  'gpl-2.0': { root: 'gpl', major: 2, minor: 0 },
+  'gpl-3.0': { root: 'gpl', major: 3, minor: 0 },
+  'lgpl-2.1': { root: 'lgpl', major: 2, minor: 1 },
+  'lgpl-3.0': { root: 'lgpl', major: 3, minor: 0 },
+}
+
+/** `-only` / `-or-later`, and the deprecated bare `+` that means the latter. */
+const SUFFIX_ONLY = /-only$/i
+const SUFFIX_OR_LATER = /-or-later$/i
+const SUFFIX_PLUS = /\+$/
+
+/**
+ * An operator only counts as one when it stands as a whole word: `and/or` and
+ * `MIT/Apache-2.0` are shorthand for a choice, not expressions.
+ */
+const OPERATOR_AND = /(?:^|[\s(])AND(?=[\s)]|$)/i
+const OPERATOR_OR = /(?:^|[\s(])OR(?=[\s)]|$)/i
+/** Splitting on `OR` first is what puts `AND` at the tighter precedence. */
+const SPLIT_AND = /\s+AND\s+/i
+const SPLIT_OR = /\s+OR\s+/i
+
+/** One leaf of an expression: a family plus the version suffix it was written with. */
+interface ParsedArm {
+  family: LicenseFamily
+  suffix?: 'only' | 'or-later'
+  label: string
+}
+
+type LicenceExpression =
+  | { kind: 'arm'; arm: ParsedArm }
+  | { kind: 'and' | 'or'; left: LicenceExpression; right: LicenceExpression }
+
+/** Drop the parentheses that wrap the whole expression, one layer at a time. */
+function stripOuterParens(text: string): string {
+  let body = text.trim()
+  while (body.startsWith('(') && body.endsWith(')')) {
+    let depth = 0
+    let wraps = true
+    for (let index = 0; index < body.length; index += 1) {
+      const character = body[index]
+      if (character === '(') depth += 1
+      else if (character === ')') {
+        depth -= 1
+        // The opening parenthesis closes before the end: two expressions, not one.
+        if (depth === 0 && index < body.length - 1) {
+          wraps = false
+          break
+        }
+      }
+    }
+    if (!wraps) break
+    body = body.slice(1, -1).trim()
+  }
+  return body
+}
+
+/** Split on an operator only where it sits outside every parenthesis. */
+function splitTopLevel(text: string, separator: RegExp): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  let index = 0
+  while (index < text.length) {
+    const character = text[index]
+    if (character === '(') depth += 1
+    else if (character === ')') depth -= 1
+    if (depth === 0) {
+      const match = text.slice(index).match(separator)
+      if (match !== null && match.index === 0 && match[0].trim() !== '') {
+        parts.push(text.slice(start, index))
+        index += match[0].length
+        start = index
+        continue
+      }
+    }
+    index += 1
+  }
+  parts.push(text.slice(start))
+  return parts.map((part) => part.trim()).filter((part) => part !== '')
+}
+
+/** One identifier, with its version suffix taken off before classification. */
+function parseLeaf(text: string): ParsedArm | undefined {
+  const body = stripOuterParens(text)
+  if (body === '') return undefined
+  let rest = body
+  let suffix: 'only' | 'or-later' | undefined
+  if (SUFFIX_ONLY.test(rest)) {
+    suffix = 'only'
+    rest = rest.replace(SUFFIX_ONLY, '')
+  } else if (SUFFIX_OR_LATER.test(rest)) {
+    suffix = 'or-later'
+    rest = rest.replace(SUFFIX_OR_LATER, '')
+  } else if (SUFFIX_PLUS.test(rest)) {
+    suffix = 'or-later'
+    rest = rest.replace(SUFFIX_PLUS, '')
+  }
+  const family = classifyArm(rest) ?? classifyArm(body)
+  if (family === undefined) return undefined
+  // A suffix only means something on a licence that has versions: `MIT+` is not
+  // a choice of versions, so it is dropped rather than reported.
+  const kept = VERSIONED[family] === undefined ? undefined : suffix
+  return { family, suffix: kept, label: LABELS[family] + (kept === undefined ? '' : `-${kept}`) }
+}
+
+function joinChain(kind: 'and' | 'or', parts: readonly string[]): LicenceExpression | undefined {
+  let left: LicenceExpression | undefined
+  for (const part of parts) {
+    const right = parseExpression(part)
+    if (right === undefined) return undefined
+    left = left === undefined ? right : { kind, left, right }
+  }
+  return left
+}
+
+/** A full SPDX expression, or `undefined` when a part of it is not a licence. */
+function parseExpression(text: string): LicenceExpression | undefined {
+  const body = stripOuterParens(text)
+  if (body === '') return undefined
+  const alternatives = splitTopLevel(body, SPLIT_OR)
+  if (alternatives.length > 1) return joinChain('or', alternatives)
+  const requirements = splitTopLevel(body, SPLIT_AND)
+  if (requirements.length > 1) return joinChain('and', requirements)
+  const arm = parseLeaf(body)
+  return arm === undefined ? undefined : { kind: 'arm', arm }
+}
+
+interface EvaluatedExpression {
+  tier: Copyleft
+  governing: ParsedArm
+  arms: LicenseFamily[]
+}
+
+function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
+  if (node.kind === 'arm') {
+    return { tier: COPYLEFT_OF[node.arm.family], governing: node.arm, arms: [node.arm.family] }
+  }
+  const left = evaluateExpression(node.left)
+  const right = evaluateExpression(node.right)
+  const rank = (evaluated: EvaluatedExpression): number => RESTRICTION[evaluated.tier]
+  // `A AND B` has to satisfy both, so the stricter arm governs; `A OR B` may pick
+  // either, so the more permissive one does. A tie keeps the left arm, so the
+  // label and the evidence do not move when only the arms swap places.
+  const leftWins = node.kind === 'and' ? rank(left) >= rank(right) : rank(left) <= rank(right)
+  const governing = leftWins ? left : right
+  return { tier: governing.tier, governing: governing.governing, arms: [...left.arms, ...right.arms] }
+}
+
+/**
+ * Rebuild the expression with the parentheses it actually needs.
+ *
+ * `A AND B OR C` already reads as `(A AND B) OR C`, so a conjunction nested in a
+ * disjunction needs none; a disjunction nested in a conjunction does, or the text
+ * would read back as `A AND B OR C`.
+ */
+function renderExpression(node: LicenceExpression, parent?: 'and' | 'or'): string {
+  if (node.kind === 'arm') return node.arm.label
+  const operator = node.kind === 'and' ? 'AND' : 'OR'
+  const text = `${renderExpression(node.left, node.kind)} ${operator} ${renderExpression(node.right, node.kind)}`
+  return parent === 'and' && node.kind === 'or' ? `(${text})` : text
+}
+
+/** A multi-arm declaration, with the tier its operator earns. */
+function expressionComponent(raw: string, node: LicenceExpression, combination: 'and' | 'or'): LicenseComponent {
+  const evaluated = evaluateExpression(node)
+  const ordered = [...new Set(evaluated.arms)].sort(
+    (left, right) => RESTRICTION[COPYLEFT_OF[left]] - RESTRICTION[COPYLEFT_OF[right]],
+  )
+  const joined =
+    combination === 'and'
+      ? 'a conjunction: every arm applies at once'
+      : 'a disjunction: any one arm may be chosen'
+  return {
+    name: 'declared',
+    license: 'dual',
+    combination,
+    label: renderExpression(node),
+    copyleft: evaluated.tier,
+    evidence: `declared "${raw.trim()}" — ${joined}, so ${LABELS[evaluated.governing.family]} decides the terms`,
+    declared: true,
+    arms: ordered,
+    governing: evaluated.governing.family,
+    suffix: evaluated.governing.suffix,
   }
 }
 
@@ -8476,14 +8741,38 @@ function component(name: string, family: LicenseFamily, evidence: string, declar
   }
 }
 
-/** Classify a declared licence string. Unrecognised values become `custom`. */
+/**
+ * Classify a declared licence string. Unrecognised values become `custom`.
+ *
+ * An `AND` / `OR` expression is parsed and evaluated; `MIT/Apache-2.0` and
+ * `and/or` are the slash shorthand and stay on the dual path. A single
+ * identifier keeps the version suffix it was written with, because `-only` and
+ * `-or-later` are what make two GNU licences combinable or not.
+ */
 export function classifyDeclaration(raw: string): LicenseComponent {
   const text = raw.trim()
   if (text === '') return component('declared', 'unknown', 'an empty licence field', true)
+  if (OPERATOR_AND.test(text) || OPERATOR_OR.test(text)) {
+    const node = parseExpression(text)
+    if (node !== undefined) return expressionComponent(text, node, node.kind === 'or' ? 'or' : 'and')
+    // An operator is present, so this is an expression, and one arm of it is not a
+    // licence this audit can name. Falling through would let a prefix rule answer
+    // for the whole string — `MIT AND SomeCustomLicense` read as plain MIT, which
+    // is how a payload with unknown terms came out as a `none` tier.
+    return component(
+      'declared',
+      'unknown',
+      `declared "${text}" — an arm of this expression is not a licence this audit can name`,
+      true,
+    )
+  }
   const arms = dualArms(text)
   if (arms !== undefined) return dualComponent(text, arms)
-  const single = classifyArm(text)
-  if (single !== undefined) return component('declared', single, `declared "${text}"`, true)
+  const arm = parseLeaf(text)
+  if (arm !== undefined) {
+    const base = component('declared', arm.family, `declared "${text}"`, true)
+    return { ...base, label: arm.label, governing: arm.family, suffix: arm.suffix }
+  }
   return component('declared', 'custom', `declared "${text}"`, true)
 }
 
@@ -8556,6 +8845,45 @@ async function inspectArchive(archive: ZipArchive, name: string, entry?: string)
 }
 
 /**
+ * The version axis, which only the GNU families have.
+ *
+ * `GPL-2.0-only` may not join a GPL-3.0 bundle, `GPL-2.0-or-later` may be taken
+ * under version 3, and a bare `GPL-2.0` says neither, so it stays a review.
+ * Anything without a version on both sides returns `undefined` and falls through
+ * to the copyleft tier table.
+ */
+function versionVerdict(main: LicenseComponent, embedded: LicenseComponent): { verdict: Verdict; reason: string } | undefined {
+  const payload = embedded.governing === undefined ? undefined : VERSIONED[embedded.governing]
+  const bundle = main.governing === undefined ? undefined : VERSIONED[main.governing]
+  if (payload === undefined || bundle === undefined) return undefined
+  if (payload.root !== bundle.root) return undefined
+  const position = payload.major - bundle.major || payload.minor - bundle.minor
+  if (position === 0) {
+    return { verdict: 'ok', reason: `both sides are ${embedded.label}, so the payload adds no further terms` }
+  }
+  const older = position < 0
+  if (embedded.suffix === 'or-later' && older) {
+    return { verdict: 'ok', reason: `${embedded.label} may be taken under the newer version the bundle already uses` }
+  }
+  if (embedded.suffix === 'only') {
+    return {
+      verdict: 'no',
+      reason: `${embedded.label} is fixed to that version, which cannot be combined with ${main.label}`,
+    }
+  }
+  if (embedded.suffix === 'or-later' && !older) {
+    return {
+      verdict: 'no',
+      reason: `${embedded.label} offers only that version or later, while the bundle is ${main.label}`,
+    }
+  }
+  return {
+    verdict: 'review',
+    reason: `${embedded.label} and ${main.label} differ in version, and a bare identifier does not say whether a later version may be taken`,
+  }
+}
+
+/**
  * Policy table: may `embedded` travel inside `main`?
  *
  * `no` is the only verdict that becomes an error. Weak copyleft and unknown
@@ -8568,8 +8896,16 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
   if (embedded.copyleft === 'proprietary') {
     return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
   }
+  const versioned = versionVerdict(main, embedded)
+  if (versioned !== undefined) return versioned
   if (embedded.copyleft === 'strong' && main.copyleft !== 'strong') {
-    if (embedded.license === 'dual') {
+    if (embedded.combination === 'and') {
+      return {
+        verdict: 'no',
+        reason: `the declaration is a conjunction and ${embedded.label} is strong copyleft, so every one of its terms applies and the bundle is pulled to GPL terms, while the mod is ${main.label}`,
+      }
+    }
+    if (embedded.combination === 'or' && (embedded.arms ?? []).every((arm) => COPYLEFT_OF[arm] === 'strong')) {
       return {
         verdict: 'no',
         reason: `every arm of ${embedded.label} is strong copyleft, so choosing between them still forces the bundle to GPL terms, while the mod is ${main.label}`,
@@ -8732,10 +9068,15 @@ export async function runLicenseAudit(
         }),
       )
     } else if (payload.copyleft === 'strong' && main.copyleft !== 'strong') {
+      // A conjunction is stronger than a single licence: it is not "or license the
+      // mod under it later", because every arm applies from the start.
+      const conjunction = payload.combination === 'and'
       report.findings.push(
         finding('error', 'LICENSE_CONFLICT', `${payload.name} (${payload.label}) is strong copyleft, but the mod is ${main.label}`, {
           sourceJar: payload.entry,
-          suggestion: `Shipping this payload would force the bundle to ${payload.label}; replace the library, or license the mod accordingly.`,
+          suggestion: conjunction
+            ? `Shipping this payload would force the bundle to every term of ${payload.label}, because a conjunction applies them all at once; replace the library, or license the mod accordingly.`
+            : `Shipping this payload would force the bundle to ${payload.label}; replace the library, or license the mod accordingly.`,
         }),
       )
     } else if (payload.copyleft === 'weak') {
@@ -8753,11 +9094,24 @@ export async function runLicenseAudit(
         }),
       )
     } else if (payload.license === 'dual') {
+      // A conjunction is not a choice: every arm applies, so the wording must not
+      // invite the reader to pick the convenient one.
+      const conjunction = payload.combination === 'and'
+      const arms = (payload.arms ?? []).map((arm) => LABELS[arm])
       report.findings.push(
-        finding('info', 'LICENSE_DUAL', `${payload.name} (${payload.label}) offers a choice of terms`, {
-          sourceJar: payload.entry,
-          suggestion: `Ship under one arm and comply with it (${(payload.arms ?? []).map((arm) => LABELS[arm]).join(' or ')}); attribution is still required, and the matrix compares the most permissive arm.`,
-        }),
+        finding(
+          'info',
+          'LICENSE_DUAL',
+          conjunction
+            ? `${payload.name} (${payload.label}) requires every one of its terms`
+            : `${payload.name} (${payload.label}) offers a choice of terms`,
+          {
+            sourceJar: payload.entry,
+            suggestion: conjunction
+              ? `Comply with all of them (${arms.join(' and ')}); the most restrictive arm is what the bundle has to satisfy.`
+              : `Ship under one arm and comply with it (${arms.join(' or ')}); attribution is still required, and the matrix compares the most permissive arm.`,
+          },
+        ),
       )
     } else if (payload.copyleft === 'unknown') {
       report.findings.push(
@@ -8786,6 +9140,8 @@ export async function runLicenseAudit(
         copyleft: main.copyleft,
         evidence: main.evidence,
         arms: main.arms,
+        combination: main.combination,
+        suffix: main.suffix,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -8795,6 +9151,8 @@ export async function runLicenseAudit(
         copyleft: payload.copyleft,
         evidence: payload.evidence,
         arms: payload.arms,
+        combination: payload.combination,
+        suffix: payload.suffix,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
@@ -19144,7 +19502,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.6.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.7.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -68502,6 +68860,328 @@ await check('the report keeps its shape and gains arms only for a dual licence',
   assert(typeof bundle.data.license.main.evidence === 'string' && bundle.data.license.main.evidence.includes('declared'), 'the evidence is missing')
   assert(bundle.summary.includes('main MIT'), 'the summary lost its shape: ' + bundle.summary)
   assert(bundle.nextSteps.some((step) => step.includes('policy table')), 'the legal-advice disclaimer is gone')
+})
+
+process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v270.mjs
+
+```javascript
+/**
+ * v2.7.0 — a licence declaration is an expression, and a licence has a version.
+ *
+ * Two things used to be invisible. `A AND B` was read as "whichever rule matched
+ * first", so `MIT AND All Rights Reserved` came out as a permissive payload
+ * inside an MIT bundle — the exact opposite of the truth. And `GPL-2.0-only`,
+ * `GPL-2.0-or-later` and a bare `GPL-2.0` all collapsed into the same family, so
+ * the one distinction that decides whether two GNU licences can be combined was
+ * thrown away before the policy table ever saw it.
+ *
+ * Every archive here is written by this suite from plain strings; no third-party
+ * jar is opened and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v270-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const zipper = await load('core/zipper.js')
+const auditSchema = await load('audit/schema.js')
+const auditRun = await load('audit/run.js')
+const license = await load('audit/license.js')
+
+const auditArgs = (raw) => auditSchema.parseAuditArgs({ ...raw, iOwnTheRights: true }, { cwd: base, enabled: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+const codes = (report) => report.findings.map((entry) => entry.code)
+const byCode = (report, code) => report.findings.filter((entry) => entry.code === code)
+const verdictOf = (declaration, mainDeclaration = 'MIT') =>
+  license.compatibility(license.classifyDeclaration(mainDeclaration), license.classifyDeclaration(declaration))
+
+const MANIFEST = 'Manifest-Version: 1.0\nCreated-By: dsh-mc-decompiler tests\n'
+const MIT_TEXT = 'MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\n'
+
+async function payloadJar(relative, declaration) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await zipper.writeZip(target, [
+    { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+    { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: path.basename(relative, '.jar'), version: '1.0.0', license: declaration }) },
+  ])
+  return target
+}
+
+/* ------------------------------------------------ [1] the two operators */
+
+process.stdout.write('\n[1] conjunctions and disjunctions\n')
+
+await check('a conjunction is held to its strictest arm', async () => {
+  const got = license.classifyDeclaration('MIT AND GPL-3.0')
+  assert(got.license === 'dual', 'family is ' + got.license)
+  assert(got.combination === 'and', 'combination is ' + got.combination)
+  assert(got.copyleft === 'strong', 'copyleft is ' + got.copyleft)
+  assert(got.governing === 'gpl-3.0', 'governing is ' + got.governing)
+  assert(got.label === 'MIT AND GPL-3.0', 'label is ' + got.label)
+  assert(got.evidence.includes('conjunction'), 'the evidence does not say it is a conjunction: ' + got.evidence)
+})
+
+await check('a disjunction is held to its most permissive arm', async () => {
+  const got = license.classifyDeclaration('MIT OR Apache-2.0')
+  assert(got.combination === 'or', 'combination is ' + got.combination)
+  assert(got.copyleft === 'none', 'copyleft is ' + got.copyleft)
+  assert(Array.isArray(got.arms) && got.arms[0] === 'mit', 'the arms are ' + JSON.stringify(got.arms))
+})
+
+await check('the arms are sorted by tier, not by how they were written', async () => {
+  const got = license.classifyDeclaration('GPL-3.0 AND MIT')
+  assert(got.arms[0] === 'mit' && got.arms[1] === 'gpl-3.0', 'the arms are ' + JSON.stringify(got.arms))
+  assert(got.label === 'GPL-3.0 AND MIT', 'the label lost the authored order: ' + got.label)
+})
+
+await check('AND binds tighter than OR', async () => {
+  const got = license.classifyDeclaration('MIT OR GPL-2.0 AND GPL-3.0')
+  assert(got.combination === 'or', 'the top-level operator is ' + got.combination)
+  assert(got.copyleft === 'none', 'copyleft is ' + got.copyleft + ' — the AND group leaked into the disjunction')
+  assert(got.label === 'MIT OR GPL-2.0 AND GPL-3.0', 'label is ' + got.label)
+})
+
+await check('parentheses are kept where the operator changes', async () => {
+  const got = license.classifyDeclaration('MIT AND (Apache-2.0 OR GPL-3.0)')
+  assert(got.label === 'MIT AND (Apache-2.0 OR GPL-3.0)', 'label is ' + got.label)
+  assert(got.copyleft === 'none', 'copyleft is ' + got.copyleft)
+  assert(got.evidence.includes('MIT'), 'the evidence dropped the MIT arm: ' + got.evidence)
+})
+
+await check('a conjunction with a closed arm cannot ship', async () => {
+  const got = license.classifyDeclaration('MIT AND All Rights Reserved')
+  assert(got.copyleft === 'proprietary', 'copyleft is ' + got.copyleft)
+  assert(verdictOf('MIT AND All Rights Reserved').verdict === 'no', 'the conjunction is not a conflict')
+})
+
+await check('a lowercase operator is still an operator', async () => {
+  const got = license.classifyDeclaration('MIT and Apache-2.0')
+  assert(got.combination === 'and', 'combination is ' + got.combination)
+  assert(got.copyleft === 'none', 'copyleft is ' + got.copyleft)
+})
+
+await check('an arm that is not a licence makes the whole expression unknown', async () => {
+  const got = license.classifyDeclaration('MIT AND SomeCustomLicense')
+  assert(got.license === 'unknown', 'family is ' + got.license)
+  assert(got.copyleft === 'unknown', 'copyleft is ' + got.copyleft)
+  assert(verdictOf('MIT AND SomeCustomLicense').verdict === 'unknown', 'the expression was judged anyway')
+  assert(got.evidence.includes('not a licence this audit can name'), 'the evidence does not explain itself: ' + got.evidence)
+})
+
+/* ------------------------------------------------------- [2] the version */
+
+process.stdout.write('\n[2] version suffixes\n')
+
+await check('-only is fixed to its version', async () => {
+  const got = license.classifyDeclaration('GPL-2.0-only')
+  assert(got.license === 'gpl-2.0', 'family is ' + got.license)
+  assert(got.suffix === 'only', 'suffix is ' + got.suffix)
+  assert(got.label === 'GPL-2.0-only', 'label is ' + got.label)
+})
+
+await check('-or-later may be taken under a newer version', async () => {
+  const got = license.classifyDeclaration('GPL-2.0-or-later')
+  assert(got.suffix === 'or-later', 'suffix is ' + got.suffix)
+  assert(got.label === 'GPL-2.0-or-later', 'label is ' + got.label)
+})
+
+await check('a bare plus sign is the deprecated spelling of -or-later', async () => {
+  const got = license.classifyDeclaration('GPL-2.0+')
+  assert(got.suffix === 'or-later', 'suffix is ' + got.suffix)
+  assert(got.label === 'GPL-2.0-or-later', 'label is ' + got.label)
+})
+
+await check('a suffix on a licence without versions is dropped', async () => {
+  const got = license.classifyDeclaration('MIT+')
+  assert(got.license === 'mit', 'family is ' + got.license)
+  assert(got.suffix === undefined, 'MIT grew a version suffix: ' + got.suffix)
+  assert(got.label === 'MIT', 'label is ' + got.label)
+})
+
+await check('the suffix survives on every GNU family', async () => {
+  const got = license.classifyDeclaration('LGPL-2.1-only')
+  assert(got.license === 'lgpl-2.1', 'family is ' + got.license)
+  assert(got.label === 'LGPL-2.1-only', 'label is ' + got.label)
+})
+
+/* ------------------------------------------------- [3] the version matrix */
+
+process.stdout.write('\n[3] versions against each other\n')
+
+await check('-only cannot join a newer bundle', async () => {
+  const got = verdictOf('GPL-2.0-only', 'GPL-3.0')
+  assert(got.verdict === 'no', 'verdict is ' + got.verdict)
+  assert(got.reason.includes('fixed to that version'), 'reason is ' + got.reason)
+})
+
+await check('-or-later may join a newer bundle', async () => {
+  const got = verdictOf('GPL-2.0-or-later', 'GPL-3.0')
+  assert(got.verdict === 'ok', 'verdict is ' + got.verdict)
+  assert(got.reason.includes('may be taken'), 'reason is ' + got.reason)
+})
+
+await check('a bare version says neither, so it stays a review', async () => {
+  const got = verdictOf('GPL-2.0', 'GPL-3.0')
+  assert(got.verdict === 'review', 'verdict is ' + got.verdict)
+  assert(got.reason.includes('bare identifier'), 'reason is ' + got.reason)
+})
+
+await check('the same version adds no further terms', async () => {
+  const got = verdictOf('GPL-3.0-only', 'GPL-3.0')
+  assert(got.verdict === 'ok', 'verdict is ' + got.verdict)
+  assert(got.reason.includes('no further terms'), 'reason is ' + got.reason)
+})
+
+await check('a version axis does not outrank the copyleft tier', async () => {
+  const got = verdictOf('GPL-2.0-or-later', 'MIT')
+  assert(got.verdict === 'no', 'a GPL payload inside an MIT bundle is ' + got.verdict)
+})
+
+await check('different roots fall back to the tier table', async () => {
+  const got = verdictOf('LGPL-2.1-only', 'GPL-3.0')
+  assert(got.verdict === 'review', 'verdict is ' + got.verdict + ' — the weak tier branch should own this')
+})
+
+await check('a versioned arm inside a conjunction keeps its suffix', async () => {
+  const got = license.classifyDeclaration('MIT AND GPL-2.0-only')
+  assert(got.copyleft === 'strong', 'copyleft is ' + got.copyleft)
+  assert(got.suffix === 'only', 'suffix is ' + got.suffix)
+  assert(verdictOf('MIT AND GPL-2.0-only', 'GPL-3.0').verdict === 'no', 'the conjunction version was not judged')
+})
+
+/* --------------------------------------------------- [4] through a real jar */
+
+process.stdout.write('\n[4] through a jar\n')
+
+const hostJar = path.join(base, 'bundle', 'host.jar')
+const conjunctionPayload = await payloadJar('bundle/and-lib.jar', 'MIT AND GPL-3.0')
+const fixedPayload = await payloadJar('bundle/fixed-lib.jar', 'GPL-2.0-only')
+const choicePayload = await payloadJar('bundle/choice-lib.jar', 'GPL-2.0 OR MIT')
+
+await zipper.writeZip(hostJar, [
+  { name: 'META-INF/MANIFEST.MF', data: MANIFEST },
+  { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'v270host', version: '1.0.0', license: 'MIT' }) },
+  { name: 'LICENSE', data: MIT_TEXT },
+  { name: 'META-INF/jars/and-lib.jar', data: await readFile(conjunctionPayload) },
+  { name: 'META-INF/jars/fixed-lib.jar', data: await readFile(fixedPayload) },
+  { name: 'META-INF/jars/choice-lib.jar', data: await readFile(choicePayload) },
+])
+
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
+
+await check('a conjunction payload is a conflict and is named as one', async () => {
+  const row = rowOf('and-lib')
+  assert(row !== undefined, 'the conjunction row is missing')
+  assert(row.verdict === 'no', 'the conjunction verdict is ' + row.verdict)
+  const conflict = byCode(bundle, 'LICENSE_CONFLICT').filter((entry) => String(entry.sourceJar).includes('and-lib'))
+  assert(conflict.length === 1 && conflict[0].severity === 'error', 'the conjunction produced ' + conflict.length + ' conflict(s)')
+  assert(conflict[0].message.includes('MIT AND GPL-3.0'), 'the conflict does not name the expression: ' + conflict[0].message)
+  assert(String(conflict[0].suggestion).includes('conjunction'), 'the conflict does not say why: ' + conflict[0].suggestion)
+  // A conflict already carries the reason, so the informational dual finding is
+  // only for payloads that can ship.
+  const dual = byCode(bundle, 'LICENSE_DUAL').filter((entry) => String(entry.sourceJar).includes('and-lib'))
+  assert(dual.length === 0, 'a conflicting conjunction also produced an info finding')
+})
+
+await check('a choice payload keeps the wording of a choice', async () => {
+  const dual = byCode(bundle, 'LICENSE_DUAL').filter((entry) => String(entry.sourceJar).includes('choice-lib'))
+  assert(dual.length === 1, 'the choice payload produced ' + dual.length + ' LICENSE_DUAL finding(s)')
+  assert(dual[0].message.includes('offers a choice of terms'), 'the choice message changed: ' + dual[0].message)
+  assert(dual[0].message.includes('GPL-2.0 OR MIT'), 'the choice message lost its arms: ' + dual[0].message)
+  assert(rowOf('choice-lib').verdict === 'ok', 'the choice verdict is ' + rowOf('choice-lib').verdict)
+})
+
+await check('a -only payload against a permissive bundle is a conflict', async () => {
+  const row = rowOf('fixed-lib')
+  assert(row !== undefined && row.verdict === 'no', 'the -only verdict is ' + (row && row.verdict))
+  assert(row.license === 'GPL-2.0-only', 'the row label lost the suffix: ' + row.license)
+})
+
+await check('the report data carries the operator and the suffix', async () => {
+  const conjunction = bundle.data.license.embedded.find((entry) => entry.name.includes('and-lib'))
+  assert(conjunction !== undefined && conjunction.combination === 'and', 'the operator was not reported')
+  const choice = bundle.data.license.embedded.find((entry) => entry.name.includes('choice-lib'))
+  assert(choice !== undefined && choice.combination === 'or', 'the choice operator was not reported')
+  const fixed = bundle.data.license.embedded.find((entry) => entry.name.includes('fixed-lib'))
+  assert(fixed !== undefined && fixed.suffix === 'only', 'the suffix was not reported')
+  assert(fixed.combination === undefined, 'a single identifier grew an operator')
+})
+
+await check('the matrix table shows the expression as written', async () => {
+  const table = bundle.data.tables.find((entry) => entry.title === 'Licence matrix')
+  assert(table !== undefined, 'the licence matrix table is missing')
+  assert(table.rows.some((row) => row.join(' ').includes('MIT AND GPL-3.0')), 'the conjunction is not in the table')
+})
+
+/* ------------------------------------------------------------- [5] guards */
+
+process.stdout.write('\n[5] what must not change\n')
+
+await check('the slash shorthand is still a choice', async () => {
+  const got = license.classifyDeclaration('MIT/Apache-2.0')
+  assert(got.license === 'dual', 'family is ' + got.license)
+  assert(got.combination === 'or', 'combination is ' + got.combination)
+  assert(got.label === 'MIT OR Apache-2.0', 'label is ' + got.label)
+})
+
+await check('a single licence still has no arms', async () => {
+  assert(license.classifyDeclaration('MIT').arms === undefined, 'a single licence grew arms')
+  assert(bundle.data.license.main.arms === undefined, 'the report grew arms for a single licence')
+  assert(bundle.data.license.main.combination === undefined, 'the report grew an operator for a single licence')
+})
+
+await check('an unreadable declaration is still custom', async () => {
+  const got = license.classifyDeclaration('Foobar Mod Licence v3')
+  assert(got.license === 'custom', 'family is ' + got.license)
+  assert(got.copyleft === 'unknown', 'copyleft is ' + got.copyleft)
+  assert(verdictOf('Foobar Mod Licence v3').verdict === 'unknown', 'the unreadable licence was judged')
+})
+
+await check('an empty declaration is still unknown', async () => {
+  const got = license.classifyDeclaration('   ')
+  assert(got.license === 'unknown', 'family is ' + got.license)
+})
+
+await check('the report keeps its overview and its disclaimer', async () => {
+  assert(byCode(bundle, 'LICENSE_AUDIT').length === 1, 'the overview finding is missing')
+  assert(bundle.summary.includes('main MIT'), 'the summary lost its shape: ' + bundle.summary)
+  assert(bundle.nextSteps.some((step) => step.includes('policy table')), 'the legal-advice disclaimer is gone')
+  assert(codes(bundle).filter((code) => code === 'LICENSE_CONFLICT').length === 2, 'expected two conflicts, got ' + codes(bundle).join(','))
 })
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')

@@ -2,6 +2,44 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.7.0] — 2026-12-01
+
+### 许可证表达式与版本轴：`AND` / `OR` 求值，`-only` / `-or-later`（次版本：两处假报收口 + 一处漏报收口）
+
+病根一句话：**声明的 license 字段被当成「一个标识」按规则表顺序取第一个命中，而许可的版本后缀在分类前就被丢掉了** —— 于是 `MIT AND All Rights Reserved` 读成 `MIT`，报告会说「permissive payload inside a MIT bundle」，正好说反；`MIT AND SomeCustomLicense` 里认不出的那臂被整条丢掉，结论变成可以发布；`GPL-2.0` / `-only` / `-or-later` / `+` 四种写法塌成同一个 `gpl-2.0`，而它们能不能与 GPL-3.0 组合恰恰是这一层唯一要回答的问题。
+
+判定契约按 SPDX 写的，**不是本机实测**：`AND` 各臂取最严、`OR` 取最宽松、优先级 `WITH` > `AND` > `OR`、`-only` 只此版本而 `-or-later` 与裸 `+` 可升版。外部规范这次抓不到（`spdx.github.io` 需要 key、`gnu.org` 返回空、`web_fetch` 404），本机也没有 SPDX 解析器，所以契约写在探针 §0 并标注「非实测」。可验证的那一半来自产物：本机 69 个真 jar 的签名里两种投影写法并存（`Function1<X,R>` 71 次与 `Function1<-X,R>` 77 次），归一与投影放宽互不冲突。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 表达式 | 新增 `parseExpression()`：先按 `OR` 切、再按 `AND` 切（这就是 `AND` 更紧的优先级），`stripOuterParens()` 与 `splitTopLevel()` 按括号深度走，`WITH` 暂不建模 |
+| 求值 | 新增 `evaluateExpression()`：`AND` 取 `RESTRICTION` 大的臂、`OR` 取小的，平手保持左臂；`renderExpression()` 只在「析取嵌在合取里」时补括号，所以 `A AND (B OR C)` 保留括号、`A OR B AND C` 不加多余括号 |
+| 后缀 | 新增 `VERSIONED` 表（只有 `gpl-2.0` / `gpl-3.0` / `lgpl-2.1` / `lgpl-3.0`）与 `parseLeaf()`：`-only` → `only`、`-or-later` 与裸 `+` → `or-later`，**没有版本的许可（`MIT+`）直接丢掉后缀**，label 保留后缀 |
+| 判定 | 新增 `versionVerdict()`，插在 proprietary 之后、强传染之前：版本相同 → `ok`；`-or-later` 且更旧 → `ok`；`-only` 且不同版本 → `no`；`-or-later` 且更新 → `no`；裸写 → `review`；根不同（GPL vs LGPL）→ 落回档位表 |
+| 报告 | `LicenseComponent` 加 `combination` / `suffix` / `governing`；`LICENSE_DUAL` 按运算符分两句（合取写「requires every one of its terms」，句式与建议都用 `and` 连接）；强传染合取的 `LICENSE_CONFLICT` 建议里说明「合取一次全部生效」；`report.data.license` 的 main 与 embedded 都带 `combination` 与 `suffix` |
+| 文档 | `license.ts` 文件头加 `Since 2.7.0` 段：表达式求值、`AND` 更紧、认不出的臂让整条成为 `custom`、版本后缀属于身份 |
+
+### 行为变化（两处假报收口，一处漏报收口）
+
+- **假报收口（合取）**：`MIT AND All Rights Reserved` 从 `ok` 变成 `proprietary` / `no`；`MIT AND GPL-3.0` 从「按规则表序取到 GPL」变成明确的 `strong` / `no`，并在建议里说明合取全部生效；`MIT AND SomeCustomLicense` 从 `ok` 变成 `unknown`。
+- **假报收口（后缀）**：`GPL-2.0-only` 对 GPL-3.0 主包从 `review` 变成 `no`，措辞说「固定在这个版本」；`GPL-3.0-only` 对同版本主包从 `review` 变成 `ok`。
+- **漏报收口（可升版）**：`GPL-2.0-or-later` 与 `GPL-2.0+` 对 GPL-3.0 主包从 `review` 变成 `ok`，措辞说「可以按主包已在用的更新版本取得」。
+- **仍报 `review`**：裸 `GPL-2.0` 对 GPL-3.0 —— 裸标识没说能不能升版，不替用户猜。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变，`license-audit` 的参数集不变；`LICENSE_DUAL` 的严重度仍是 `info`，只是文案按运算符分岔。
+
+### 兼容性与边界
+
+- 单许可的 `arms` 仍是 `undefined`，`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写，只认整词运算符（`and/or` 不会被当成表达式）。
+- `WITH`（`GPL-2.0 WITH Classpath-exception-2.0`）不建模，所以 SPDX 的完整优先级只实现到 `AND` > `OR`。
+- 版本轴只覆盖 GPL / LGPL 两族；`MIT`、`Apache-2.0` 这类没有版本后缀的许可即使写了 `-only` 也会被丢掉。
+- `versionVerdict()` 需要两侧都有 `governing`：从许可**正文**识别出来的族没有后缀信息，所以「文件说 GPL-2.0、声明说 GPL-3.0」仍落到 `review`。
+- 判定仍来自策略表，不是法律意见。
+
 ## [2.6.0] — 2026-12-01
 
 ### 许可证家族：双许可、Classpath Exception、CC-BY-NC（次版本：三族 + 两个新 finding 码）

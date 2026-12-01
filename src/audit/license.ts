@@ -20,6 +20,18 @@
  * copyleft does. A Creative Commons `NonCommercial` licence is not OSI open
  * source and forbids the monetised distribution most mods rely on, so it gets
  * its own tier instead of being folded into `weak`.
+ *
+ * Since 2.7.0 the declaration is read as the expression SPDX defines rather than
+ * as "whichever rule matched first": `A OR B` may pick either arm, so the more
+ * permissive one decides, while `A AND B` has to satisfy both, so the stricter
+ * one does. `AND` binds tighter than `OR`, which is why the text is split on
+ * `OR` first. A part that is not a licence makes the whole expression `custom`
+ * instead of silently dropping it — `MIT AND All Rights Reserved` used to read as
+ * a permissive payload inside an MIT bundle, the exact opposite of the truth.
+ * The version suffixes are part of the identity too: `GPL-2.0-only` cannot join a
+ * GPL-3.0 bundle, `GPL-2.0-or-later` may be taken under version 3, and a bare
+ * `GPL-2.0` says neither, so it stays a review. `license: 'dual'` now means "more
+ * than one arm" for both operators, and `combination` says which one joined them.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -65,8 +77,17 @@ export interface LicenseComponent {
   evidence: string
   /** True when the label was read from a declared metadata field. */
   declared: boolean
-  /** The arms of a dual licence, most permissive first. */
+  /** The arms of a multi-arm declaration, most permissive first. */
   arms?: LicenseFamily[]
+  /**
+   * The operator that joined those arms. `A OR B` lets a consumer pick one arm;
+   * `A AND B` applies every arm at once, which is why the tier goes the other way.
+   */
+  combination?: 'and' | 'or'
+  /** The `-only` / `-or-later` suffix written on the arm that decided the tier. */
+  suffix?: 'only' | 'or-later'
+  /** The arm whose tier decided this component, when several arms were given. */
+  governing?: LicenseFamily
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -189,6 +210,201 @@ function dualComponent(raw: string, arms: LicenseFamily[]): LicenseComponent {
     evidence: `declared "${raw.trim()}" — a dual licence, so the bundle may pick ${LABELS[chosen]}`,
     declared: true,
     arms: byRestriction,
+    combination: 'or',
+    governing: chosen,
+  }
+}
+
+/**
+ * The GNU families carry a version, and that version decides whether two of them
+ * can be combined: `GPL-2.0-only` cannot join a GPL-3.0 bundle, while
+ * `GPL-2.0-or-later` may be taken under version 3. Every other family here has a
+ * single version, so it never enters this table.
+ */
+const VERSIONED: Partial<Record<LicenseFamily, { root: 'gpl' | 'lgpl'; major: number; minor: number }>> = {
+  'gpl-2.0': { root: 'gpl', major: 2, minor: 0 },
+  'gpl-3.0': { root: 'gpl', major: 3, minor: 0 },
+  'lgpl-2.1': { root: 'lgpl', major: 2, minor: 1 },
+  'lgpl-3.0': { root: 'lgpl', major: 3, minor: 0 },
+}
+
+/** `-only` / `-or-later`, and the deprecated bare `+` that means the latter. */
+const SUFFIX_ONLY = /-only$/i
+const SUFFIX_OR_LATER = /-or-later$/i
+const SUFFIX_PLUS = /\+$/
+
+/**
+ * An operator only counts as one when it stands as a whole word: `and/or` and
+ * `MIT/Apache-2.0` are shorthand for a choice, not expressions.
+ */
+const OPERATOR_AND = /(?:^|[\s(])AND(?=[\s)]|$)/i
+const OPERATOR_OR = /(?:^|[\s(])OR(?=[\s)]|$)/i
+/** Splitting on `OR` first is what puts `AND` at the tighter precedence. */
+const SPLIT_AND = /\s+AND\s+/i
+const SPLIT_OR = /\s+OR\s+/i
+
+/** One leaf of an expression: a family plus the version suffix it was written with. */
+interface ParsedArm {
+  family: LicenseFamily
+  suffix?: 'only' | 'or-later'
+  label: string
+}
+
+type LicenceExpression =
+  | { kind: 'arm'; arm: ParsedArm }
+  | { kind: 'and' | 'or'; left: LicenceExpression; right: LicenceExpression }
+
+/** Drop the parentheses that wrap the whole expression, one layer at a time. */
+function stripOuterParens(text: string): string {
+  let body = text.trim()
+  while (body.startsWith('(') && body.endsWith(')')) {
+    let depth = 0
+    let wraps = true
+    for (let index = 0; index < body.length; index += 1) {
+      const character = body[index]
+      if (character === '(') depth += 1
+      else if (character === ')') {
+        depth -= 1
+        // The opening parenthesis closes before the end: two expressions, not one.
+        if (depth === 0 && index < body.length - 1) {
+          wraps = false
+          break
+        }
+      }
+    }
+    if (!wraps) break
+    body = body.slice(1, -1).trim()
+  }
+  return body
+}
+
+/** Split on an operator only where it sits outside every parenthesis. */
+function splitTopLevel(text: string, separator: RegExp): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  let index = 0
+  while (index < text.length) {
+    const character = text[index]
+    if (character === '(') depth += 1
+    else if (character === ')') depth -= 1
+    if (depth === 0) {
+      const match = text.slice(index).match(separator)
+      if (match !== null && match.index === 0 && match[0].trim() !== '') {
+        parts.push(text.slice(start, index))
+        index += match[0].length
+        start = index
+        continue
+      }
+    }
+    index += 1
+  }
+  parts.push(text.slice(start))
+  return parts.map((part) => part.trim()).filter((part) => part !== '')
+}
+
+/** One identifier, with its version suffix taken off before classification. */
+function parseLeaf(text: string): ParsedArm | undefined {
+  const body = stripOuterParens(text)
+  if (body === '') return undefined
+  let rest = body
+  let suffix: 'only' | 'or-later' | undefined
+  if (SUFFIX_ONLY.test(rest)) {
+    suffix = 'only'
+    rest = rest.replace(SUFFIX_ONLY, '')
+  } else if (SUFFIX_OR_LATER.test(rest)) {
+    suffix = 'or-later'
+    rest = rest.replace(SUFFIX_OR_LATER, '')
+  } else if (SUFFIX_PLUS.test(rest)) {
+    suffix = 'or-later'
+    rest = rest.replace(SUFFIX_PLUS, '')
+  }
+  const family = classifyArm(rest) ?? classifyArm(body)
+  if (family === undefined) return undefined
+  // A suffix only means something on a licence that has versions: `MIT+` is not
+  // a choice of versions, so it is dropped rather than reported.
+  const kept = VERSIONED[family] === undefined ? undefined : suffix
+  return { family, suffix: kept, label: LABELS[family] + (kept === undefined ? '' : `-${kept}`) }
+}
+
+function joinChain(kind: 'and' | 'or', parts: readonly string[]): LicenceExpression | undefined {
+  let left: LicenceExpression | undefined
+  for (const part of parts) {
+    const right = parseExpression(part)
+    if (right === undefined) return undefined
+    left = left === undefined ? right : { kind, left, right }
+  }
+  return left
+}
+
+/** A full SPDX expression, or `undefined` when a part of it is not a licence. */
+function parseExpression(text: string): LicenceExpression | undefined {
+  const body = stripOuterParens(text)
+  if (body === '') return undefined
+  const alternatives = splitTopLevel(body, SPLIT_OR)
+  if (alternatives.length > 1) return joinChain('or', alternatives)
+  const requirements = splitTopLevel(body, SPLIT_AND)
+  if (requirements.length > 1) return joinChain('and', requirements)
+  const arm = parseLeaf(body)
+  return arm === undefined ? undefined : { kind: 'arm', arm }
+}
+
+interface EvaluatedExpression {
+  tier: Copyleft
+  governing: ParsedArm
+  arms: LicenseFamily[]
+}
+
+function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
+  if (node.kind === 'arm') {
+    return { tier: COPYLEFT_OF[node.arm.family], governing: node.arm, arms: [node.arm.family] }
+  }
+  const left = evaluateExpression(node.left)
+  const right = evaluateExpression(node.right)
+  const rank = (evaluated: EvaluatedExpression): number => RESTRICTION[evaluated.tier]
+  // `A AND B` has to satisfy both, so the stricter arm governs; `A OR B` may pick
+  // either, so the more permissive one does. A tie keeps the left arm, so the
+  // label and the evidence do not move when only the arms swap places.
+  const leftWins = node.kind === 'and' ? rank(left) >= rank(right) : rank(left) <= rank(right)
+  const governing = leftWins ? left : right
+  return { tier: governing.tier, governing: governing.governing, arms: [...left.arms, ...right.arms] }
+}
+
+/**
+ * Rebuild the expression with the parentheses it actually needs.
+ *
+ * `A AND B OR C` already reads as `(A AND B) OR C`, so a conjunction nested in a
+ * disjunction needs none; a disjunction nested in a conjunction does, or the text
+ * would read back as `A AND B OR C`.
+ */
+function renderExpression(node: LicenceExpression, parent?: 'and' | 'or'): string {
+  if (node.kind === 'arm') return node.arm.label
+  const operator = node.kind === 'and' ? 'AND' : 'OR'
+  const text = `${renderExpression(node.left, node.kind)} ${operator} ${renderExpression(node.right, node.kind)}`
+  return parent === 'and' && node.kind === 'or' ? `(${text})` : text
+}
+
+/** A multi-arm declaration, with the tier its operator earns. */
+function expressionComponent(raw: string, node: LicenceExpression, combination: 'and' | 'or'): LicenseComponent {
+  const evaluated = evaluateExpression(node)
+  const ordered = [...new Set(evaluated.arms)].sort(
+    (left, right) => RESTRICTION[COPYLEFT_OF[left]] - RESTRICTION[COPYLEFT_OF[right]],
+  )
+  const joined =
+    combination === 'and'
+      ? 'a conjunction: every arm applies at once'
+      : 'a disjunction: any one arm may be chosen'
+  return {
+    name: 'declared',
+    license: 'dual',
+    combination,
+    label: renderExpression(node),
+    copyleft: evaluated.tier,
+    evidence: `declared "${raw.trim()}" — ${joined}, so ${LABELS[evaluated.governing.family]} decides the terms`,
+    declared: true,
+    arms: ordered,
+    governing: evaluated.governing.family,
+    suffix: evaluated.governing.suffix,
   }
 }
 
@@ -238,14 +454,38 @@ function component(name: string, family: LicenseFamily, evidence: string, declar
   }
 }
 
-/** Classify a declared licence string. Unrecognised values become `custom`. */
+/**
+ * Classify a declared licence string. Unrecognised values become `custom`.
+ *
+ * An `AND` / `OR` expression is parsed and evaluated; `MIT/Apache-2.0` and
+ * `and/or` are the slash shorthand and stay on the dual path. A single
+ * identifier keeps the version suffix it was written with, because `-only` and
+ * `-or-later` are what make two GNU licences combinable or not.
+ */
 export function classifyDeclaration(raw: string): LicenseComponent {
   const text = raw.trim()
   if (text === '') return component('declared', 'unknown', 'an empty licence field', true)
+  if (OPERATOR_AND.test(text) || OPERATOR_OR.test(text)) {
+    const node = parseExpression(text)
+    if (node !== undefined) return expressionComponent(text, node, node.kind === 'or' ? 'or' : 'and')
+    // An operator is present, so this is an expression, and one arm of it is not a
+    // licence this audit can name. Falling through would let a prefix rule answer
+    // for the whole string — `MIT AND SomeCustomLicense` read as plain MIT, which
+    // is how a payload with unknown terms came out as a `none` tier.
+    return component(
+      'declared',
+      'unknown',
+      `declared "${text}" — an arm of this expression is not a licence this audit can name`,
+      true,
+    )
+  }
   const arms = dualArms(text)
   if (arms !== undefined) return dualComponent(text, arms)
-  const single = classifyArm(text)
-  if (single !== undefined) return component('declared', single, `declared "${text}"`, true)
+  const arm = parseLeaf(text)
+  if (arm !== undefined) {
+    const base = component('declared', arm.family, `declared "${text}"`, true)
+    return { ...base, label: arm.label, governing: arm.family, suffix: arm.suffix }
+  }
   return component('declared', 'custom', `declared "${text}"`, true)
 }
 
@@ -318,6 +558,45 @@ async function inspectArchive(archive: ZipArchive, name: string, entry?: string)
 }
 
 /**
+ * The version axis, which only the GNU families have.
+ *
+ * `GPL-2.0-only` may not join a GPL-3.0 bundle, `GPL-2.0-or-later` may be taken
+ * under version 3, and a bare `GPL-2.0` says neither, so it stays a review.
+ * Anything without a version on both sides returns `undefined` and falls through
+ * to the copyleft tier table.
+ */
+function versionVerdict(main: LicenseComponent, embedded: LicenseComponent): { verdict: Verdict; reason: string } | undefined {
+  const payload = embedded.governing === undefined ? undefined : VERSIONED[embedded.governing]
+  const bundle = main.governing === undefined ? undefined : VERSIONED[main.governing]
+  if (payload === undefined || bundle === undefined) return undefined
+  if (payload.root !== bundle.root) return undefined
+  const position = payload.major - bundle.major || payload.minor - bundle.minor
+  if (position === 0) {
+    return { verdict: 'ok', reason: `both sides are ${embedded.label}, so the payload adds no further terms` }
+  }
+  const older = position < 0
+  if (embedded.suffix === 'or-later' && older) {
+    return { verdict: 'ok', reason: `${embedded.label} may be taken under the newer version the bundle already uses` }
+  }
+  if (embedded.suffix === 'only') {
+    return {
+      verdict: 'no',
+      reason: `${embedded.label} is fixed to that version, which cannot be combined with ${main.label}`,
+    }
+  }
+  if (embedded.suffix === 'or-later' && !older) {
+    return {
+      verdict: 'no',
+      reason: `${embedded.label} offers only that version or later, while the bundle is ${main.label}`,
+    }
+  }
+  return {
+    verdict: 'review',
+    reason: `${embedded.label} and ${main.label} differ in version, and a bare identifier does not say whether a later version may be taken`,
+  }
+}
+
+/**
  * Policy table: may `embedded` travel inside `main`?
  *
  * `no` is the only verdict that becomes an error. Weak copyleft and unknown
@@ -330,8 +609,16 @@ export function compatibility(main: LicenseComponent, embedded: LicenseComponent
   if (embedded.copyleft === 'proprietary') {
     return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
   }
+  const versioned = versionVerdict(main, embedded)
+  if (versioned !== undefined) return versioned
   if (embedded.copyleft === 'strong' && main.copyleft !== 'strong') {
-    if (embedded.license === 'dual') {
+    if (embedded.combination === 'and') {
+      return {
+        verdict: 'no',
+        reason: `the declaration is a conjunction and ${embedded.label} is strong copyleft, so every one of its terms applies and the bundle is pulled to GPL terms, while the mod is ${main.label}`,
+      }
+    }
+    if (embedded.combination === 'or' && (embedded.arms ?? []).every((arm) => COPYLEFT_OF[arm] === 'strong')) {
       return {
         verdict: 'no',
         reason: `every arm of ${embedded.label} is strong copyleft, so choosing between them still forces the bundle to GPL terms, while the mod is ${main.label}`,
@@ -494,10 +781,15 @@ export async function runLicenseAudit(
         }),
       )
     } else if (payload.copyleft === 'strong' && main.copyleft !== 'strong') {
+      // A conjunction is stronger than a single licence: it is not "or license the
+      // mod under it later", because every arm applies from the start.
+      const conjunction = payload.combination === 'and'
       report.findings.push(
         finding('error', 'LICENSE_CONFLICT', `${payload.name} (${payload.label}) is strong copyleft, but the mod is ${main.label}`, {
           sourceJar: payload.entry,
-          suggestion: `Shipping this payload would force the bundle to ${payload.label}; replace the library, or license the mod accordingly.`,
+          suggestion: conjunction
+            ? `Shipping this payload would force the bundle to every term of ${payload.label}, because a conjunction applies them all at once; replace the library, or license the mod accordingly.`
+            : `Shipping this payload would force the bundle to ${payload.label}; replace the library, or license the mod accordingly.`,
         }),
       )
     } else if (payload.copyleft === 'weak') {
@@ -515,11 +807,24 @@ export async function runLicenseAudit(
         }),
       )
     } else if (payload.license === 'dual') {
+      // A conjunction is not a choice: every arm applies, so the wording must not
+      // invite the reader to pick the convenient one.
+      const conjunction = payload.combination === 'and'
+      const arms = (payload.arms ?? []).map((arm) => LABELS[arm])
       report.findings.push(
-        finding('info', 'LICENSE_DUAL', `${payload.name} (${payload.label}) offers a choice of terms`, {
-          sourceJar: payload.entry,
-          suggestion: `Ship under one arm and comply with it (${(payload.arms ?? []).map((arm) => LABELS[arm]).join(' or ')}); attribution is still required, and the matrix compares the most permissive arm.`,
-        }),
+        finding(
+          'info',
+          'LICENSE_DUAL',
+          conjunction
+            ? `${payload.name} (${payload.label}) requires every one of its terms`
+            : `${payload.name} (${payload.label}) offers a choice of terms`,
+          {
+            sourceJar: payload.entry,
+            suggestion: conjunction
+              ? `Comply with all of them (${arms.join(' and ')}); the most restrictive arm is what the bundle has to satisfy.`
+              : `Ship under one arm and comply with it (${arms.join(' or ')}); attribution is still required, and the matrix compares the most permissive arm.`,
+          },
+        ),
       )
     } else if (payload.copyleft === 'unknown') {
       report.findings.push(
@@ -548,6 +853,8 @@ export async function runLicenseAudit(
         copyleft: main.copyleft,
         evidence: main.evidence,
         arms: main.arms,
+        combination: main.combination,
+        suffix: main.suffix,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -557,6 +864,8 @@ export async function runLicenseAudit(
         copyleft: payload.copyleft,
         evidence: payload.evidence,
         arms: payload.arms,
+        combination: payload.combination,
+        suffix: payload.suffix,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
