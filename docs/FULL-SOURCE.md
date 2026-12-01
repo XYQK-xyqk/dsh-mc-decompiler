@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.15.0
+# FULL SOURCE — dsh-mc-decompiler v2.16.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（221 files，共 75815 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（223 files，共 76040 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2177 |
+| CHANGELOG.md | 2219 |
 | LICENSE | 28 |
-| README.md | 2093 |
+| README.md | 2102 |
 | cordis.patch.yml | 60 |
-| package.json | 107 |
+| package.json | 108 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -85,14 +85,14 @@
 | src/core/loader.ts | 602 |
 | src/core/mappings.ts | 877 |
 | src/core/metadata-view.ts | 163 |
-| src/core/mixin-analysis.ts | 318 |
+| src/core/mixin-analysis.ts | 301 |
 | src/core/mixin.ts | 353 |
 | src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
 | src/core/preflight.ts | 245 |
 | src/core/preview.ts | 219 |
 | src/core/refmap.ts | 295 |
-| src/core/rename.ts | 867 |
+| src/core/rename.ts | 829 |
 | src/core/resources.ts | 120 |
 | src/core/risks.ts | 234 |
 | src/core/search.ts | 245 |
@@ -104,13 +104,13 @@
 | src/core/vanilla.ts | 162 |
 | src/core/zip.ts | 386 |
 | src/core/zipper.ts | 121 |
-| src/forward/branchtests.ts | 398 |
+| src/forward/branchtests.ts | 395 |
 | src/forward/checks.ts | 350 |
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3089 |
+| src/forward/engineering/apisurface.ts | 3107 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -147,7 +147,7 @@
 | src/toolkit/format.ts | 240 |
 | src/toolkit/gradledeps.ts | 190 |
 | src/toolkit/index.ts | 71 |
-| src/toolkit/javasource.ts | 309 |
+| src/toolkit/javasource.ts | 301 |
 | src/toolkit/junittest.ts | 192 |
 | src/toolkit/langcheck.ts | 295 |
 | src/toolkit/logs.ts | 322 |
@@ -157,6 +157,7 @@
 | src/toolkit/rename.ts | 377 |
 | src/toolkit/render.ts | 183 |
 | src/toolkit/run.ts | 570 |
+| src/toolkit/scan.ts | 87 |
 | src/toolkit/schema.ts | 331 |
 | src/toolkit/splitmerge.ts | 286 |
 | src/toolkit/textures.ts | 151 |
@@ -204,6 +205,7 @@
 | test/features-v2130.mjs | 244 |
 | test/features-v2140.mjs | 223 |
 | test/features-v2150.mjs | 202 |
+| test/features-v2160.mjs | 134 |
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
@@ -248,6 +250,48 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.16.0] — 2026-12-01
+
+### 一个括号原语（次版本：四份手写扫描合成一份）
+
+病根一句话：**四个模块各写了一遍「数括号」，而且各自对「括号」的定义不一样** —— `branchtests.ts` 直接在原文上数，字符串或注释里一个 `}` 就把方法体截断，该方法的每个分支都被切掉、于是整个方法从报告里消失；`rename.ts` 一个文件里带了两份同样的「跳注释、跳引号」；`mixin-analysis.ts` 自己走一遍括号来切逗号；`javasource.ts` 按行数。
+
+这一版把这条规则收进 `src/toolkit/scan.ts`：**先掩码，再数**。`maskSource` 的长度与行数都与原文相同，所以掩码里的下标就是原文里的下标，调用方在掩码上配对、拿答案切原文。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 新文件 | `src/toolkit/scan.ts`：`matchingIndex()`（`()[]{}` 通用，`-1` 表示没配到）、`matchingIndexMasked()`、`braceDelta()`、`splitAtTopLevel()` |
+| `branchtests.ts` | `sliceBody()` 改走 `matchingIndex()` —— 修掉「体里有字面量 `}` 就丢方法」这个真缺陷 |
+| `rename.ts` | `findClosingParen()` 改为委托 `matchingIndex()`；`annotationKeys()` 改在掩码上走（少一份词法），`=` 与键名照旧从原文取 |
+| `mixin-analysis.ts` | 私有 `splitTopLevel()` 删除，`parseAt()` 改用 `splitAtTopLevel()` |
+| `javasource.ts` | 私有 `countBraces()` 删除，`parseJava()` 改用 `braceDelta()`；`stripStringsAndComments()` 保留（`features-v2110` 用它当旧实现的对拍基准） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| 方法体里有 `s.equals("}")` | 该方法从 branch-tests 报告里消失 | 两个分支都在 |
+| 方法体里有 `// }` 注释 | 同上 | 分支数正确 |
+| 注解参数里的字符串含 `)` | 已是正确（`rename.ts` 本来就跳引号） | 不变，加了回归断言 |
+| `parseAt()` 切 `@At(...)` 的参数 | 私有实现，行为相同 | 行为相同，实现合一 |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`scan.ts` 是内部模块，不进逐工具文档。
+
+### 边界
+
+- `splitAtTopLevel()` 只数 `()`、`[]`、`{}`，**不数尖括号** —— `<` 和小于号同形，要泛型的调用方自己负责。
+- `matchingIndex()` 每次调用都会重新掩码一次整段文本；只配一两个括号时够用，成批配对要用 `matchingIndexMasked()`。
+- 这三个函数不判断「声明到哪结束」，也不产出 token —— 前者归 `apisurface.ts`，后者归 `tokens.ts`。
+- `stripStringsAndComments()` 仍是逐行的、仍读不了跨行字面量；它现在只作为测试的对拍基准存在。
+
+### 测试
+
+`test/features-v2160.mjs` 新增 26 项：原语 13（配对、未闭合、非括号、掩码下的字面量与注释、逗号切分）、branch-tests 3（无异常 / 字面量 `}` / 注释 `}`）、Java 大纲 3（`braceBalance` 两道、旧剥串函数仍在）、rename 4（三处注解字面量、`)` 在字符串里、注解外的字面量不动、`=` 在字符串里不当键）、`parseAt` 3。全量 1520 → **1546**。
 
 ## [2.15.0] — 2026-12-01
 
@@ -2757,6 +2801,7 @@ dsh-mc-decompiler/
 │   ├── features-v2130.mjs # 24 项检查（v2.13.0：注解按 token 读，`@JvmName("a)b")` 不再被字符串里的 `)` 截断 / 单行体按花括号读成员，`class One { fun a() = 1 }` 不再读成空壳 / Java 同形状一并收，且修掉「一行开合的类型永不弹栈」导致后面类型被嵌套进去 / 13 条守卫钉住仍不支持的形状）
 │   ├── features-v2140.mjs # 19 项检查（v2.14.0：Kotlin 侧改按声明读——先定「这个声明到哪结束」再分类；嵌套类型成为独立类型 `demo.Outer.Inner`；`when` / lambda / `by lazy` 初始化器跨行时属性不再消失；跨行签名与跨行类头按语法定界；通配 `import` 不再吞掉后面的声明）
 │   ├── features-v2150.mjs # 19 项检查（v2.15.0：Java 侧也改按声明读——声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的体、跨行签名、一行两方法都读得出；字段的初始化器不再被当成参数表（`List<String> NAMES = List.of(…)` 是字段）；enum 常量可以带参数与体；基线 421 组源码集合一行不变）
+│   ├── features-v2160.mjs # 26 项检查（v2.16.0：四个模块各写一遍的「数括号」收进 `src/toolkit/scan.ts`——`matchingIndex`/`braceDelta`/`splitAtTopLevel` 先在掩码上配对、再切原文；`branchtests` 因此不再丢掉「方法体里有字面量 `}`」的方法）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2930,10 +2975,11 @@ node test/features-v2120.mjs      # 18 项（v2.12.0：token 流，只说「这�
 node test/features-v2130.mjs      # 24 项（v2.13.0：注解按 token 扫描、单行体按花括号读成员，Kotlin 与 Java 双端 / 守卫钉住仍不支持的形状）
 node test/features-v2140.mjs      # 19 项（v2.14.0：Kotlin 读器按声明递归，嵌套类型与跨行声明都读得出；行扫描本来读对的形状由 7 条守卫钉住）
 node test/features-v2150.mjs      # 19 项（v2.15.0：Java 读器同形状改造，`joinSignature`/`countBraces`/按行读成员全部退休；字段与方法靠「`=` 在 `(` 之前」分开，enum 常量带体也读得出）
+node test/features-v2160.mjs      # 26 项（v2.16.0：一个括号原语——`scan.ts` 的 `matchingIndex`/`braceDelta`/`splitAtTopLevel`，四份手写扫描退休；`branchtests` 里字面量 `}` 截断方法体的缺陷已修）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1520 项检查
-本机实测结果：**1520 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1546 项检查
+本机实测结果：**1546 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 **解析器回归基线**（v2.11.0 起，为「换掉行扫描」准备）：`test/fixtures/parser/corpus.jsonl` 收了 421 组源码集合 —— 就是把 API 套件真实喂给 `extractApi` 的那些输入抓下来去重，`baseline.json` 记的是当时的完整输出（v2.14.0 起 614 个类型）。`node scripts/snapshot-parser.mjs` 会把 corpus 重读一遍、与 baseline 逐成员对拍：一致时只打一行摘要，不一致时按「类型增删 / 成员增删 / 成员改名与类型变化 / 类型顺序」列出来并以 1 退出。`--write` 接受当前读法为新基线，`--only <id>` 只看一组，`--report <file>` 把差异写成 Markdown。
@@ -4017,6 +4063,13 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **字段与方法靠文本形状分开**：`(` 之前出现 `=` 就是初始化器；没有 `=` 而名字又不是合法标识符时退回字段 —— 这条能吃掉 `List.of(…)`，但挡不住「一个字段的类型本身写成 `Map<String, Integer>` 又是构造器调用式初始化」这类既有形状的误读。
 - **基线不是正确答案**：`test/fixtures/parser/baseline.json` 干净，说明这一版在 421 组源码集合上改了读法没改答案；但它仍然只覆盖套件用过的输入。
 
+### v2.16.0 追加限制：括号原语只回答「配到哪」
+
+- **只数 `()`、`[]`、`{}`**：`splitAtTopLevel()` 不数尖括号 —— `<` 既是泛型开头也是小于号，要不要当括号由调用方决定。
+- **每次调用都重新掩码整段文本**：`matchingIndex()` 适合配一两个括号；同一段里成批配对要用 `matchingIndexMasked()`，先掩一次。
+- **它不是 parser 也不是 tokenizer**：不判断声明边界（那是 `apisurface.ts`），不产出 token（那是 `tokens.ts`），只回答「这个括号在哪闭合」。
+- **`stripStringsAndComments()` 仍逐行**：它现在只作为测试的对拍基准存在，读不了跨行字面量；新代码一律用 `maskSourceLines()`。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -4621,7 +4674,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.15.0",
+  "version": "2.16.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4650,7 +4703,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4697,7 +4750,8 @@ livedemo/
     "regressions-v110": "node test/regressions-v110.mjs",
     "features-v2130": "node test/features-v2130.mjs",
     "features-v2140": "node test/features-v2140.mjs",
-    "features-v2150": "node test/features-v2150.mjs"
+    "features-v2150": "node test/features-v2150.mjs",
+    "features-v2160": "node test/features-v2160.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -20483,7 +20537,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.15.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.16.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -28600,6 +28654,7 @@ import { ZipArchive } from './zip.js'
 import { parseClassFile, type AnnotationInfo, type ClassStructure } from './classfile.js'
 import { parseJsonLoose } from '../util/text.js'
 import { compileFilters } from './filters.js'
+import { splitAtTopLevel } from '../toolkit/scan.js'
 
 export type HookKind =
   | 'inject'
@@ -28858,7 +28913,7 @@ function readMixinTargets(structure: ClassStructure, remap: MixinAnalysisOptions
 export function parseAt(raw: string): { point?: string; target?: string; ordinal?: string; shift?: string } {
   const match = /@([\w.$]+)\(([\s\S]*)\)\s*$/.exec(raw.trim())
   const body = match === null ? raw.trim() : match[2]
-  const tokens = splitTopLevel(body)
+  const tokens = splitAtTopLevel(body, ',')
   const result: { point?: string; target?: string; ordinal?: string; shift?: string } = {}
   for (const token of tokens) {
     const trimmed = token.trim()
@@ -28880,24 +28935,6 @@ export function parseAt(raw: string): { point?: string; target?: string; ordinal
     }
   }
   return result
-}
-
-function splitTopLevel(value: string): string[] {
-  const parts: string[] = []
-  let depth = 0
-  let current = ''
-  for (const char of value) {
-    if (char === '(' || char === '[') depth += 1
-    if (char === ')' || char === ']') depth -= 1
-    if (char === ',' && depth === 0) {
-      parts.push(current)
-      current = ''
-      continue
-    }
-    current += char
-  }
-  parts.push(current)
-  return parts
 }
 
 export function describeMixinsDeep(report: MixinAnalysisReport): string {
@@ -30497,6 +30534,8 @@ import { mkdir, readdir, readFile, rename, rmdir, stat, writeFile } from 'node:f
 import path from 'node:path'
 
 import type { MappingTable } from './mappings.js'
+import { maskSource } from '../toolkit/mask.js'
+import { matchingIndex } from '../toolkit/scan.js'
 
 export interface RenameSample {
   from: string
@@ -31057,76 +31096,36 @@ function skipQuotedAt(source: string, start: number, quote: string): number {
 }
 
 function findClosingParen(source: string, open: number): number {
-  let depth = 0
-  let cursor = open
-  while (cursor < source.length) {
-    const char = source[cursor] as string
-    const next = source[cursor + 1]
-    if (char === '/' && next === '/') {
-      const end = source.indexOf('\n', cursor)
-      cursor = end < 0 ? source.length : end
-      continue
-    }
-    if (char === '/' && next === '*') {
-      const end = source.indexOf('*/', cursor + 2)
-      cursor = end < 0 ? source.length : end + 2
-      continue
-    }
-    if (char === '"' || char === "'") {
-      cursor = skipQuotedAt(source, cursor, char)
-      continue
-    }
-    if (char === '(') depth += 1
-    else if (char === ')') {
-      depth -= 1
-      if (depth === 0) return cursor
-    }
-    cursor += 1
-  }
-  return -1
+  // One lexer for the repository: `matchingIndex` masks the text first, so a `)`
+  // inside a literal or a comment cannot end the list.
+  return matchingIndex(source, open)
 }
 
 /** Positions of top-level `name =` pairs inside an annotation argument list. */
 function annotationKeys(span: string): Array<{ key: string; index: number }> {
   const found: Array<{ key: string; index: number }> = []
+  // Mask first: literals and comments become spaces of the same length, so an
+  // index into the mask is an index into the span, and the identifiers and `=`
+  // are the only things left to walk.
+  const masked = maskSource(span)
   let depth = 0
-  let i = 0
-  while (i < span.length) {
-    const char = span[i] as string
-    const next = span[i + 1]
-    if (char === '/' && next === '/') {
-      const end = span.indexOf('\n', i)
-      i = end < 0 ? span.length : end
-      continue
-    }
-    if (char === '/' && next === '*') {
-      const end = span.indexOf('*/', i + 2)
-      i = end < 0 ? span.length : end + 2
-      continue
-    }
-    if (char === '"' || char === "'") {
-      i = skipQuotedAt(span, i, char)
-      continue
-    }
+  for (let i = 0; i < masked.length; i += 1) {
+    const char = masked[i] as string
     if (char === '(') {
       depth += 1
-      i += 1
       continue
     }
     if (char === ')') {
       depth = Math.max(0, depth - 1)
-      i += 1
       continue
     }
-    if (char === '=' && depth === 0 && span[i + 1] !== '=' && span[i - 1] !== '!') {
-      let start = i - 1
-      while (start >= 0 && /\s/.test(span[start] as string)) start -= 1
-      const end = start + 1
-      while (start >= 0 && IDENT_PART.test(span[start] as string)) start -= 1
-      const key = span.slice(start + 1, end)
-      if (key !== '') found.push({ key, index: i })
-    }
-    i += 1
+    if (char !== '=' || depth !== 0 || masked[i + 1] === '=' || masked[i - 1] === '!') continue
+    let start = i - 1
+    while (start >= 0 && /\s/.test(span[start] as string)) start -= 1
+    const end = start + 1
+    while (start >= 0 && IDENT_PART.test(span[start] as string)) start -= 1
+    const key = span.slice(start + 1, end)
+    if (key !== '') found.push({ key, index: i })
   }
   return found
 }
@@ -33722,6 +33721,7 @@ import { join } from 'node:path'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, packageToPath, pathExists, readTextFileSafe, writeGenerated } from './util.js'
+import { matchingIndex } from '../toolkit/scan.js'
 import { walkFiles } from '../toolkit/javasource.js'
 import type { ForwardToolArgs } from './schema.js'
 
@@ -33891,16 +33891,12 @@ export function findMethods(text: string): Array<MethodUnderTest & { start: numb
 }
 
 function sliceBody(text: string, openBrace: number): string {
-  let depth = 0
-  for (let index = openBrace; index < text.length; index += 1) {
-    const character = text[index]
-    if (character === '{') depth += 1
-    else if (character === '}') {
-      depth -= 1
-      if (depth === 0) return text.slice(openBrace + 1, index)
-    }
-  }
-  return text.slice(openBrace + 1)
+  // Mask first: a `}` inside a literal or a comment used to end the body early,
+  // and the method then disappeared from the report because every branch it
+  // held had been cut away. `matchingIndex` reads the mask, which is the same
+  // length as the text, so the answer is an index into the original.
+  const close = matchingIndex(text, openBrace)
+  return text.slice(openBrace + 1, close < 0 ? text.length : close)
 }
 
 function testSource(pkg: string, className: string, methods: MethodUnderTest[]): string {
@@ -35951,6 +35947,24 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * contributes only its first string argument; and where a declaration could both
  * continue and end, the shape of the text decides — a line ending in an operator
  * continues, anything else does not.
+ *
+ * Since 2.15.0 the Java side answers the same question the same way, so both
+ * readers now ask where a declaration ends before deciding what it is. Two
+ * details are Java's own: a declaration ends at a `;` outside every bracket, or
+ * at the brace that closes the body it opened — and when that closing brace is
+ * followed by a `;` (an anonymous class assigned to a local), the `;` belongs to
+ * the same declaration, or the initialiser would be cut in two. An `=` that
+ * appears before the first `(` is an initialiser rather than a parameter list,
+ * which is what tells a field holding a lambda apart from a method.
+ *
+ * Since 2.16.0 the bracket loops do not live here at all. `toolkit/scan.ts` owns
+ * the one rule they all needed — mask first, then count — and `maskSource` keeps
+ * the length of the text, so an index into the mask is an index into the source.
+ * The call sites that had grown their own copy (the per-line brace counter in
+ * `javasource.ts`, the comment-and-quote skipping in `rename.ts`, the comma
+ * split in `mixin-analysis.ts`) now call it, and `branchtests.ts` — which had
+ * counted braces over raw text — stopped losing any method whose body held a `}`
+ * inside a literal or a comment.
  */
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
@@ -50992,6 +51006,7 @@ import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { maskSourceLines } from './mask.js'
+import { braceDelta } from './scan.js'
 import type { Severity } from './types.js'
 
 const SKIP_DIRS = new Set(['.git', '.gradle', 'build', 'out', 'node_modules', '.idea', 'run', 'logs'])
@@ -51101,7 +51116,7 @@ export function parseJava(relative: string, text: string): ParsedJava {
       }
     }
 
-    depth += countBraces(line)
+    depth += braceDelta(line)
   }
 
   return { relative, text, packageName, types, imports, braceBalance: depth }
@@ -51167,15 +51182,6 @@ function findClosingQuote(text: string): number {
     index += 1
   }
   return text.length
-}
-
-function countBraces(line: string): number {
-  let depth = 0
-  for (const char of line) {
-    if (char === '{') depth += 1
-    else if (char === '}') depth -= 1
-  }
-  return depth
 }
 
 /** Every `register("id"` / `register(NAME, "id"` style call, with the literal. */
@@ -54047,6 +54053,98 @@ async function runArch(args: ToolkitToolArgs, signal?: AbortSignal): Promise<Too
 /** Read a single project file for tests and future modes. */
 export async function readProjectFile(root: string, relative: string): Promise<string | undefined> {
   return readTextFile(path.join(root, relative))
+}
+```
+
+## src/toolkit/scan.ts
+
+```typescript
+/**
+ * Bracket matching over source text, with literals and comments already out of
+ * the way.
+ *
+ * Four modules grew their own copy of this loop: `javasource.ts` counted braces
+ * per line, `rename.ts` skipped comments and quotes twice inside one file,
+ * `mixin-analysis.ts` walked parentheses for a comma split, and
+ * `branchtests.ts` counted braces over the raw text at all. Each copy agreed
+ * with the others only until a literal held a bracket.
+ *
+ * The rule this file fixes: **mask first, then count**. `maskSource` replaces
+ * every string and comment with spaces of exactly the same length, so an index
+ * into the mask is an index into the source — a caller can match brackets on
+ * the mask and slice the original text with the answer.
+ *
+ * What it does not do: it does not decide where a declaration ends (that is
+ * `apisurface.ts`), and it does not read tokens (that is `tokens.ts`). It only
+ * answers "where does this bracket close", which is the one question all four
+ * copies were trying to answer.
+ */
+
+import { maskSource, type MaskOptions } from './mask.js'
+
+/** The bracket that closes `open`, or `-1` when the text ends first. */
+export function matchingIndex(text: string, open: number, options: MaskOptions = {}): number {
+  const opener = text[open]
+  const closer = opener === '(' ? ')' : opener === '[' ? ']' : opener === '{' ? '}' : undefined
+  if (closer === undefined) return -1
+  const masked = maskSource(text, options)
+  return matchingIndexMasked(masked, open, opener, closer)
+}
+
+/**
+ * Where the bracket that opens at `open` closes, given text that is already
+ * masked. Callers that match several brackets in one span mask once and call
+ * this in a loop.
+ */
+export function matchingIndexMasked(masked: string, open: number, opener: string, closer: string): number {
+  let depth = 0
+  for (let index = open; index < masked.length; index += 1) {
+    const character = masked[index]
+    if (character === opener) depth += 1
+    else if (character === closer) {
+      depth -= 1
+      if (depth === 0) return index
+    }
+  }
+  return -1
+}
+
+/** Net `{` minus `}` in text that holds no literals or comments. */
+export function braceDelta(text: string, options: MaskOptions = {}): number {
+  const masked = maskSource(text, options)
+  let delta = 0
+  for (const character of masked) {
+    if (character === '{') delta += 1
+    else if (character === '}') delta -= 1
+  }
+  return delta
+}
+
+/**
+ * Split on a separator that appears at bracket depth zero.
+ *
+ * Depth counts `()`, `[]` and `{}`; a separator inside a literal or a comment
+ * never counts at all, because the text is masked first. Angle brackets are
+ * deliberately not counted: `<` is a comparison as often as it opens a type,
+ * so a caller that wants generics has to say so itself.
+ */
+export function splitAtTopLevel(text: string, separator: string, options: MaskOptions = {}): string[] {
+  const masked = maskSource(text, options)
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index]
+    if (character === '(' || character === '[' || character === '{') depth += 1
+    else if (character === ')' || character === ']' || character === '}') depth -= 1
+    else if (depth <= 0 && masked.startsWith(separator, index)) {
+      parts.push(text.slice(start, index))
+      index += separator.length - 1
+      start = index + 1
+    }
+  }
+  parts.push(text.slice(start))
+  return parts
 }
 ```
 
@@ -70224,6 +70322,145 @@ process.stdout.write('\n')
 
 process.stdout.write(`${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2160.mjs
+
+```javascript
+/**
+ * v2.16.0 — one bracket primitive.
+ *
+ * Four modules each carried their own loop over brackets, and each one disagreed
+ * with the others about what a bracket is: `branchtests.ts` counted raw text and
+ * lost any method whose body held a `}` inside a literal, `rename.ts` skipped
+ * comments and quotes twice in one file, `mixin-analysis.ts` walked parentheses
+ * to split an argument list, and `javasource.ts` counted braces per line.
+ *
+ * `src/toolkit/scan.ts` is the one answer now: mask first, then count. This
+ * suite pins the primitive and the four call sites that moved onto it.
+ */
+
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
+process.env.MC_WORKSPACE_HOME ??= path.join(tmpdir(), 'mc-workspace-v2160')
+
+async function load(relative) {
+  return import(new URL(`../lib/${relative}`, import.meta.url).href)
+}
+
+const scan = await load('toolkit/scan.js')
+const branchtests = await load('forward/branchtests.js')
+const javasource = await load('toolkit/javasource.js')
+const rename = await load('core/rename.js')
+const mixin = await load('core/mixin-analysis.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message}\n`)
+}
+
+function check(message, actual, expected) {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} — got ${JSON.stringify(actual)}`)
+}
+
+const workDir = await mkdtemp(path.join(tmpdir(), 'v2160-'))
+try {
+  void here
+
+  process.stdout.write('\n[1] the primitive\n')
+  check('matchingIndex finds the close of a paren', scan.matchingIndex('f(a, b)', 1), 6)
+  check('matchingIndex finds the close of a bracket', scan.matchingIndex('a[0] + b[1]', 1), 3)
+  check('matchingIndex finds the close of a brace', scan.matchingIndex('{ x }', 0), 4)
+  check('matchingIndex skips a close inside a literal', scan.matchingIndex('f(")")', 1), 5)
+  check('matchingIndex skips a close inside a comment', scan.matchingIndex('f(/* ) */ 1)', 1), 11)
+  check('matchingIndex reports an unclosed bracket', scan.matchingIndex('f(', 1), -1)
+  check('matchingIndex rejects a non-bracket', scan.matchingIndex('f(a)', 0), -1)
+  check('braceDelta counts a plain body', scan.braceDelta('{ { } }'), 0)
+  check('braceDelta ignores a brace in a literal', scan.braceDelta('{ String s = "{"; }'), 0)
+  check('braceDelta ignores a brace in a comment', scan.braceDelta('{ // }\n}'), 0)
+  check('splitAtTopLevel splits on a top-level comma', scan.splitAtTopLevel('a, b, c', ','), ['a', ' b', ' c'])
+  check('splitAtTopLevel keeps a comma inside parens', scan.splitAtTopLevel('a(x, y), b', ','), ['a(x, y)', ' b'])
+  check('splitAtTopLevel keeps a comma inside a literal', scan.splitAtTopLevel('"a,b", c', ','), ['"a,b"', ' c'])
+
+  process.stdout.write('\n[2] branch-tests keeps a method whose body holds a brace\n')
+  const clean = 'public void m(String s) {\n  if (s.equals("fast")) { a(); }\n  if (s.equals("slow")) { b(); }\n}\n'
+  check('two branches, nothing unusual', branchtests.findMethods(clean).map((entry) => entry.conditions.length), [2])
+  const literalBrace = 'public void m(String s) {\n  if (s.equals("}")) { a(); }\n  if (s.equals("slow")) { b(); }\n}\n'
+  check(
+    'a "}" inside a literal no longer cuts the body',
+    branchtests.findMethods(literalBrace).map((entry) => entry.conditions.length),
+    [2],
+  )
+  const commentBrace = 'public void m(String s) {\n  // a closing brace here used to end the body: }\n  if (s.equals("slow")) { b(); }\n}\n'
+  check(
+    'a "}" inside a comment no longer cuts the body',
+    branchtests.findMethods(commentBrace).map((entry) => entry.conditions.length),
+    [1],
+  )
+
+  process.stdout.write('\n[3] the java outline still counts the same braces\n')
+  const java = 'package demo;\npublic class A {\n  void m() { String s = "{"; }\n}\n'
+  check('braceBalance of a balanced class', javasource.parseJava('a/A.java', java).braceBalance, 0)
+  check(
+    'braceBalance of a class that never closes',
+    javasource.parseJava('a/A.java', 'package demo;\npublic class A {\n  int f;\n').braceBalance,
+    1,
+  )
+  check('the old per-line stripper is still the oracle tests compare against', javasource.stripStringsAndComments('a "b" c'), 'a     c')
+
+  process.stdout.write('\n[4] rename walks three lexers, not four\n')
+  const members = new Map([
+    ['m_20_', 'tick'],
+    ['m_6081_', 'canEnchant'],
+  ])
+  const mixinSource = [
+    '@Inject(method = "m_20_", at = @At("HEAD"))',
+    'private void hook() { }',
+    '@Inject(method = {"m_20_", "m_6081_"}, at = @At("RETURN"))',
+    'private void hook2() { }',
+  ].join('\n')
+  check('every annotation literal is rewritten', rename.rewriteMixinAnnotationStrings(mixinSource, members, new Map()).replacements, 3)
+  check(
+    'a ")" inside a literal does not end the argument list',
+    rename.rewriteMixinAnnotationStrings(mixinSource.replace('"HEAD"', '"HE)AD"'), members, new Map()).replacements,
+    3,
+  )
+  check(
+    'a literal outside an annotation is left alone',
+    rename.rewriteMixinAnnotationStrings('String key = "m_20_";', members, new Map()).replacements,
+    0,
+  )
+  check(
+    'a "=" inside a literal is not read as a key',
+    rename.rewriteMixinAnnotationStrings('@Inject(method = "m_20_", at = @At("a=b"))', members, new Map()).replacements,
+    1,
+  )
+
+  process.stdout.write('\n[5] a flattened @At is split on its own commas only\n')
+  const at = mixin.parseAt('@At(INVOKE, Lfoo/Bar;baz(II)V, ordinal=2)')
+  check('parseAt reads the point', at.point, 'INVOKE')
+  check('parseAt reads the target', at.target, 'Lfoo/Bar;baz(II)V')
+  check('parseAt reads the ordinal', at.ordinal, '2')
+
+  await rm(workDir, { recursive: true, force: true })
+  process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+  if (failed > 0) process.exitCode = 1
+} catch (error) {
+  await rm(workDir, { recursive: true, force: true })
+  process.stdout.write(`\n0 passed, 1 failed\n${String(error)}\n`)
+  process.exitCode = 1
+}
 ```
 
 ## test/features-v220.mjs

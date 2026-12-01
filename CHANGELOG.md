@@ -2,6 +2,48 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.16.0] — 2026-12-01
+
+### 一个括号原语（次版本：四份手写扫描合成一份）
+
+病根一句话：**四个模块各写了一遍「数括号」，而且各自对「括号」的定义不一样** —— `branchtests.ts` 直接在原文上数，字符串或注释里一个 `}` 就把方法体截断，该方法的每个分支都被切掉、于是整个方法从报告里消失；`rename.ts` 一个文件里带了两份同样的「跳注释、跳引号」；`mixin-analysis.ts` 自己走一遍括号来切逗号；`javasource.ts` 按行数。
+
+这一版把这条规则收进 `src/toolkit/scan.ts`：**先掩码，再数**。`maskSource` 的长度与行数都与原文相同，所以掩码里的下标就是原文里的下标，调用方在掩码上配对、拿答案切原文。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 新文件 | `src/toolkit/scan.ts`：`matchingIndex()`（`()[]{}` 通用，`-1` 表示没配到）、`matchingIndexMasked()`、`braceDelta()`、`splitAtTopLevel()` |
+| `branchtests.ts` | `sliceBody()` 改走 `matchingIndex()` —— 修掉「体里有字面量 `}` 就丢方法」这个真缺陷 |
+| `rename.ts` | `findClosingParen()` 改为委托 `matchingIndex()`；`annotationKeys()` 改在掩码上走（少一份词法），`=` 与键名照旧从原文取 |
+| `mixin-analysis.ts` | 私有 `splitTopLevel()` 删除，`parseAt()` 改用 `splitAtTopLevel()` |
+| `javasource.ts` | 私有 `countBraces()` 删除，`parseJava()` 改用 `braceDelta()`；`stripStringsAndComments()` 保留（`features-v2110` 用它当旧实现的对拍基准） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| 方法体里有 `s.equals("}")` | 该方法从 branch-tests 报告里消失 | 两个分支都在 |
+| 方法体里有 `// }` 注释 | 同上 | 分支数正确 |
+| 注解参数里的字符串含 `)` | 已是正确（`rename.ts` 本来就跳引号） | 不变，加了回归断言 |
+| `parseAt()` 切 `@At(...)` 的参数 | 私有实现，行为相同 | 行为相同，实现合一 |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`scan.ts` 是内部模块，不进逐工具文档。
+
+### 边界
+
+- `splitAtTopLevel()` 只数 `()`、`[]`、`{}`，**不数尖括号** —— `<` 和小于号同形，要泛型的调用方自己负责。
+- `matchingIndex()` 每次调用都会重新掩码一次整段文本；只配一两个括号时够用，成批配对要用 `matchingIndexMasked()`。
+- 这三个函数不判断「声明到哪结束」，也不产出 token —— 前者归 `apisurface.ts`，后者归 `tokens.ts`。
+- `stripStringsAndComments()` 仍是逐行的、仍读不了跨行字面量；它现在只作为测试的对拍基准存在。
+
+### 测试
+
+`test/features-v2160.mjs` 新增 26 项：原语 13（配对、未闭合、非括号、掩码下的字面量与注释、逗号切分）、branch-tests 3（无异常 / 字面量 `}` / 注释 `}`）、Java 大纲 3（`braceBalance` 两道、旧剥串函数仍在）、rename 4（三处注解字面量、`)` 在字符串里、注解外的字面量不动、`=` 在字符串里不当键）、`parseAt` 3。全量 1520 → **1546**。
+
 ## [2.15.0] — 2026-12-01
 
 ### 按声明读 Java（次版本：两侧读器同一形状）

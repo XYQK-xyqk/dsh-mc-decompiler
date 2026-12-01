@@ -10,6 +10,7 @@ import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { maskSourceLines } from './mask.js'
+import { braceDelta } from './scan.js'
 import type { Severity } from './types.js'
 
 const SKIP_DIRS = new Set(['.git', '.gradle', 'build', 'out', 'node_modules', '.idea', 'run', 'logs'])
@@ -119,7 +120,7 @@ export function parseJava(relative: string, text: string): ParsedJava {
       }
     }
 
-    depth += countBraces(line)
+    depth += braceDelta(line)
   }
 
   return { relative, text, packageName, types, imports, braceBalance: depth }
@@ -185,15 +186,6 @@ function findClosingQuote(text: string): number {
     index += 1
   }
   return text.length
-}
-
-function countBraces(line: string): number {
-  let depth = 0
-  for (const char of line) {
-    if (char === '{') depth += 1
-    else if (char === '}') depth -= 1
-  }
-  return depth
 }
 
 /** Every `register("id"` / `register(NAME, "id"` style call, with the literal. */

@@ -235,6 +235,24 @@
  * contributes only its first string argument; and where a declaration could both
  * continue and end, the shape of the text decides — a line ending in an operator
  * continues, anything else does not.
+ *
+ * Since 2.15.0 the Java side answers the same question the same way, so both
+ * readers now ask where a declaration ends before deciding what it is. Two
+ * details are Java's own: a declaration ends at a `;` outside every bracket, or
+ * at the brace that closes the body it opened — and when that closing brace is
+ * followed by a `;` (an anonymous class assigned to a local), the `;` belongs to
+ * the same declaration, or the initialiser would be cut in two. An `=` that
+ * appears before the first `(` is an initialiser rather than a parameter list,
+ * which is what tells a field holding a lambda apart from a method.
+ *
+ * Since 2.16.0 the bracket loops do not live here at all. `toolkit/scan.ts` owns
+ * the one rule they all needed — mask first, then count — and `maskSource` keeps
+ * the length of the text, so an index into the mask is an index into the source.
+ * The call sites that had grown their own copy (the per-line brace counter in
+ * `javasource.ts`, the comment-and-quote skipping in `rename.ts`, the comma
+ * split in `mixin-analysis.ts`) now call it, and `branchtests.ts` — which had
+ * counted braces over raw text — stopped losing any method whose body held a `}`
+ * inside a literal or a comment.
  */
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'

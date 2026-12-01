@@ -12,6 +12,7 @@ import { ZipArchive } from './zip.js'
 import { parseClassFile, type AnnotationInfo, type ClassStructure } from './classfile.js'
 import { parseJsonLoose } from '../util/text.js'
 import { compileFilters } from './filters.js'
+import { splitAtTopLevel } from '../toolkit/scan.js'
 
 export type HookKind =
   | 'inject'
@@ -270,7 +271,7 @@ function readMixinTargets(structure: ClassStructure, remap: MixinAnalysisOptions
 export function parseAt(raw: string): { point?: string; target?: string; ordinal?: string; shift?: string } {
   const match = /@([\w.$]+)\(([\s\S]*)\)\s*$/.exec(raw.trim())
   const body = match === null ? raw.trim() : match[2]
-  const tokens = splitTopLevel(body)
+  const tokens = splitAtTopLevel(body, ',')
   const result: { point?: string; target?: string; ordinal?: string; shift?: string } = {}
   for (const token of tokens) {
     const trimmed = token.trim()
@@ -292,24 +293,6 @@ export function parseAt(raw: string): { point?: string; target?: string; ordinal
     }
   }
   return result
-}
-
-function splitTopLevel(value: string): string[] {
-  const parts: string[] = []
-  let depth = 0
-  let current = ''
-  for (const char of value) {
-    if (char === '(' || char === '[') depth += 1
-    if (char === ')' || char === ']') depth -= 1
-    if (char === ',' && depth === 0) {
-      parts.push(current)
-      current = ''
-      continue
-    }
-    current += char
-  }
-  parts.push(current)
-  return parts
 }
 
 export function describeMixinsDeep(report: MixinAnalysisReport): string {

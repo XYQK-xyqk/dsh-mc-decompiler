@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, packageToPath, pathExists, readTextFileSafe, writeGenerated } from './util.js'
+import { matchingIndex } from '../toolkit/scan.js'
 import { walkFiles } from '../toolkit/javasource.js'
 import type { ForwardToolArgs } from './schema.js'
 
@@ -185,16 +186,12 @@ export function findMethods(text: string): Array<MethodUnderTest & { start: numb
 }
 
 function sliceBody(text: string, openBrace: number): string {
-  let depth = 0
-  for (let index = openBrace; index < text.length; index += 1) {
-    const character = text[index]
-    if (character === '{') depth += 1
-    else if (character === '}') {
-      depth -= 1
-      if (depth === 0) return text.slice(openBrace + 1, index)
-    }
-  }
-  return text.slice(openBrace + 1)
+  // Mask first: a `}` inside a literal or a comment used to end the body early,
+  // and the method then disappeared from the report because every branch it
+  // held had been cut away. `matchingIndex` reads the mask, which is the same
+  // length as the text, so the answer is an index into the original.
+  const close = matchingIndex(text, openBrace)
+  return text.slice(openBrace + 1, close < 0 ? text.length : close)
 }
 
 function testSource(pkg: string, className: string, methods: MethodUnderTest[]): string {

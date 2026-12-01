@@ -12,6 +12,8 @@ import { mkdir, readdir, readFile, rename, rmdir, stat, writeFile } from 'node:f
 import path from 'node:path'
 
 import type { MappingTable } from './mappings.js'
+import { maskSource } from '../toolkit/mask.js'
+import { matchingIndex } from '../toolkit/scan.js'
 
 export interface RenameSample {
   from: string
@@ -572,76 +574,36 @@ function skipQuotedAt(source: string, start: number, quote: string): number {
 }
 
 function findClosingParen(source: string, open: number): number {
-  let depth = 0
-  let cursor = open
-  while (cursor < source.length) {
-    const char = source[cursor] as string
-    const next = source[cursor + 1]
-    if (char === '/' && next === '/') {
-      const end = source.indexOf('\n', cursor)
-      cursor = end < 0 ? source.length : end
-      continue
-    }
-    if (char === '/' && next === '*') {
-      const end = source.indexOf('*/', cursor + 2)
-      cursor = end < 0 ? source.length : end + 2
-      continue
-    }
-    if (char === '"' || char === "'") {
-      cursor = skipQuotedAt(source, cursor, char)
-      continue
-    }
-    if (char === '(') depth += 1
-    else if (char === ')') {
-      depth -= 1
-      if (depth === 0) return cursor
-    }
-    cursor += 1
-  }
-  return -1
+  // One lexer for the repository: `matchingIndex` masks the text first, so a `)`
+  // inside a literal or a comment cannot end the list.
+  return matchingIndex(source, open)
 }
 
 /** Positions of top-level `name =` pairs inside an annotation argument list. */
 function annotationKeys(span: string): Array<{ key: string; index: number }> {
   const found: Array<{ key: string; index: number }> = []
+  // Mask first: literals and comments become spaces of the same length, so an
+  // index into the mask is an index into the span, and the identifiers and `=`
+  // are the only things left to walk.
+  const masked = maskSource(span)
   let depth = 0
-  let i = 0
-  while (i < span.length) {
-    const char = span[i] as string
-    const next = span[i + 1]
-    if (char === '/' && next === '/') {
-      const end = span.indexOf('\n', i)
-      i = end < 0 ? span.length : end
-      continue
-    }
-    if (char === '/' && next === '*') {
-      const end = span.indexOf('*/', i + 2)
-      i = end < 0 ? span.length : end + 2
-      continue
-    }
-    if (char === '"' || char === "'") {
-      i = skipQuotedAt(span, i, char)
-      continue
-    }
+  for (let i = 0; i < masked.length; i += 1) {
+    const char = masked[i] as string
     if (char === '(') {
       depth += 1
-      i += 1
       continue
     }
     if (char === ')') {
       depth = Math.max(0, depth - 1)
-      i += 1
       continue
     }
-    if (char === '=' && depth === 0 && span[i + 1] !== '=' && span[i - 1] !== '!') {
-      let start = i - 1
-      while (start >= 0 && /\s/.test(span[start] as string)) start -= 1
-      const end = start + 1
-      while (start >= 0 && IDENT_PART.test(span[start] as string)) start -= 1
-      const key = span.slice(start + 1, end)
-      if (key !== '') found.push({ key, index: i })
-    }
-    i += 1
+    if (char !== '=' || depth !== 0 || masked[i + 1] === '=' || masked[i - 1] === '!') continue
+    let start = i - 1
+    while (start >= 0 && /\s/.test(span[start] as string)) start -= 1
+    const end = start + 1
+    while (start >= 0 && IDENT_PART.test(span[start] as string)) start -= 1
+    const key = span.slice(start + 1, end)
+    if (key !== '') found.push({ key, index: i })
   }
   return found
 }
