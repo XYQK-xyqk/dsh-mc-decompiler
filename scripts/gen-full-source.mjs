@@ -33,6 +33,10 @@ const reportsDir = join(root, 'docs', 'reports')
 const reportsIndex = join(reportsDir, 'README.md')
 
 const SKIP_DIRS = new Set(['lib', 'node_modules', 'vendor', 'docs', '.git'])
+// `test/fixtures` holds data, not source: the jars this document has always
+// skipped, and the parser corpus (`corpus.jsonl` + `baseline.json`), which is
+// 480 KB of captured reader output and would dwarf every file below it.
+const SKIP_PATHS = new Set(['test/fixtures'])
 const SKIP_EXT = new Set(['.jar', '.class', '.png', '.zip', '.jpg', '.gif', '.ico'])
 
 const LANG = {
@@ -81,6 +85,7 @@ async function collect(dir) {
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue
+      if (SKIP_PATHS.has(relative(root, full).split(sep).join('/'))) continue
       found.push(...(await collect(full)))
       continue
     }

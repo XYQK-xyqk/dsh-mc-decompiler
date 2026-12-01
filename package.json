@@ -69,6 +69,7 @@
     "features-v290": "node test/features-v290.mjs",
     "features-v2100": "node test/features-v2100.mjs",
     "features-v2110": "node test/features-v2110.mjs",
+    "parser-snapshot": "node scripts/snapshot-parser.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"

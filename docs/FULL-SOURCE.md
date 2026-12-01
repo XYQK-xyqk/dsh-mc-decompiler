@@ -1,18 +1,19 @@
 # FULL SOURCE — dsh-mc-decompiler v2.11.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（215 files，共 74004 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（216 files，共 74202 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
 | CHANGELOG.md | 2017 |
 | LICENSE | 28 |
-| README.md | 2051 |
+| README.md | 2056 |
 | cordis.patch.yml | 60 |
-| package.json | 102 |
+| package.json | 103 |
 | scripts/check-vendor.mjs | 91 |
-| scripts/gen-full-source.mjs | 141 |
+| scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
+| scripts/snapshot-parser.mjs | 187 |
 | src/audit/architecture.ts | 277 |
 | src/audit/dataflow.ts | 401 |
 | src/audit/deep/encrypted.ts | 461 |
@@ -2540,6 +2541,7 @@ dsh-mc-decompiler/
 ├── lib/                   # 构建产物（tsc 生成，进包）
 ├── scripts/
 │   ├── gen-full-source.mjs # 把 src/ + 文档拼成 docs/FULL-SOURCE.md（`--check` 只判过期）
+│   ├── snapshot-parser.mjs # 把 test/fixtures/parser/corpus.jsonl 重读一遍，与 baseline.json 逐成员对拍（B 档解析器的回归基线）
 │   └── check-vendor.mjs   # v1.1.0：核对 vendor/ 四个反编译器 jar 的存在性与 SHA-256
 ├── vendor/                # cfr / fernflower / procyon / vineflower 四个 jar
 │   └── manifest.json      # v1.1.0：名称、版本、字节数、SHA-256（`npm run vendor-check` 用）
@@ -2760,6 +2762,10 @@ node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx
 npm test             # 以上全部，共 1440 项检查
 本机实测结果：**1440 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
+
+**解析器回归基线**（v2.11.0 起，为「换掉行扫描」准备）：`test/fixtures/parser/corpus.jsonl` 收了 421 组源码集合 —— 就是把 API 套件真实喂给 `extractApi` 的那些输入抓下来去重，`baseline.json` 记的是当时的完整输出（596 个类型 / 600 个成员）。`node scripts/snapshot-parser.mjs` 会把 corpus 重读一遍、与 baseline 逐成员对拍：一致时只打一行摘要，不一致时按「类型增删 / 成员增删 / 成员改名与类型变化 / 类型顺序」列出来并以 1 退出。`--write` 接受当前读法为新基线，`--only <id>` 只看一组，`--report <file>` 把差异写成 Markdown。
+
+为什么要它：608 项 API 断言只会说「这个成员叫 `getCount` 且返回 `Int`」，说不出「除此之外什么都没变」。哪天解析器重写顺手丢了 40 个没人断言过的成员，所有套件照样全绿；这份基线是唯一能看见那 40 个成员的地方。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
 
@@ -4482,6 +4488,7 @@ livedemo/
     "features-v290": "node test/features-v290.mjs",
     "features-v2100": "node test/features-v2100.mjs",
     "features-v2110": "node test/features-v2110.mjs",
+    "parser-snapshot": "node scripts/snapshot-parser.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -4648,6 +4655,10 @@ const reportsDir = join(root, 'docs', 'reports')
 const reportsIndex = join(reportsDir, 'README.md')
 
 const SKIP_DIRS = new Set(['lib', 'node_modules', 'vendor', 'docs', '.git'])
+// `test/fixtures` holds data, not source: the jars this document has always
+// skipped, and the parser corpus (`corpus.jsonl` + `baseline.json`), which is
+// 480 KB of captured reader output and would dwarf every file below it.
+const SKIP_PATHS = new Set(['test/fixtures'])
 const SKIP_EXT = new Set(['.jar', '.class', '.png', '.zip', '.jpg', '.gif', '.ico'])
 
 const LANG = {
@@ -4696,6 +4707,7 @@ async function collect(dir) {
     const full = join(dir, entry.name)
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue
+      if (SKIP_PATHS.has(relative(root, full).split(sep).join('/'))) continue
       found.push(...(await collect(full)))
       continue
     }
@@ -4832,6 +4844,198 @@ try {
   process.stdout.write(`${outPath}\n  ${describeCoverage(loaded.snapshot)}${file.version === undefined ? '' : ` from Minecraft ${file.version}`} · ${counts}\n`)
 } finally {
   await archive.close()
+}
+```
+
+## scripts/snapshot-parser.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * Regression baseline for the Kotlin/Java reader.
+ *
+ * `test/fixtures/parser/corpus.jsonl` holds every distinct source set the API
+ * suites feed to `extractApi` (421 of them, harvested from a real test run);
+ * `baseline.json` holds what the reader produced for each at v2.11.0.
+ *
+ * Why this exists: the 608 API assertions say "this member is named getCount
+ * and returns Int". They cannot say "and nothing else changed". A parser
+ * rewrite that quietly drops 40 members from fixtures nobody asserted on would
+ * keep every suite green. This compares whole surfaces, so the diff is the
+ * thing you review — not a pass/fail.
+ *
+ * Usage:
+ *   node scripts/snapshot-parser.mjs             verify, print a digest, exit 1 on any difference
+ *   node scripts/snapshot-parser.mjs --report f  same, and write the markdown diff to f
+ *   node scripts/snapshot-parser.mjs --write     accept the current reader as the new baseline
+ *   node scripts/snapshot-parser.mjs --only 1a2b3c   one corpus entry, full detail
+ */
+import { readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.join(here, '..')
+const corpusPath = path.join(root, 'test', 'fixtures', 'parser', 'corpus.jsonl')
+const baselinePath = path.join(root, 'test', 'fixtures', 'parser', 'baseline.json')
+
+const { extractApi } = await import(
+  pathToFileURL(path.join(root, 'lib', 'forward', 'engineering', 'apisurface.js')).href
+)
+
+const args = process.argv.slice(2)
+const write = args.includes('--write')
+const onlyIndex = args.indexOf('--only')
+const only = onlyIndex === -1 ? undefined : args[onlyIndex + 1]
+const reportIndex = args.indexOf('--report')
+const reportPath = reportIndex === -1 ? undefined : args[reportIndex + 1]
+
+/** Stable identity for a type, independent of the order it was read in. */
+const typeKey = (type) => type.fqn ?? type.name
+
+/** Stable identity for a member: the link target, not the display text. */
+function memberKey(member) {
+  return member.kind === 'method'
+    ? `method:${member.name}(${member.params.join(',')})`
+    : `field:${member.name}`
+}
+
+/** A one-line description of a member, so a diff line is readable on its own. */
+function describe(member) {
+  const modifiers = member.modifiers.length === 0 ? '' : `${member.modifiers.join(' ')} `
+  const returns = member.kind === 'method' ? `: ${member.type}` : `: ${member.type}`
+  return `${member.kind === 'method' ? 'fun' : 'val'} ${modifiers}${member.name}(${member.params.join(',')})${returns}`
+}
+
+/**
+ * A type flattened into comparable rows. Fields are listed in a fixed order so
+ * that two readers printing the same surface produce the same text even if they
+ * happen to fill the object in a different order.
+ */
+function rowsOfType(type) {
+  const rows = new Map()
+  for (const field of ['kind', 'visibility', 'modifiers', 'superTypes', 'typeParameters', 'valueClass', 'enumConstants', 'origin']) {
+    const value = type[field]
+    if (value === undefined) continue
+    const text = Array.isArray(value) ? value.join(',') : String(value)
+    if (text === '') continue
+    rows.set(field, text)
+  }
+  for (const member of type.members) {
+    rows.set(memberKey(member), describe(member) + ` [${member.visibility}]`)
+  }
+  return rows
+}
+
+function diffSurfaces(before, after) {
+  const changes = []
+  const beforeTypes = new Map(before.map((t) => [typeKey(t), t]))
+  const afterTypes = new Map(after.map((t) => [typeKey(t), t]))
+
+  for (const [key, type] of beforeTypes) {
+    if (!afterTypes.has(key)) changes.push({ kind: 'removed type', where: key, detail: describeType(type) })
+  }
+  for (const [key] of afterTypes) {
+    if (!beforeTypes.has(key)) changes.push({ kind: 'added type', where: key, detail: describeType(afterTypes.get(key)) })
+  }
+  for (const [key, beforeType] of beforeTypes) {
+    const afterType = afterTypes.get(key)
+    if (afterType === undefined) continue
+    const beforeRows = rowsOfType(beforeType)
+    const afterRows = rowsOfType(afterType)
+    for (const [row, value] of beforeRows) {
+      if (!afterRows.has(row)) changes.push({ kind: 'removed', where: `${key} ${row}`, detail: value })
+      else if (afterRows.get(row) !== value) {
+        changes.push({ kind: 'changed', where: `${key} ${row}`, detail: `${value}  →  ${afterRows.get(row)}` })
+      }
+    }
+    for (const [row, value] of afterRows) {
+      if (!beforeRows.has(row)) changes.push({ kind: 'added', where: `${key} ${row}`, detail: value })
+    }
+  }
+  // Reading order is part of the output too: a report lists types in this order.
+  const beforeOrder = before.map(typeKey).join('>')
+  const afterOrder = after.map(typeKey).join('>')
+  if (beforeOrder !== afterOrder) changes.push({ kind: 'order', where: 'types', detail: `${beforeOrder}  →  ${afterOrder}` })
+
+  return changes
+}
+
+function describeType(type) {
+  return `${type.kind} ${type.visibility} ${typeKey(type)} (${type.members.length} members)`
+}
+
+const corpus = (await readFile(corpusPath, 'utf8'))
+  .split('\n')
+  .filter((line) => line.trim() !== '')
+  .map((line) => JSON.parse(line))
+const baseline = JSON.parse(await readFile(baselinePath, 'utf8'))
+
+const selected = only === undefined ? corpus : corpus.filter((entry) => entry.id === only)
+if (selected.length === 0) {
+  console.error(`no corpus entry with id ${only}`)
+  process.exit(2)
+}
+
+const report = []
+let differing = 0
+let changedRows = 0
+const next = {}
+
+for (const entry of selected) {
+  const types = extractApi(
+    entry.sources.map((s) => ({
+      relative: s.relative,
+      absolute: s.relative,
+      text: s.text,
+      ...(s.language === undefined ? {} : { language: s.language }),
+    })),
+  )
+  next[entry.id] = types
+  const before = baseline[entry.id]
+  if (before === undefined) {
+    differing += 1
+    report.push(`### ${entry.id} — no baseline entry`)
+    continue
+  }
+  const changes = diffSurfaces(before, types)
+  if (changes.length === 0) continue
+  differing += 1
+  changedRows += changes.length
+  const files = entry.sources.map((s) => s.relative).join(', ')
+  report.push(`### ${entry.id} (${files})`)
+  for (const change of changes) {
+    report.push(`- **${change.kind}** \`${change.where}\` — ${change.detail}`)
+  }
+  report.push('')
+}
+
+const digest = [
+  `corpus: ${selected.length} source sets`,
+  `types: ${selected.reduce((n, e) => n + (baseline[e.id]?.length ?? 0), 0)} baseline`,
+  differing === 0
+    ? 'reader output matches the baseline'
+    : `${differing} source sets differ (${changedRows} rows)`,
+].join(' / ')
+console.log(digest)
+
+if (reportPath !== undefined && report.length > 0) {
+  await writeFile(reportPath, `# Parser baseline diff\n\n${digest}\n\n${report.join('\n')}\n`, 'utf8')
+  console.log(`wrote ${reportPath}`)
+}
+
+if (write) {
+  const merged = only === undefined ? next : { ...baseline, ...next }
+  const ordered = Object.fromEntries(Object.keys(merged).sort().map((id) => [id, merged[id]]))
+  await writeFile(baselinePath, JSON.stringify(ordered) + '\n', 'utf8')
+  console.log(`baseline rewritten: ${Object.keys(ordered).length} entries`)
+  process.exit(0)
+}
+
+if (differing > 0) {
+  console.log(report.slice(0, 40).join('\n'))
+  if (report.length > 40) console.log(`... ${report.length - 40} more lines (use --report)`)
+  process.exit(1)
 }
 ```
 
