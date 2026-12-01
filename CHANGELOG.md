@@ -2,6 +2,45 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.4.0] — 2026-12-01
+
+### 函数类型归一：`(Int) -> String` 读成它编译出的那个接口（次版本：新增能力 + 两处少报收口）
+
+病根一句话：**Kotlin 源码里的函数类型被原样存成 `(Int) -> String`，而编译器在签名里写的是 `Function1<Integer,String>`** —— 两个拼写永远对不上，于是「Kotlin 源码 vs 它自己编出的 jar」里每一个吃函数类型的成员都被报成改了描述符。同一个探针还量到两件更严重的事：带接收者的函数类型**连接收者都丢了**（`String.(Int) -> Unit` 被读成 `(Int) -> Unit`，因为读取器把 `String.` 当成包名剥掉），`suspend` 则被当成修饰符**静默吞掉** —— 也就是说改接收者、改 suspend 这两类真破坏，此前完全看不见。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 解析 | `apisurface.ts` 新增 `splitCallableType(type)`：先剥可选的 `suspend` 前缀，再找「匹配的 `)` 后面紧跟 `->`」的那个顶层 `(` 作为参数表，它左边的 `X.` 就是接收者，右边是结果 |
+| 归一（比较期） | `canonicalType(type, box)` 的箭头分支改为走 `splitCallableType`：`box = true` 时产出 `FunctionN<...>` —— 接收者作为第一个类型实参，`suspend` 额外插入 `Continuation<? super R>` 并把结果槽写成 `Object` |
+| 存留（读取期） | `box = false` 时仍产出可读拼写 `(A,B) -> C`，但**保留接收者与 `suspend` 前缀**（`String.(Int) -> Unit`、`suspend (Int) -> String`），否则比较时无处可看 |
+| 参数解析 | `kotlinParamsOf()` 记住 `suspend` 这个词（它在 `KT_MODIFIERS` 里，原本被当修饰符丢掉），把它放回类型前缀；`vararg` 与它不叠加 |
+| 文档 | `apisurface.ts` 文件头新增 `Since 2.4.0` 段；`apicompat.ts` 的 types notes 补一句函数类型的三条规则 |
+
+### 行为变化（两处少报收口，一处仍是边界）
+
+- **少报**：`fun plain(f: (Int) -> String)` 对上一份声明 `plain(Function1<Integer,String>)` 的 jar，从此是 0 breaking（此前报描述符变更）。`Function1<? super Integer, ? extends String>` 这种编译器可能写的投影形式同样不报。
+- **少报（新能力）**：改接收者（`String.(Int) -> Unit` → `Int.(Int) -> Unit`）从此**报**；加/去 `suspend` 从此**报**。此前两者都不报。
+- **仍不报**：一侧带投影、另一侧是普通类型时照旧不报 —— 这是 2.1.0 的对称性放宽，对函数类型的类型实参同样生效（`(Int) -> String` 对 `Function1<? super String, ? extends String>` 不报）；两侧都带投影时比得上界。
+- 没有一条旧断言被改写：35 个既有套件逐字不动，全绿。
+
+### 没有新增工具、模式、参数或 finding 码
+
+7 个工具 / 105 个模式不变，无新参数、无新 finding 码。
+
+### 兼容性与边界
+
+- **地面真值来自真产物**：`-`/`+` 两种投影写法并存（71 次无标记 / 77 次 `-`）、suspend 的 `Function(N+1)<..., Continuation<? super R>, Object>` 形状（带接收者 176 次），都是从本机 7 个真 Kotlin jar / 4313 个类的签名里读出来的，不是推测。本机没有 `kotlinc` 可以对照源码侧。
+- **元数与接口名**：`(A,B) -> C` 写成 `Function2<A,B,C>`，`FunctionN` 的 N 是参数个数 + 1（结果也在类型实参里）。Kotlin 只在 N ≤ 22 有 `FunctionN`，超出部分本仓库仍产出 `FunctionN<...>` 这个稳定拼写 —— 源码对源码仍可比，对 jar 则不比（那边是 `kotlin.jvm.functions.FunctionN` 之前的老名字）。
+- **`suspend` 只认参数表开头那个词**：`List<suspend () -> Unit>` 这种把 suspend 函数类型塞进泛型实参的写法不认（`suspend` 在里面不在开头），仍按普通类型处理。
+- **`Continuation` 的投影不参与比较**：源码侧写的是 `Continuation<? super R>`，jar 侧有时再套一层 `? super`，被 2.1.0 的一侧投影放宽吸收。
+- **`suspend` 名字 mangling 仍未建模**：Kotlin 也会给 suspend 函数改名，与值类不同一处；本轮只归一类型，函数名仍只按 `-` 前缀兜。
+
+### 测试
+
+新增 `test/features-v240.mjs` 32 项（两种拼写 9 条 / 比较表 18 条双向 / 源码对自己 jar 1 条 / 新能力 3 条 / 契约 1 条），全量 **1271 checks / 0 failed**（1239 → 1271）。守卫探针 `.scratch/p240/probe-v240.mjs` 与 `scan2.mjs`（读真 Kotlin jar 签名）。
+
 ## [2.3.0] — 2026-12-01
 
 ### 值类在泛型位置：把「装箱」写成规则，并收掉名字 mangling 的假报（次版本：新增能力 + 一处少报）

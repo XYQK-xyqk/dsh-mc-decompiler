@@ -159,6 +159,18 @@
  * only before the first dash now matches, after every same-name candidate has
  * been tried. The hash is not reproducible, so two value-class overloads of one
  * name still read as removed rather than guessed.
+ *
+ * Since 2.4.0 a function type is the interface the compiler writes into the
+ * signature. The readable spelling stays on the surface — `(Int) -> String` is
+ * what a person reads in a report and what the source was written in — but a
+ * comparison folds it to `FunctionN<..., R>`, because that is the type a
+ * consumer's call site links against. Two pieces ride along: a receiver is the
+ * interface's first parameter, so `String.(Int) -> Unit` is
+ * `Function2<String,Int,Unit>`, and a `suspend` function type carries one extra
+ * parameter, `Continuation<? super R>`, with `Object` in the result slot. Both
+ * were read off real coroutine signatures. Before this the receiver was dropped
+ * (the reader took `String.` for a package qualifier) and `suspend` was swallowed
+ * as a modifier, so changing either was invisible.
  */
 
 import { stripStringsAndComments } from '../../toolkit/javasource.js'
@@ -921,6 +933,52 @@ function canonicalArray(text: string): string | undefined {
 }
 
 /**
+ * Split a Kotlin function type into the pieces the JVM actually records: an
+ * optional `suspend` mark, the receiver written before the parameter list, the
+ * parameters and the result. A callable type is the one shape whose meaning
+ * depends on where a `.` sits — `String.(Int) -> Unit` is a receiver and one
+ * parameter, not a member of `String` — so it is parsed before any name is
+ * simplified.
+ */
+function splitCallableType(
+  type: string,
+): { parameters: string[]; receiver: string; result: string; suspend: boolean } | undefined {
+  let text = type.trim()
+  let suspend = false
+  if (/^suspend\s/.test(text)) {
+    suspend = true
+    text = text.slice('suspend'.length).trim()
+  }
+  if (text === '') return undefined
+  // The parameter list is the first top-level `(` whose matching `)` is followed
+  // by `->`; a receiver can only sit to its left.
+  let open = -1
+  let close = -1
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] !== '(') continue
+    const candidate = matchingParen(text, index)
+    if (candidate < 0) return undefined
+    if (text.slice(candidate + 1).trimStart().startsWith('->')) {
+      open = index
+      close = candidate
+      break
+    }
+    index = candidate
+  }
+  if (open < 0 || close < 0) return undefined
+  let receiver = ''
+  const before = text.slice(0, open).trim()
+  if (before !== '') {
+    if (!before.endsWith('.')) return undefined
+    receiver = before.slice(0, -1).trim()
+    if (receiver === '') return undefined
+  }
+  const result = text.slice(close + 1).trimStart().slice(2).trim()
+  if (result === '') return undefined
+  return { parameters: splitTopLevel(text.slice(open + 1, close)), receiver, result, suspend }
+}
+
+/**
  * The canonical spelling of one type. `java.util.Map<String, java.util.List<Integer>>`
  * and `Map<String,List<Int>>` become the same string, a nullable mark is
  * dropped, and a generic argument is kept — that is the whole point: `List<String>`
@@ -951,14 +1009,33 @@ export function canonicalType(type: string, box = false): string {
     const element = canonicalType(text.slice(0, -2), box)
     return element === '' ? '' : `${element}[]`
   }
-  if (text.startsWith('(')) {
-    const close = matchingParen(text, 0)
-    if (close > 0 && text.slice(close + 1).trimStart().startsWith('->')) {
-      const parameters = splitTopLevel(text.slice(1, close)).map((part) => canonicalType(part, box))
-      const result = canonicalType(text.slice(close + 1).trimStart().slice(2), box)
-      if (parameters.some((parameter) => parameter === '') || result === '') return ''
-      return `(${parameters.join(',')}) -> ${result}`
+  const callable = splitCallableType(text)
+  if (callable !== undefined) {
+    // A receiver compiles into the first parameter, so it is folded in here and
+    // nowhere else: the readable spelling keeps it in front of the dot.
+    const parts =
+      callable.receiver === '' ? callable.parameters : [callable.receiver, ...callable.parameters]
+    const folded = parts.map((part) => canonicalType(part, box))
+    const result = canonicalType(callable.result, box)
+    if (folded.some((part) => part === '') || result === '') return ''
+    if (!box) {
+      // What a report prints and what the surface stores stays readable, but the
+      // receiver and the `suspend` mark are kept — a comparison that cannot see
+      // them cannot report a change to them.
+      const prefix = callable.suspend ? 'suspend ' : ''
+      const receiver = callable.receiver === '' ? '' : `${String(folded[0])}.`
+      const listed = callable.receiver === '' ? folded : folded.slice(1)
+      return `${prefix}${receiver}(${listed.join(',')}) -> ${result}`
     }
+    // At comparison time the Kotlin spelling has to become the one the JVM
+    // writes, or the two sides of a Kotlin-to-Kotlin comparison never meet. A
+    // suspend function type carries one extra parameter — the `Continuation` —
+    // and its result slot is `Object`, which is what was measured on real
+    // coroutine signatures.
+    const arguments_ = callable.suspend
+      ? [...folded, `Continuation<? super ${result}>`, 'Object']
+      : [...folded, result]
+    return `Function${String(arguments_.length - 1)}<${arguments_.join(',')}>`
   }
   const open = text.indexOf('<')
   const close = open < 0 ? -1 : matchingAngle(text, open)
@@ -1065,11 +1142,18 @@ function kotlinParamsOf(list: string, resolve: (type: string) => string = simple
     const withoutAnnotations = withoutDefault.replace(/@\w+(?:\([^)]*\))?/g, ' ')
     const pieces = withoutAnnotations.trim().split(/\s+/).filter((piece) => piece !== '')
     const variadic = pieces.includes('vararg')
+    // `suspend` is a modifier to a signature parser but part of the type here:
+    // `suspend (Int) -> String` compiles to a different descriptor than
+    // `(Int) -> String`, so dropping the word would make a suspend signature
+    // read as a plain one.
+    const suspending = pieces.includes('suspend')
     const kept = pieces.filter((piece) => !KT_MODIFIERS.has(piece) && piece !== 'vararg')
     const asArray = (type: string): string => {
       // `vararg rows: String` compiles to `String[]`, exactly like Java's `String...`.
       const canonical = resolve(type)
-      return variadic && canonical !== '' ? canonical + '[]' : canonical
+      const marked =
+        suspending && canonical !== '' && !canonical.startsWith('suspend ') ? `suspend ${canonical}` : canonical
+      return variadic && marked !== '' ? marked + '[]' : marked
     }
     const colon = kept.findIndex((piece) => piece.endsWith(':'))
     if (colon >= 0) {
