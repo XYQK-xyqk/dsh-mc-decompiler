@@ -2,6 +2,43 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.8.0] — 2026-12-01
+
+### 许可证例外：`WITH` 进入语法（次版本：九条假报收口）
+
+病根一句话：**`WITH` 不是语法的一部分** —— `GPL-2.0 WITH Classpath-exception-2.0` 整条被 `DECLARED` 的 `\bgpl` 规则吃到，读成 `gpl-2.0` / strong，于是每一个「用了例外就是为了能链接进任何地方」的 Java 库都被报成 `LICENSE_CONFLICT`。探针 15 条里 9 条是这一类假报；另外 6 条本来碰巧对：v2.6.0 的散文写法（`GPL-2.0 with Classpath Exception`、`GPLv2+CE`）走的是专用分支，`Apache-2.0 WITH LLVM-exception` 则因为 Apache 本来就是 none。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 语法 | `LicenceExpression` 加第三支 `with`；新增 `OPERATOR_WITH` / `SPLIT_WITH`；`parseExpression()` 改为**最松的算符先切**（`OR` → `AND` → `WITH` → leaf），这就是 `WITH` 最紧的优先级 |
+| 例外表 | 新增 `EXCEPTIONS` 三条：classpath（挂 gpl-2.0 / gpl-3.0 / lgpl-2.1 / lgpl-3.0 / gpl-ce，降到 weak，**族仍记 `gpl-ce`**）、openjdk-assembly（挂 gpl-2.0，降到 weak）、llvm（挂 apache-2.0 / bsd / mit / unlicense，档位 none 不变） |
+| 求值 | `evaluateExpression()` 的 `with` 分支：例外不认识或挂错许可证 → 档位不动、`exceptionRelaxed: false`；认得 → `tier: rule.tier`、`exceptionRelaxed: true`。`and`/`or` 把 governing 侧的 `exception` / `relaxed` 传上去 |
+| 身份 | 新增 `boundComponent()`：`license` 保持原族（classpath 落 `gpl-ce`，其余保持自身），`label` 写成 `GPL-2.0 WITH Classpath-exception-2.0` 并保留版本后缀，`governing` / `suffix` 不动 |
+| 判定 | `compatibility()` 在 proprietary 之后、`versionVerdict()` 之前插入例外分支：挂在多臂声明上 → `review`（例外只能挂单个许可证）；`exceptionRelaxed` 且档位 `none` → `ok`；弱档 → `review` 并说明「覆盖链接但 payload 自身条款仍生效」；`exceptionRelaxed === false` → `review`，「不知道它放宽了什么」 |
+| 报告 | `LicenseComponent` 加 `exception` / `exceptionRelaxed`；`report.data.license` 的 main 与 embedded 都带 `exception` |
+| 文档 | `license.ts` 文件头加 `Since 2.8.0` 段：例外不替换许可证只动档位、三个例外、认不出就 review、`WITH` 最紧所以最松的算符先切 |
+
+顺带给 gpl / lgpl 的 `DECLARED` 正则加了 `v?`：`GPLv2`（无点）原来靠 `+CE` 的快捷分支命中，拆出 `WITH` 之后就认不出了。
+
+### 行为变化（九条假报收口）
+
+- `GPL-2.0 WITH Classpath-exception-2.0`、`GPL-2.0-only WITH Classpath-exception-2.0`、`GPL-3.0 WITH Classpath-exception-2.0`、`GPL-2.0 WITH OpenJDK-assembly-exception-1.0`、`MIT AND GPL-2.0 WITH Classpath-exception-2.0`、`(GPL-2.0 OR MIT) WITH Classpath-exception-2.0`、小写 `with` 写法：从 strong / `no` 变成可以带例外的答案（前四条降到 weak / `review`，合取与整组挂例外是 `review`）。
+- `GPL-2.0 WITH Foo-exception`：从 strong / `no` 变成 `review`，理由点名「不是本审计认识的例外」，档位保持 strong。
+- `MIT AND All Rights Reserved` 这类不受影响：v2.7.0 的表达式求值照旧生效。
+
+### 没有新增工具、模式、参数、finding 码
+
+7 个工具 / 105 个模式不变，`license-audit` 的参数集不变；没有新 finding 码 —— 例外只改变已有 `LICENSE_CONFLICT` 是否触发与理由文案。
+
+### 兼容性与边界
+
+- 只建模三个例外（classpath / openjdk-assembly / llvm）。其余一律「档位不动 + review」，不猜它放宽了什么。
+- 例外只能挂单个许可证。`(A OR B) WITH E` 按 SPDX 语法非法，报 `review` 而不是替用户拆开。
+- 从许可证**正文**识别出来的族没有例外信息：文件里写着 Classpath Exception 会落到 `gpl-ce`，但 `exception` 字段为空。
+- 不解析例外全文，只认例外名称的三种常见拼法（`Classpath-exception-2.0`、`Classpath Exception`、`GPLv2+CE` 的简写路径）。
+
 ## [2.7.0] — 2026-12-01
 
 ### 许可证表达式与版本轴：`AND` / `OR` 求值，`-only` / `-or-later`（次版本：两处假报收口 + 一处漏报收口）

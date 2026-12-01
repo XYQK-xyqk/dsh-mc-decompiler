@@ -32,6 +32,17 @@
  * GPL-3.0 bundle, `GPL-2.0-or-later` may be taken under version 3, and a bare
  * `GPL-2.0` says neither, so it stays a review. `license: 'dual'` now means "more
  * than one arm" for both operators, and `combination` says which one joined them.
+ *
+ * Since 2.8.0 `WITH` is part of the grammar, so `GPL-2.0 WITH
+ * Classpath-exception-2.0` stops reading as plain strong copyleft. An exception
+ * relaxes one specific obligation, so it never replaces the licence: `license`
+ * keeps the family, `copyleft` moves, and `exception` names what did it. Three are
+ * modelled — the classpath and OpenJDK-assembly exceptions drop a GPL to weak,
+ * the LLVM exception only confirms that linking does not trigger Apache-2.0. An
+ * exception this audit cannot name, or one written on a licence it was not
+ * written for, leaves the tier where it was and returns a review rather than an
+ * answer nobody can check. `WITH` binds tighter than `AND`, which is why the text
+ * is split on the operators loosest-first and `WITH` last.
  */
 
 import { throwIfAborted } from '../core/errors.js'
@@ -64,6 +75,9 @@ export type LicenseFamily =
 
 export type Copyleft = 'none' | 'weak' | 'noncommercial' | 'strong' | 'proprietary' | 'unknown'
 
+/** The SPDX licence exceptions this audit can apply. */
+export type LicenseException = 'classpath' | 'llvm' | 'openjdk-assembly'
+
 /** One component of the bundle: the mod itself or one embedded jar. */
 export interface LicenseComponent {
   name: string
@@ -88,6 +102,17 @@ export interface LicenseComponent {
   suffix?: 'only' | 'or-later'
   /** The arm whose tier decided this component, when several arms were given. */
   governing?: LicenseFamily
+  /**
+   * The exception written after `WITH`, as it was identified. An exception does
+   * not replace the licence, so `license` keeps the family and only the tier moves.
+   */
+  exception?: string
+  /**
+   * True when that exception was understood and lowered the tier. False means it
+   * named an exception this audit does not apply to this licence, so the tier was
+   * left alone and a human has to read the terms.
+   */
+  exceptionRelaxed?: boolean
 }
 
 export type Verdict = 'ok' | 'review' | 'no' | 'unknown'
@@ -162,6 +187,58 @@ const GPL_ANYWHERE = /\bgpl|\bgnu\s+(?:lesser\s+|affero\s+)?general\s+public/i
 const NON_COMMERCIAL = /cc[\s_-]*by[\s_-]*nc\b|attribution[\s-]*non-?commercial|creative\s+commons[\s\S]{0,80}?non-?commercial/i
 /** How an SPDX `OR` expression, or the common mod-metadata shorthand, joins arms. */
 const DUAL_SEPARATORS = [/\s+(?:or|and\/or)\s+/i, /\s*\|\s*/, /\s*\/\s*/]
+
+/**
+ * `WITH` joins a licence to an exception, and binds tighter than `AND`, so
+ * `A AND B WITH E` reads as `A AND (B WITH E)`. Whole-word only: `and/or` and a
+ * slash are shorthand, not this operator.
+ */
+const OPERATOR_WITH = /(?:^|[\s)])WITH(?=[\s(]|$)/i
+const SPLIT_WITH = /\s+WITH\s+/i
+
+interface ExceptionRule {
+  label: string
+  /** The families this exception is written for. Applied elsewhere, it is reported, not trusted. */
+  applies: readonly LicenseFamily[]
+  /** The tier the payload falls to once the exception is understood. */
+  tier: Copyleft
+  /**
+   * The family to report the result as, when it already has a name of its own.
+   * The classpath exception does: a licence file, the `GPLv2+CE` shorthand and the
+   * SPDX form all have to land on one name, or the same payload reads two ways
+   * depending on how the author spelled it.
+   */
+  family?: LicenseFamily
+}
+
+/**
+ * The exceptions this audit models, all three of which answer the same question:
+ * does linking or assembling turn the bundle into a derivative work?
+ *
+ * `Classpath-exception-2.0` and `OpenJDK-assembly-exception-1.0` are written for
+ * the GPL and drop it to weak: the bundle is not pulled in, but the payload's own
+ * terms still apply. `LLVM-exception` is written for Apache-2.0 and only restates
+ * that linking does not trigger the licence, so the tier stays permissive.
+ */
+const EXCEPTIONS: Array<{ pattern: RegExp; rule: ExceptionRule }> = [
+  {
+    pattern: /^classpath[\s-]*exception(?:[\s-]*2(?:[.\s-]?0)?)?$/i,
+    rule: {
+      label: 'Classpath-exception-2.0',
+      applies: ['gpl-2.0', 'gpl-3.0', 'lgpl-2.1', 'lgpl-3.0', 'gpl-ce'],
+      tier: 'weak',
+      family: 'gpl-ce',
+    },
+  },
+  {
+    pattern: /^openjdk[\s-]*assembly[\s-]*exception(?:[\s-]*1(?:[.\s-]?0)?)?$/i,
+    rule: { label: 'OpenJDK-assembly-exception-1.0', applies: ['gpl-2.0'], tier: 'weak' },
+  },
+  {
+    pattern: /^llvm[\s-]*exception$/i,
+    rule: { label: 'LLVM-exception', applies: ['apache-2.0', 'bsd', 'mit', 'unlicense'], tier: 'none' },
+  },
+]
 
 /** One arm of a declaration. Never re-enters the dual check. */
 function classifyArm(raw: string): LicenseFamily | undefined {
@@ -253,6 +330,7 @@ interface ParsedArm {
 type LicenceExpression =
   | { kind: 'arm'; arm: ParsedArm }
   | { kind: 'and' | 'or'; left: LicenceExpression; right: LicenceExpression }
+  | { kind: 'with'; base: LicenceExpression; exception: string; rule?: ExceptionRule }
 
 /** Drop the parentheses that wrap the whole expression, one layer at a time. */
 function stripOuterParens(text: string): string {
@@ -327,6 +405,16 @@ function parseLeaf(text: string): ParsedArm | undefined {
   return { family, suffix: kept, label: LABELS[family] + (kept === undefined ? '' : `-${kept}`) }
 }
 
+/** The exception after `WITH`, canonicalised when this audit knows it. */
+function parseException(text: string): { rule: ExceptionRule } | undefined {
+  const body = stripOuterParens(text).replace(/^the\s+/i, '').trim()
+  if (body === '') return undefined
+  for (const candidate of EXCEPTIONS) {
+    if (candidate.pattern.test(body)) return { rule: candidate.rule }
+  }
+  return undefined
+}
+
 function joinChain(kind: 'and' | 'or', parts: readonly string[]): LicenceExpression | undefined {
   let left: LicenceExpression | undefined
   for (const part of parts) {
@@ -341,10 +429,23 @@ function joinChain(kind: 'and' | 'or', parts: readonly string[]): LicenceExpress
 function parseExpression(text: string): LicenceExpression | undefined {
   const body = stripOuterParens(text)
   if (body === '') return undefined
+  // Loosest operator first, so what is left of the text is the tighter one:
+  // `OR` then `AND` then `WITH`. Splitting `WITH` first would read
+  // `GPL-2.0 WITH CE AND MIT` as one licence bound to an exception named "CE AND MIT".
   const alternatives = splitTopLevel(body, SPLIT_OR)
   if (alternatives.length > 1) return joinChain('or', alternatives)
   const requirements = splitTopLevel(body, SPLIT_AND)
   if (requirements.length > 1) return joinChain('and', requirements)
+  const bound = splitTopLevel(body, SPLIT_WITH)
+  if (bound.length > 1) {
+    const base = parseExpression(bound[0] ?? '')
+    if (base === undefined) return undefined
+    const spelled = bound.slice(1).join(' WITH ')
+    const known = parseException(spelled)
+    return known === undefined
+      ? { kind: 'with', base, exception: spelled }
+      : { kind: 'with', base, exception: known.rule.label, rule: known.rule }
+  }
   const arm = parseLeaf(body)
   return arm === undefined ? undefined : { kind: 'arm', arm }
 }
@@ -353,11 +454,24 @@ interface EvaluatedExpression {
   tier: Copyleft
   governing: ParsedArm
   arms: LicenseFamily[]
+  /** Set by a `WITH` node: the exception's own name, and whether it moved the tier. */
+  exception?: string
+  relaxed?: boolean
 }
 
 function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
   if (node.kind === 'arm') {
     return { tier: COPYLEFT_OF[node.arm.family], governing: node.arm, arms: [node.arm.family] }
+  }
+  if (node.kind === 'with') {
+    const base = evaluateExpression(node.base)
+    // An exception relaxes one specific obligation of one specific licence. Named
+    // on a licence it was not written for, it is reported rather than applied: the
+    // tier stays where it was and a human reads the terms.
+    if (node.rule === undefined || !node.rule.applies.includes(base.governing.family)) {
+      return { ...base, exception: node.exception, relaxed: false }
+    }
+    return { ...base, tier: node.rule.tier, exception: node.exception, relaxed: true }
   }
   const left = evaluateExpression(node.left)
   const right = evaluateExpression(node.right)
@@ -367,7 +481,13 @@ function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
   // label and the evidence do not move when only the arms swap places.
   const leftWins = node.kind === 'and' ? rank(left) >= rank(right) : rank(left) <= rank(right)
   const governing = leftWins ? left : right
-  return { tier: governing.tier, governing: governing.governing, arms: [...left.arms, ...right.arms] }
+  return {
+    tier: governing.tier,
+    governing: governing.governing,
+    arms: [...left.arms, ...right.arms],
+    exception: governing.exception,
+    relaxed: governing.relaxed,
+  }
 }
 
 /**
@@ -375,10 +495,12 @@ function evaluateExpression(node: LicenceExpression): EvaluatedExpression {
  *
  * `A AND B OR C` already reads as `(A AND B) OR C`, so a conjunction nested in a
  * disjunction needs none; a disjunction nested in a conjunction does, or the text
- * would read back as `A AND B OR C`.
+ * would read back as `A AND B OR C`. `WITH` binds tighter than both, so a bound
+ * licence never needs parentheses of its own.
  */
 function renderExpression(node: LicenceExpression, parent?: 'and' | 'or'): string {
   if (node.kind === 'arm') return node.arm.label
+  if (node.kind === 'with') return `${renderExpression(node.base)} WITH ${node.exception}`
   const operator = node.kind === 'and' ? 'AND' : 'OR'
   const text = `${renderExpression(node.left, node.kind)} ${operator} ${renderExpression(node.right, node.kind)}`
   return parent === 'and' && node.kind === 'or' ? `(${text})` : text
@@ -405,15 +527,42 @@ function expressionComponent(raw: string, node: LicenceExpression, combination: 
     arms: ordered,
     governing: evaluated.governing.family,
     suffix: evaluated.governing.suffix,
+    ...(evaluated.exception === undefined ? {} : { exception: evaluated.exception }),
+    ...(evaluated.relaxed === undefined ? {} : { exceptionRelaxed: evaluated.relaxed }),
+  }
+}
+
+/**
+ * One licence carrying an exception: `GPL-2.0 WITH Classpath-exception-2.0`.
+ *
+ * The licence is still the licence — the attribution and source-availability terms
+ * survive — so `license` keeps the family and only `copyleft` moves. A reader that
+ * asks "is this GPL?" must keep getting GPL.
+ */
+function boundComponent(raw: string, node: Extract<LicenceExpression, { kind: 'with' }> & { base: Extract<LicenceExpression, { kind: 'arm' }> }): LicenseComponent {
+  const arm = node.base.arm
+  const evaluated = evaluateExpression(node)
+  const settled = evaluated.relaxed === true ? ', which covers linking into the bundle' : ''
+  return {
+    name: 'declared',
+    license: node.rule?.family ?? arm.family,
+    label: `${arm.label} WITH ${node.exception}`,
+    copyleft: evaluated.tier,
+    evidence: `declared "${raw.trim()}" — ${arm.label} carries ${node.exception}${settled}`,
+    declared: true,
+    governing: arm.family,
+    suffix: arm.suffix,
+    exception: node.exception,
+    exceptionRelaxed: evaluated.relaxed === true,
   }
 }
 
 /** Metadata strings mapped to a family. Order matters: the longest ids first. */
 const DECLARED: Array<{ pattern: RegExp; family: LicenseFamily }> = [
-  { pattern: /\blgpl\s*-?\s*3(?:[.\s-]?0)?\b/i, family: 'lgpl-3.0' },
-  { pattern: /\blgpl\s*-?\s*2(?:[.\s-]?1)?\b/i, family: 'lgpl-2.1' },
-  { pattern: /\bgpl\s*-?\s*3(?:[.\s-]?0)?\b/i, family: 'gpl-3.0' },
-  { pattern: /\bgpl\s*-?\s*2(?:[.\s-]?0)?\b/i, family: 'gpl-2.0' },
+  { pattern: /\blgpl\s*-?\s*v?\s*3(?:[.\s-]?0)?\b/i, family: 'lgpl-3.0' },
+  { pattern: /\blgpl\s*-?\s*v?\s*2(?:[.\s-]?1)?\b/i, family: 'lgpl-2.1' },
+  { pattern: /\bgpl\s*-?\s*v?\s*3(?:[.\s-]?0)?\b/i, family: 'gpl-3.0' },
+  { pattern: /\bgpl\s*-?\s*v?\s*2(?:[.\s-]?0)?\b/i, family: 'gpl-2.0' },
   { pattern: /\bagpl\s*-?\s*3\b/i, family: 'gpl-3.0' },
   { pattern: /\bapache(?:\s+license)?\s*-?\s*2(?:[.\s-]?0)?\b/i, family: 'apache-2.0' },
   { pattern: /\bmpl\s*-?\s*2(?:[.\s-]?0)?\b/i, family: 'mpl-2.0' },
@@ -465,19 +614,23 @@ function component(name: string, family: LicenseFamily, evidence: string, declar
 export function classifyDeclaration(raw: string): LicenseComponent {
   const text = raw.trim()
   if (text === '') return component('declared', 'unknown', 'an empty licence field', true)
-  if (OPERATOR_AND.test(text) || OPERATOR_OR.test(text)) {
+  if (OPERATOR_AND.test(text) || OPERATOR_OR.test(text) || OPERATOR_WITH.test(text)) {
     const node = parseExpression(text)
-    if (node !== undefined) return expressionComponent(text, node, node.kind === 'or' ? 'or' : 'and')
+    if (node !== undefined) {
+      // One licence plus one exception is not a dual licence: the identity stays.
+      if (node.kind === 'with' && node.base.kind === 'arm') {
+        return boundComponent(text, { ...node, base: node.base })
+      }
+      return expressionComponent(text, node, node.kind === 'or' ? 'or' : 'and')
+    }
     // An operator is present, so this is an expression, and one arm of it is not a
     // licence this audit can name. Falling through would let a prefix rule answer
     // for the whole string — `MIT AND SomeCustomLicense` read as plain MIT, which
     // is how a payload with unknown terms came out as a `none` tier.
-    return component(
-      'declared',
-      'unknown',
-      `declared "${text}" — an arm of this expression is not a licence this audit can name`,
-      true,
-    )
+    const what = OPERATOR_WITH.test(text) && !OPERATOR_AND.test(text) && !OPERATOR_OR.test(text)
+      ? 'the exception on this licence is not one this audit can name'
+      : 'an arm of this expression is not a licence this audit can name'
+    return component('declared', 'unknown', `declared "${text}" — ${what}`, true)
   }
   const arms = dualArms(text)
   if (arms !== undefined) return dualComponent(text, arms)
@@ -608,6 +761,38 @@ function versionVerdict(main: LicenseComponent, embedded: LicenseComponent): { v
 export function compatibility(main: LicenseComponent, embedded: LicenseComponent): { verdict: Verdict; reason: string } {
   if (embedded.copyleft === 'proprietary') {
     return { verdict: 'no', reason: 'a closed payload cannot be redistributed inside anything' }
+  }
+  if (embedded.exception !== undefined) {
+    // An exception answers one question — does linking pull the bundle in — and it
+    // is read before the version axis, because it can never make two versions
+    // compatible with each other.
+    const licence = LABELS[embedded.license]
+    if (embedded.arms !== undefined) {
+      // SPDX attaches an exception to one licence, never to a group. The tier is
+      // still computed from the arms, but the wording is not something to guess at.
+      return {
+        verdict: 'review',
+        reason: `an exception attaches to a single licence, but this declaration is ${embedded.combination === 'and' ? 'a conjunction' : 'a disjunction'} of several, so read the terms`,
+      }
+    }
+    const spelled = embedded.exception === 'Classpath-exception-2.0' ? 'Classpath Exception' : embedded.exception
+    if (embedded.exceptionRelaxed === true) {
+      if (embedded.copyleft === 'none') {
+        return {
+          verdict: 'ok',
+          reason: `${spelled} is written for ${licence}, whose terms are permissive already: nothing about the bundle changes`,
+        }
+      }
+      const forced = embedded.license === 'gpl-ce' ? 'the GPL' : licence
+      return {
+        verdict: 'review',
+        reason: `${spelled} covers linking, so the bundle is not forced to ${forced}, but the payload keeps its own terms — source availability, notices, published modifications`,
+      }
+    }
+    return {
+      verdict: 'review',
+      reason: `${spelled} is not an exception this audit applies to ${licence}, so what it relaxes cannot be ruled out without reading the terms`,
+    }
   }
   const versioned = versionVerdict(main, embedded)
   if (versioned !== undefined) return versioned
@@ -855,6 +1040,7 @@ export async function runLicenseAudit(
         arms: main.arms,
         combination: main.combination,
         suffix: main.suffix,
+        exception: main.exception,
       },
       embedded: embedded.map((payload) => ({
         name: payload.name,
@@ -866,6 +1052,7 @@ export async function runLicenseAudit(
         arms: payload.arms,
         combination: payload.combination,
         suffix: payload.suffix,
+        exception: payload.exception,
       })),
       conflicts: result.conflicts,
       arrEmbedded: result.arrEmbedded,
