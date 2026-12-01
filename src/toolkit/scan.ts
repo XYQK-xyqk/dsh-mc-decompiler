@@ -48,15 +48,97 @@ export function matchingIndexMasked(masked: string, open: number, opener: string
   return -1
 }
 
-/** Net `{` minus `}` in text that holds no literals or comments. */
-export function braceDelta(text: string, options: MaskOptions = {}): number {
+/**
+ * The body of the `{` at `open`: the text between it and its matching `}`, or
+ * the rest of the text when nothing closes it. Both brackets are excluded, which
+ * is the shape every "find the methods, then read what is inside" caller wants.
+ */
+export function blockBody(text: string, open: number, options: MaskOptions = {}): string {
+  return blockBodyMasked(text, maskSource(text, options), open)
+}
+
+/** `blockBody` for a caller that already masked the file and pairs many braces. */
+export function blockBodyMasked(text: string, masked: string, open: number): string {
+  const close = matchingIndexMasked(masked, open, '{', '}')
+  return text.slice(open + 1, close < 0 ? text.length : close)
+}
+
+export interface BraceBalance {
+  /**
+   * Offset of the first `}` that closes nothing, or `-1` when no `}` ever runs
+   * ahead of its opener. A file can be unbalanced in both directions at once
+   * (`} … {`), and this is the offset the report can point a reader at, so it
+   * wins over the count.
+   */
+  readonly unmatchedClose: number
+  /** Net `{` minus `}`: positive means blocks are left open at the end. */
+  readonly delta: number
+}
+
+/**
+ * Brace balance in one pass: where the first stray `}` sits, and the net count.
+ *
+ * Counting braces over raw text is what `checker.ts` was doing through its own
+ * masking lexer, and it answered two questions with one loop. This keeps both
+ * answers together so the caller does not have to re-implement the loop to get
+ * the offset back.
+ */
+export function braceBalance(text: string, options: MaskOptions = {}): BraceBalance {
   const masked = maskSource(text, options)
   let delta = 0
-  for (const character of masked) {
+  let unmatchedClose = -1
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index]
     if (character === '{') delta += 1
-    else if (character === '}') delta -= 1
+    else if (character === '}') {
+      delta -= 1
+      if (delta < 0 && unmatchedClose < 0) unmatchedClose = index
+    }
   }
-  return delta
+  return { unmatchedClose, delta }
+}
+
+/** Net `{` minus `}` in text that holds no literals or comments. */
+export function braceDelta(text: string, options: MaskOptions = {}): number {
+  return braceBalance(text, options).delta
+}
+
+/**
+ * The one splitting loop. A separator counts only at depth zero; inside a
+ * literal or a comment it never counts at all, because the text is masked first.
+ *
+ * A stray `)` drives the depth negative and keeps it there: the text is then not
+ * a well-formed list, and splitting it would hand the caller fragments it cannot
+ * read. Reporting one part lets that caller say "this whole thing is unreadable",
+ * which is what the licence reader does with it.
+ */
+function splitAtDepthZero(
+  text: string,
+  masked: string,
+  matchLengthAt: (masked: string, index: number) => number,
+): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index]
+    if (character === '(' || character === '[' || character === '{') {
+      depth += 1
+      continue
+    }
+    if (character === ')' || character === ']' || character === '}') {
+      depth -= 1
+      continue
+    }
+    if (depth !== 0) continue
+    const length = matchLengthAt(masked, index)
+    if (length <= 0) continue
+    parts.push(text.slice(start, index))
+    index += length - 1
+    start = index + 1
+  }
+  parts.push(text.slice(start))
+  return parts
 }
 
 /**
@@ -69,19 +151,25 @@ export function braceDelta(text: string, options: MaskOptions = {}): number {
  */
 export function splitAtTopLevel(text: string, separator: string, options: MaskOptions = {}): string[] {
   const masked = maskSource(text, options)
-  const parts: string[] = []
-  let depth = 0
-  let start = 0
-  for (let index = 0; index < masked.length; index += 1) {
-    const character = masked[index]
-    if (character === '(' || character === '[' || character === '{') depth += 1
-    else if (character === ')' || character === ']' || character === '}') depth -= 1
-    else if (depth <= 0 && masked.startsWith(separator, index)) {
-      parts.push(text.slice(start, index))
-      index += separator.length - 1
-      start = index + 1
-    }
-  }
-  parts.push(text.slice(start))
-  return parts
+  return splitAtDepthZero(text, masked, (source, index) => (source.startsWith(separator, index) ? separator.length : 0))
+}
+
+/**
+ * `splitAtTopLevel` for a separator that is a pattern rather than one fixed
+ * string — `/\s+OR\s+/i` between two licence identifiers, for instance.
+ *
+ * The pattern is tried at each index with a sticky copy, so it costs one attempt
+ * per character instead of a search over the remaining text. A match that is
+ * only whitespace is not a separator: splitting there would produce parts that
+ * hold nothing but the spacing around an operator, and the callers upstream
+ * treat a segment as a licence identifier.
+ */
+export function splitAtTopLevelMatch(text: string, separator: RegExp, options: MaskOptions = {}): string[] {
+  const masked = maskSource(text, options)
+  const sticky = new RegExp(separator.source, `${separator.flags.replace(/[gy]/g, '')}y`)
+  return splitAtDepthZero(text, masked, (source, index) => {
+    sticky.lastIndex = index
+    const match = sticky.exec(source)
+    return match === null || match[0].trim() === '' ? 0 : match[0].length
+  })
 }

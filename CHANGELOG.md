@@ -2,6 +2,57 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.17.0] — 2026-12-01
+
+### 括号原语的第二批（次版本：v2.16.0 漏掉的四处收进来）
+
+病根一句话：**v2.16.0 说「四份手写扫描合成一份」，可 `src/bridge/` 里还留着两份一模一样的** —— `extract-logic.ts` 与 `semanticdiff.ts` 各有一个私有 `sliceBody()`，与刚被修掉的 `branchtests.sliceBody()` 逐字相同，都在**原文**上数花括号。所以「字面量里一个 `}` 就截断方法体」这个缺陷在 v2.16.0 里只是换了个入口继续活着，而且后果更重：
+
+- `semantic-diff` 把一个字的字面量改动报成「整个方法体被删除」（`s.equals("}")` 让 body 只剩 `if (s.equals(`）；新加一行 `// }` 注释会让方法直接消失（body 变空串）。
+- `extract-logic` 在字面量处截断 body，于是**看不见下面的平台类型**，把一个碰 `net.minecraft.core.BlockPos` 的方法判成「纯方法」复制进模板 —— 那正是这个模块第一句承诺（只搬不依赖平台的东西）反着做。
+
+顺带把剩下两处「自己数一遍」也收了：`license.ts` 的 `stripOuterParens()` 与 `splitTopLevel()`、`checker.ts` 的花括号平衡（后者要的是**失衡位置**而不是差值，所以 `scan.ts` 新增了一个同时给两者的 `braceBalance()`）。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `scan.ts` | 新增 `blockBody()` / `blockBodyMasked()`（在掩码上配对、拿答案切原文，成批配对时只掩一次）、`braceBalance()`（一遍同时给「第一个多出来的 `}` 的偏移」与净差值，`-1` 表示没有多出来的）、`splitAtTopLevelMatch()`（分隔符可以是正则，sticky 拷贝使 `g`/`y` 不污染调用方）；`braceDelta()` 改为 `braceBalance().delta` |
+| `scan.ts` | 私有核心 `splitAtDepthZero()` 抽出，`splitAtTopLevel()` 与 `splitAtTopLevelMatch()` 共用；分隔符只在**深度恰好为 0** 时切（见「边界」） |
+| `extract-logic.ts` | 私有 `sliceBody()` 删除，`pureMethods()` 改 `maskSource()` 一次 + `blockBodyMasked()` —— 修掉「平台类型看不见」的真缺陷 |
+| `semanticdiff.ts` | 私有 `sliceBody()` 删除，`fileShape()` 同样改 `blockBodyMasked()` —— 修掉「注释让方法消失」的真缺陷 |
+| `branchtests.ts` | 自己的 `sliceBody()` 已在 v2.16.0 换掉，这一版把它顺手改成「掩一次、配多处」（行为不变，少 n-1 次掩码） |
+| `license.ts` | `stripOuterParens()` 改 `matchingIndex()`（只在首括号确实配到末字符时才剥）；`splitTopLevel()` 删除，改 `splitAtTopLevelMatch()`。两处**都是纯去重，行为不变** —— 旧实现本来就只在 `depth === 0` 处切、本来就要求首括号配到末字符 |
+| `checker.ts` | 花括号平衡改 `braceBalance()`：删掉自己那 11 行循环（**纯去重，行为不变** —— 旧实现也记了第一个多出来的 `}` 的偏移，这一点在改之前先对拍确认过） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| `semantic-diff`，方法体里 `s.equals("}")` 改成 `s.equals("x")` | 「整个体被删」 | `identical`（只有字面量变了，结构相同） |
+| `semantic-diff`，方法体里新加 `// }` | 该方法消失 | 与加注释前 `identical` |
+| `extract-logic`，方法体里有字面量 `}`、下面用 `net.minecraft.*` | 判成纯方法、会被复制进模板 | 不算纯方法 |
+| `license`，声明写 `(MIT OR Apache-2.0)` | 已正确 | 不变（四条表达式前后对拍完全一致） |
+| `license`，声明写 `MIT) OR GPL-2.0`（括号不配） | 整条不切，落回解析整条 | 不变（`splitAtDepthZero()` 照抄旧的 `depth === 0`，深度转负后不再切） |
+| `checker`，文件里多一个 `}` | 偏移停在那个 `}` 上 | 不变（`braceBalance()` 复现了旧循环挑「第一个」的规则） |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`scan.ts` 仍是内部模块，不进逐工具文档。
+
+### 边界
+
+- **`splitAtDepthZero()` 只在深度恰好为 0 时切**：这段是从 `license.ts` 旧实现逐字搬来的（旧实现也是 `depth === 0`，不是 `<=`），所以一段文本里多出一个 `)` 之后整段都不再切、`MIT) OR GPL-2.0` 仍然整条落回解析 —— 许可这一侧**没有收紧任何既有行为**，改之前的四条表达式前后对拍逐字相同。
+- **`splitAtTopLevel()` 对失衡文本变严了**：它自己的旧循环是 `depth <= 0` 才切，合并后跟着 `license.ts` 的规则走 `=== 0`，所以文本里多出一个 `)` 之后不再切分。受影响的是 `mixin-analysis.parseAt()` 这类只切格式良好输入的调用方；收紧方向是「宁可整条不切也不给半截」，并由 `features-v2170` 第 3 节钉住。
+- **`splitAtTopLevelMatch()` 不认纯空白匹配**：`/\s*,\s*/` 这类正则能匹配空串，空串不算分隔符，否则每个字符都会被切开。
+- **`blockBody()` 每次调用都重新掩码**：一次要配多个括号时用 `blockBodyMasked()`。
+- **`braceBalance()` 的偏移是「第一个」多出来的 `}`**：一段里连出两个 `}` 只报第一个，第二个靠 `delta` 与 `unmatchedClose` 的关系看不出来 —— 实际报错场景里修掉第一个就能看见下一个。
+- **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（见 v2.16.0 的边界）。
+
+### 测试
+
+`test/features-v2170.mjs` 新增 43 项：`blockBody`/`blockBodyMasked` 7（普通体、嵌套体、字面量 `}`、注释 `}`、未闭合、与未掩码版一致、一次掩码配多处）、`braceBalance` 7（平衡、多开、偏移、两者同时、字面量不计、注释不计、`braceDelta` 仍在）、两种分隔符形态 9（字面量逗号、括号内不切、正则分隔符、括号内不切、字面量内不切、正则的 stray `)` 停止、字符串分隔符的 stray `)` 也停止、`g` 不被污染、同 pattern 跑两遍同答案）、branch-tests 2、semantic-diff 5（结构相同、体未截断、注释不缩短、注释改动判 `identical`、两侧都读到一个方法）、extract-logic 2、license 5（剥括号、双许可仍 permissive、双括号、stray `)` 仍 strong、平台类型子句仍 none）、checker 端到端 6（stray `}` 报一次且行号是 7、消息点名缺开口、未闭合块报一次且数出 1）。全量 1546 → **1589**。
+
 ## [2.16.0] — 2026-12-01
 
 ### 一个括号原语（次版本：四份手写扫描合成一份）

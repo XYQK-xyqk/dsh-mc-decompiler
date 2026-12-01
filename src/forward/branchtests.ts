@@ -16,7 +16,8 @@ import { join } from 'node:path'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, packageToPath, pathExists, readTextFileSafe, writeGenerated } from './util.js'
-import { matchingIndex } from '../toolkit/scan.js'
+import { blockBodyMasked } from '../toolkit/scan.js'
+import { maskSource } from '../toolkit/mask.js'
 import { walkFiles } from '../toolkit/javasource.js'
 import type { ForwardToolArgs } from './schema.js'
 
@@ -172,26 +173,21 @@ export function deriveConditions(body: string, params: Param[]): Condition[] {
 
 export function findMethods(text: string): Array<MethodUnderTest & { start: number }> {
   const methods: Array<MethodUnderTest & { start: number }> = []
+  // Mask once for the file, then pair one brace per match: a `}` inside a
+  // literal or a comment used to end the body early, and the method then
+  // disappeared from the report because every branch it held had been cut away.
+  const masked = maskSource(text)
   for (const match of text.matchAll(METHOD_DECL)) {
     const name = match[1] ?? ''
     if (name === 'if' || name === 'for' || name === 'while' || name === 'switch' || name === 'catch') continue
     const params = parseParams(match[2] ?? '')
     const open = match.index + match[0].length - 1
-    const body = sliceBody(text, open)
+    const body = blockBodyMasked(text, masked, open)
     const conditions = deriveConditions(body, params)
     if (conditions.length === 0) continue
     methods.push({ name, params, conditions, start: match.index })
   }
   return methods
-}
-
-function sliceBody(text: string, openBrace: number): string {
-  // Mask first: a `}` inside a literal or a comment used to end the body early,
-  // and the method then disappeared from the report because every branch it
-  // held had been cut away. `matchingIndex` reads the mask, which is the same
-  // length as the text, so the answer is an index into the original.
-  const close = matchingIndex(text, openBrace)
-  return text.slice(openBrace + 1, close < 0 ? text.length : close)
 }
 
 function testSource(pkg: string, className: string, methods: MethodUnderTest[]): string {

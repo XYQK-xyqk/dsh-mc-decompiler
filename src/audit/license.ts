@@ -62,6 +62,7 @@ import type { ZipArchive } from '../core/zip.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { openJar, type AuditScan } from './scan.js'
+import { matchingIndex, splitAtTopLevelMatch } from '../toolkit/scan.js'
 import type { AuditToolArgs } from './schema.js'
 
 /** The licence families this audit can tell apart. */
@@ -410,22 +411,9 @@ type LicenceExpression =
 /** Drop the parentheses that wrap the whole expression, one layer at a time. */
 function stripOuterParens(text: string): string {
   let body = text.trim()
-  while (body.startsWith('(') && body.endsWith(')')) {
-    let depth = 0
-    let wraps = true
-    for (let index = 0; index < body.length; index += 1) {
-      const character = body[index]
-      if (character === '(') depth += 1
-      else if (character === ')') {
-        depth -= 1
-        // The opening parenthesis closes before the end: two expressions, not one.
-        if (depth === 0 && index < body.length - 1) {
-          wraps = false
-          break
-        }
-      }
-    }
-    if (!wraps) break
+  // The opening parenthesis has to close on the very last character: if it
+  // closes earlier, these are two expressions, not one wrapped one.
+  while (body.startsWith('(') && body.endsWith(')') && matchingIndex(body, 0) === body.length - 1) {
     body = body.slice(1, -1).trim()
   }
   return body
@@ -433,27 +421,9 @@ function stripOuterParens(text: string): string {
 
 /** Split on an operator only where it sits outside every parenthesis. */
 function splitTopLevel(text: string, separator: RegExp): string[] {
-  const parts: string[] = []
-  let depth = 0
-  let start = 0
-  let index = 0
-  while (index < text.length) {
-    const character = text[index]
-    if (character === '(') depth += 1
-    else if (character === ')') depth -= 1
-    if (depth === 0) {
-      const match = text.slice(index).match(separator)
-      if (match !== null && match.index === 0 && match[0].trim() !== '') {
-        parts.push(text.slice(start, index))
-        index += match[0].length
-        start = index
-        continue
-      }
-    }
-    index += 1
-  }
-  parts.push(text.slice(start))
-  return parts.map((part) => part.trim()).filter((part) => part !== '')
+  return splitAtTopLevelMatch(text, separator)
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
 }
 
 /** One identifier, with its version suffix taken off before classification. */

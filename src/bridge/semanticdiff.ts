@@ -20,6 +20,8 @@ import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, readTextFileSafe } from '../forward/util.js'
 import { walkFiles } from '../toolkit/javasource.js'
+import { blockBodyMasked } from '../toolkit/scan.js'
+import { maskSource } from '../toolkit/mask.js'
 import type { BridgeToolArgs } from './schema.js'
 
 function finding(
@@ -50,19 +52,6 @@ const JAVA_KEYWORDS = new Set([
 const MODIFIERS = /^(?:public|protected|private|static|final|abstract|synchronized|native|transient|volatile)$/
 
 const METHOD_DECL = /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]*)*(?:(?:public|protected|private|static|final|synchronized|native|abstract|default)[ \t]+)*(?:<[^>]+>[ \t]+)?([\w$.<>\[\], ?]+?)[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(([^)]*)\)[ \t]*(?:throws [\w.,\s]+)?\{/gm
-
-function sliceBody(text: string, openBrace: number): string {
-  let depth = 0
-  for (let index = openBrace; index < text.length; index += 1) {
-    const character = text[index]
-    if (character === '{') depth += 1
-    else if (character === '}') {
-      depth -= 1
-      if (depth === 0) return text.slice(openBrace + 1, index)
-    }
-  }
-  return text.slice(openBrace + 1)
-}
 
 /** Token stream that keeps comments and formatting out of the comparison. */
 export function tokenize(body: string): string[] {
@@ -135,6 +124,10 @@ export interface FileShape {
 export function fileShape(relative: string, text: string): FileShape {
   const className = relative.split('/').pop()?.replace(/\.java$/, '') ?? relative
   const methods: MethodShape[] = []
+  // Masked once: counting braces on the raw text ended the body at a `}` inside
+  // a literal or a `// }` comment, so adding a comment could make a method look
+  // as if its whole body had been deleted.
+  const masked = maskSource(text)
   for (const match of text.matchAll(METHOD_DECL)) {
     const name = match[2] ?? ''
     if (name === '' || JAVA_KEYWORDS.has(name)) continue
@@ -145,7 +138,7 @@ export function fileShape(relative: string, text: string): FileShape {
       .filter((type) => type !== '')
       .join(',')
     const open = (match.index ?? 0) + match[0].length - 1
-    methods.push(shapeOf(name, signature, sliceBody(text, open)))
+    methods.push(shapeOf(name, signature, blockBodyMasked(text, masked, open)))
   }
   return { file: relative, className, methods }
 }

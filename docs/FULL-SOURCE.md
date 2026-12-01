@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.16.0
+# FULL SOURCE — dsh-mc-decompiler v2.17.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（223 files，共 76040 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（224 files，共 76322 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2219 |
+| CHANGELOG.md | 2270 |
 | LICENSE | 28 |
-| README.md | 2102 |
+| README.md | 2112 |
 | cordis.patch.yml | 60 |
-| package.json | 108 |
+| package.json | 109 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -24,7 +24,7 @@
 | src/audit/deep/rulesdsl.ts | 496 |
 | src/audit/deep/taint.ts | 557 |
 | src/audit/index.ts | 96 |
-| src/audit/license.ts | 1242 |
+| src/audit/license.ts | 1212 |
 | src/audit/locate.ts | 254 |
 | src/audit/mixin-conflict.ts | 499 |
 | src/audit/mixin-trace.ts | 464 |
@@ -39,7 +39,7 @@
 | src/audit/schema.ts | 280 |
 | src/audit/semantic.ts | 354 |
 | src/audit/types.ts | 90 |
-| src/author/checker.ts | 464 |
+| src/author/checker.ts | 457 |
 | src/author/index.ts | 61 |
 | src/author/render.ts | 108 |
 | src/author/run.ts | 361 |
@@ -49,13 +49,13 @@
 | src/author/style.ts | 126 |
 | src/author/targets.ts | 328 |
 | src/bridge/cleanup.ts | 211 |
-| src/bridge/extract-logic.ts | 288 |
+| src/bridge/extract-logic.ts | 281 |
 | src/bridge/guard.ts | 246 |
 | src/bridge/index.ts | 76 |
 | src/bridge/run.ts | 36 |
 | src/bridge/schema.ts | 141 |
 | src/bridge/search.ts | 130 |
-| src/bridge/semanticdiff.ts | 287 |
+| src/bridge/semanticdiff.ts | 280 |
 | src/bridge/types.ts | 15 |
 | src/bridge/versiondiff.ts | 342 |
 | src/common/args.ts | 62 |
@@ -104,7 +104,7 @@
 | src/core/vanilla.ts | 162 |
 | src/core/zip.ts | 386 |
 | src/core/zipper.ts | 121 |
-| src/forward/branchtests.ts | 395 |
+| src/forward/branchtests.ts | 391 |
 | src/forward/checks.ts | 350 |
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
@@ -157,7 +157,7 @@
 | src/toolkit/rename.ts | 377 |
 | src/toolkit/render.ts | 183 |
 | src/toolkit/run.ts | 570 |
-| src/toolkit/scan.ts | 87 |
+| src/toolkit/scan.ts | 176 |
 | src/toolkit/schema.ts | 331 |
 | src/toolkit/splitmerge.ts | 286 |
 | src/toolkit/textures.ts | 151 |
@@ -206,6 +206,7 @@
 | test/features-v2140.mjs | 223 |
 | test/features-v2150.mjs | 202 |
 | test/features-v2160.mjs | 134 |
+| test/features-v2170.mjs | 186 |
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
@@ -250,6 +251,57 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.17.0] — 2026-12-01
+
+### 括号原语的第二批（次版本：v2.16.0 漏掉的四处收进来）
+
+病根一句话：**v2.16.0 说「四份手写扫描合成一份」，可 `src/bridge/` 里还留着两份一模一样的** —— `extract-logic.ts` 与 `semanticdiff.ts` 各有一个私有 `sliceBody()`，与刚被修掉的 `branchtests.sliceBody()` 逐字相同，都在**原文**上数花括号。所以「字面量里一个 `}` 就截断方法体」这个缺陷在 v2.16.0 里只是换了个入口继续活着，而且后果更重：
+
+- `semantic-diff` 把一个字的字面量改动报成「整个方法体被删除」（`s.equals("}")` 让 body 只剩 `if (s.equals(`）；新加一行 `// }` 注释会让方法直接消失（body 变空串）。
+- `extract-logic` 在字面量处截断 body，于是**看不见下面的平台类型**，把一个碰 `net.minecraft.core.BlockPos` 的方法判成「纯方法」复制进模板 —— 那正是这个模块第一句承诺（只搬不依赖平台的东西）反着做。
+
+顺带把剩下两处「自己数一遍」也收了：`license.ts` 的 `stripOuterParens()` 与 `splitTopLevel()`、`checker.ts` 的花括号平衡（后者要的是**失衡位置**而不是差值，所以 `scan.ts` 新增了一个同时给两者的 `braceBalance()`）。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `scan.ts` | 新增 `blockBody()` / `blockBodyMasked()`（在掩码上配对、拿答案切原文，成批配对时只掩一次）、`braceBalance()`（一遍同时给「第一个多出来的 `}` 的偏移」与净差值，`-1` 表示没有多出来的）、`splitAtTopLevelMatch()`（分隔符可以是正则，sticky 拷贝使 `g`/`y` 不污染调用方）；`braceDelta()` 改为 `braceBalance().delta` |
+| `scan.ts` | 私有核心 `splitAtDepthZero()` 抽出，`splitAtTopLevel()` 与 `splitAtTopLevelMatch()` 共用；分隔符只在**深度恰好为 0** 时切（见「边界」） |
+| `extract-logic.ts` | 私有 `sliceBody()` 删除，`pureMethods()` 改 `maskSource()` 一次 + `blockBodyMasked()` —— 修掉「平台类型看不见」的真缺陷 |
+| `semanticdiff.ts` | 私有 `sliceBody()` 删除，`fileShape()` 同样改 `blockBodyMasked()` —— 修掉「注释让方法消失」的真缺陷 |
+| `branchtests.ts` | 自己的 `sliceBody()` 已在 v2.16.0 换掉，这一版把它顺手改成「掩一次、配多处」（行为不变，少 n-1 次掩码） |
+| `license.ts` | `stripOuterParens()` 改 `matchingIndex()`（只在首括号确实配到末字符时才剥）；`splitTopLevel()` 删除，改 `splitAtTopLevelMatch()`。两处**都是纯去重，行为不变** —— 旧实现本来就只在 `depth === 0` 处切、本来就要求首括号配到末字符 |
+| `checker.ts` | 花括号平衡改 `braceBalance()`：删掉自己那 11 行循环（**纯去重，行为不变** —— 旧实现也记了第一个多出来的 `}` 的偏移，这一点在改之前先对拍确认过） |
+
+### 行为变化
+
+| 形状 | 之前 | 现在 |
+| --- | --- | --- |
+| `semantic-diff`，方法体里 `s.equals("}")` 改成 `s.equals("x")` | 「整个体被删」 | `identical`（只有字面量变了，结构相同） |
+| `semantic-diff`，方法体里新加 `// }` | 该方法消失 | 与加注释前 `identical` |
+| `extract-logic`，方法体里有字面量 `}`、下面用 `net.minecraft.*` | 判成纯方法、会被复制进模板 | 不算纯方法 |
+| `license`，声明写 `(MIT OR Apache-2.0)` | 已正确 | 不变（四条表达式前后对拍完全一致） |
+| `license`，声明写 `MIT) OR GPL-2.0`（括号不配） | 整条不切，落回解析整条 | 不变（`splitAtDepthZero()` 照抄旧的 `depth === 0`，深度转负后不再切） |
+| `checker`，文件里多一个 `}` | 偏移停在那个 `}` 上 | 不变（`braceBalance()` 复现了旧循环挑「第一个」的规则） |
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`scan.ts` 仍是内部模块，不进逐工具文档。
+
+### 边界
+
+- **`splitAtDepthZero()` 只在深度恰好为 0 时切**：这段是从 `license.ts` 旧实现逐字搬来的（旧实现也是 `depth === 0`，不是 `<=`），所以一段文本里多出一个 `)` 之后整段都不再切、`MIT) OR GPL-2.0` 仍然整条落回解析 —— 许可这一侧**没有收紧任何既有行为**，改之前的四条表达式前后对拍逐字相同。
+- **`splitAtTopLevel()` 对失衡文本变严了**：它自己的旧循环是 `depth <= 0` 才切，合并后跟着 `license.ts` 的规则走 `=== 0`，所以文本里多出一个 `)` 之后不再切分。受影响的是 `mixin-analysis.parseAt()` 这类只切格式良好输入的调用方；收紧方向是「宁可整条不切也不给半截」，并由 `features-v2170` 第 3 节钉住。
+- **`splitAtTopLevelMatch()` 不认纯空白匹配**：`/\s*,\s*/` 这类正则能匹配空串，空串不算分隔符，否则每个字符都会被切开。
+- **`blockBody()` 每次调用都重新掩码**：一次要配多个括号时用 `blockBodyMasked()`。
+- **`braceBalance()` 的偏移是「第一个」多出来的 `}`**：一段里连出两个 `}` 只报第一个，第二个靠 `delta` 与 `unmatchedClose` 的关系看不出来 —— 实际报错场景里修掉第一个就能看见下一个。
+- **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（见 v2.16.0 的边界）。
+
+### 测试
+
+`test/features-v2170.mjs` 新增 43 项：`blockBody`/`blockBodyMasked` 7（普通体、嵌套体、字面量 `}`、注释 `}`、未闭合、与未掩码版一致、一次掩码配多处）、`braceBalance` 7（平衡、多开、偏移、两者同时、字面量不计、注释不计、`braceDelta` 仍在）、两种分隔符形态 9（字面量逗号、括号内不切、正则分隔符、括号内不切、字面量内不切、正则的 stray `)` 停止、字符串分隔符的 stray `)` 也停止、`g` 不被污染、同 pattern 跑两遍同答案）、branch-tests 2、semantic-diff 5（结构相同、体未截断、注释不缩短、注释改动判 `identical`、两侧都读到一个方法）、extract-logic 2、license 5（剥括号、双许可仍 permissive、双括号、stray `)` 仍 strong、平台类型子句仍 none）、checker 端到端 6（stray `}` 报一次且行号是 7、消息点名缺开口、未闭合块报一次且数出 1）。全量 1546 → **1589**。
 
 ## [2.16.0] — 2026-12-01
 
@@ -2802,6 +2854,7 @@ dsh-mc-decompiler/
 │   ├── features-v2140.mjs # 19 项检查（v2.14.0：Kotlin 侧改按声明读——先定「这个声明到哪结束」再分类；嵌套类型成为独立类型 `demo.Outer.Inner`；`when` / lambda / `by lazy` 初始化器跨行时属性不再消失；跨行签名与跨行类头按语法定界；通配 `import` 不再吞掉后面的声明）
 │   ├── features-v2150.mjs # 19 项检查（v2.15.0：Java 侧也改按声明读——声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的体、跨行签名、一行两方法都读得出；字段的初始化器不再被当成参数表（`List<String> NAMES = List.of(…)` 是字段）；enum 常量可以带参数与体；基线 421 组源码集合一行不变）
 │   ├── features-v2160.mjs # 26 项检查（v2.16.0：四个模块各写一遍的「数括号」收进 `src/toolkit/scan.ts`——`matchingIndex`/`braceDelta`/`splitAtTopLevel` 先在掩码上配对、再切原文；`branchtests` 因此不再丢掉「方法体里有字面量 `}`」的方法）
+│   ├── features-v2170.mjs # 43 项检查（v2.17.0：`scan.ts` 补上 `blockBody`/`braceBalance`/`splitAtTopLevelMatch`；`bridge/` 里漏掉的两份 `sliceBody` 收进——字面量 `}` 不再截断方法体，`semantic-diff` 不再把一个字的改动报成「整个体被删」，`extract-logic` 不再把碰平台类型的方法判成纯方法）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2976,10 +3029,11 @@ node test/features-v2130.mjs      # 24 项（v2.13.0：注解按 token 扫描、
 node test/features-v2140.mjs      # 19 项（v2.14.0：Kotlin 读器按声明递归，嵌套类型与跨行声明都读得出；行扫描本来读对的形状由 7 条守卫钉住）
 node test/features-v2150.mjs      # 19 项（v2.15.0：Java 读器同形状改造，`joinSignature`/`countBraces`/按行读成员全部退休；字段与方法靠「`=` 在 `(` 之前」分开，enum 常量带体也读得出）
 node test/features-v2160.mjs      # 26 项（v2.16.0：一个括号原语——`scan.ts` 的 `matchingIndex`/`braceDelta`/`splitAtTopLevel`，四份手写扫描退休；`branchtests` 里字面量 `}` 截断方法体的缺陷已修）
+node test/features-v2170.mjs      # 43 项（v2.17.0：括号原语第二批——`blockBody`/`braceBalance`/`splitAtTopLevelMatch`，`bridge/` 两份漏掉的 `sliceBody` 收进，`license.ts` 与 `checker.ts` 的两处纯去重；`semantic-diff` 把字面量改动判回 `identical`，`extract-logic` 不再复制碰平台类型的方法）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1546 项检查
-本机实测结果：**1546 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1589 项检查
+本机实测结果：**1589 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 **解析器回归基线**（v2.11.0 起，为「换掉行扫描」准备）：`test/fixtures/parser/corpus.jsonl` 收了 421 组源码集合 —— 就是把 API 套件真实喂给 `extractApi` 的那些输入抓下来去重，`baseline.json` 记的是当时的完整输出（v2.14.0 起 614 个类型）。`node scripts/snapshot-parser.mjs` 会把 corpus 重读一遍、与 baseline 逐成员对拍：一致时只打一行摘要，不一致时按「类型增删 / 成员增删 / 成员改名与类型变化 / 类型顺序」列出来并以 1 退出。`--write` 接受当前读法为新基线，`--only <id>` 只看一组，`--report <file>` 把差异写成 Markdown。
@@ -4070,6 +4124,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **它不是 parser 也不是 tokenizer**：不判断声明边界（那是 `apisurface.ts`），不产出 token（那是 `tokens.ts`），只回答「这个括号在哪闭合」。
 - **`stripStringsAndComments()` 仍逐行**：它现在只作为测试的对拍基准存在，读不了跨行字面量；新代码一律用 `maskSourceLines()`。
 
+### v2.17.0 追加限制：切分只在深度恰好为零时发生
+
+- **`blockBody()` 每次调用都重新掩码**：它适合配一两个括号；一段里成批配对用 `blockBodyMasked(text, masked, open)`，先 `maskSource()` 一次。
+- **`braceBalance()` 只报第一个多出来的 `}`**：一段里连出两个 `}` 时 `unmatchedClose` 是第一个的偏移；第二个要靠修掉第一个之后再看，`delta` 与它不联合表示「多两个」。
+- **`splitAtTopLevelMatch()` 不认纯空白匹配**：`/\s*,\s*/` 这类正则能匹配空串，空串不算分隔符，否则每个字符之间都会被切开。
+- **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
+- **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
+
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
 v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / NeoForge 模组代码。它与逆向工具完全解耦：独立的 `src/author/` 目录、独立参数、独立报告，`enableAuthoring: false` 时不会注册。
@@ -4674,7 +4736,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.16.0",
+  "version": "2.17.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4703,7 +4765,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4751,7 +4813,8 @@ livedemo/
     "features-v2130": "node test/features-v2130.mjs",
     "features-v2140": "node test/features-v2140.mjs",
     "features-v2150": "node test/features-v2150.mjs",
-    "features-v2160": "node test/features-v2160.mjs"
+    "features-v2160": "node test/features-v2160.mjs",
+    "features-v2170": "node test/features-v2170.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -9039,6 +9102,7 @@ import type { ZipArchive } from '../core/zip.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { openJar, type AuditScan } from './scan.js'
+import { matchingIndex, splitAtTopLevelMatch } from '../toolkit/scan.js'
 import type { AuditToolArgs } from './schema.js'
 
 /** The licence families this audit can tell apart. */
@@ -9387,22 +9451,9 @@ type LicenceExpression =
 /** Drop the parentheses that wrap the whole expression, one layer at a time. */
 function stripOuterParens(text: string): string {
   let body = text.trim()
-  while (body.startsWith('(') && body.endsWith(')')) {
-    let depth = 0
-    let wraps = true
-    for (let index = 0; index < body.length; index += 1) {
-      const character = body[index]
-      if (character === '(') depth += 1
-      else if (character === ')') {
-        depth -= 1
-        // The opening parenthesis closes before the end: two expressions, not one.
-        if (depth === 0 && index < body.length - 1) {
-          wraps = false
-          break
-        }
-      }
-    }
-    if (!wraps) break
+  // The opening parenthesis has to close on the very last character: if it
+  // closes earlier, these are two expressions, not one wrapped one.
+  while (body.startsWith('(') && body.endsWith(')') && matchingIndex(body, 0) === body.length - 1) {
     body = body.slice(1, -1).trim()
   }
   return body
@@ -9410,27 +9461,9 @@ function stripOuterParens(text: string): string {
 
 /** Split on an operator only where it sits outside every parenthesis. */
 function splitTopLevel(text: string, separator: RegExp): string[] {
-  const parts: string[] = []
-  let depth = 0
-  let start = 0
-  let index = 0
-  while (index < text.length) {
-    const character = text[index]
-    if (character === '(') depth += 1
-    else if (character === ')') depth -= 1
-    if (depth === 0) {
-      const match = text.slice(index).match(separator)
-      if (match !== null && match.index === 0 && match[0].trim() !== '') {
-        parts.push(text.slice(start, index))
-        index += match[0].length
-        start = index
-        continue
-      }
-    }
-    index += 1
-  }
-  parts.push(text.slice(start))
-  return parts.map((part) => part.trim()).filter((part) => part !== '')
+  return splitAtTopLevelMatch(text, separator)
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
 }
 
 /** One identifier, with its version suffix taken off before classification. */
@@ -15279,6 +15312,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 import type { ModTarget } from './targets.js'
+import { braceBalance } from '../toolkit/scan.js'
 
 export type CheckSeverity = 'error' | 'warning' | 'info'
 
@@ -15557,19 +15591,11 @@ function checkSource(state: FileState, target: ModTarget, findings: CheckFinding
   }
 
   // 6. Brace balance.
-  let depth = 0
-  let unbalancedAt = -1
-  for (let index = 0; index < stripped.length; index += 1) {
-    if (stripped[index] === '{') depth += 1
-    else if (stripped[index] === '}') {
-      depth -= 1
-      if (depth < 0 && unbalancedAt < 0) unbalancedAt = index
-    }
-  }
-  if (unbalancedAt >= 0) {
-    push(unbalancedAt, 'error', 'BRACE_BALANCE', 'Unbalanced braces: a closing brace has no opener.', 'Check the method or class that ends just before this line.')
-  } else if (depth > 0) {
-    push(stripped.length - 1, 'error', 'BRACE_BALANCE', `Unbalanced braces: ${depth} block(s) are never closed.`, 'Close every class and method body before the end of the file.')
+  const balance = braceBalance(stripped)
+  if (balance.unmatchedClose >= 0) {
+    push(balance.unmatchedClose, 'error', 'BRACE_BALANCE', 'Unbalanced braces: a closing brace has no opener.', 'Check the method or class that ends just before this line.')
+  } else if (balance.delta > 0) {
+    push(stripped.length - 1, 'error', 'BRACE_BALANCE', `Unbalanced braces: ${balance.delta} block(s) are never closed.`, 'Close every class and method body before the end of the file.')
   }
 
   // 7. File name vs the public top-level type.
@@ -18474,6 +18500,8 @@ import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, readTextFileSafe } from './../forward/util.js'
 import { walkFiles } from '../toolkit/javasource.js'
+import { blockBodyMasked } from '../toolkit/scan.js'
+import { maskSource } from '../toolkit/mask.js'
 import { stripResidue } from './cleanup.js'
 import type { BridgeToolArgs } from './schema.js'
 
@@ -18534,30 +18562,21 @@ function hasPlatformTypes(text: string): boolean {
 /** Pure methods inside a glue class: no platform type in the signature or body. */
 export function pureMethods(text: string): string[] {
   const found: string[] = []
+  // Masked once: `sliceBody` counted braces on the raw text, so a body holding
+  // `String s = "}"` stopped there and a platform type further down was never
+  // seen — the method was then reported pure and offered for extraction.
+  const masked = maskSource(text)
   for (const match of text.matchAll(METHOD_WITH_BODY)) {
     const name = match[1] ?? ''
     if (name === '' || name === 'if' || name === 'for' || name === 'while' || name === 'switch') continue
     const params = match[2] ?? ''
     const open = (match.index ?? 0) + match[0].length - 1
-    const body = sliceBody(text, open)
+    const body = blockBodyMasked(text, masked, open)
     if (PLATFORM_TYPE.test(params) || PLATFORM_TYPE.test(body)) continue
     if (body.trim() === '') continue
     found.push(name)
   }
   return [...new Set(found)].slice(0, 8)
-}
-
-function sliceBody(text: string, openBrace: number): string {
-  let depth = 0
-  for (let index = openBrace; index < text.length; index += 1) {
-    const character = text[index]
-    if (character === '{') depth += 1
-    else if (character === '}') {
-      depth -= 1
-      if (depth === 0) return text.slice(openBrace + 1, index)
-    }
-  }
-  return text.slice(openBrace + 1)
 }
 
 function templateNotes(candidates: ExtractCandidate[], glue: GlueFile[], modName: string): string {
@@ -19413,6 +19432,8 @@ import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, readTextFileSafe } from '../forward/util.js'
 import { walkFiles } from '../toolkit/javasource.js'
+import { blockBodyMasked } from '../toolkit/scan.js'
+import { maskSource } from '../toolkit/mask.js'
 import type { BridgeToolArgs } from './schema.js'
 
 function finding(
@@ -19443,19 +19464,6 @@ const JAVA_KEYWORDS = new Set([
 const MODIFIERS = /^(?:public|protected|private|static|final|abstract|synchronized|native|transient|volatile)$/
 
 const METHOD_DECL = /^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t]*)*(?:(?:public|protected|private|static|final|synchronized|native|abstract|default)[ \t]+)*(?:<[^>]+>[ \t]+)?([\w$.<>\[\], ?]+?)[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(([^)]*)\)[ \t]*(?:throws [\w.,\s]+)?\{/gm
-
-function sliceBody(text: string, openBrace: number): string {
-  let depth = 0
-  for (let index = openBrace; index < text.length; index += 1) {
-    const character = text[index]
-    if (character === '{') depth += 1
-    else if (character === '}') {
-      depth -= 1
-      if (depth === 0) return text.slice(openBrace + 1, index)
-    }
-  }
-  return text.slice(openBrace + 1)
-}
 
 /** Token stream that keeps comments and formatting out of the comparison. */
 export function tokenize(body: string): string[] {
@@ -19528,6 +19536,10 @@ export interface FileShape {
 export function fileShape(relative: string, text: string): FileShape {
   const className = relative.split('/').pop()?.replace(/\.java$/, '') ?? relative
   const methods: MethodShape[] = []
+  // Masked once: counting braces on the raw text ended the body at a `}` inside
+  // a literal or a `// }` comment, so adding a comment could make a method look
+  // as if its whole body had been deleted.
+  const masked = maskSource(text)
   for (const match of text.matchAll(METHOD_DECL)) {
     const name = match[2] ?? ''
     if (name === '' || JAVA_KEYWORDS.has(name)) continue
@@ -19538,7 +19550,7 @@ export function fileShape(relative: string, text: string): FileShape {
       .filter((type) => type !== '')
       .join(',')
     const open = (match.index ?? 0) + match[0].length - 1
-    methods.push(shapeOf(name, signature, sliceBody(text, open)))
+    methods.push(shapeOf(name, signature, blockBodyMasked(text, masked, open)))
   }
   return { file: relative, className, methods }
 }
@@ -20537,7 +20549,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.16.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.17.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -33721,7 +33733,8 @@ import { join } from 'node:path'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, packageToPath, pathExists, readTextFileSafe, writeGenerated } from './util.js'
-import { matchingIndex } from '../toolkit/scan.js'
+import { blockBodyMasked } from '../toolkit/scan.js'
+import { maskSource } from '../toolkit/mask.js'
 import { walkFiles } from '../toolkit/javasource.js'
 import type { ForwardToolArgs } from './schema.js'
 
@@ -33877,26 +33890,21 @@ export function deriveConditions(body: string, params: Param[]): Condition[] {
 
 export function findMethods(text: string): Array<MethodUnderTest & { start: number }> {
   const methods: Array<MethodUnderTest & { start: number }> = []
+  // Mask once for the file, then pair one brace per match: a `}` inside a
+  // literal or a comment used to end the body early, and the method then
+  // disappeared from the report because every branch it held had been cut away.
+  const masked = maskSource(text)
   for (const match of text.matchAll(METHOD_DECL)) {
     const name = match[1] ?? ''
     if (name === 'if' || name === 'for' || name === 'while' || name === 'switch' || name === 'catch') continue
     const params = parseParams(match[2] ?? '')
     const open = match.index + match[0].length - 1
-    const body = sliceBody(text, open)
+    const body = blockBodyMasked(text, masked, open)
     const conditions = deriveConditions(body, params)
     if (conditions.length === 0) continue
     methods.push({ name, params, conditions, start: match.index })
   }
   return methods
-}
-
-function sliceBody(text: string, openBrace: number): string {
-  // Mask first: a `}` inside a literal or a comment used to end the body early,
-  // and the method then disappeared from the report because every branch it
-  // held had been cut away. `matchingIndex` reads the mask, which is the same
-  // length as the text, so the answer is an index into the original.
-  const close = matchingIndex(text, openBrace)
-  return text.slice(openBrace + 1, close < 0 ? text.length : close)
 }
 
 function testSource(pkg: string, className: string, methods: MethodUnderTest[]): string {
@@ -54109,15 +54117,97 @@ export function matchingIndexMasked(masked: string, open: number, opener: string
   return -1
 }
 
-/** Net `{` minus `}` in text that holds no literals or comments. */
-export function braceDelta(text: string, options: MaskOptions = {}): number {
+/**
+ * The body of the `{` at `open`: the text between it and its matching `}`, or
+ * the rest of the text when nothing closes it. Both brackets are excluded, which
+ * is the shape every "find the methods, then read what is inside" caller wants.
+ */
+export function blockBody(text: string, open: number, options: MaskOptions = {}): string {
+  return blockBodyMasked(text, maskSource(text, options), open)
+}
+
+/** `blockBody` for a caller that already masked the file and pairs many braces. */
+export function blockBodyMasked(text: string, masked: string, open: number): string {
+  const close = matchingIndexMasked(masked, open, '{', '}')
+  return text.slice(open + 1, close < 0 ? text.length : close)
+}
+
+export interface BraceBalance {
+  /**
+   * Offset of the first `}` that closes nothing, or `-1` when no `}` ever runs
+   * ahead of its opener. A file can be unbalanced in both directions at once
+   * (`} … {`), and this is the offset the report can point a reader at, so it
+   * wins over the count.
+   */
+  readonly unmatchedClose: number
+  /** Net `{` minus `}`: positive means blocks are left open at the end. */
+  readonly delta: number
+}
+
+/**
+ * Brace balance in one pass: where the first stray `}` sits, and the net count.
+ *
+ * Counting braces over raw text is what `checker.ts` was doing through its own
+ * masking lexer, and it answered two questions with one loop. This keeps both
+ * answers together so the caller does not have to re-implement the loop to get
+ * the offset back.
+ */
+export function braceBalance(text: string, options: MaskOptions = {}): BraceBalance {
   const masked = maskSource(text, options)
   let delta = 0
-  for (const character of masked) {
+  let unmatchedClose = -1
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index]
     if (character === '{') delta += 1
-    else if (character === '}') delta -= 1
+    else if (character === '}') {
+      delta -= 1
+      if (delta < 0 && unmatchedClose < 0) unmatchedClose = index
+    }
   }
-  return delta
+  return { unmatchedClose, delta }
+}
+
+/** Net `{` minus `}` in text that holds no literals or comments. */
+export function braceDelta(text: string, options: MaskOptions = {}): number {
+  return braceBalance(text, options).delta
+}
+
+/**
+ * The one splitting loop. A separator counts only at depth zero; inside a
+ * literal or a comment it never counts at all, because the text is masked first.
+ *
+ * A stray `)` drives the depth negative and keeps it there: the text is then not
+ * a well-formed list, and splitting it would hand the caller fragments it cannot
+ * read. Reporting one part lets that caller say "this whole thing is unreadable",
+ * which is what the licence reader does with it.
+ */
+function splitAtDepthZero(
+  text: string,
+  masked: string,
+  matchLengthAt: (masked: string, index: number) => number,
+): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let index = 0; index < masked.length; index += 1) {
+    const character = masked[index]
+    if (character === '(' || character === '[' || character === '{') {
+      depth += 1
+      continue
+    }
+    if (character === ')' || character === ']' || character === '}') {
+      depth -= 1
+      continue
+    }
+    if (depth !== 0) continue
+    const length = matchLengthAt(masked, index)
+    if (length <= 0) continue
+    parts.push(text.slice(start, index))
+    index += length - 1
+    start = index + 1
+  }
+  parts.push(text.slice(start))
+  return parts
 }
 
 /**
@@ -54130,21 +54220,27 @@ export function braceDelta(text: string, options: MaskOptions = {}): number {
  */
 export function splitAtTopLevel(text: string, separator: string, options: MaskOptions = {}): string[] {
   const masked = maskSource(text, options)
-  const parts: string[] = []
-  let depth = 0
-  let start = 0
-  for (let index = 0; index < masked.length; index += 1) {
-    const character = masked[index]
-    if (character === '(' || character === '[' || character === '{') depth += 1
-    else if (character === ')' || character === ']' || character === '}') depth -= 1
-    else if (depth <= 0 && masked.startsWith(separator, index)) {
-      parts.push(text.slice(start, index))
-      index += separator.length - 1
-      start = index + 1
-    }
-  }
-  parts.push(text.slice(start))
-  return parts
+  return splitAtDepthZero(text, masked, (source, index) => (source.startsWith(separator, index) ? separator.length : 0))
+}
+
+/**
+ * `splitAtTopLevel` for a separator that is a pattern rather than one fixed
+ * string — `/\s+OR\s+/i` between two licence identifiers, for instance.
+ *
+ * The pattern is tried at each index with a sticky copy, so it costs one attempt
+ * per character instead of a search over the remaining text. A match that is
+ * only whitespace is not a separator: splitting there would produce parts that
+ * hold nothing but the spacing around an operator, and the callers upstream
+ * treat a segment as a licence identifier.
+ */
+export function splitAtTopLevelMatch(text: string, separator: RegExp, options: MaskOptions = {}): string[] {
+  const masked = maskSource(text, options)
+  const sticky = new RegExp(separator.source, `${separator.flags.replace(/[gy]/g, '')}y`)
+  return splitAtDepthZero(text, masked, (source, index) => {
+    sticky.lastIndex = index
+    const match = sticky.exec(source)
+    return match === null || match[0].trim() === '' ? 0 : match[0].length
+  })
 }
 ```
 
@@ -70452,6 +70548,197 @@ try {
   check('parseAt reads the point', at.point, 'INVOKE')
   check('parseAt reads the target', at.target, 'Lfoo/Bar;baz(II)V')
   check('parseAt reads the ordinal', at.ordinal, '2')
+
+  await rm(workDir, { recursive: true, force: true })
+  process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+  if (failed > 0) process.exitCode = 1
+} catch (error) {
+  await rm(workDir, { recursive: true, force: true })
+  process.stdout.write(`\n0 passed, 1 failed\n${String(error)}\n`)
+  process.exitCode = 1
+}
+```
+
+## test/features-v2170.mjs
+
+```javascript
+/**
+ * v2.17.0 — the rest of the hand-written scans move onto `scan.ts`.
+ *
+ * v2.16.0 made one bracket primitive and moved four modules onto it. It missed
+ * the two in `src/bridge/`: `extract-logic.ts` and `semanticdiff.ts` each kept a
+ * `sliceBody()` that counted braces **on the raw text**, which is the same bug
+ * `branchtests.ts` had just been cured of — a `}` inside a literal or a comment
+ * ended the body early. The consequences were worse than a lost method:
+ *
+ *   - `semantic-diff` reported a one-character literal edit as "the whole body
+ *     was deleted", and a newly added `// }` comment made a method vanish.
+ *   - `extract-logic` cut the body at the literal, never saw the platform type
+ *     below it, and offered the method as a portable candidate.
+ *
+ * This suite pins the three new primitives (`blockBody`, `braceBalance`,
+ * `splitAtTopLevelMatch`), the four call sites that moved onto them, and the
+ * licence reader, which is the one caller whose verdicts must not move at all.
+ */
+
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+process.env.MC_WORKSPACE_HOME ??= path.join(tmpdir(), 'mc-workspace-v2170')
+
+async function load(relative) {
+  return import(new URL(`../lib/${relative}`, import.meta.url).href)
+}
+
+const scan = await load('toolkit/scan.js')
+const mask = await load('toolkit/mask.js')
+const branchtests = await load('forward/branchtests.js')
+const semanticdiff = await load('bridge/semanticdiff.js')
+const extractLogic = await load('bridge/extract-logic.js')
+const license = await load('audit/license.js')
+const checker = await load('author/checker.js')
+const targets = await load('author/targets.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message}\n`)
+}
+
+function check(message, actual, expected) {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} — got ${JSON.stringify(actual)}`)
+}
+
+const workDir = await mkdtemp(path.join(tmpdir(), 'v2170-'))
+try {
+  process.stdout.write('\n[1] blockBody cuts where the brace closes, not where a literal does\n')
+  check('a plain body', scan.blockBody('{ x }', 0), ' x ')
+  check('a nested body keeps its inner braces', scan.blockBody('{ { a } }', 0), ' { a } ')
+  check('a brace inside a literal does not end the body', scan.blockBody('{ s.equals("}") }', 0), ' s.equals("}") ')
+  check('a brace inside a line comment does not end the body', scan.blockBody('{ // }\n  return 1\n}', 0), ' // }\n  return 1\n')
+  check('an unclosed brace takes the rest of the text', scan.blockBody('{ a', 0), ' a')
+  const maskedText = mask.maskSource('{ s.equals("}") }')
+  check('blockBodyMasked agrees with blockBody', scan.blockBodyMasked('{ s.equals("}") }', maskedText, 0), scan.blockBody('{ s.equals("}") }', 0))
+  const twoMethods = 'void a() { String s = "}"; } void b() { int n = 1; }'
+  const twoMasked = mask.maskSource(twoMethods)
+  check('one mask serves many pairs', [
+    scan.blockBodyMasked(twoMethods, twoMasked, twoMethods.indexOf('{')),
+    scan.blockBodyMasked(twoMethods, twoMasked, twoMethods.lastIndexOf('{')),
+  ], [' String s = "}"; ', ' int n = 1; '])
+
+  process.stdout.write('\n[2] braceBalance answers both questions in one pass\n')
+  check('a balanced file', scan.braceBalance('{ { } }'), { unmatchedClose: -1, delta: 0 })
+  check('leftover openers', scan.braceBalance('{ {').delta, 2)
+  check('a stray closer is reported by offset', scan.braceBalance('} {').unmatchedClose, 0)
+  check('a stray closer and a leftover opener at once', scan.braceBalance('} {'), { unmatchedClose: 0, delta: 0 })
+  check('a brace inside a literal is not counted', scan.braceBalance('{ s.equals("}") }'), { unmatchedClose: -1, delta: 0 })
+  check('a brace inside a comment is not counted', scan.braceBalance('// }\n{').delta, 1)
+  check('braceDelta still answers the count alone', scan.braceDelta('} {'), 0)
+
+  process.stdout.write('\n[3] one splitting loop, two separator shapes\n')
+  check('a literal comma', scan.splitAtTopLevel('a, b, c', ','), ['a', ' b', ' c'])
+  check('a comma inside parens is kept', scan.splitAtTopLevel('a(x, y), b', ','), ['a(x, y)', ' b'])
+  check('a pattern separator', scan.splitAtTopLevelMatch('MIT OR Apache-2.0', /\s+OR\s+/i), ['MIT', 'Apache-2.0'])
+  check('a pattern inside parens is kept', scan.splitAtTopLevelMatch('MIT OR (A OR B)', /\s+OR\s+/i), ['MIT', '(A OR B)'])
+  check('a pattern inside a literal is kept', scan.splitAtTopLevelMatch('"MIT OR X" AND Y', /\s+OR\s+/i), ['"MIT OR X" AND Y'])
+  check('a stray closer stops the split', scan.splitAtTopLevelMatch('MIT) OR GPL-2.0', /\s+OR\s+/i), ['MIT) OR GPL-2.0'])
+  check('the same rule holds for a string separator', scan.splitAtTopLevel('MIT) OR GPL-2.0', ' OR '), ['MIT) OR GPL-2.0'])
+  const globalSeparator = /\s+OR\s+/gi
+  check('a global pattern is not mutated by the call', scan.splitAtTopLevelMatch('A OR B OR C', globalSeparator), ['A', 'B', 'C'])
+  check('the same global pattern twice gives the same answer', scan.splitAtTopLevelMatch('A OR B OR C', globalSeparator), ['A', 'B', 'C'])
+
+  process.stdout.write('\n[4] branch-tests reads the whole body\n')
+  const branchSource = `package demo;
+
+public class Guard {
+    public boolean check(String s, int n) {
+        if (s.equals("}")) {
+            return n > 5;
+        }
+        return false;
+    }
+}
+`
+  const branchMethods = branchtests.findMethods(branchSource)
+  check('the method survives its own literal', branchMethods.map((method) => method.name), ['check'])
+  check('both conditions are derived', branchMethods[0] === undefined ? [] : branchMethods[0].conditions.map((condition) => condition.param).sort(), ['n', 's'])
+
+  process.stdout.write('\n[5] semantic-diff compares shapes, not truncated bodies\n')
+  const methodSource = (literal) => `public class A {
+    public boolean f(String s) {
+        if (s.equals("${literal}")) {
+            return true;
+        }
+        return false;
+    }
+}
+`
+  const clean = semanticdiff.fileShape('demo/A.java', methodSource('x')).methods[0]
+  const hostile = semanticdiff.fileShape('demo/A.java', methodSource('}')).methods[0]
+  assert(clean !== undefined && hostile !== undefined, 'both versions parsed one method')
+  check('the same structure despite the different literal', hostile.structural, clean.structural)
+  check('the body is not cut at the literal', hostile.tokens.length, clean.tokens.length)
+  const commented = semanticdiff.fileShape('demo/A.java', methodSource('x').replace('if (s.equals', '// } } }\n        if (s.equals')).methods[0]
+  check('a comment does not shorten the body', commented.tokens, clean.tokens)
+  check('a comment-only edit is identical', semanticdiff.classify(clean, commented), 'identical')
+
+  process.stdout.write('\n[6] extract-logic stops offering a platform-touching method\n')
+  const glueSource = `package demo;
+
+public class Glue {
+    public void touchesPlatform(String s) {
+        String brace = "}";
+        net.minecraft.core.BlockPos pos = new net.minecraft.core.BlockPos(0, 64, 0);
+        use(pos, brace);
+    }
+
+    public int add(int a, int b) {
+        return a + b;
+    }
+}
+`
+  const pure = extractLogic.pureMethods(glueSource)
+  check('the control method is still offered', pure.includes('add'), true)
+  check('the platform-touching method is not', pure.includes('touchesPlatform'), false)
+
+  process.stdout.write('\n[7] the licence reader keeps every verdict it had\n')
+  const dual = license.classifyDeclaration('(MIT OR Apache-2.0)')
+  check('outer parens are stripped', dual.label, 'MIT OR Apache-2.0')
+  check('a dual licence stays permissive', dual.copyleft, 'none')
+  check('double parens are stripped', license.classifyDeclaration('((MIT))').label, 'MIT')
+  check('a stray paren is not read as a permissive arm', license.classifyDeclaration('MIT) OR GPL-2.0').copyleft, 'strong')
+  check('a platform type in a clause still wins', license.classifyDeclaration('MIT OR (Apache-2.0 AND GPL-2.0-only)').copyleft, 'none')
+
+  process.stdout.write('\n[8] the project checker points at the offending line\n')
+  const target = targets.resolveTarget('neoforge', '1.21.1')
+  const projectWith = async (name, body) => {
+    const root = path.join(workDir, name)
+    const dir = path.join(root, 'src/main/java/com/example/stray')
+    await mkdir(dir, { recursive: true })
+    await writeFile(path.join(dir, 'Stray.java'), body, 'utf8')
+    return root
+  }
+  const strayRoot = await projectWith('stray', 'package com.example.stray;\n\npublic class Stray {\n    public void run() {\n    }\n}\n}\n')
+  const strayReport = await checker.checkProject(strayRoot, target)
+  const strayFindings = strayReport.findings.filter((finding) => finding.code === 'BRACE_BALANCE')
+  check('a stray closer is reported once', strayFindings.length, 1)
+  check('on the line that holds it', strayFindings[0]?.line, 7)
+  assert(/no opener/.test(strayFindings[0]?.message ?? ''), 'the message names the missing opener')
+
+  const openRoot = await projectWith('open', 'package com.example.stray;\n\npublic class Stray {\n    public void run() {\n}\n')
+  const openReport = await checker.checkProject(openRoot, target)
+  const openFinding = openReport.findings.filter((finding) => finding.code === 'BRACE_BALANCE')
+  check('an unclosed block is reported once', openFinding.length, 1)
+  assert(/never closed/.test(openFinding[0]?.message ?? ''), `the message counts the open blocks — got ${openFinding[0]?.message}`)
+  assert(/1 block/.test(openFinding[0]?.message ?? ''), 'exactly one block is left open')
 
   await rm(workDir, { recursive: true, force: true })
   process.stdout.write(`\n${passed} passed, ${failed} failed\n`)

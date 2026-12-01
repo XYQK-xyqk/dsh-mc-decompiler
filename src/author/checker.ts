@@ -12,6 +12,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 import type { ModTarget } from './targets.js'
+import { braceBalance } from '../toolkit/scan.js'
 
 export type CheckSeverity = 'error' | 'warning' | 'info'
 
@@ -290,19 +291,11 @@ function checkSource(state: FileState, target: ModTarget, findings: CheckFinding
   }
 
   // 6. Brace balance.
-  let depth = 0
-  let unbalancedAt = -1
-  for (let index = 0; index < stripped.length; index += 1) {
-    if (stripped[index] === '{') depth += 1
-    else if (stripped[index] === '}') {
-      depth -= 1
-      if (depth < 0 && unbalancedAt < 0) unbalancedAt = index
-    }
-  }
-  if (unbalancedAt >= 0) {
-    push(unbalancedAt, 'error', 'BRACE_BALANCE', 'Unbalanced braces: a closing brace has no opener.', 'Check the method or class that ends just before this line.')
-  } else if (depth > 0) {
-    push(stripped.length - 1, 'error', 'BRACE_BALANCE', `Unbalanced braces: ${depth} block(s) are never closed.`, 'Close every class and method body before the end of the file.')
+  const balance = braceBalance(stripped)
+  if (balance.unmatchedClose >= 0) {
+    push(balance.unmatchedClose, 'error', 'BRACE_BALANCE', 'Unbalanced braces: a closing brace has no opener.', 'Check the method or class that ends just before this line.')
+  } else if (balance.delta > 0) {
+    push(stripped.length - 1, 'error', 'BRACE_BALANCE', `Unbalanced braces: ${balance.delta} block(s) are never closed.`, 'Close every class and method body before the end of the file.')
   }
 
   // 7. File name vs the public top-level type.

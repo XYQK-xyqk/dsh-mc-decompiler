@@ -23,6 +23,8 @@ import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { normalizeSlashes, readTextFileSafe } from './../forward/util.js'
 import { walkFiles } from '../toolkit/javasource.js'
+import { blockBodyMasked } from '../toolkit/scan.js'
+import { maskSource } from '../toolkit/mask.js'
 import { stripResidue } from './cleanup.js'
 import type { BridgeToolArgs } from './schema.js'
 
@@ -83,30 +85,21 @@ function hasPlatformTypes(text: string): boolean {
 /** Pure methods inside a glue class: no platform type in the signature or body. */
 export function pureMethods(text: string): string[] {
   const found: string[] = []
+  // Masked once: `sliceBody` counted braces on the raw text, so a body holding
+  // `String s = "}"` stopped there and a platform type further down was never
+  // seen — the method was then reported pure and offered for extraction.
+  const masked = maskSource(text)
   for (const match of text.matchAll(METHOD_WITH_BODY)) {
     const name = match[1] ?? ''
     if (name === '' || name === 'if' || name === 'for' || name === 'while' || name === 'switch') continue
     const params = match[2] ?? ''
     const open = (match.index ?? 0) + match[0].length - 1
-    const body = sliceBody(text, open)
+    const body = blockBodyMasked(text, masked, open)
     if (PLATFORM_TYPE.test(params) || PLATFORM_TYPE.test(body)) continue
     if (body.trim() === '') continue
     found.push(name)
   }
   return [...new Set(found)].slice(0, 8)
-}
-
-function sliceBody(text: string, openBrace: number): string {
-  let depth = 0
-  for (let index = openBrace; index < text.length; index += 1) {
-    const character = text[index]
-    if (character === '{') depth += 1
-    else if (character === '}') {
-      depth -= 1
-      if (depth === 0) return text.slice(openBrace + 1, index)
-    }
-  }
-  return text.slice(openBrace + 1)
 }
 
 function templateNotes(candidates: ExtractCandidate[], glue: GlueFile[], modName: string): string {
