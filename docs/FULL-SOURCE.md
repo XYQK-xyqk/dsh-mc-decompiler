@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.10.0
+# FULL SOURCE — dsh-mc-decompiler v2.11.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（213 files，共 73578 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（215 files，共 74004 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 1967 |
+| CHANGELOG.md | 2017 |
 | LICENSE | 28 |
-| README.md | 2041 |
+| README.md | 2051 |
 | cordis.patch.yml | 60 |
-| package.json | 101 |
+| package.json | 102 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 141 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -109,7 +109,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 2840 |
+| src/forward/engineering/apisurface.ts | 2847 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -146,10 +146,11 @@
 | src/toolkit/format.ts | 240 |
 | src/toolkit/gradledeps.ts | 190 |
 | src/toolkit/index.ts | 71 |
-| src/toolkit/javasource.ts | 300 |
+| src/toolkit/javasource.ts | 309 |
 | src/toolkit/junittest.ts | 192 |
 | src/toolkit/langcheck.ts | 295 |
 | src/toolkit/logs.ts | 322 |
+| src/toolkit/mask.ts | 165 |
 | src/toolkit/migrate.ts | 371 |
 | src/toolkit/packcheck.ts | 248 |
 | src/toolkit/rename.ts | 377 |
@@ -196,6 +197,7 @@
 | test/features-v200.mjs | 511 |
 | test/features-v210.mjs | 286 |
 | test/features-v2100.mjs | 280 |
+| test/features-v2110.mjs | 184 |
 | test/features-v220.mjs | 363 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
@@ -240,6 +242,56 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.11.0] — 2026-12-01
+
+### 词法只做一次（次版本：整文件掩码 + 跨行字面量）
+
+病根一句话：**词法分析是按行做的，而 Kotlin 的 raw string 与 Java 的 text block 都跨行** —— 每处理一行都让调用方用 `endsWith('/*')` 猜一次块注释状态。只要字面量不跨行，这个猜测成立；一旦跨行，字面量里的每一行都被当成代码读，里面的括号照数。
+
+探针实测 13 条，改前 8 条符合期望：
+
+| # | 构造 | 改前 |
+| --- | --- | --- |
+| R1 | `val open = """` 里单独一个 `{` | 后面的 `after()` 直接消失（raw string 把类体拽开了，永不闭合） |
+| R2 | 同一个字面量里单独一个 `}` | 不只是丢成员，是**搬家**：`after()` 出现在文件门面类 `ProbeKt` 上 |
+| G9 | Java text block 里单独一个 `{` | 同一个病，Java 侧一样 |
+
+三条根同一个：词法按行做、块注释状态靠猜。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| 新文件 | `src/toolkit/mask.ts`：`maskSource()` / `maskSourceLines()`，一次扫完整文件，认行注释、块注释（Kotlin 可嵌套、Java 不可）、字符串（含转义）、`"""` 原始串与 text block、字符字面量 |
+| 不变量 | 掩码**逐字符等长、行数不变**，所以下游的 `indexOf`、`slice`、`fromColumn` 与行号全部不必改 |
+| 调用点 | `extractKotlin` / `extractJava` / `collectPackageAliases` / `packageOf` / `joinSignature` / `spanExpression` / `parseJava` 一律改读掩码数组；`state.inBlockComment = line.endsWith('/*') …` 这行猜测整个删掉 |
+| 旧函数 | `stripStringsAndComments` 仍导出（外部可能直接调它），文档改成「只处理一行，新代码请用 `maskSourceLines`」 |
+
+### 行为变化
+
+| 构造 | 改前 | 改后 |
+| --- | --- | --- |
+| raw string 里的孤立 `{` | 后面的声明消失 | 正常读出 |
+| raw string 里的孤立 `}` | 成员跑到文件门面类上 | 正常读出 |
+| Java text block 里的孤立 `{` | 成员消失 | 正常读出 |
+| Kotlin 嵌套块注释 `/* a /* b */ c */` | 内层 `*/` 之后当代码（碰巧没崩） | 整段当注释 |
+| 普通代码 | — | 掩码与逐行实现**逐字相同**（测试钉住） |
+
+无新增工具、模式、参数、错误码或 finding 码。
+
+### 边界（这一版只到词法）
+
+- **注解字符串里的 `)` 仍会丢注解**：`@get:JvmName("a)b")` 的名字读不回来，回落成属性名。这是正则当语法，不是词法。
+- **单行类体仍读成没有成员**：`class One { fun a(): Int = 1 }`。这是「行 = 声明」，也不是词法。
+- **不懂 Kotlin 插值**：`"${...}"` 与字面量一起被抹掉 —— 插值里不可能有声明，所以不影响这一层的用途。
+- **未闭合的字符串只抹到行尾**，不吞掉后面的文件；孤立的 `'` 不当字符字面量。
+
+### 测试
+
+`test/features-v2110.mjs` 15 项：跨行字面量 4（raw string 的 `{` / `}` / 成对括号守卫 / Java text block）、注释语义 4（Kotlin 嵌套 / Java 不嵌套 / 字符串里的 `//` 与 `/*` / 插值）、掩码不变量 5（行数与等长 / 普通代码与旧实现逐字相同 / 未闭合字符串 / 孤立引号 / 旧函数仍导出）、语法边界 2（注解字符串、单行体 —— 钉住「仍不支持」，免得下一轮以为已支持）。
+
+全量从 1425 项增至 **1440 项**。
 
 ## [2.10.0] — 2026-12-01
 
@@ -2533,6 +2585,7 @@ dsh-mc-decompiler/
 │   ├── features-v280.mjs  # 20 项检查（v2.8.0：WITH 是语法的一部分 / 三个例外只动传染档位不换许可证 / 例外只能挂单许可 / 认不出的例外保持档位报 review）
 │   ├── features-v290.mjs  # 18 项检查（v2.9.0：GCC / Autoconf / Bison 三条工具产出例外 / 理由句分「覆盖链接」与「覆盖工具产出」两类 / 例外名归一到规则里的写法）
 │   ├── features-v2100.mjs # 31 项检查（v2.10.0：`LicenseRef-…` 只认形状不认子串 / 名字原样保留可回查 / 只有 proprietary 等四个 idstring 按约定读成闭源 / 非法 idstring 仍落回 custom）
+│   ├── features-v2110.mjs # 15 项检查（v2.11.0：整文件掩码，Kotlin raw string 与 Java text block 里的花括号不再被当成代码 / 掩码逐字符等长所以行号与 indexOf 一律不动 / 嵌套块注释按 Kotlin 规则、Java 仍按第一个 */ 结束）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -2701,10 +2754,11 @@ node test/features-v270.mjs       # 30 项（v2.7.0：MIT AND All Rights Reserve
 node test/features-v280.mjs       # 20 项（v2.8.0：GPL-2.0 WITH Classpath-exception-2.0 不再是冲突 / LLVM 例外对 Apache 是 ok / 认不出的例外只报 review）
 node test/features-v290.mjs       # 18 项（v2.9.0：GCC-exception-3.1 等三条降到 weak 且理由说「覆盖工具产出」/ Bison-exception 归一成 Bison-exception-2.2 / classpath 仍说「覆盖链接」）
 node test/features-v2100.mjs      # 31 项（v2.10.0：LicenseRef-gpl-3.0 不再读成 GPL-3.0 / LicenseRef-proprietary 仍是闭源硬报但理由承认是按名字 / 报告与 data 保留作者写的名字）
+node test/features-v2110.mjs      # 15 项（v2.11.0：跨行 raw string 里的孤立花括号不再吞掉后面的声明 / Java text block 同理 / 普通代码的掩码与旧的逐行实现逐字相同）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1425 项检查
-本机实测结果：**1425 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1440 项检查
+本机实测结果：**1440 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 > 发布/安装前建议 `rm -rf node_modules package-lock.json`：插件运行期不需要它们，留着会让 profile 的 `node_modules` 里多出一份 `cordis`/`schemastery`，可能造成双实例解析问题。
@@ -3478,7 +3532,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。v2.3.0 起值类的装箱位置写成显式规则并被测试钉住：泛型实参、数组元素、可空类型、函数类型里都是包装类（`Box<Meter>` 不等于 `Box<Int>`、`Meter?` 不等于 `Meter`），只有按值传递的位置（参数、返回、接收者）才折成底层类型；同时 jar 里被 Kotlin 改名成 `take-<hashcode>` 的函数能认回源码的 `take`——`-` 不可能是作者写的标识符，所以只比第一个 `-` 之前的部分，而两个同底层值类的重载看起来一样，仍报为移除。v2.4.0 起函数类型也按它编译出的接口比：表面仍写 `(Int) -> String`，比较时折成 `Function1<Int,String>`；接收者是第一个类型实参（`String.(Int) -> Unit` 即 `Function2<String,Int,Unit>`），`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object` —— 于是改接收者、改 suspend 从此都报，而源码对自己 jar 不再报描述符变更。v2.5.0 起值类的底层类型按编译器内联的样子读：链跟随到底（`value class Outer(val inner: Meter)` 就是 `int`，不是 `Meter`），声明在类型参数上的值类读成那个参数的上界、没有上界就是 `Object`（`kotlin.Result<T>` 的字段是 `Object`，`throwOnFailure(Result<T>)` 编成 `throwOnFailure(java.lang.Object)`），而值类一旦被当作另一种类型使用就装箱 —— 泛型实参、数组、函数类型、可空里都保留类名，所以 `(Meter) -> Unit` 里 `Meter` 的底层改了不报（那是对的），`StrId?` 这类可空引用型底层保持旧行为。同一版把主构造器里的 `val` / `var` 也按访问器读：它此前被读成字段，而且只在类没有花括号体时读得到，于是「Kotlin 源码 vs 它自己编出的 jar」对每个把状态放在构造器里的类都报 `getCount()` 被移除。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按行 + 花括号深度，只认顶层类型与单行（或括号可续行）的成员签名；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。v2.3.0 起值类的装箱位置写成显式规则并被测试钉住：泛型实参、数组元素、可空类型、函数类型里都是包装类（`Box<Meter>` 不等于 `Box<Int>`、`Meter?` 不等于 `Meter`），只有按值传递的位置（参数、返回、接收者）才折成底层类型；同时 jar 里被 Kotlin 改名成 `take-<hashcode>` 的函数能认回源码的 `take`——`-` 不可能是作者写的标识符，所以只比第一个 `-` 之前的部分，而两个同底层值类的重载看起来一样，仍报为移除。v2.4.0 起函数类型也按它编译出的接口比：表面仍写 `(Int) -> String`，比较时折成 `Function1<Int,String>`；接收者是第一个类型实参（`String.(Int) -> Unit` 即 `Function2<String,Int,Unit>`），`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object` —— 于是改接收者、改 suspend 从此都报，而源码对自己 jar 不再报描述符变更。v2.5.0 起值类的底层类型按编译器内联的样子读：链跟随到底（`value class Outer(val inner: Meter)` 就是 `int`，不是 `Meter`），声明在类型参数上的值类读成那个参数的上界、没有上界就是 `Object`（`kotlin.Result<T>` 的字段是 `Object`，`throwOnFailure(Result<T>)` 编成 `throwOnFailure(java.lang.Object)`），而值类一旦被当作另一种类型使用就装箱 —— 泛型实参、数组、函数类型、可空里都保留类名，所以 `(Meter) -> Unit` 里 `Meter` 的底层改了不报（那是对的），`StrId?` 这类可空引用型底层保持旧行为。同一版把主构造器里的 `val` / `var` 也按访问器读：它此前被读成字段，而且只在类没有花括号体时读得到，于是「Kotlin 源码 vs 它自己编出的 jar」对每个把状态放在构造器里的类都报 `getCount()` 被移除。v2.11.0 起词法改成整文件一次扫（`toolkit/mask.ts`）：Kotlin 的 raw string 与 Java 的 text block 都是跨行字面量，此前按行抹字符串、再让调用方用 `endsWith('/*')` 猜块注释状态，字面量里的孤立 `{` 会让后面的声明消失、孤立 `}` 会让成员出现在文件门面类上；掩码现在逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 的算术一行都不用改。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -3746,6 +3800,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **只有四个 idstring 有约定**：`proprietary`、`proprietary-license`、`arr`、`all-rights-reserved` 读成闭源（`LICENSE_ARR_EMBEDDED`），理由承认「closed by its idstring alone」。确切匹配，`LicenseRef-proprietary-ish` 不在此列。
 - **不读条款**：`LicenseRef` 指向的文本不在 jar 里，所以报告只能请你去找作者要原文，不能替你判兼容。
 - **`DocumentRef-…:` 只认形状**：同一个 idstring 在两个文档里不是同一个许可，这一点没有建模；非法 idstring（`LicenseRef-`、带空格）仍落回 `custom`、label `Custom`。
+
+### v2.11.0 追加限制：词法只到词法
+
+- **只做词法，不做语法**：`@get:JvmName("a)b")` 这种注解字符串里的 `)` 仍会让注解被静默丢弃、名字回落成属性名；`class One { fun a(): Int = 1 }` 这种整行写完的类型仍读成没有成员。这两条是语法问题，`docs/maintenance/2026-12-01-syntax-tree-cost.md` 记了它们的成本与三档方案。
+- **不懂 Kotlin 字符串插值**：`"${...}"` 与字面量一起被抹掉。插值里不可能出现声明，所以不影响这一层的用途；但也就别指望从掩码里读到插值内容。
+- **块注释的嵌套是参数**：Kotlin 允许 `/* a /* b */ c */`，Java 不允许（第一个 `*/` 就结束）。调用点必须按语言传 `nestedBlockComments` —— 给 Java 传 true 会吞掉后面的真代码。
+- **未闭合的字符串只抹到它自己那一行**：一行少一个引号不会让整个文件变成字面量，后面的声明照常读出；孤立的 `'` 不当字符字面量处理。
+- **旧的单行函数仍在**：`stripStringsAndComments()` 继续导出给外部调用者，但仓库里已经没有调用点，doc 里写明了它读不了跨行字面量。
 
 ## 11. MC Mod 撰写模块（`author_mc_mod_code`）
 
@@ -4351,7 +4413,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -4380,7 +4442,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -4419,6 +4481,7 @@ livedemo/
     "features-v280": "node test/features-v280.mjs",
     "features-v290": "node test/features-v290.mjs",
     "features-v2100": "node test/features-v2100.mjs",
+    "features-v2110": "node test/features-v2110.mjs",
     "regressions-v100": "node test/regressions-v100.mjs",
     "vendor-check": "node scripts/check-vendor.mjs",
     "regressions-v110": "node test/regressions-v110.mjs"
@@ -20010,7 +20073,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.10.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.11.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -35433,9 +35496,21 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  * and only when the class had no body, so a project comparing itself against its
  * own jar saw `getCount()` removed for every class that carried its state in the
  * constructor.
+ *
+ * Since 2.11.0 the file is masked once, before any line is read, instead of
+ * being stripped line by line with the caller guessing the comment state from
+ * `endsWith('/*')`. That guess holds only while no literal spans a line; a
+ * Kotlin raw string and a Java text block both do, and a brace inside one was
+ * counted as code — a lone `{` opened a body that never closed and the
+ * declarations after it disappeared, a lone `}` closed the type early and its
+ * members surfaced on the file facade. The mask keeps the length of the file and
+ * the number of lines, so line numbers, `indexOf` and `slice` still line up with
+ * the raw text. Two things stay wrong, and both are grammar rather than lexing:
+ * an annotation whose string holds `)` is still dropped, and a type declared on a
+ * single line still reads as having no members.
  */
 
-import { stripStringsAndComments } from '../../toolkit/javasource.js'
+import { maskSourceLines } from '../../toolkit/mask.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
 import { ZipArchive } from '../../core/zip.js'
@@ -35847,10 +35922,10 @@ interface AliasHit {
   readonly pkg: string
 }
 
-function collectTypeAliases(lines: readonly string[], strip: (text: string) => string): Map<string, TypeAlias> {
+function collectTypeAliases(masked: readonly string[]): Map<string, TypeAlias> {
   const collected = new Map<string, TypeAlias>()
-  for (const raw of lines) {
-    const match = KT_TYPEALIAS.exec(strip(raw))
+  for (const line of masked) {
+    const match = KT_TYPEALIAS.exec(line)
     if (match?.[1] === undefined || match[3] === undefined) continue
     const body = (match[3] ?? '').trim()
     if (body === '' || body === match[1]) continue
@@ -35921,11 +35996,11 @@ function resolveAliasType(
 }
 
 /** The `import` statements of one Kotlin file, as a name table and a star list. */
-function importsOf(lines: readonly string[], strip: (text: string) => string): { exact: Map<string, { pkg: string; name: string }>; star: string[] } {
+function importsOf(masked: readonly string[]): { exact: Map<string, { pkg: string; name: string }>; star: string[] } {
   const exact = new Map<string, { pkg: string; name: string }>()
   const star: string[] = []
-  for (const raw of lines) {
-    const line = strip(raw).trim()
+  for (const maskedLine of masked) {
+    const line = maskedLine.trim()
     if (!line.startsWith('import ')) continue
     let path = line.slice('import '.length).trim()
     let renamed: string | undefined
@@ -36865,18 +36940,17 @@ function parenBalance(text: string): number {
  * number is kept, because that is the line a reader will jump to.
  */
 function joinSignature(
-  lines: readonly string[],
+  masked: readonly string[],
   index: number,
   first: string,
-  strip: (text: string) => string,
 ): string {
   let text = first
   let cursor = index
   let guard = 0
-  while (parenBalance(text) > 0 && cursor + 1 < lines.length && guard < 40) {
+  while (parenBalance(text) > 0 && cursor + 1 < masked.length && guard < 40) {
     cursor += 1
     guard += 1
-    text = `${text} ${strip(lines[cursor] as string)}`
+    text = `${text} ${masked[cursor] as string}`
   }
   return text
 }
@@ -36907,12 +36981,12 @@ function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, M
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
     if (language !== 'kotlin') continue
-    const lines = source.text.split(/\r?\n/)
-    const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
-    const plain = collectTypeAliases(lines, strip)
+    // `masked` is the same line count as the file, so line numbers stay true.
+    const masked = maskSourceLines(source.text, { nestedBlockComments: true })
+    const plain = collectTypeAliases(masked)
     if (plain.size === 0) continue
-    const packageName = packageOf(lines)
-    const imports = importsOf(lines, strip)
+    const packageName = packageOf(masked)
+    const imports = importsOf(masked)
     const scope: AliasScope = {
       packageName,
       imports: imports.exact,
@@ -36930,9 +37004,9 @@ function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, M
 }
 
 /** The `package` a Kotlin file declares, or `''` for the default package. */
-function packageOf(lines: readonly string[]): string {
-  for (const line of lines) {
-    const found = /^\s*package\s+([\w.]+)\s*$/.exec(stripStringsAndComments(line, { inBlockComment: false }))
+function packageOf(masked: readonly string[]): string {
+  for (const line of masked) {
+    const found = /^\s*package\s+([\w.]+)\s*$/.exec(line)
     if (found?.[1] !== undefined) return found[1]
   }
   return ''
@@ -36985,17 +37059,15 @@ function extractJava(source: ProjectSource): ApiType[] {
   const types: ApiType[] = []
   {
     const lines = source.text.split(/\r?\n/)
-    const state = { inBlockComment: false }
+    const masked = maskSourceLines(source.text)
     let packageName = ''
     let depth = 0
     let pending: ApiType | undefined
     const stack: TypeScope[] = []
-    const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
 
     for (let index = 0; index < lines.length; index += 1) {
       const raw = lines[index] as string
-      const line = stripStringsAndComments(raw, state)
-      state.inBlockComment = line.trimEnd().endsWith('/*') || (state.inBlockComment && !line.includes('*/'))
+      const line = masked[index] ?? ''
 
       const packageMatch = /^\s*package\s+([\w.]+)\s*;/.exec(line)
       if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
@@ -37061,7 +37133,7 @@ function extractJava(source: ProjectSource): ApiType[] {
             }
           }
         }
-        const joined = joinSignature(lines, index, line, strip)
+        const joined = joinSignature(masked, index, line)
         const member = parseMember(joined, index)
         // An interface member without a modifier is public by the JLS, and that is
         // how the compiler writes it: without this the two readers disagree about
@@ -37104,15 +37176,14 @@ function extractJava(source: ProjectSource): ApiType[] {
 function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, TypeAlias>> = new Map()): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
-  const state = { inBlockComment: false }
-  let packageName = packageOf(lines)
+  const masked = maskSourceLines(source.text, { nestedBlockComments: true })
+  let packageName = packageOf(masked)
   let depth = 0
   let awaitingBody: ApiType | undefined
   let pendingAnnotations: KotlinAnnotation[] = []
   const stack: TypeScope[] = []
-  const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
-  const fileAliases = collectTypeAliases(lines, strip)
-  const fileImports = importsOf(lines, strip)
+  const fileAliases = collectTypeAliases(masked)
+  const fileImports = importsOf(masked)
   const fileScope: AliasScope = {
     packageName,
     imports: fileImports.exact,
@@ -37158,13 +37229,13 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   const spanExpression = (startLine: number, fromColumn: number): string => {
     const firstRaw = lines[startLine] as string
     let text = firstRaw.slice(fromColumn)
-    let stripped = strip(firstRaw).slice(fromColumn)
+    let stripped = (masked[startLine] as string).slice(fromColumn)
     let cursor = startLine
     while (cursor + 1 < lines.length && bracketBalance(stripped) > 0 && cursor - startLine < 30) {
       cursor += 1
       const nextRaw = lines[cursor] as string
       text = `${text}\n${nextRaw}`
-      stripped = `${stripped}\n${strip(nextRaw)}`
+      stripped = `${stripped}\n${masked[cursor] as string}`
     }
     return text
   }
@@ -37173,7 +37244,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   const readMember = (index: number, line: string, raw: string): ApiMember[] => {
     const leading = stripLeadingAnnotations(raw)
     if (leading.body.trim() === '') return []
-    const joined = joinSignature(lines, index, line, strip)
+    const joined = joinSignature(masked, index, line)
     const carried = pendingAnnotations
     pendingAnnotations = []
     const equals = topLevelEquals(leading.body)
@@ -37233,8 +37304,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
   for (let index = 0; index < lines.length; index += 1) {
     const raw = lines[index] as string
-    const line = stripStringsAndComments(raw, state)
-    state.inBlockComment = line.trimEnd().endsWith('/*') || (state.inBlockComment && !line.includes('*/'))
+    const line = masked[index] ?? ''
 
     const packageMatch = /^\s*package\s+([\w.]+)\s*$/.exec(line)
     if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
@@ -50269,6 +50339,7 @@ export function makeToolkitTool(config: PluginConfig): ToolDefinition {
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { maskSourceLines } from './mask.js'
 import type { Severity } from './types.js'
 
 const SKIP_DIRS = new Set(['.git', '.gradle', 'build', 'out', 'node_modules', '.idea', 'run', 'logs'])
@@ -50349,14 +50420,13 @@ export function parseJava(relative: string, text: string): ParsedJava {
   let packageName = ''
   const types: ParsedJava['types'] = []
   const imports: ParsedJava['imports'] = []
-  let inBlockComment = false
+  const masked = maskSourceLines(text)
   let depth = 0
   let sawType = false
 
   for (let index = 0; index < lines.length; index += 1) {
     const rawLine = lines[index] as string
-    const line = stripStringsAndComments(rawLine, { inBlockComment })
-    inBlockComment = line.endsWith('/*') || (inBlockComment && !line.includes('*/'))
+    const line = masked[index] ?? ''
 
     const packageMatch = /^\s*package\s+([\w.]+)\s*;/.exec(line)
     if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
@@ -50385,7 +50455,16 @@ export function parseJava(relative: string, text: string): ParsedJava {
   return { relative, text, packageName, types, imports, braceBalance: depth }
 }
 
-/** Replace string literals and comments with spaces so brace counting is safe. */
+/**
+ * Replace string literals and comments with spaces so brace counting is safe —
+ * one line at a time.
+ *
+ * Kept for callers that only have a line, but nothing in this repository uses it
+ * any more: a literal that spans a line (a Kotlin raw string, a Java text block)
+ * cannot be read one line at a time at all, and the caller has to guess the
+ * comment state between calls. Use `maskSourceLines` from `mask.js` instead,
+ * which reads the file once and keeps the length of every line.
+ */
 export function stripStringsAndComments(line: string, state: { inBlockComment: boolean } = { inBlockComment: false }): string {
   let output = ''
   let index = 0
@@ -51377,6 +51456,176 @@ export function renderLogReport(report: LogReport): string {
     for (const frame of report.frames.slice(0, 8)) lines.push(`- ${frame.causedBy ? 'Caused by: ' : 'at '}${frame.at}`)
   }
   return lines.join('\n')
+}
+```
+
+## src/toolkit/mask.ts
+
+```typescript
+/**
+ * One lexical pass over a whole source file, with literals and comments replaced
+ * by spaces.
+ *
+ * Every structural scan in this repository used to start from
+ * `stripStringsAndComments(line, state)`, which saw one line at a time and asked
+ * the caller to guess the block-comment state from `endsWith('/*')`. That works
+ * while a literal never spans a line. When it does — a Kotlin raw string, a Java
+ * text block — the guess is wrong for every line of the literal, and a brace
+ * inside it is counted as code: a lone `{` swallows the declarations that follow,
+ * a lone `}` closes the type early and its members reappear on the file facade.
+ * Both were measured; see `docs/maintenance/2026-12-01-syntax-tree-cost.md`.
+ *
+ * What this module does instead is the smallest honest version of the fix: read
+ * the file once, track the state across lines, and write a mask of exactly the
+ * same length. Length is the contract — downstream code does `indexOf`, `slice`
+ * and `fromColumn` arithmetic on the masked line and the raw line together, so a
+ * mask that shortened anything would quietly misalign it.
+ *
+ * Deliberately not a parser. It knows five lexical shapes and nothing else:
+ * line comment, block comment (nesting optional), string, raw/triple string,
+ * character literal. It does not understand Kotlin interpolation (`${...}` sits
+ * inside the literal and is masked with it) and does not try to tell a Kotlin
+ * raw string from a Java text block beyond what the three quotes say. Anything
+ * that needs grammar is a different job — that is what the B tier would be.
+ */
+
+export interface MaskOptions {
+  /**
+   * Kotlin block comments nest (`/* a /* b *\/ c *\/`), Java's do not. The
+   * default is Java's rule: the first `*\/` closes. Passing this for Java text
+   * would swallow live code, so callers pass it only for Kotlin.
+   */
+  readonly nestedBlockComments?: boolean
+}
+
+const isNewline = (char: string | undefined): boolean => char === '\n' || char === '\r'
+
+/**
+ * The whole file, masked. Every character inside a literal or a comment becomes a
+ * space; newlines are left alone so the result splits into the same lines as the
+ * input.
+ */
+export function maskSource(text: string, options: MaskOptions = {}): string {
+  const nested = options.nestedBlockComments === true
+  const output = text.split('')
+  const length = text.length
+
+  const blank = (from: number, to: number): void => {
+    const stop = to > length ? length : to
+    for (let index = from; index < stop; index += 1) {
+      if (!isNewline(output[index])) output[index] = ' '
+    }
+  }
+
+  let index = 0
+  while (index < length) {
+    const char = text[index] as string
+    const following = text[index + 1]
+
+    if (char === '/' && following === '/') {
+      let stop = text.indexOf('\n', index)
+      if (stop < 0) stop = length
+      blank(index, stop)
+      index = stop
+      continue
+    }
+
+    if (char === '/' && following === '*') {
+      let depth = 1
+      let cursor = index + 2
+      while (cursor < length) {
+        if (nested && text[cursor] === '/' && text[cursor + 1] === '*') {
+          depth += 1
+          cursor += 2
+          continue
+        }
+        if (text[cursor] === '*' && text[cursor + 1] === '/') {
+          depth -= 1
+          cursor += 2
+          if (depth === 0) break
+          continue
+        }
+        cursor += 1
+      }
+      blank(index, cursor)
+      index = cursor
+      continue
+    }
+
+    // Three quotes in a row: a Kotlin raw string, or a Java text block. Neither
+    // takes a backslash escape, so the literal ends at the next three quotes.
+    if (char === '"' && following === '"' && text[index + 2] === '"') {
+      const close = text.indexOf('"""', index + 3)
+      const stop = close < 0 ? length : close + 3
+      blank(index, stop)
+      index = stop
+      continue
+    }
+
+    if (char === '"') {
+      let cursor = index + 1
+      while (cursor < length) {
+        const current = text[cursor] as string
+        if (current === '\\') {
+          cursor += 2
+          continue
+        }
+        if (current === '"') {
+          cursor += 1
+          break
+        }
+        // An unterminated literal stops at the line end, as the compiler's
+        // error recovery would: masking the rest of the file would hide real
+        // declarations behind one missing quote.
+        if (current === '\n') break
+        cursor += 1
+      }
+      blank(index, cursor)
+      index = cursor
+      continue
+    }
+
+    if (char === "'") {
+      let cursor = index + 1
+      let closed = false
+      while (cursor < length) {
+        const current = text[cursor] as string
+        if (current === '\\') {
+          cursor += 2
+          continue
+        }
+        if (current === "'") {
+          cursor += 1
+          closed = true
+          break
+        }
+        if (current === '\n') break
+        cursor += 1
+      }
+      // A quote that never closes on its line is not a character literal — in
+      // Kotlin a lone `'` cannot appear in code at all, so leave it in place
+      // rather than mask the rest of the line.
+      if (closed) {
+        blank(index, cursor)
+        index = cursor
+      } else {
+        index += 1
+      }
+      continue
+    }
+
+    index += 1
+  }
+
+  return output.join('')
+}
+
+/**
+ * The masked file, split the same way callers split the raw file, so line `n` of
+ * one lines up with line `n` of the other.
+ */
+export function maskSourceLines(text: string, options: MaskOptions = {}): string[] {
+  return maskSource(text, options).split(/\r?\n/)
 }
 ```
 
@@ -67941,6 +68190,194 @@ await check('the licence matrix still carries its disclaimer', async () => {
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 process.exit(failed === 0 ? 0 : 1)
+```
+
+## test/features-v2110.mjs
+
+```javascript
+/**
+ * v2.11.0 — the lexical pass reads the whole file, not one line at a time.
+ *
+ * Before this version every structural scan called `stripStringsAndComments(line,
+ * state)` and let the caller guess the block-comment state from
+ * `endsWith('/*')`. That guess is fine while a literal never spans a line. A
+ * Kotlin raw string and a Java text block both do, and then every line of the
+ * literal is read as code: one `{` inside it opens a body that never closes, one
+ * `}` closes the type early. Both were measured against this reader:
+ *
+ *   val open = """
+ *       if (x) {
+ *       """
+ *   fun after(): Int = 1        →  `after` vanished (the raw string drew the body)
+ *
+ *   val close = """
+ *       }
+ *       """
+ *   fun after(): Int = 1        →  `after` reappeared on the file facade
+ *
+ * The fix is not a parser: it is one pass over the file that tracks the state
+ * itself, and a mask of exactly the same length, so `indexOf`, `slice` and the
+ * `fromColumn` arithmetic downstream stay aligned with the raw line.
+ *
+ * What this version does not fix, and the tests below pin as boundaries rather
+ * than promises: an annotation whose string contains `)` is still dropped
+ * (`@JvmName("a)b")` falls back to the property name), and a type whose whole
+ * body sits on one line still reads as having no members. Both are grammar, not
+ * lexing — see `docs/maintenance/2026-12-01-syntax-tree-cost.md`.
+ */
+
+import { mkdtemp } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2110-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const apisurface = await load('forward/engineering/apisurface.js')
+const mask = await load('toolkit/mask.js')
+const javasource = await load('toolkit/javasource.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+/** Every member of every type, as `Name[member member …]`, keyed by full name. */
+function surface(language, text) {
+  const types = apisurface.extractApi([{ path: 'demo/Probe.kt', relative: 'demo/Probe.kt', text, language }])
+  return types.map((type) => `${type.fqn ?? type.name}[${type.members.map((member) => member.name).join(' ')}]`)
+}
+
+const kotlin = (body) => `package demo\n\n${body}\n`
+const java = (body) => `package demo;\n\n${body}\n`
+
+process.stdout.write('\n[1] 跨行字面量里的括号不再是代码\n')
+
+await check('a lone { in a raw string does not swallow what follows', () => {
+  const types = surface('kotlin', kotlin('object Text {\n    val open = """\n        if (x) {\n        """\n\n    fun after(): Int = 1\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Text[getOpen after]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('a lone } in a raw string does not hand members to the facade', () => {
+  const types = surface('kotlin', kotlin('object Text {\n    val close = """\n        }\n        """\n\n    fun after(): Int = 1\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Text[getClose after]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('balanced braces inside a raw string still read as a literal', () => {
+  const types = surface('kotlin', kotlin('class Doc {\n    val text = """\n        { }\n        """\n\n    fun after(): Int = 2\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Doc[getText after]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('a lone { in a Java text block does not swallow the members after it', () => {
+  const types = surface('java', java('public class Blocks {\n    String text = """\n        {\n        """;\n\n    public int after() { return 1; }\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Blocks[after]']), `got ${JSON.stringify(types)}`)
+})
+
+process.stdout.write('\n[2] 注释：Kotlin 嵌套，Java 不嵌套\n')
+
+await check('a nested Kotlin block comment is one comment', () => {
+  const types = surface('kotlin', kotlin('class Notes {\n    /* outer /* inner */ still comment */\n    fun after(): Int = 1\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Notes[after]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('a Java block comment ends at the first close, so the rest is code', () => {
+  const types = surface('java', java('public class Notes {\n    /* outer /* inner */\n    public int after() { return 1; }\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Notes[after]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('a comment marker inside a string is not a comment', () => {
+  const types = surface('kotlin', kotlin('class Marks {\n    fun one(): String = "// not a comment"\n    fun two(): String = "/* nor this */"\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Marks[one two]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('an interpolation inside a raw string is masked with the string', () => {
+  const types = surface('kotlin', kotlin('class Interp {\n    fun pick(x: Boolean): String = """\n        ${if (x) "{" else "}"}\n        """\n\n    fun after(): Int = 1\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Interp[pick after]']), `got ${JSON.stringify(types)}`)
+})
+
+process.stdout.write('\n[3] 掩码的不变量\n')
+
+await check('the mask keeps one line per line and one character per character', () => {
+  const text = 'class A {\n    val s = """\n        { x }\n        """\n    fun b(): Int = 1\n}\n'
+  const lines = text.split(/\r?\n/)
+  const masked = mask.maskSourceLines(text, { nestedBlockComments: true })
+  assert(masked.length === lines.length, `lines ${masked.length} vs ${lines.length}`)
+  const misaligned = lines.findIndex((line, index) => (masked[index] ?? '').length !== line.length)
+  assert(misaligned < 0, `line ${misaligned + 1} changed length`)
+})
+
+await check('on ordinary code the mask is what the old per-line pass produced', () => {
+  const lines = [
+    'package demo',
+    '',
+    'class Plain {',
+    '    val name: String = "plain"',
+    '    fun pick(text: String = "(", n: Int = 1): String { return text }',
+    "    val c: Char = 'x'",
+    '    // a comment ) with { brace',
+    '    /* block <T> */ fun after(): Int = 1',
+    '}',
+    '',
+  ]
+  const masked = mask.maskSourceLines(lines.join('\n'), { nestedBlockComments: true })
+  for (let index = 0; index < lines.length; index += 1) {
+    const old = javasource.stripStringsAndComments(lines[index], { inBlockComment: false })
+    assert(masked[index] === old, `line ${index + 1}: ${JSON.stringify(masked[index])} vs ${JSON.stringify(old)}`)
+  }
+})
+
+await check('an unterminated string stops at its own line', () => {
+  const text = 'class Broken {\n    val s = "unterminated\n    fun after(): Int = 1\n}\n'
+  const masked = mask.maskSourceLines(text, { nestedBlockComments: true })
+  assert(masked[2].includes('fun after'), `masked: ${JSON.stringify(masked[2])}`)
+})
+
+await check('a stray quote does not mask the rest of its line', () => {
+  const text = "class Odd {\n    fun tick(): Char = 'x\n}\n"
+  const masked = mask.maskSourceLines(text, { nestedBlockComments: true })
+  assert(masked[1].includes('fun tick'), `masked: ${JSON.stringify(masked[1])}`)
+})
+
+await check('the single-line helper is still exported for callers outside this reader', () => {
+  assert(typeof javasource.stripStringsAndComments === 'function', 'stripStringsAndComments is gone')
+  assert(javasource.stripStringsAndComments('a "b" c') === 'a     c', 'the helper changed shape')
+})
+
+process.stdout.write('\n[4] 边界：这两条是语法问题，不是词法问题\n')
+
+await check('an annotation whose string holds ) is still dropped (B tier)', () => {
+  const types = surface('kotlin', kotlin('class Renamed {\n    @get:JvmName("a)b")\n    val name: String = "n"\n}'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.Renamed[getName]']), `got ${JSON.stringify(types)}`)
+})
+
+await check('a type written on one line still reports no members (B tier)', () => {
+  const types = surface('kotlin', kotlin('class One { fun a(): Int = 1 }'))
+  assert(JSON.stringify(types) === JSON.stringify(['demo.One[]']), `got ${JSON.stringify(types)}`)
+})
+
+process.stdout.write(`\nv2.11.0 whole-file mask: ${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
 ```
 
 ## test/features-v220.mjs

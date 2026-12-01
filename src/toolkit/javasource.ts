@@ -9,6 +9,7 @@
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { maskSourceLines } from './mask.js'
 import type { Severity } from './types.js'
 
 const SKIP_DIRS = new Set(['.git', '.gradle', 'build', 'out', 'node_modules', '.idea', 'run', 'logs'])
@@ -89,14 +90,13 @@ export function parseJava(relative: string, text: string): ParsedJava {
   let packageName = ''
   const types: ParsedJava['types'] = []
   const imports: ParsedJava['imports'] = []
-  let inBlockComment = false
+  const masked = maskSourceLines(text)
   let depth = 0
   let sawType = false
 
   for (let index = 0; index < lines.length; index += 1) {
     const rawLine = lines[index] as string
-    const line = stripStringsAndComments(rawLine, { inBlockComment })
-    inBlockComment = line.endsWith('/*') || (inBlockComment && !line.includes('*/'))
+    const line = masked[index] ?? ''
 
     const packageMatch = /^\s*package\s+([\w.]+)\s*;/.exec(line)
     if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
@@ -125,7 +125,16 @@ export function parseJava(relative: string, text: string): ParsedJava {
   return { relative, text, packageName, types, imports, braceBalance: depth }
 }
 
-/** Replace string literals and comments with spaces so brace counting is safe. */
+/**
+ * Replace string literals and comments with spaces so brace counting is safe —
+ * one line at a time.
+ *
+ * Kept for callers that only have a line, but nothing in this repository uses it
+ * any more: a literal that spans a line (a Kotlin raw string, a Java text block)
+ * cannot be read one line at a time at all, and the caller has to guess the
+ * comment state between calls. Use `maskSourceLines` from `mask.js` instead,
+ * which reads the file once and keeps the length of every line.
+ */
 export function stripStringsAndComments(line: string, state: { inBlockComment: boolean } = { inBlockComment: false }): string {
   let output = ''
   let index = 0

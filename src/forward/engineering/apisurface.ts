@@ -190,9 +190,21 @@
  * and only when the class had no body, so a project comparing itself against its
  * own jar saw `getCount()` removed for every class that carried its state in the
  * constructor.
+ *
+ * Since 2.11.0 the file is masked once, before any line is read, instead of
+ * being stripped line by line with the caller guessing the comment state from
+ * `endsWith('/*')`. That guess holds only while no literal spans a line; a
+ * Kotlin raw string and a Java text block both do, and a brace inside one was
+ * counted as code — a lone `{` opened a body that never closed and the
+ * declarations after it disappeared, a lone `}` closed the type early and its
+ * members surfaced on the file facade. The mask keeps the length of the file and
+ * the number of lines, so line numbers, `indexOf` and `slice` still line up with
+ * the raw text. Two things stay wrong, and both are grammar rather than lexing:
+ * an annotation whose string holds `)` is still dropped, and a type declared on a
+ * single line still reads as having no members.
  */
 
-import { stripStringsAndComments } from '../../toolkit/javasource.js'
+import { maskSourceLines } from '../../toolkit/mask.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
 import { ZipArchive } from '../../core/zip.js'
@@ -604,10 +616,10 @@ interface AliasHit {
   readonly pkg: string
 }
 
-function collectTypeAliases(lines: readonly string[], strip: (text: string) => string): Map<string, TypeAlias> {
+function collectTypeAliases(masked: readonly string[]): Map<string, TypeAlias> {
   const collected = new Map<string, TypeAlias>()
-  for (const raw of lines) {
-    const match = KT_TYPEALIAS.exec(strip(raw))
+  for (const line of masked) {
+    const match = KT_TYPEALIAS.exec(line)
     if (match?.[1] === undefined || match[3] === undefined) continue
     const body = (match[3] ?? '').trim()
     if (body === '' || body === match[1]) continue
@@ -678,11 +690,11 @@ function resolveAliasType(
 }
 
 /** The `import` statements of one Kotlin file, as a name table and a star list. */
-function importsOf(lines: readonly string[], strip: (text: string) => string): { exact: Map<string, { pkg: string; name: string }>; star: string[] } {
+function importsOf(masked: readonly string[]): { exact: Map<string, { pkg: string; name: string }>; star: string[] } {
   const exact = new Map<string, { pkg: string; name: string }>()
   const star: string[] = []
-  for (const raw of lines) {
-    const line = strip(raw).trim()
+  for (const maskedLine of masked) {
+    const line = maskedLine.trim()
     if (!line.startsWith('import ')) continue
     let path = line.slice('import '.length).trim()
     let renamed: string | undefined
@@ -1622,18 +1634,17 @@ function parenBalance(text: string): number {
  * number is kept, because that is the line a reader will jump to.
  */
 function joinSignature(
-  lines: readonly string[],
+  masked: readonly string[],
   index: number,
   first: string,
-  strip: (text: string) => string,
 ): string {
   let text = first
   let cursor = index
   let guard = 0
-  while (parenBalance(text) > 0 && cursor + 1 < lines.length && guard < 40) {
+  while (parenBalance(text) > 0 && cursor + 1 < masked.length && guard < 40) {
     cursor += 1
     guard += 1
-    text = `${text} ${strip(lines[cursor] as string)}`
+    text = `${text} ${masked[cursor] as string}`
   }
   return text
 }
@@ -1664,12 +1675,12 @@ function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, M
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
     if (language !== 'kotlin') continue
-    const lines = source.text.split(/\r?\n/)
-    const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
-    const plain = collectTypeAliases(lines, strip)
+    // `masked` is the same line count as the file, so line numbers stay true.
+    const masked = maskSourceLines(source.text, { nestedBlockComments: true })
+    const plain = collectTypeAliases(masked)
     if (plain.size === 0) continue
-    const packageName = packageOf(lines)
-    const imports = importsOf(lines, strip)
+    const packageName = packageOf(masked)
+    const imports = importsOf(masked)
     const scope: AliasScope = {
       packageName,
       imports: imports.exact,
@@ -1687,9 +1698,9 @@ function collectPackageAliases(sources: readonly ProjectSource[]): Map<string, M
 }
 
 /** The `package` a Kotlin file declares, or `''` for the default package. */
-function packageOf(lines: readonly string[]): string {
-  for (const line of lines) {
-    const found = /^\s*package\s+([\w.]+)\s*$/.exec(stripStringsAndComments(line, { inBlockComment: false }))
+function packageOf(masked: readonly string[]): string {
+  for (const line of masked) {
+    const found = /^\s*package\s+([\w.]+)\s*$/.exec(line)
     if (found?.[1] !== undefined) return found[1]
   }
   return ''
@@ -1742,17 +1753,15 @@ function extractJava(source: ProjectSource): ApiType[] {
   const types: ApiType[] = []
   {
     const lines = source.text.split(/\r?\n/)
-    const state = { inBlockComment: false }
+    const masked = maskSourceLines(source.text)
     let packageName = ''
     let depth = 0
     let pending: ApiType | undefined
     const stack: TypeScope[] = []
-    const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
 
     for (let index = 0; index < lines.length; index += 1) {
       const raw = lines[index] as string
-      const line = stripStringsAndComments(raw, state)
-      state.inBlockComment = line.trimEnd().endsWith('/*') || (state.inBlockComment && !line.includes('*/'))
+      const line = masked[index] ?? ''
 
       const packageMatch = /^\s*package\s+([\w.]+)\s*;/.exec(line)
       if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
@@ -1818,7 +1827,7 @@ function extractJava(source: ProjectSource): ApiType[] {
             }
           }
         }
-        const joined = joinSignature(lines, index, line, strip)
+        const joined = joinSignature(masked, index, line)
         const member = parseMember(joined, index)
         // An interface member without a modifier is public by the JLS, and that is
         // how the compiler writes it: without this the two readers disagree about
@@ -1861,15 +1870,14 @@ function extractJava(source: ProjectSource): ApiType[] {
 function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, TypeAlias>> = new Map()): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
-  const state = { inBlockComment: false }
-  let packageName = packageOf(lines)
+  const masked = maskSourceLines(source.text, { nestedBlockComments: true })
+  let packageName = packageOf(masked)
   let depth = 0
   let awaitingBody: ApiType | undefined
   let pendingAnnotations: KotlinAnnotation[] = []
   const stack: TypeScope[] = []
-  const strip = (text: string): string => stripStringsAndComments(text, { inBlockComment: false })
-  const fileAliases = collectTypeAliases(lines, strip)
-  const fileImports = importsOf(lines, strip)
+  const fileAliases = collectTypeAliases(masked)
+  const fileImports = importsOf(masked)
   const fileScope: AliasScope = {
     packageName,
     imports: fileImports.exact,
@@ -1915,13 +1923,13 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   const spanExpression = (startLine: number, fromColumn: number): string => {
     const firstRaw = lines[startLine] as string
     let text = firstRaw.slice(fromColumn)
-    let stripped = strip(firstRaw).slice(fromColumn)
+    let stripped = (masked[startLine] as string).slice(fromColumn)
     let cursor = startLine
     while (cursor + 1 < lines.length && bracketBalance(stripped) > 0 && cursor - startLine < 30) {
       cursor += 1
       const nextRaw = lines[cursor] as string
       text = `${text}\n${nextRaw}`
-      stripped = `${stripped}\n${strip(nextRaw)}`
+      stripped = `${stripped}\n${masked[cursor] as string}`
     }
     return text
   }
@@ -1930,7 +1938,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
   const readMember = (index: number, line: string, raw: string): ApiMember[] => {
     const leading = stripLeadingAnnotations(raw)
     if (leading.body.trim() === '') return []
-    const joined = joinSignature(lines, index, line, strip)
+    const joined = joinSignature(masked, index, line)
     const carried = pendingAnnotations
     pendingAnnotations = []
     const equals = topLevelEquals(leading.body)
@@ -1990,8 +1998,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
 
   for (let index = 0; index < lines.length; index += 1) {
     const raw = lines[index] as string
-    const line = stripStringsAndComments(raw, state)
-    state.inBlockComment = line.trimEnd().endsWith('/*') || (state.inBlockComment && !line.includes('*/'))
+    const line = masked[index] ?? ''
 
     const packageMatch = /^\s*package\s+([\w.]+)\s*$/.exec(line)
     if (packageMatch?.[1] !== undefined) packageName = packageMatch[1]
