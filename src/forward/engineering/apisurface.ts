@@ -2774,6 +2774,19 @@ function extractKotlin(
 }
 
 /**
+ * Whether `written` is already a type declaration, as far as it has been
+ * written.
+ *
+ * Used to decide whether a line break in the middle of a type header continues
+ * that header: `class C` followed by `: Base()` is one declaration, while
+ * `val x` followed by `: Int` is a property whose type happens to start the next
+ * line and must stay one declaration too — a `:` alone says nothing, so the
+ * keyword in front of it decides.
+ */
+const TYPE_HEADER_SO_FAR =
+  /^(?:(?:public|private|protected|internal|open|abstract|sealed|data|value|inline|annotation|inner|override|final|enum|fun|companion)\s+)*(?:class|interface|object)\b/
+
+/**
  * The extent of every declaration in `text[from, to)`.
  *
  * Kotlin ends a declaration at a newline when nothing is left open — that is
@@ -2784,6 +2797,13 @@ function extractKotlin(
  * declaration too, unless the next token continues the same expression
  * (`else`, `catch`, `.` and friends), which is the one place a declaration body
  * is allowed to be followed by more of itself.
+ *
+ * A brace on its own line belongs to the declaration above it. Kotlin style
+ * often writes `class C` / `{` on two lines, and closing at the newline left the
+ * header as a declaration with no body: the members inside were filed against
+ * nothing, so the type read as empty even though the jar side listed all of
+ * them. The same lookahead keeps a `:` that starts the next line attached, which
+ * is where a long supertype clause usually goes.
  */
 function declarationSpans(
   text: string,
@@ -2831,7 +2851,10 @@ function declarationSpans(
       const continues = !alone && (/[,=:(+\-*/|&.<\[]/.test(last) || written.endsWith('->'))
       const next = /^\s*(\S)/.exec(text.slice(cursor + 1, to))?.[1] ?? ''
       const nextContinues = /\.|,|\)|\]|\?:|&&|\|\|/.test(next)
-      if (!continues && (alone || !nextContinues)) close(cursor)
+      // A body brace or a supertype clause on the next line is part of this
+      // declaration, not the start of a new one.
+      const nextBelongs = next === '{' || (next === ':' && TYPE_HEADER_SO_FAR.test(written))
+      if (!nextBelongs && !continues && (alone || !nextContinues)) close(cursor)
     }
   }
   close(to)
