@@ -172,7 +172,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.29.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.30.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,

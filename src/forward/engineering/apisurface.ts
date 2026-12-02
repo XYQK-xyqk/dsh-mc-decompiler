@@ -2787,6 +2787,19 @@ const TYPE_HEADER_SO_FAR =
   /^(?:(?:public|private|protected|internal|open|abstract|sealed|data|value|inline|annotation|inner|override|final|enum|fun|companion)\s+)*(?:class|interface|object)\b/
 
 /**
+ * Whether `written` is already a property or a function, as far as it has been
+ * written.
+ *
+ * A `:` at the start of the next line after `val x` or `fun f()` is that
+ * declaration's type, not the start of a new one — miss it and the member keeps
+ * its name and its kind but loses its type (`getX` comes out as `Any`). Both
+ * patterns are needed: the modifier list of a property starts with `val`, of a
+ * function with `fun`, and either may be preceded by modifiers.
+ */
+const MEMBER_HEADER_SO_FAR =
+  /^(?:(?:public|private|protected|internal|override|open|final|abstract|suspend|inline|operator|infix|tailrec|external|lateinit|const|annotation)\s+)*(?:val|var|fun)\b/
+
+/**
  * The extent of every declaration in `text[from, to)`.
  *
  * Kotlin ends a declaration at a newline when nothing is left open — that is
@@ -2851,9 +2864,11 @@ function declarationSpans(
       const continues = !alone && (/[,=:(+\-*/|&.<\[]/.test(last) || written.endsWith('->'))
       const next = /^\s*(\S)/.exec(text.slice(cursor + 1, to))?.[1] ?? ''
       const nextContinues = /\.|,|\)|\]|\?:|&&|\|\|/.test(next)
-      // A body brace or a supertype clause on the next line is part of this
-      // declaration, not the start of a new one.
-      const nextBelongs = next === '{' || (next === ':' && TYPE_HEADER_SO_FAR.test(written))
+      // A body brace, a supertype clause or a type on the next line is part of
+      // this declaration, not the start of a new one.
+      const nextBelongs =
+        next === '{' ||
+        (next === ':' && (TYPE_HEADER_SO_FAR.test(written) || MEMBER_HEADER_SO_FAR.test(written)))
       if (!nextBelongs && !continues && (alone || !nextContinues)) close(cursor)
     }
   }

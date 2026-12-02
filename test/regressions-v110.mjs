@@ -237,6 +237,30 @@ await check('README, CHANGELOG and checklist agree with the code', async () => {
   const top = /^## \[(\d+\.\d+\.\d+)\]/m.exec(changelog)
   assert(top !== null, 'CHANGELOG has no version heading')
   assert(top[1] === pkg.version, `CHANGELOG says ${top[1]}, package.json says ${pkg.version}`)
+
+  // The checks chain in docs/reports/README.md is a ledger: one number per
+  // version, in release order. Nothing compared the two lines for three
+  // releases, so the chain lost 1354 / 1482 / 1501 and every pair after 2.15.0
+  // pointed at the wrong version. Compare the counts, not the look of it.
+  const reportLines = (await readFile(path.join(pluginRoot, 'docs', 'reports', 'README.md'), 'utf8')).split('\n')
+  let chainAt = -1
+  for (let index = 0; index < reportLines.length - 1; index += 1) {
+    if (reportLines[index].includes('→') && (reportLines[index + 1] ?? '').trimStart().startsWith('0.3.0')) {
+      chainAt = index
+      break
+    }
+  }
+  assert(chainAt >= 0, 'docs/reports/README.md no longer carries the checks chain')
+  const chainNumbers = reportLines[chainAt].split('→').map((part) => part.trim()).filter((part) => part !== '')
+  const chainVersions = (reportLines[chainAt + 1] ?? '').trim().split(/\s+/).filter((part) => part !== '')
+  assert(
+    chainNumbers.length === chainVersions.length,
+    `the checks chain has ${chainNumbers.length} numbers but ${chainVersions.length} versions`,
+  )
+  assert(
+    chainNumbers[chainNumbers.length - 1] === declared[1],
+    `the checks chain ends at ${chainNumbers[chainNumbers.length - 1]}, README declares ${declared[1]}`,
+  )
 })
 
 /* --------------------------------------------- [7] broken recipe JSON ----- */
