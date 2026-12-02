@@ -2,6 +2,55 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.22.0] — 2026-12-02
+
+### 编译器写的那三个方法有名字了（次版本：`classfile.ts` 记下 ObjectMethods 引导方法）
+
+病根一句话：**record 的 `equals` / `hashCode` / `toString` 是编译器写进 class 文件的，源码里一个字都没有** —— v2.20.0 补上组件访问器之后，一对未改动的源码与 jar 仍差三个成员，而且只差这三条。按名字丢掉是最省事的做法，也是最错的做法：作者完全可以自己写 `toString`（本套件里的 `Pr` 就写了），按名字丢会把作者的实现一起丢掉。
+
+判据只能来自字节码：编译器写的那三个方法，方法体都是一次 `invokedynamic`，它绑定的引导方法是 `java.lang.runtime.ObjectMethods.bootstrap`；作者手写的方法体里没有这条指令。这一版让 class 文件读器把这条链路记下来 —— 引导方法表 → 方法句柄 → 被点名的方法，再从每个方法的 `Code` 回到它用到的 `invokedynamic` —— 于是「编译器写的」第一次是一个可判的事实，而不是名字猜测。
+
+顺手掉出一处同族旧伤：`compiledType()` 用 `structure.superName === 'java/lang/Record'` 认 record，而这个字段在读器里是点号形（`java.lang.Record`），比较永远不成立 —— **jar 里的每个 record 都被报成普通 class**。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `classfile.ts` | `readConstantPool()` 记下 `Methodref` / `InterfaceMethodref` / `NameAndType` / `MethodHandle` / `InvokeDynamic` 五类条目（此前一律按长度跳过），并返回 `bootstrapIndex(index)` 与 `handleTarget(index)` 两个解析器 |
+| `classfile.ts` | 新增 `collectInvokeDynamic(code)` 与 `instructionLength(code, offset)`：解码 `Code` 字节码，收集每条 `invokedynamic` 用到的常量池下标；`tableswitch` / `lookupswitch` 按四字节对齐跳过跳转表，`wide` 分 4 / 6 字节；**遇到没有建模的 opcode 就停止扫描而不是猜长度** |
+| `classfile.ts` | `readAttributes()` 新增 `Code`（取 `code_length` 与其后的字节）与类级 `BootstrapMethods`（每条引导方法的 `MethodHandle` 下标 + 静态参数） |
+| `classfile.ts` | 新增 `compilerGeneratedMethods()`：引导方法表里指向 `java/lang/runtime/ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名；`ClassStructure` 新增 `compilerGenerated: string[]` |
+| `apisurface.ts` | `compiledType()` 跳过 `structure.compilerGenerated` 里的方法（与 enum 的 `values` / `valueOf` 同一处） |
+| `apisurface.ts` | record 判定 `'java/lang/Record'` → `'java.lang.Record'` |
+| `test/features-v2220.mjs` | 新增 14 项 |
+
+### 行为变化
+
+| 读数（真 javac 25 编译的 record） | 之前 | 现在 |
+| --- | --- | --- |
+| `record R(int a, String b) { }` 的 jar 侧成员 | `a()` `b()` + `equals` `hashCode` `toString` | `a()` `b()` |
+| 同一个 `R` 的 jar 侧种类 | `class` | `record` |
+| `record Pr(int a) { @Override public String toString() { return "Pr!"; } }` | `a()` + `equals` `hashCode` + 作者写的 `toString` | `a()` + 作者写的 `toString` |
+| 源码侧与 jar 侧的 `R` | 差三个成员 | 完全一致 |
+
+`Pr` 那一行是这一版的分水岭：它的 `toString` 是作者写的，**必须留下**；丢掉的三条只有 `equals` 与 `hashCode`。
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`ClassStructure` 多一个字段（`compilerGenerated`）；`readConstantPool()` 与 `readMembers()` 的返回值只在 `classfile.ts` 内部消费，不是对外 API。
+
+### 边界
+
+- **只认 `ObjectMethods.bootstrap` 这一条引导方法**：别的引导方法（`StringConcatFactory` 之类）不会让方法被当成编译器写的 —— 名字对不上，集合就是空的。要认别的得往判据里加，不能改成「有 `invokedynamic` 就算」。
+- **字节码解码只到「走对长度」这一层**：不解操作数、不建控制流，`tableswitch` / `lookupswitch` 的跳转表按对齐跳过；遇到没建模的 opcode 立即停止扫描该方法的 `Code`，宁可漏记（保守）也不误记。
+- **`compilerGenerated` 是方法名列表，不是「这些方法不存在」**：`ClassStructure.methods` 里它们照旧在，跳过发生在 `compiledType()`。直接读 `parseClassFile()` 的调用方看到的是带标签的全集。
+- **只影响 record 的这三条**：`values` / `valueOf` 仍由 enum 那条规则处理，`<init>` / `<clinit>` / synthetic / bridge 的过滤也没有变化。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型改前改后 digest 相同 —— 解析器只读 `.java`，不读 class 文件。证据是定向探针（真 javac 编译的 `R` 从 5 个成员降到 2 个、`Pr` 的 jar 侧从 4 降到 2、两侧完全对齐）与 `test/features-v2220.mjs` 的 14 项 —— 后者自己按字节写 class 文件，不依赖 JDK。
+
+### 测试
+
+`test/features-v2220.mjs` 14 项：认定（5）· 读出但不丢（3）· 开关在指引致不跑偏（3）· jar 侧不再发明（2）· 源码侧照旧（1）。
+
 ## [2.21.0] — 2026-12-01
 
 ### 体在边界处就切掉（次版本：成员读取器不再看见体）

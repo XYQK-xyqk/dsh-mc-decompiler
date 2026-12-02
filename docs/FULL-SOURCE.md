@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.21.0
+# FULL SOURCE — dsh-mc-decompiler v2.22.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（228 files，共 77758 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（229 files，共 78431 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2492 |
+| CHANGELOG.md | 2541 |
 | LICENSE | 28 |
-| README.md | 2153 |
+| README.md | 2164 |
 | cordis.patch.yml | 60 |
-| package.json | 113 |
+| package.json | 114 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -70,7 +70,7 @@
 | src/core/bytecode.ts | 340 |
 | src/core/changelog.ts | 173 |
 | src/core/checkpoint.ts | 183 |
-| src/core/classfile.ts | 596 |
+| src/core/classfile.ts | 795 |
 | src/core/code-reader.ts | 418 |
 | src/core/decompile.ts | 492 |
 | src/core/dependencies.ts | 255 |
@@ -110,7 +110,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3335 |
+| src/forward/engineering/apisurface.ts | 3343 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -212,6 +212,7 @@
 | test/features-v220.mjs | 363 |
 | test/features-v2200.mjs | 217 |
 | test/features-v2210.mjs | 288 |
+| test/features-v2220.mjs | 405 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
@@ -255,6 +256,55 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.22.0] — 2026-12-02
+
+### 编译器写的那三个方法有名字了（次版本：`classfile.ts` 记下 ObjectMethods 引导方法）
+
+病根一句话：**record 的 `equals` / `hashCode` / `toString` 是编译器写进 class 文件的，源码里一个字都没有** —— v2.20.0 补上组件访问器之后，一对未改动的源码与 jar 仍差三个成员，而且只差这三条。按名字丢掉是最省事的做法，也是最错的做法：作者完全可以自己写 `toString`（本套件里的 `Pr` 就写了），按名字丢会把作者的实现一起丢掉。
+
+判据只能来自字节码：编译器写的那三个方法，方法体都是一次 `invokedynamic`，它绑定的引导方法是 `java.lang.runtime.ObjectMethods.bootstrap`；作者手写的方法体里没有这条指令。这一版让 class 文件读器把这条链路记下来 —— 引导方法表 → 方法句柄 → 被点名的方法，再从每个方法的 `Code` 回到它用到的 `invokedynamic` —— 于是「编译器写的」第一次是一个可判的事实，而不是名字猜测。
+
+顺手掉出一处同族旧伤：`compiledType()` 用 `structure.superName === 'java/lang/Record'` 认 record，而这个字段在读器里是点号形（`java.lang.Record`），比较永远不成立 —— **jar 里的每个 record 都被报成普通 class**。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `classfile.ts` | `readConstantPool()` 记下 `Methodref` / `InterfaceMethodref` / `NameAndType` / `MethodHandle` / `InvokeDynamic` 五类条目（此前一律按长度跳过），并返回 `bootstrapIndex(index)` 与 `handleTarget(index)` 两个解析器 |
+| `classfile.ts` | 新增 `collectInvokeDynamic(code)` 与 `instructionLength(code, offset)`：解码 `Code` 字节码，收集每条 `invokedynamic` 用到的常量池下标；`tableswitch` / `lookupswitch` 按四字节对齐跳过跳转表，`wide` 分 4 / 6 字节；**遇到没有建模的 opcode 就停止扫描而不是猜长度** |
+| `classfile.ts` | `readAttributes()` 新增 `Code`（取 `code_length` 与其后的字节）与类级 `BootstrapMethods`（每条引导方法的 `MethodHandle` 下标 + 静态参数） |
+| `classfile.ts` | 新增 `compilerGeneratedMethods()`：引导方法表里指向 `java/lang/runtime/ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名；`ClassStructure` 新增 `compilerGenerated: string[]` |
+| `apisurface.ts` | `compiledType()` 跳过 `structure.compilerGenerated` 里的方法（与 enum 的 `values` / `valueOf` 同一处） |
+| `apisurface.ts` | record 判定 `'java/lang/Record'` → `'java.lang.Record'` |
+| `test/features-v2220.mjs` | 新增 14 项 |
+
+### 行为变化
+
+| 读数（真 javac 25 编译的 record） | 之前 | 现在 |
+| --- | --- | --- |
+| `record R(int a, String b) { }` 的 jar 侧成员 | `a()` `b()` + `equals` `hashCode` `toString` | `a()` `b()` |
+| 同一个 `R` 的 jar 侧种类 | `class` | `record` |
+| `record Pr(int a) { @Override public String toString() { return "Pr!"; } }` | `a()` + `equals` `hashCode` + 作者写的 `toString` | `a()` + 作者写的 `toString` |
+| 源码侧与 jar 侧的 `R` | 差三个成员 | 完全一致 |
+
+`Pr` 那一行是这一版的分水岭：它的 `toString` 是作者写的，**必须留下**；丢掉的三条只有 `equals` 与 `hashCode`。
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`ClassStructure` 多一个字段（`compilerGenerated`）；`readConstantPool()` 与 `readMembers()` 的返回值只在 `classfile.ts` 内部消费，不是对外 API。
+
+### 边界
+
+- **只认 `ObjectMethods.bootstrap` 这一条引导方法**：别的引导方法（`StringConcatFactory` 之类）不会让方法被当成编译器写的 —— 名字对不上，集合就是空的。要认别的得往判据里加，不能改成「有 `invokedynamic` 就算」。
+- **字节码解码只到「走对长度」这一层**：不解操作数、不建控制流，`tableswitch` / `lookupswitch` 的跳转表按对齐跳过；遇到没建模的 opcode 立即停止扫描该方法的 `Code`，宁可漏记（保守）也不误记。
+- **`compilerGenerated` 是方法名列表，不是「这些方法不存在」**：`ClassStructure.methods` 里它们照旧在，跳过发生在 `compiledType()`。直接读 `parseClassFile()` 的调用方看到的是带标签的全集。
+- **只影响 record 的这三条**：`values` / `valueOf` 仍由 enum 那条规则处理，`<init>` / `<clinit>` / synthetic / bridge 的过滤也没有变化。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型改前改后 digest 相同 —— 解析器只读 `.java`，不读 class 文件。证据是定向探针（真 javac 编译的 `R` 从 5 个成员降到 2 个、`Pr` 的 jar 侧从 4 降到 2、两侧完全对齐）与 `test/features-v2220.mjs` 的 14 项 —— 后者自己按字节写 class 文件，不依赖 JDK。
+
+### 测试
+
+`test/features-v2220.mjs` 14 项：认定（5）· 读出但不丢（3）· 开关在指引致不跑偏（3）· jar 侧不再发明（2）· 源码侧照旧（1）。
 
 ## [2.21.0] — 2026-12-01
 
@@ -3085,6 +3135,7 @@ dsh-mc-decompiler/
 │   ├── features-v2190.mjs # 23 项检查（v2.19.0：父类型子句的边界改从 token 流读——类型参数表与 record 组件表不再当成子句，`extends`/`implements` 只在角度深度零算是关键字；Kotlin 侧按配对跳过类型参数与主构造器，`Base<T>()`、`Map<String, Int>()`、`Base by helper` 不再丢父类型）
 │   ├── features-v2200.mjs # 19 项检查（v2.20.0：record 的组件读成访问器——`record R(int a, String b)` 的 `a()`、`b()` 从此出现在成员里，源码读器不再与 jar 读器互相报移除与新增；紧凑构造器与体里的语句不再冒充成员；注解类型的元素按接口一样隐式 public）
 │   ├── features-v2210.mjs # 20 项检查（v2.21.0：带体的声明在开那个体的 `{` 处读作结束，体里的语句再也到不了成员读取器——`public Compact { validate(a); }` 不再冒出一个返回类型叫 `Compact {` 的方法；`NON_MEMBER_WORDS` 缩回四个类型关键字）
+│   ├── features-v2220.mjs # 14 项检查（v2.22.0：class 文件读器记下 `ObjectMethods` 引导方法——record 的 `equals`/`hashCode`/`toString` 从此按字节码认、不按名字猜，作者手写的 `toString` 留下；顺手修掉 jar 里每个 record 都被报成普通 class 的比较错误）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3264,10 +3315,11 @@ node test/features-v2180.mjs      # 27 项（v2.18.0：`splitAtTopLevel` 的 `an
 node test/features-v2190.mjs      # 23 项（v2.19.0：父类型子句边界交给 token 流——Java 头部的类型参数表与 record 组件表按配对跳过，两个关键字只在角度深度零匹配；Kotlin 头部的类型参数与主构造器按配对跳过，父类型列表改用带尖括号的切分，`Base<T>()` 与 `Map<String, Int>()` 与 `Base by helper` 都读得出）
 node test/features-v2200.mjs      # 19 项（v2.20.0：record 组件即访问器，`record R(int a, String b)` 的 `a()`/`b()` 进 members；紧凑构造器不是成员，体里的 `if (…)` 不再读成叫 `if` 的方法；注解类型的元素隐式 public；编译器写的 equals/hashCode/toString 仍不补，作为已知差额写进限制）
 node test/features-v2210.mjs      # 20 项（v2.21.0：带体的声明在开那个体的 `{` 处结束，体里的语句到不了成员读取器——`validate(a);`、`new Object();`、`try { … }` 里的调用都不再发明成员；匿名类字段、lambda 字段、数组初始化仍按 `;` 走，仍是字段；`NON_MEMBER_WORDS` 回到 `class`/`interface`/`enum`/`record` 四个词）
+node test/features-v2220.mjs      # 14 项（v2.22.0：class 文件读器从引导方法表认「编译器写的方法」——`invokedynamic` 绑在 `ObjectMethods.bootstrap` 上的记名，作者手写的 `toString` 不记；解码 `Code` 时 `tableswitch`/`lookupswitch` 按对齐跳过跳转表，没建模的 opcode 停止扫描）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1678 项检查
-本机实测结果：**1678 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`regressions-v110` 是 14 项「踩过的坑」回归）。
+npm test             # 以上全部，共 1692 项检查
+本机实测结果：**1692 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），，`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍）`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
 **解析器回归基线**（v2.11.0 起，为「换掉行扫描」准备）：`test/fixtures/parser/corpus.jsonl` 收了 421 组源码集合 —— 就是把 API 套件真实喂给 `extractApi` 的那些输入抓下来去重，`baseline.json` 记的是当时的完整输出（v2.14.0 起 614 个类型）。`node scripts/snapshot-parser.mjs` 会把 corpus 重读一遍、与 baseline 逐成员对拍：一致时只打一行摘要，不一致时按「类型增删 / 成员增删 / 成员改名与类型变化 / 类型顺序」列出来并以 1 退出。`--write` 接受当前读法为新基线，`--only <id>` 只看一组，`--report <file>` 把差异写成 Markdown。
@@ -4366,6 +4418,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.22.0 追加限制：编译器写的方法按引导方法认，不按名字认
+
+- **只认 `ObjectMethods.bootstrap`。** 记录里存的是「哪些方法的 `invokedynamic` 绑在某条引导方法上」，而这条引导方法必须由 `java/lang/runtime/ObjectMethods` 的 `bootstrap` 提供。换别的引导方法（`StringConcatFactory` 之类）不会被认成编译器写的。
+- **名字不参与判断。** `equals` / `hashCode` / `toString` 三个名字本身没有特殊待遇：作者手写的 `toString` 有成员、编译器生成的没有，区别只在那条 `invokedynamic`。
+- **字节码解码只走到「长度对不对」这一层。** 不解操作数、不建控制流；`tableswitch` / `lookupswitch` 按四字节对齐跳过跳转表，`wide` 分 4 / 6 字节，遇到没有建模的 opcode 立即停止扫描该方法的 `Code`——宁可漏记一条，也不把偏移读错。
+- **`compilerGenerated` 是标签，不是删除。** `ClassStructure.methods` 里它们照旧在，跳过发生在 `compiledType()`；直接读 `parseClassFile()` 的调用方看到的是带标签的全集。
+- **record 的种类判定只有这一次比较。** `compiledType()` 用点号形的 `java.lang.Record` 比 `structure.superName`，此前写成斜杠形所以永不成立；这一条与「丢掉三个方法」是两个独立的病，同一个 jar 上都能看到。
+- **语料零漂移。** 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，不读 class 文件。这一版的证据是定向探针（真 javac 25 编的 `R` 从 5 个成员降到 2、`Pr` 的 jar 侧从 4 降到 2、两侧完全对齐）与 `test/features-v2220.mjs` 的 14 项（该套件自己按字节写 class 文件，不需要 JDK）。
+
 ### v2.21.0 追加限制：体在边界处就被切掉，不是事后过滤
 
 - **声明跨度没换，边界只是多了一条。** `javaDeclarationSpans()` 仍按括号外的 `;` 与关掉自己那个体的 `}` 定界；这一版加的是「带体的声明在开那个体的 `{` 处读作结束」，然后再交给成员读取器。所以 span 本身照样覆盖整个体——任何还要看体的调用方（比如 `bodyBrace()`）行为不变。
@@ -5003,7 +5064,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.21.0",
+  "version": "2.22.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5032,7 +5093,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5085,6 +5146,7 @@ livedemo/
     "features-v2180": "node test/features-v2180.mjs",
     "features-v2190": "node test/features-v2190.mjs",
     "features-v2210": "node test/features-v2210.mjs",
+    "features-v2220": "node test/features-v2220.mjs",
     "features-v2200": "node test/features-v2200.mjs"
   },
   "peerDependencies": {
@@ -20820,7 +20882,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.21.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.22.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -23913,6 +23975,12 @@ export interface ClassStructure {
   interfaces: string[]
   fields: ClassMember[]
   methods: ClassMember[]
+  /**
+   * Methods the compiler wrote for the class rather than the author: today that
+   * means a record's `equals`, `hashCode` and `toString`, whose bodies are each
+   * one `java.lang.runtime.ObjectMethods` call.
+   */
+  compilerGenerated: string[]
   annotations: AnnotationInfo[]
   sourceFile?: string
   majorVersion: number
@@ -24056,11 +24124,26 @@ interface ConstantPool {
   constant(index: number): string
 }
 
-function readConstantPool(reader: Reader): { pool: ConstantPool; classNames: (index: number) => string } {
+function readConstantPool(reader: Reader): {
+  pool: ConstantPool
+  classNames: (index: number) => string
+  /** Bootstrap-method index of an `InvokeDynamic` (or `Dynamic`) entry. */
+  bootstrapIndex: (index: number) => number
+  /** `owner` (slash form) and `name` of a `MethodHandle`'s target, when it points at a method. */
+  handleTarget: (index: number) => { owner: string; name: string } | undefined
+} {
   const count = reader.u2()
   const utf8 = new Array<string | undefined>(count)
   const scalars = new Array<string | undefined>(count)
   const classIndex = new Array<number | undefined>(count)
+  // The pieces `BootstrapMethods` and `Code.invokedynamic` need: an
+  // invokedynamic names a bootstrap entry, and that entry names a method handle,
+  // which in turn names a method. Without these three links the reader can only
+  // say "there is an invokedynamic here", not "the compiler wrote this method".
+  const methodRef = new Array<{ owner: number; nameAndType: number } | undefined>(count)
+  const nameAndType = new Array<{ name: number; descriptor: number } | undefined>(count)
+  const handle = new Array<{ kind: number; reference: number } | undefined>(count)
+  const dynamic = new Array<{ bootstrap: number; nameAndType: number } | undefined>(count)
 
   for (let index = 1; index < count; index += 1) {
     const tag = reader.u1()
@@ -24095,16 +24178,26 @@ function readConstantPool(reader: Reader): { pool: ConstantPool; classNames: (in
         reader.skip(2)
         break
       case CONSTANT_Fieldref:
-      case CONSTANT_Methodref:
-      case CONSTANT_InterfaceMethodref:
-      case CONSTANT_NameAndType:
-      case CONSTANT_Dynamic:
-      case CONSTANT_InvokeDynamic:
         reader.skip(4)
         break
-      case CONSTANT_MethodHandle:
-        reader.skip(3)
+      case CONSTANT_Methodref:
+      case CONSTANT_InterfaceMethodref: {
+        methodRef[index] = { owner: reader.u2(), nameAndType: reader.u2() }
         break
+      }
+      case CONSTANT_NameAndType: {
+        nameAndType[index] = { name: reader.u2(), descriptor: reader.u2() }
+        break
+      }
+      case CONSTANT_Dynamic:
+      case CONSTANT_InvokeDynamic: {
+        dynamic[index] = { bootstrap: reader.u2(), nameAndType: reader.u2() }
+        break
+      }
+      case CONSTANT_MethodHandle: {
+        handle[index] = { kind: reader.u1(), reference: reader.u2() }
+        break
+      }
       default:
         throw new DecompileError(
           'E_CLASSFILE_INVALID',
@@ -24148,6 +24241,25 @@ function readConstantPool(reader: Reader): { pool: ConstantPool; classNames: (in
   return {
     pool: { utf8: resolveUtf8, className: resolveClass, constant: resolveConstant },
     classNames: resolveClass,
+    bootstrapIndex: (index: number): number => {
+      const entry = dynamic[index]
+      if (entry === undefined) {
+        throw new DecompileError('E_CLASSFILE_INVALID', `Constant pool index ${index} is not an InvokeDynamic entry.`)
+      }
+      return entry.bootstrap
+    },
+    handleTarget: (index: number): { owner: string; name: string } | undefined => {
+      const entry = handle[index]
+      if (entry === undefined) return undefined
+      // Kinds 1-4 point at a field, 5-9 at a method. Only a method handle can be
+      // a bootstrap method, and only its owner and name matter here.
+      if (entry.kind < 5) return undefined
+      const reference = methodRef[entry.reference]
+      if (reference === undefined) return undefined
+      const named = nameAndType[reference.nameAndType]
+      if (named === undefined) return undefined
+      return { owner: resolveClass(reference.owner), name: resolveUtf8(named.name) }
+    },
   }
 }
 
@@ -24221,6 +24333,96 @@ interface ParsedAttributes {
   signature?: string
   sourceFile?: string
   annotations: AnnotationInfo[]
+  /** Bootstrap index of every `invokedynamic` in a `Code` attribute. */
+  invokeDynamic?: number[]
+  /** The `MethodHandle` constant-pool index of each class-level bootstrap method. */
+  bootstrapMethods?: number[]
+}
+
+/**
+ * Every `InvokeDynamic` constant this `Code` payload refers to.
+ *
+ * A record's compiler-written `equals`, `hashCode` and `toString` each compile to
+ * `aload_0` … `invokedynamic` … `areturn`, and the bootstrap method they call is
+ * `java.lang.runtime.ObjectMethods.bootstrap`. That is the only reliable way to
+ * tell them from a hand-written override, which is why this decodes rather than
+ * matches on names.
+ */
+function collectInvokeDynamic(code: Buffer): number[] {
+  const found: number[] = []
+  let offset = 0
+  while (offset < code.length) {
+    const opcode = code[offset]
+    if (opcode === 0xba) {
+      if (offset + 3 > code.length) break
+      found.push(code.readUInt16BE(offset + 1))
+      offset += 5
+      continue
+    }
+    const length = instructionLength(code, offset)
+    if (length < 1) break // an opcode this reader does not model: stop, do not guess
+    offset += length
+  }
+  return found
+}
+
+/**
+ * Byte length of the instruction at `offset`, or `0` when the opcode is not one
+ * this reader models. A wrong guess would attribute an `invokedynamic` to the
+ * wrong method, so an unknown opcode ends the scan instead of skipping ahead.
+ */
+function instructionLength(code: Buffer, offset: number): number {
+  const opcode = code[offset]
+  if (opcode <= 0x0f) return 1 // nop … dconst_1
+  if (opcode === 0x10) return 2 // bipush
+  if (opcode === 0x11) return 3 // sipush
+  if (opcode === 0x12) return 2 // ldc
+  if (opcode === 0x13 || opcode === 0x14) return 3 // ldc_w, ldc2_w
+  if (opcode >= 0x15 && opcode <= 0x19) return 2 // iload … aload
+  if (opcode >= 0x1a && opcode <= 0x35) return 1 // iload_0 … saload
+  if (opcode >= 0x36 && opcode <= 0x3a) return 2 // istore … astore
+  if (opcode >= 0x3b && opcode <= 0x83) return 1 // istore_0 … lxor
+  if (opcode === 0x84) return 3 // iinc
+  if (opcode >= 0x85 && opcode <= 0x98) return 1 // conversions and comparisons
+  if (opcode >= 0x99 && opcode <= 0xa8) return 3 // if*, goto, jsr
+  if (opcode === 0xa9) return 2 // ret
+  if (opcode === 0xaa) return tableSwitchLength(code, offset)
+  if (opcode === 0xab) return lookupSwitchLength(code, offset)
+  if (opcode >= 0xac && opcode <= 0xb1) return 1 // returns
+  if (opcode >= 0xb2 && opcode <= 0xb8) return 3 // getstatic … invokestatic
+  if (opcode === 0xb9) return 5 // invokeinterface
+  if (opcode === 0xbb) return 3 // new
+  if (opcode === 0xbc) return 2 // newarray
+  if (opcode === 0xbd) return 3 // anewarray
+  if (opcode >= 0xbe && opcode <= 0xc3) return opcode === 0xc0 || opcode === 0xc1 ? 3 : 1
+  if (opcode === 0xc4) return code[offset + 1] === 0x84 ? 6 : 4 // wide
+  if (opcode === 0xc5) return 4 // multianewarray
+  if (opcode === 0xc6 || opcode === 0xc7) return 3 // ifnull, ifnonnull
+  if (opcode === 0xc8 || opcode === 0xc9) return 5 // goto_w, jsr_w
+  if (opcode === 0xca || opcode === 0xfe || opcode === 0xff) return 1
+  return 0
+}
+
+/** `tableswitch` pads to a four-byte boundary, then carries default/low/high and a jump table. */
+function tableSwitchLength(code: Buffer, offset: number): number {
+  const padding = (4 - ((offset + 1) % 4)) % 4
+  const base = offset + 1 + padding
+  if (base + 12 > code.length) return 0
+  const low = code.readInt32BE(base + 4)
+  const high = code.readInt32BE(base + 8)
+  const entries = high - low + 1
+  if (entries < 0) return 0
+  return 1 + padding + 12 + entries * 4
+}
+
+/** `lookupswitch` pads the same way, then carries default, a pair count and that many pairs. */
+function lookupSwitchLength(code: Buffer, offset: number): number {
+  const padding = (4 - ((offset + 1) % 4)) % 4
+  const base = offset + 1 + padding
+  if (base + 8 > code.length) return 0
+  const pairs = code.readInt32BE(base + 4)
+  if (pairs < 0) return 0
+  return 1 + padding + 8 + pairs * 8
 }
 
 function readAttributes(reader: Reader, pool: ConstantPool): ParsedAttributes {
@@ -24244,6 +24446,18 @@ function readAttributes(reader: Reader, pool: ConstantPool): ParsedAttributes {
       for (let annotation = 0; annotation < annotationCount; annotation += 1) {
         result.annotations.push(readAnnotation(reader, pool))
       }
+    } else if (name === 'Code') {
+      reader.u2() // max_stack
+      reader.u2() // max_locals
+      result.invokeDynamic = collectInvokeDynamic(reader.bytes(reader.u4()))
+    } else if (name === 'BootstrapMethods') {
+      const bootstrapCount = reader.u2()
+      const handles: number[] = []
+      for (let bootstrap = 0; bootstrap < bootstrapCount; bootstrap += 1) {
+        handles.push(reader.u2())
+        reader.skip(reader.u2() * 2) // static arguments
+      }
+      result.bootstrapMethods = handles
     }
 
     // Trust the declared length over our own cursor: unknown attributes may be
@@ -24255,9 +24469,10 @@ function readAttributes(reader: Reader, pool: ConstantPool): ParsedAttributes {
   return result
 }
 
-function readMembers(reader: Reader, pool: ConstantPool): ClassMember[] {
+function readMembers(reader: Reader, pool: ConstantPool): { members: ClassMember[]; invokeDynamic: number[][] } {
   const count = reader.u2()
   const members: ClassMember[] = []
+  const invokeDynamic: number[][] = []
 
   for (let index = 0; index < count; index += 1) {
     const access = reader.u2()
@@ -24271,9 +24486,47 @@ function readMembers(reader: Reader, pool: ConstantPool): ClassMember[] {
       signature: attributes.signature,
       annotations: attributes.annotations,
     })
+    invokeDynamic.push(attributes.invokeDynamic ?? [])
   }
 
-  return members
+  return { members, invokeDynamic }
+}
+
+/**
+ * Names of the methods whose body is a single `java.lang.runtime.ObjectMethods`
+ * call — the `equals`, `hashCode` and `toString` a record gets for free.
+ *
+ * The check runs from the bootstrap method to the method handle to the method it
+ * names, and from the method's own `invokedynamic` back to that bootstrap entry.
+ * It does not look at names, so an author-written `equals` is never dropped for
+ * being called `equals`.
+ */
+function compilerGeneratedMethods(
+  methods: ClassMember[],
+  invokeDynamic: number[][],
+  bootstrapMethods: number[] | undefined,
+  bootstrapIndex: (index: number) => number,
+  handleTarget: (index: number) => { owner: string; name: string } | undefined,
+): string[] {
+  if (bootstrapMethods === undefined) return []
+
+  const objectMethods = new Set<number>()
+  for (let bootstrap = 0; bootstrap < bootstrapMethods.length; bootstrap += 1) {
+    const target = handleTarget(bootstrapMethods[bootstrap])
+    if (target !== undefined && target.owner === 'java/lang/runtime/ObjectMethods' && target.name === 'bootstrap') {
+      objectMethods.add(bootstrap)
+    }
+  }
+  if (objectMethods.size === 0) return []
+
+  const generated: string[] = []
+  for (let index = 0; index < methods.length; index += 1) {
+    const writesItself = (invokeDynamic[index] ?? []).some((constant) =>
+      objectMethods.has(bootstrapIndex(constant)),
+    )
+    if (writesItself) generated.push(methods[index].name)
+  }
+  return generated
 }
 
 /* -------------------------------------------------------------------------- */
@@ -24294,7 +24547,7 @@ export function parseClassFile(buffer: Buffer): ClassStructure {
   reader.skip(4) // magic already validated
   const minorVersion = reader.u2()
   const majorVersion = reader.u2()
-  const { pool, classNames } = readConstantPool(reader)
+  const { pool, classNames, bootstrapIndex, handleTarget } = readConstantPool(reader)
 
   const access = reader.u2()
   const internalName = classNames(reader.u2())
@@ -24306,8 +24559,9 @@ export function parseClassFile(buffer: Buffer): ClassStructure {
   for (let index = 0; index < interfaceCount; index += 1) interfaces.push(classNames(reader.u2()))
 
   const fields = readMembers(reader, pool)
-  const methods = readMembers(reader, pool)
+  const methodBlock = readMembers(reader, pool)
   const attributes = readAttributes(reader, pool)
+  const methods = methodBlock.members
 
   return {
     internalName,
@@ -24316,8 +24570,15 @@ export function parseClassFile(buffer: Buffer): ClassStructure {
     modifiers: classModifiers(access),
     superName: superName === undefined ? undefined : superName.replace(/\//g, '.'),
     interfaces: interfaces.map((entry) => entry.replace(/\//g, '.')),
-    fields,
+    fields: fields.members,
     methods,
+    compilerGenerated: compilerGeneratedMethods(
+      methods,
+      methodBlock.invokeDynamic,
+      attributes.bootstrapMethods,
+      bootstrapIndex,
+      handleTarget,
+    ),
     annotations: attributes.annotations,
     sourceFile: attributes.sourceFile,
     majorVersion,
@@ -39243,7 +39504,10 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
         ? 'interface'
         : (access & ACC_ENUM) !== 0
           ? 'enum'
-          : structure.superName === 'java/lang/Record'
+          // `ClassStructure.superName` is in dot form (the class reader resolves
+          // it), so this compares against the dotted name. The slash form here
+          // never matched, which read every record in a jar as a plain class.
+          : structure.superName === 'java.lang.Record'
             ? 'record'
             : 'class'
 
@@ -39258,6 +39522,11 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
     // source reader does not declare them, so reading them here would invent a
     // member (and, against a source tree, invent its removal).
     if (kind === 'enum' && (method.name === 'values' || method.name === 'valueOf')) continue
+    // A record's `equals`, `hashCode` and `toString` are the same story, except
+    // that their names prove nothing: an author may write any of them. The class
+    // reader recognised them by their `ObjectMethods` bootstrap instead, so a
+    // hand-written override stays a member and a generated one does not.
+    if (structure.compilerGenerated.includes(method.name)) continue
     const member = compiledMember(method, 'method', ownerIsInterface)
     if (member !== undefined) members.push(member)
   }
@@ -72572,6 +72841,416 @@ check(
   'the enum keeps its constants as fields and its methods',
   memberKeys(types, 'Mode'),
   ['field:FAST:Mode', 'method:code():int', 'method:label():String'],
+)
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+process.exit(failed === 0 ? 0 : 1)
+```
+
+## test/features-v2220.mjs
+
+```javascript
+/**
+ * v2.22.0 — the class reader records which methods the compiler wrote for the
+ * class, so a record's `equals`, `hashCode` and `toString` stop reading as
+ * members the author declared.
+ *
+ * v2.20.0 gave a record its component accessors on the source side, which left
+ * the jar side three members ahead: the trio above. Dropping them by name would
+ * be wrong — an author may write any of the three, and `Pr` in this suite does
+ * write `toString`. So the reader follows the bootstrap method instead: a
+ * record's generated trio each compile to `invokedynamic` against
+ * `java.lang.runtime.ObjectMethods.bootstrap`, and a hand-written override does
+ * not.
+ *
+ * Everything here is a class file this file writes byte by byte, so the suite
+ * needs no JDK and no third-party jar.
+ */
+
+import os from 'node:os'
+import path from 'node:path'
+import { mkdtemp } from 'node:fs/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2220-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const classfile = await load('core/classfile.js')
+const apisurface = await load('forward/engineering/apisurface.js')
+const zipper = await load('core/zipper.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message}\n`)
+}
+
+function check(message, actual, expected) {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} — got ${JSON.stringify(actual)}`)
+}
+
+/* --------------------------------------------------- class file byte builder */
+
+const u1 = (value) => Buffer.from([value & 0xff])
+const u2 = (value) => {
+  const buffer = Buffer.alloc(2)
+  buffer.writeUInt16BE(value & 0xffff)
+  return buffer
+}
+const u4 = (value) => {
+  const buffer = Buffer.alloc(4)
+  buffer.writeUInt32BE(value >>> 0)
+  return buffer
+}
+const i4 = (value) => {
+  const buffer = Buffer.alloc(4)
+  buffer.writeInt32BE(value)
+  return buffer
+}
+
+class Pool {
+  constructor() {
+    this.entries = []
+    this.next = 1
+    this.utf8s = new Map()
+    this.classes = new Map()
+    this.pairs = new Map()
+  }
+
+  push(buffer) {
+    this.entries.push(buffer)
+    this.next += 1
+    return this.next - 1
+  }
+
+  utf8(text) {
+    const known = this.utf8s.get(text)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(1), u2(Buffer.byteLength(text)), Buffer.from(text, 'utf8')]))
+    this.utf8s.set(text, index)
+    return index
+  }
+
+  classRef(name) {
+    const known = this.classes.get(name)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(7), u2(this.utf8(name))]))
+    this.classes.set(name, index)
+    return index
+  }
+
+  nameAndType(name, descriptor) {
+    const key = `${name}\u0000${descriptor}`
+    const known = this.pairs.get(key)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(12), u2(this.utf8(name)), u2(this.utf8(descriptor))]))
+    this.pairs.set(key, index)
+    return index
+  }
+
+  methodRef(owner, name, descriptor) {
+    return this.push(Buffer.concat([u1(10), u2(this.classRef(owner)), u2(this.nameAndType(name, descriptor))]))
+  }
+
+  methodHandle(kind, reference) {
+    return this.push(Buffer.concat([u1(15), u1(kind), u2(reference)]))
+  }
+
+  invokeDynamic(bootstrap, name, descriptor) {
+    return this.push(Buffer.concat([u1(18), u2(bootstrap), u2(this.nameAndType(name, descriptor))]))
+  }
+
+  toBuffer() {
+    return Buffer.concat([u2(this.next), ...this.entries])
+  }
+}
+
+const BOOTSTRAP_DESCRIPTOR =
+  '(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/TypeDescriptor;' +
+  'Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;'
+
+function codeAttribute(nameIndex, code) {
+  return Buffer.concat([
+    u2(nameIndex),
+    u4(12 + code.length),
+    u2(4), // max_stack — generous, nothing executes this
+    u2(4), // max_locals
+    u4(code.length),
+    code,
+    u2(0), // exception table
+    u2(0), // nested attributes
+  ])
+}
+
+function methodEntry(access, nameIndex, descriptorIndex, attributes) {
+  return Buffer.concat([u2(access), u2(nameIndex), u2(descriptorIndex), u2(attributes.length), ...attributes])
+}
+
+/** `aload_0; invokedynamic <constant>, 0; areturn` */
+const indyBody = (constant) => Buffer.concat([u1(0x2a), u1(0xba), u2(constant), u2(0), u1(0xb0)])
+
+/** `iconst_0; ireturn` — a hand-written body with no indy at all. */
+const plainIntBody = Buffer.concat([u1(0x03), u1(0xac)])
+
+/**
+ * The same code, but with a `tableswitch` in front of the `invokedynamic`: the
+ * switch pads to a four-byte boundary and carries a jump table, and a decoder
+ * that walks bytes one at a time would read jump offsets as opcodes.
+ */
+function tableSwitchBody(constant) {
+  const parts = [u1(0x1b)] // iload_1, so the switch has a selector
+  const padding = (4 - ((1 + 1) % 4)) % 4
+  const body = [
+    u1(0xaa),
+    Buffer.alloc(padding),
+    i4(0), // default
+    i4(0), // low
+    i4(1), // high
+    i4(0), // jump table[0]
+    i4(0), // jump table[1]
+  ]
+  parts.push(Buffer.concat(body))
+  parts.push(indyBody(constant))
+  return Buffer.concat(parts)
+}
+
+/** The same, with `lookupswitch`: default, a pair count, then that many pairs. */
+function lookupSwitchBody(constant) {
+  const parts = [u1(0x1b)]
+  const padding = (4 - ((1 + 1) % 4)) % 4
+  parts.push(
+    Buffer.concat([
+      u1(0xab),
+      Buffer.alloc(padding),
+      i4(0), // default
+      i4(2), // npairs
+      i4(0), i4(0),
+      i4(1), i4(0),
+    ]),
+  )
+  parts.push(indyBody(constant))
+  return Buffer.concat(parts)
+}
+
+/**
+ * Build one class.
+ *
+ * `objectMethods: false` points the bootstrap handle at a different class, which
+ * is the case that must not be recognised: an invokedynamic exists, but it is
+ * not the record trio.
+ */
+function buildClass({
+  internalName = 'demo/Sample',
+  superName = 'java/lang/Object',
+  access = 0x0021, // public super
+  methods = [],
+  bootstrap = true,
+  objectMethods = true,
+} = {}) {
+  const pool = new Pool()
+  const thisClass = pool.classRef(internalName)
+  const superClass = pool.classRef(superName)
+
+  const handle = bootstrap
+    ? pool.methodHandle(
+        6, // REF_invokeStatic
+        objectMethods
+          ? pool.methodRef('java/lang/runtime/ObjectMethods', 'bootstrap', BOOTSTRAP_DESCRIPTOR)
+          : pool.methodRef('java/lang/invoke/StringConcatFactory', 'makeConcat', BOOTSTRAP_DESCRIPTOR),
+      )
+    : -1
+
+  const planned = methods.map((method) => {
+    const nameIndex = pool.utf8(method.name)
+    const descriptorIndex = pool.utf8(method.descriptor)
+    const constant =
+      method.body === undefined
+        ? -1
+        : pool.invokeDynamic(0, method.name, method.descriptor)
+    return { ...method, nameIndex, descriptorIndex, constant }
+  })
+
+  const codeName = pool.utf8('Code')
+  const entries = planned.map((method) => {
+    const attributes = []
+    if (method.body !== undefined) {
+      const code = method.body(method.constant)
+      attributes.push(codeAttribute(codeName, code))
+    }
+    return methodEntry(0x0001, method.nameIndex, method.descriptorIndex, attributes)
+  })
+
+  const classAttributes = []
+  if (bootstrap) {
+    classAttributes.push(
+      Buffer.concat([
+        u2(pool.utf8('BootstrapMethods')),
+        u4(4),
+        u2(1), // one bootstrap method
+        u2(handle),
+        u2(0), // no static arguments
+      ]),
+    )
+  }
+
+  return Buffer.concat([
+    u4(0xcafebabe),
+    u2(0),
+    u2(61),
+    pool.toBuffer(),
+    u2(access),
+    u2(thisClass),
+    u2(superClass),
+    u2(0), // interfaces
+    u2(0), // fields
+    u2(entries.length),
+    ...entries,
+    u2(classAttributes.length),
+    ...classAttributes,
+  ])
+}
+
+const parse = (options) => classfile.parseClassFile(buildClass(options))
+
+/* ------------------------------------------------------------------- checks */
+
+process.stdout.write('\n[1] the reader names the methods the compiler wrote\n')
+check(
+  'a body that calls ObjectMethods.bootstrap is recorded',
+  parse({ methods: [{ name: 'toString', descriptor: '()Ljava/lang/String;', body: indyBody }] })
+    .compilerGenerated,
+  ['toString'],
+)
+check(
+  'a hand-written body is not',
+  parse({ methods: [{ name: 'equals', descriptor: '(Ljava/lang/Object;)Z', body: () => plainIntBody }] })
+    .compilerGenerated,
+  [],
+)
+check(
+  'and the two are told apart inside one class',
+  parse({
+    methods: [
+      { name: 'hashCode', descriptor: '()I', body: indyBody },
+      { name: 'equals', descriptor: '(Ljava/lang/Object;)Z', body: () => plainIntBody },
+      { name: 'label', descriptor: '()Ljava/lang/String;', body: indyBody },
+    ],
+  }).compilerGenerated,
+  ['hashCode', 'label'],
+)
+check(
+  'a class with no bootstrap method table records nothing',
+  parse({
+    bootstrap: false,
+    methods: [{ name: 'toString', descriptor: '()Ljava/lang/String;', body: indyBody }],
+  }).compilerGenerated,
+  [],
+)
+check(
+  'a bootstrap that is not ObjectMethods is not enough',
+  parse({
+    objectMethods: false,
+    methods: [{ name: 'toString', descriptor: '()Ljava/lang/String;', body: indyBody }],
+  }).compilerGenerated,
+  [],
+)
+
+process.stdout.write('\n[2] the generated methods are still read, just labelled\n')
+const labelled = parse({
+  methods: [
+    { name: 'toString', descriptor: '()Ljava/lang/String;', body: indyBody },
+    { name: 'label', descriptor: '()Ljava/lang/String;', body: indyBody },
+  ],
+})
+check(
+  'the reader keeps every method in `methods`',
+  labelled.methods.map((method) => method.name),
+  ['toString', 'label'],
+)
+check(
+  '`compilerGenerated` is a plain string list',
+  Array.isArray(labelled.compilerGenerated) && typeof labelled.compilerGenerated[0] === 'string',
+  true,
+)
+check('the version fields still come through', labelled.majorVersion, 61)
+
+process.stdout.write('\n[3] a switch in front of the indy does not derail the decoder\n')
+check(
+  'tableswitch pads and skips its jump table',
+  parse({ methods: [{ name: 'toString', descriptor: '()Ljava/lang/String;', body: tableSwitchBody }] })
+    .compilerGenerated,
+  ['toString'],
+)
+check(
+  'lookupswitch pads and skips its pairs',
+  parse({ methods: [{ name: 'toString', descriptor: '()Ljava/lang/String;', body: lookupSwitchBody }] })
+    .compilerGenerated,
+  ['toString'],
+)
+check(
+  'a method with no code attribute at all is harmless',
+  parse({
+    methods: [
+      { name: 'toString', descriptor: '()Ljava/lang/String;', body: indyBody },
+      { name: 'abstractLike', descriptor: '()V' },
+    ],
+  }).compilerGenerated,
+  ['toString'],
+)
+
+process.stdout.write('\n[4] the jar surface stops inventing the trio\n')
+const recordJar = path.join(base, 'records.jar')
+await zipper.writeZip(recordJar, [
+  {
+    name: 'demo/Rec.class',
+    data: buildClass({
+      internalName: 'demo/Rec',
+      superName: 'java/lang/Record',
+      access: 0x0031, // public final super
+      methods: [
+        { name: 'toString', descriptor: '()Ljava/lang/String;', body: indyBody },
+        { name: 'hashCode', descriptor: '()I', body: indyBody },
+        { name: 'equals', descriptor: '(Ljava/lang/Object;)Z', body: indyBody },
+        { name: 'label', descriptor: '()Ljava/lang/String;', body: () => Buffer.concat([u1(0x2a), u1(0xb0)]) },
+      ],
+    }),
+  },
+])
+const jarTypes = await apisurface.extractJarSurface(recordJar)
+const record = jarTypes.find((type) => type.name === 'Rec')
+check('the jar reads as a record, not a plain class', record?.kind, 'record')
+check(
+  'the generated trio is not a member',
+  record?.members.map((member) => `${member.name}(${member.params.join(',')}):${member.type}`),
+  ['label():String'],
+)
+
+process.stdout.write('\n[5] a source record still reports its components\n')
+const fromSource = apisurface.extractApi([
+  {
+    relative: 'src/main/java/demo/Pt.java',
+    language: 'java',
+    text: 'package demo;\npublic record Pt(int x, int y) { }\n',
+  },
+])
+check(
+  'the accessors are members on the source side',
+  fromSource.find((type) => type.name === 'Pt')?.members.map((member) => member.name),
+  ['x', 'y'],
 )
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)

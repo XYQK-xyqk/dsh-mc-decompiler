@@ -3252,7 +3252,10 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
         ? 'interface'
         : (access & ACC_ENUM) !== 0
           ? 'enum'
-          : structure.superName === 'java/lang/Record'
+          // `ClassStructure.superName` is in dot form (the class reader resolves
+          // it), so this compares against the dotted name. The slash form here
+          // never matched, which read every record in a jar as a plain class.
+          : structure.superName === 'java.lang.Record'
             ? 'record'
             : 'class'
 
@@ -3267,6 +3270,11 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
     // source reader does not declare them, so reading them here would invent a
     // member (and, against a source tree, invent its removal).
     if (kind === 'enum' && (method.name === 'values' || method.name === 'valueOf')) continue
+    // A record's `equals`, `hashCode` and `toString` are the same story, except
+    // that their names prove nothing: an author may write any of them. The class
+    // reader recognised them by their `ObjectMethods` bootstrap instead, so a
+    // hand-written override stays a member and a generated one does not.
+    if (structure.compilerGenerated.includes(method.name)) continue
     const member = compiledMember(method, 'method', ownerIsInterface)
     if (member !== undefined) members.push(member)
   }
