@@ -1923,22 +1923,46 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
  * would hide the mistake.
  */
 function mergeFacades(types: readonly ApiType[], facades: ReadonlySet<ApiType>): ApiType[] {
-  const kept = new Map<string, ApiType>()
+  const groups = new Map<string, ApiType[]>()
+  for (const type of types) {
+    if (!facades.has(type)) continue
+    const bucket = groups.get(type.fqn)
+    if (bucket === undefined) groups.set(type.fqn, [type])
+    else bucket.push(type)
+  }
+  // The contributions are ordered by `relative`, not by the order the caller
+  // listed the files. `extractApi` hands its caller whatever order it walked,
+  // and two files of one multifile class used to arrive in that order: the same
+  // source set then read with the members in a different order, took its
+  // `relative` and `line` from a different file, and — when two files declared
+  // the same signature — even answered with a different return type. Sorting by
+  // path makes the merge a function of the sources alone. A tie only happens
+  // when the very same file is listed twice, and a stable sort keeps the
+  // caller's order for it.
+  const base = new Map<string, ApiType>()
+  for (const [fqn, bucket] of groups) {
+    const ordered = [...bucket].sort((left, right) =>
+      left.relative < right.relative ? -1 : left.relative > right.relative ? 1 : 0)
+    const first = ordered[0] as ApiType
+    base.set(fqn, first)
+    if (ordered.length === 1) continue
+    for (const contribution of ordered) {
+      if (contribution === first) continue
+      first.members.push(...contribution.members)
+    }
+    dedupeMembers(first)
+  }
   const merged: ApiType[] = []
   for (const type of types) {
     if (!facades.has(type)) {
       merged.push(type)
       continue
     }
-    const existing = kept.get(type.fqn)
-    if (existing === undefined) {
-      kept.set(type.fqn, type)
-      merged.push(type)
-      continue
-    }
-    // Same order as the files: the first file's members stay in front.
-    existing.members.push(...type.members)
-    dedupeMembers(existing)
+    // One entry per facade: the one the canonical order picked, kept in the
+    // place that contribution sat in the caller's list. The list's order is the
+    // caller's business for every other type too, so a second ordering rule for
+    // facades alone would be worse than the one every reader already knows.
+    if (base.get(type.fqn) === type) merged.push(type)
   }
   return merged
 }
