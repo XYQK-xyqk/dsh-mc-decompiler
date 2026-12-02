@@ -77,7 +77,7 @@
 
 ### 测试
 
-`test/features-v2310.mjs`，20 项。零行为变化的证据是 `../.scratch/p2310/compare-layers.mjs`：把 HEAD 版两个文件单独编译成 `old-lib/`，与新 `lib/` 在 570 个文本上逐字段对拍 —— token 差异 0、掩码差异 0。
+`test/features-v2310.mjs`，20 项。零行为变化的证据是 `../docs/evidence/p2310/compare-layers.mjs`：把 HEAD 版两个文件单独编译成 `old-lib/`，与新 `lib/` 在 570 个文本上逐字段对拍 —— token 差异 0、掩码差异 0。
 
 ## [2.30.0] — 2026-12-02
 
@@ -376,7 +376,7 @@ v2.24.0 的理由是「那个列表里每一个类型的顺序都是调用方的
 
 ### 测试
 
-`test/features-v2250.mjs` 22 项全绿；`test/features-v2240.mjs` 两条改写后 16 项仍全绿。回归基线 421 组里那一组的顺序变化已用 `--write` 接受，差报告留在 `.scratch/p2250/snapshot-diff.md`。
+`test/features-v2250.mjs` 22 项全绿；`test/features-v2240.mjs` 两条改写后 16 项仍全绿。回归基线 421 组里那一组的顺序变化已用 `--write` 接受，差报告留在 `docs/evidence/p2250/snapshot-diff.md`。
 
 ## [2.24.0] — 2026-12-02
 
@@ -1329,7 +1329,7 @@ Kotlin 读器是同一个病的另一面，两处都是既有的：
 
 ### 测试
 
-新增 `test/features-v240.mjs` 32 项（两种拼写 9 条 / 比较表 18 条双向 / 源码对自己 jar 1 条 / 新能力 3 条 / 契约 1 条），全量 **1271 checks / 0 failed**（1239 → 1271）。守卫探针 `.scratch/p240/probe-v240.mjs` 与 `scan2.mjs`（读真 Kotlin jar 签名）。
+新增 `test/features-v240.mjs` 32 项（两种拼写 9 条 / 比较表 18 条双向 / 源码对自己 jar 1 条 / 新能力 3 条 / 契约 1 条），全量 **1271 checks / 0 failed**（1239 → 1271）。守卫探针 `docs/evidence/p240/probe-v240.mjs` 与 `scan2.mjs`（读真 Kotlin jar 签名）。
 
 ## [2.3.0] — 2026-12-01
 
@@ -1364,7 +1364,7 @@ Kotlin 读器是同一个病的另一面，两处都是既有的：
 
 ### 测试
 
-新增 `test/features-v230.mjs` 21 项（装箱表 14 条 / 源码对自己 jar 2 条 / mangling 3 条 / 重载不猜 2 条），全量 **1239 checks / 0 failed**（1218 → 1239）。守卫探针 `.scratch/p230/probe-v230.mjs`（含 `$`→`-` 就地改字节模拟真实 mangled 名字）：改前 `breaking = 1`（`method:take-abc1234(int)` removed），改后 `breaking = 0`。
+新增 `test/features-v230.mjs` 21 项（装箱表 14 条 / 源码对自己 jar 2 条 / mangling 3 条 / 重载不猜 2 条），全量 **1239 checks / 0 failed**（1218 → 1239）。守卫探针 `docs/evidence/p230/probe-v230.mjs`（含 `$`→`-` 就地改字节模拟真实 mangled 名字）：改前 `breaking = 1`（`method:take-abc1234(int)` removed），改后 `breaking = 0`。
 
 ## [2.2.0] — 2026-11-30
 
@@ -1405,7 +1405,7 @@ Kotlin 读器是同一个病的另一面，两处都是既有的：
 
 ### 测试
 
-新增 `test/features-v220.mjs` 17 项（成员属性 11 个 key 全等 / jar 对拍 0 breaking / 顶层属性 / 比较语义 / 契约），全量 **1218 checks / 0 failed**（1199 → 1218）。守卫探针 `.scratch/p220/probe-v220.mjs` 改前 `breaking = 9`、改后 `breaking = 0` 且 11 个 key 全中。顺手修掉 `test/features-v1140.mjs`、`test/features-v1150.mjs`、`test/features-v1160.mjs` 三个套件「红了但退出码仍是 0」的漏洞。
+新增 `test/features-v220.mjs` 17 项（成员属性 11 个 key 全等 / jar 对拍 0 breaking / 顶层属性 / 比较语义 / 契约），全量 **1218 checks / 0 failed**（1199 → 1218）。守卫探针 `docs/evidence/p220/probe-v220.mjs` 改前 `breaking = 9`、改后 `breaking = 0` 且 11 个 key 全中。顺手修掉 `test/features-v1140.mjs`、`test/features-v1150.mjs`、`test/features-v1160.mjs` 三个套件「红了但退出码仍是 0」的漏洞。
 
 ## [2.1.0] — 2026-11-30
 
@@ -1441,7 +1441,7 @@ Kotlin 读器是同一个病的另一面，两处都是既有的：
 
 ### 测试
 
-新增 `test/features-v210.mjs` 43 项（拼写矩阵 17 / 源码与 jar 对照 7 / `typesDiffer` 矩阵 17 行双向 / 契约 2），全量 **1199 checks / 0 failed**（1156 → 1199）。守卫探针 `.scratch/p210/probe-v210.mjs` 改前 10/14、改后 17/17。
+新增 `test/features-v210.mjs` 43 项（拼写矩阵 17 / 源码与 jar 对照 7 / `typesDiffer` 矩阵 17 行双向 / 契约 2），全量 **1199 checks / 0 failed**（1156 → 1199）。守卫探针 `docs/evidence/p210/probe-v210.mjs` 改前 10/14、改后 17/17。
 
 ## [2.0.0] — 2026-11-29
 

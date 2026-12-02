@@ -80,7 +80,7 @@
 
 ## 2. 已知错位风险：实测，不是推测
 
-探针：`D:/works/.scratch/p290a/probe-scanners.mjs` 与 `probe-scanners2.mjs`（只读，直接调 `lib/` 的 `extractApi` / `canonicalType`）。下面每条都是跑出来的。
+探针：`docs/evidence/p290a/probe-scanners.mjs` 与 `probe-scanners2.mjs`（只读，直接调 `lib/` 的 `extractApi` / `canonicalType`）。下面每条都是跑出来的。
 
 ### 2.1 已经被抹字符串挡住的（6 类，实测正确）
 
@@ -193,8 +193,8 @@ v2.3.0 写下的规则是「数组元素上的投影不可能存活，丢掉」�
 
 ```bash
 cd D:/works
-node .scratch/p290a/probe-scanners.mjs    # 14 条：字面量 / 注释 / 尖括号 / 注解 / 类型串
-node .scratch/p290a/probe-scanners2.mjs   # 13 条：跨行 raw string / 注解字符串 / 数组投影 / 单行体
+node docs/evidence/p290a/probe-scanners.mjs    # 14 条：字面量 / 注释 / 尖括号 / 注解 / 类型串
+node docs/evidence/p290a/probe-scanners2.mjs   # 13 条：跨行 raw string / 注解字符串 / 数组投影 / 单行体
 ```
 
 两个探针都只读 `lib/`，不改任何文件。读数记录在本文件 §2；改前端之后应当只有 R1–R4 由「错」变「对」，其余不变。
