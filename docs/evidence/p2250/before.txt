@@ -1,0 +1,18 @@
+
+--- two facade files + two real classes ---
+ 4x  Utils,Box,Zoo (Utils at 0)
+ 4x  Utils,Zoo,Box (Utils at 0)
+ 4x  Box,Utils,Zoo (Utils at 1)
+ 4x  Box,Zoo,Utils (Utils at 2)
+ 4x  Zoo,Utils,Box (Utils at 1)
+ 4x  Zoo,Box,Utils (Utils at 2)
+distinct: 6
+
+--- two facade files only ---
+ 2x  Utils (Utils at 0)
+distinct: 1
+
+--- canonical file also declares a class ---
+ 3x  Helper,Utils,Box (Utils at 1)
+ 3x  Box,Helper,Utils (Utils at 2)
+distinct: 2

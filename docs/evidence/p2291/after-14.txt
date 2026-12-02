@@ -1,0 +1,28 @@
+ 1. property: type on next line
+    ["demo.A[class: method/getX:Int]"]
+ 2. property: no initialiser, getter next
+    ["demo.B[class: method/getY:String]"]
+ 3. property: var with setter
+    ["demo.C[class: method/getZ:Int method/setZ:void]"]
+ 4. property: generic type next line
+    ["demo.D[class: method/getItems:List<String> method/f:]"]
+ 5. property: nullable next line
+    ["demo.E[class: method/getMaybe:String]"]
+ 6. property: tab indent, double change
+    ["demo.F[class: method/getOne:Int method/getTwo:Int method/g:]"]
+ 7. top-level property: type next line
+    ["demo.SKt[class: method/getTop:Int]"]
+ 8. top-level const: type next line
+    ["demo.SKt[class: field/LIMIT:Int]"]
+ 9. function: return type next line
+    ["demo.SKt[class: method/f:Int]"]
+10. function: return type next line, block body
+    ["demo.SKt[class: method/g:Int]"]
+11. interface property: type next line
+    ["demo.I[interface: method/getV:Int]"]
+12. property next to a type with allman brace
+    ["demo.H[class: method/getN:Int]","demo.T[class: method/t:]"]
+13. property inside allman class
+    ["demo.K[class: method/getM:Int method/k:]"]
+14. java field: type on next line
+    ["demo.J[class: method/getCount:int]"]

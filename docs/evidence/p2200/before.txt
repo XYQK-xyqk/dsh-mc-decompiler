@@ -1,0 +1,9 @@
+R           
+P           
+V           
+N           
+Box         
+WithBody    method:public:int:doubled()
+Override    method:public:int:a()
+Anno        
+Implements  method:public:void:run()

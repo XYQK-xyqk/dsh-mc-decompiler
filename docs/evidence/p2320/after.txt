@@ -1,0 +1,18 @@
+--- A. two plain types, same path, different names (2 orders, 1 distinct)
+  x2  One[class||method:a():Int]@src/Main.kt:1 | Two[class||method:b():Int]@src/Main.kt:1
+--- B. same path, same name, different members (two files, one path) (2 orders, 1 distinct)
+  x2  Same[class||method:a():Int]@src/Main.kt:1 | Same[class||method:b():Int]@src/Main.kt:1
+--- C. two facades, same path, split members (2 orders, 1 distinct)
+  x2  Utils[class||method:one():Int method:two():Int]@src/Utils.kt:1
+--- D. two facades, same path, clashing signature, different types (2 orders, 1 distinct)
+  x2  Utils[class||method:pick():Int]@src/Utils.kt:1
+--- E. same path, facade plus a real type elsewhere (6 orders, 1 distinct)
+  x6  Box[class||method:c():Int]@src/Box.kt:1 | Utils[class||method:one():Int method:two():Int]@src/Utils.kt:1
+--- F. case-differing paths (A.kt vs a.kt) (2 orders, 1 distinct)
+  x2  Upper[class||method:a():Int]@src/A.kt:1 | Lower[class||method:b():Int]@src/a.kt:1
+--- G. the same entry listed twice, verbatim (2 orders, 1 distinct)
+  x2  Same[class||method:a():Int]@src/Main.kt:1 | Same[class||method:a():Int]@src/Main.kt:1
+--- H. three entries, two share a path (6 orders, 1 distinct)
+  x6  One[class||method:a():Int]@src/Main.kt:1 | Three[class||method:c():Int]@src/Main.kt:1 | Two[class||method:b():Int]@src/Other.kt:1
+--- I. Java and Kotlin claiming the same path (2 orders, 1 distinct)
+  x2  Mixed[class||method:b():Int]@src/Main.kt:1 | Mixed[class||method:a():int]@src/Main.kt:1

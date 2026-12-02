@@ -1,0 +1,9 @@
+R           method:public:int:a() | method:public:String:b()
+P           method:public:T:first() | method:public:T:second()
+V           method:public:String[]:xs()
+N           
+Box         method:public:List<String>:items() | method:public:Map<String,Integer>:spans()
+WithBody    method:public:int:a() | method:public:int:doubled()
+Override    method:public:int:a()
+Anno        method:public:int:x() | method:public:String:y()
+Implements  method:public:int:a() | method:public:void:run()

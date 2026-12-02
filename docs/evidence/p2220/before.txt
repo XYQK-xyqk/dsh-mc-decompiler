@@ -1,0 +1,6 @@
+source record   R          [m:a():int m:b():String]
+source record   Pr         [m:a():int m:toString():String]
+jar    class    Pr         [m:a():int m:equals(Object):boolean m:hashCode():int m:toString():String]
+jar    class    R          [m:a():int m:b():String m:equals(Object):boolean m:hashCode():int m:toString():String]
+classfile R: compilerGenerated = "(absent)"
+classfile Pr: compilerGenerated = "(absent)"

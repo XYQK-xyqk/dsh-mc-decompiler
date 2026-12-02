@@ -1,0 +1,6 @@
+source record   R          [m:a():int m:b():String]
+source record   Pr         [m:a():int m:toString():String]
+jar    record   Pr         [m:a():int m:toString():String]
+jar    record   R          [m:a():int m:b():String]
+classfile R: compilerGenerated = ["toString","hashCode","equals"]
+classfile Pr: compilerGenerated = ["hashCode","equals"]
