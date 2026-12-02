@@ -2,6 +2,46 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.31.0] — 2026-12-02
+
+**一份词法，三个问题**（次版本：`mask.ts` 与 `tokens.ts` 各自手写的同一份读法收进新的 `toolkit/spans.ts`）。
+
+### 病根
+
+`maskSource()` 与 `tokenizeSource()` 各写了一份同样五个形状的循环 —— 行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量（含转义）、字符字面量（含未闭合兜底）—— 各 85 行，只靠 `features-v2120` 的一条测试保证「掩码抹掉的东西正好是 token 说不是代码的东西」。这份重复是 v2.11.0 与 v2.12.0 分两次长出来的：一份改了嵌套块注释、另一份没跟，掩码与 token 就会给出两种答案，而下游的 `scan.ts` 与 `apisurface.ts` 会分别相信其中一个。
+
+### 改了什么
+
+| 文件 | 变化 |
+| --- | --- |
+| `src/toolkit/spans.ts`（新） | `scanSpans(text, options, onSpan)` 一遍读完五种形状，只回答「代码从哪继续」；`SpanKind` 是 code / comment / string / char |
+| `src/toolkit/mask.ts` | `maskSource()` 改由 `scanSpans()` 驱动，`blank()` 与 `isNewline()` 原样保留 |
+| `src/toolkit/tokens.ts` | `tokenizeSource()` 改由 `scanSpans()` 驱动，code run 内联细分成 space / word / number / punct |
+| `src/toolkit/scan.ts` | 一行未改（它消费掩码，问的是「括号在哪闭合」） |
+
+### 行为变化
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 554 个语料文件的 token 流 | — | 逐字段相同 |
+| 554 个语料文件的掩码 | — | 逐字符相同 |
+| 16 个对抗形状（嵌套块注释、未闭合引号、CRLF、`1_000`、`$` 与 unicode 标识符…） | — | 逐字段相同 |
+| 小文件掩码吞吐 | — | 0.95–0.98× |
+
+没有新增任何模式、参数、错误码。
+
+### 边界
+
+- 只合成一层，不是合成一个文件：`scan.ts` 仍只认掩码，`tokens.ts` 仍是唯一产出 token 的地方，两者互不 import（测试直接读源码断言）。
+- 「让掩码走 token 层」这条路仍然关着：实测小文件 2.68× 慢、415KB 文件 4.08× 慢（每 KB 417.7 个 token 对象）。文件头写明了这个数，将来想改先看它。
+- 未闭合的 `'` 留在 code run 里（与旧掩码一致），未闭合的字符串停在行尾。
+- code run 的细分边界与旧 `tokenizeSource()` 逐字相同：换行与制表符是两个 space token，这个粒度没有被顺手「优化」。
+- 吞吐差异在噪声内，本版不宣称变快。
+
+### 测试
+
+`test/features-v2310.mjs`，20 项。零行为变化的证据是 `../.scratch/p2310/compare-layers.mjs`：把 HEAD 版两个文件单独编译成 `old-lib/`，与新 `lib/` 在 570 个文本上逐字段对拍 —— token 差异 0、掩码差异 0。
+
 ## [2.30.0] — 2026-12-02
 
 **换行写出来的类型属于上面那条声明**（次版本：`declarationSpans()` 的向前看多认一种头部）。

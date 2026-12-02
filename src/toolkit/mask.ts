@@ -1,6 +1,5 @@
 /**
- * One lexical pass over a whole source file, with literals and comments replaced
- * by spaces.
+ * The masked file: literals and comments replaced by spaces of the same length.
  *
  * Every structural scan in this repository used to start from
  * `stripStringsAndComments(line, state)`, which saw one line at a time and asked
@@ -17,6 +16,12 @@
  * and `fromColumn` arithmetic on the masked line and the raw line together, so a
  * mask that shortened anything would quietly misalign it.
  *
+ * The reading itself lives in `spans.ts` since v2.31.0: this module and
+ * `tokens.ts` were two hand-written copies of the same five lexical shapes, and
+ * they agreed only because a test compared them. `scanSpans` keeps the shapes in
+ * one place; this file fills the textual runs with spaces, and `tokens.ts`
+ * subdivides the code runs into the seven kinds it reports.
+ *
  * Deliberately not a parser. It knows five lexical shapes and nothing else:
  * line comment, block comment (nesting optional), string, raw/triple string,
  * character literal. It does not understand Kotlin interpolation (`${...}` sits
@@ -24,6 +29,8 @@
  * raw string from a Java text block beyond what the three quotes say. Anything
  * that needs grammar is a different job — that is what the B tier would be.
  */
+
+import { scanSpans } from './spans.js'
 
 export interface MaskOptions {
   /**
@@ -42,7 +49,6 @@ const isNewline = (char: string | undefined): boolean => char === '\n' || char =
  * input.
  */
 export function maskSource(text: string, options: MaskOptions = {}): string {
-  const nested = options.nestedBlockComments === true
   const output = text.split('')
   const length = text.length
 
@@ -53,105 +59,9 @@ export function maskSource(text: string, options: MaskOptions = {}): string {
     }
   }
 
-  let index = 0
-  while (index < length) {
-    const char = text[index] as string
-    const following = text[index + 1]
-
-    if (char === '/' && following === '/') {
-      let stop = text.indexOf('\n', index)
-      if (stop < 0) stop = length
-      blank(index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '/' && following === '*') {
-      let depth = 1
-      let cursor = index + 2
-      while (cursor < length) {
-        if (nested && text[cursor] === '/' && text[cursor + 1] === '*') {
-          depth += 1
-          cursor += 2
-          continue
-        }
-        if (text[cursor] === '*' && text[cursor + 1] === '/') {
-          depth -= 1
-          cursor += 2
-          if (depth === 0) break
-          continue
-        }
-        cursor += 1
-      }
-      blank(index, cursor)
-      index = cursor
-      continue
-    }
-
-    // Three quotes in a row: a Kotlin raw string, or a Java text block. Neither
-    // takes a backslash escape, so the literal ends at the next three quotes.
-    if (char === '"' && following === '"' && text[index + 2] === '"') {
-      const close = text.indexOf('"""', index + 3)
-      const stop = close < 0 ? length : close + 3
-      blank(index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '"') {
-      let cursor = index + 1
-      while (cursor < length) {
-        const current = text[cursor] as string
-        if (current === '\\') {
-          cursor += 2
-          continue
-        }
-        if (current === '"') {
-          cursor += 1
-          break
-        }
-        // An unterminated literal stops at the line end, as the compiler's
-        // error recovery would: masking the rest of the file would hide real
-        // declarations behind one missing quote.
-        if (current === '\n') break
-        cursor += 1
-      }
-      blank(index, cursor)
-      index = cursor
-      continue
-    }
-
-    if (char === "'") {
-      let cursor = index + 1
-      let closed = false
-      while (cursor < length) {
-        const current = text[cursor] as string
-        if (current === '\\') {
-          cursor += 2
-          continue
-        }
-        if (current === "'") {
-          cursor += 1
-          closed = true
-          break
-        }
-        if (current === '\n') break
-        cursor += 1
-      }
-      // A quote that never closes on its line is not a character literal — in
-      // Kotlin a lone `'` cannot appear in code at all, so leave it in place
-      // rather than mask the rest of the line.
-      if (closed) {
-        blank(index, cursor)
-        index = cursor
-      } else {
-        index += 1
-      }
-      continue
-    }
-
-    index += 1
-  }
+  scanSpans(text, options, (kind, from, to) => {
+    if (kind !== 'code') blank(from, to)
+  })
 
   return output.join('')
 }

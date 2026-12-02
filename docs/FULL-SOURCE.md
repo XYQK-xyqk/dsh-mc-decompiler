@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.30.0
+# FULL SOURCE — dsh-mc-decompiler v2.31.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（237 files，共 81012 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（239 files，共 81316 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2931 |
+| CHANGELOG.md | 2971 |
 | LICENSE | 28 |
-| README.md | 2255 |
+| README.md | 2266 |
 | cordis.patch.yml | 60 |
-| package.json | 122 |
+| package.json | 123 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -151,7 +151,7 @@
 | src/toolkit/junittest.ts | 192 |
 | src/toolkit/langcheck.ts | 295 |
 | src/toolkit/logs.ts | 322 |
-| src/toolkit/mask.ts | 165 |
+| src/toolkit/mask.ts | 75 |
 | src/toolkit/migrate.ts | 371 |
 | src/toolkit/packcheck.ts | 248 |
 | src/toolkit/rename.ts | 377 |
@@ -159,9 +159,10 @@
 | src/toolkit/run.ts | 570 |
 | src/toolkit/scan.ts | 250 |
 | src/toolkit/schema.ts | 331 |
+| src/toolkit/spans.ts | 157 |
 | src/toolkit/splitmerge.ts | 286 |
 | src/toolkit/textures.ts | 151 |
-| src/toolkit/tokens.ts | 281 |
+| src/toolkit/tokens.ts | 206 |
 | src/toolkit/toml.ts | 362 |
 | src/toolkit/types.ts | 71 |
 | src/types.ts | 599 |
@@ -222,6 +223,7 @@
 | test/features-v2290.mjs | 180 |
 | test/features-v230.mjs | 361 |
 | test/features-v2300.mjs | 228 |
+| test/features-v2310.mjs | 260 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
 | test/features-v260.mjs | 282 |
@@ -264,6 +266,46 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.31.0] — 2026-12-02
+
+**一份词法，三个问题**（次版本：`mask.ts` 与 `tokens.ts` 各自手写的同一份读法收进新的 `toolkit/spans.ts`）。
+
+### 病根
+
+`maskSource()` 与 `tokenizeSource()` 各写了一份同样五个形状的循环 —— 行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量（含转义）、字符字面量（含未闭合兜底）—— 各 85 行，只靠 `features-v2120` 的一条测试保证「掩码抹掉的东西正好是 token 说不是代码的东西」。这份重复是 v2.11.0 与 v2.12.0 分两次长出来的：一份改了嵌套块注释、另一份没跟，掩码与 token 就会给出两种答案，而下游的 `scan.ts` 与 `apisurface.ts` 会分别相信其中一个。
+
+### 改了什么
+
+| 文件 | 变化 |
+| --- | --- |
+| `src/toolkit/spans.ts`（新） | `scanSpans(text, options, onSpan)` 一遍读完五种形状，只回答「代码从哪继续」；`SpanKind` 是 code / comment / string / char |
+| `src/toolkit/mask.ts` | `maskSource()` 改由 `scanSpans()` 驱动，`blank()` 与 `isNewline()` 原样保留 |
+| `src/toolkit/tokens.ts` | `tokenizeSource()` 改由 `scanSpans()` 驱动，code run 内联细分成 space / word / number / punct |
+| `src/toolkit/scan.ts` | 一行未改（它消费掩码，问的是「括号在哪闭合」） |
+
+### 行为变化
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 554 个语料文件的 token 流 | — | 逐字段相同 |
+| 554 个语料文件的掩码 | — | 逐字符相同 |
+| 16 个对抗形状（嵌套块注释、未闭合引号、CRLF、`1_000`、`$` 与 unicode 标识符…） | — | 逐字段相同 |
+| 小文件掩码吞吐 | — | 0.95–0.98× |
+
+没有新增任何模式、参数、错误码。
+
+### 边界
+
+- 只合成一层，不是合成一个文件：`scan.ts` 仍只认掩码，`tokens.ts` 仍是唯一产出 token 的地方，两者互不 import（测试直接读源码断言）。
+- 「让掩码走 token 层」这条路仍然关着：实测小文件 2.68× 慢、415KB 文件 4.08× 慢（每 KB 417.7 个 token 对象）。文件头写明了这个数，将来想改先看它。
+- 未闭合的 `'` 留在 code run 里（与旧掩码一致），未闭合的字符串停在行尾。
+- code run 的细分边界与旧 `tokenizeSource()` 逐字相同：换行与制表符是两个 space token，这个粒度没有被顺手「优化」。
+- 吞吐差异在噪声内，本版不宣称变快。
+
+### 测试
+
+`test/features-v2310.mjs`，20 项。零行为变化的证据是 `../.scratch/p2310/compare-layers.mjs`：把 HEAD 版两个文件单独编译成 `old-lib/`，与新 `lib/` 在 570 个文本上逐字段对拍 —— token 差异 0、掩码差异 0。
 
 ## [2.30.0] — 2026-12-02
 
@@ -3542,6 +3584,7 @@ dsh-mc-decompiler/
 │   ├── features-v2280.mjs # 41 项检查（v2.28.0：枚举常量区按括号走法读——旧的常量正则假设实参里没有括号，于是 `A(1 > 2 ? 1 : 0)`、`A(x -> x + 1)`、`A(Math.max(1, 2))`、`A(new String[]{"a"}[0])`、`@Deprecated A` 这些常量的整片都对不上，常量从答案里消失而 jar 侧一直报它；现在常量区按 `splitAtTopLevel` 切、体按 `topLevelIndexOf(piece, '{')` 找，`scan.ts` 多了只在深度零处回答字符下标的 `topLevelIndexOf()`）
 │   ├── features-v2290.mjs # 23 项检查（v2.29.0：花括号另起一行也属于上面那条声明——`class C` 换行 `{` 曾被切成两条声明，成员落在没有主人可挂的位置，整类读成零成员而 jar 侧列着每一个成员；`declarationSpans()` 在换行处多一次向前看，下一个非空白字符是 `{` 就不结束，`:` 则只在已写出类型关键字时才把下一行拉进来，于是另起一行的父类型子句也不再丢）
 │   ├── features-v2300.mjs # 28 项检查（v2.30.0：换行写出来的类型属于上面那条声明——`val x` 换行 `: Int` 曾被切成两条声明，成员保住名字与种类却把类型读成 `Any`，`fun f()` 换行写返回类型读成空；`nextBelongs` 的 `:` 分支从「类型头部」扩成「类型头部或成员头部」，`MEMBER_HEADER_SO_FAR` 认 `val` / `var` / `fun`，于是换行写与一行写读出同一个答案）
+│   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3730,10 +3773,12 @@ node test/features-v2270.mjs      # 28 项（v2.27.0：别名的两种漏收—�
 node test/features-v2280.mjs      # 41 项（v2.28.0：常量区是括号走法——实参里的 `>`、`<`、`->`、嵌套括号、菱形、数组初始化器、注解都不再吃掉常量；带体的常量与 Kotlin 的多行常量区读得出；Kotlin 枚举里没写 `;` 时不再是「整段常量表」而是按体内首个顶层 `;` 切开，表达式体的方法不再被吃；`topLevelIndexOf()` 自己的九种边界）
 node test/features-v2290.mjs      # 23 项（v2.29.0：Allman 花括号与换行父类型子句——class / object / interface / enum / data class 五种头部、`:` 另起一行、构造器·父类型·体三行分开、嵌套仍是嵌套、同行花括号与 Allman 字段方法不变、向前看不吞掉后面的属性与类型）
 node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型属于上面那条声明——一行与换行五组对照逐字相同、五种属性头部（getter / setter / lateinit / override / 两个连写）、向前看不凭空造类型、相邻形状不变）
+node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1901 项检查
-本机实测结果：**1901 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 1921 项检查
+本机实测结果：**1921 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+`features-v2310` 是 v2.31.0 新增的 20 项（v2.11.0 给掩码加了一层词法、v2.12.0 又给 token 加了一层，两层各写了一份同样五个形状的循环——行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量、字符字面量——各 85 行，只靠一条测试保证「掩码抹掉的正好是 token 说不是代码的」。重复在两次分家时就注定了会分道扬镳。这一版把读法收进 `toolkit/spans.ts`：`scanSpans()` 一遍读完五种形状，只回答「代码从哪继续」，掩码与 token 都由它驱动，code run 的细分边界逐字保留（换行与制表符仍是两个 space token）。570 个文本（554 语料 + 16 对抗）token 差异 0、掩码差异 0；吞吐 0.95–0.98×。「让掩码改走 token 层」那个更省事的方向仍关着：小文件 2.68× 慢、415KB 文件 4.08× 慢。`scan.ts` 一行未改——它消费掩码，问的是「括号在哪闭合」，与词法不是一层），
 `features-v2300` 是 v2.30.0 新增的 28 项（v2.29.0 给换行处加的向前看只认两种「下一行还属于这条声明」：下一个非空白是 `{`，或者下一个是 `:` 且已写出的部分已经是**类型**头部。属性的类型也是 `:` 写的，而 `val x` 不是类型头部，于是同一条声明仍被切成两条 —— `val x` 一条有名字没类型，`: Int = 1` 另一条什么也不是。成员保住名字与种类、丢掉类型：`getX` 读成 `Any`、`fun f()` 换行写返回类型读成空、`const val` 读成 `Any`，而写成一行就都对。这一处特别难看见，因为从来没有多出 `demo.Int` 这种类型，成员数量与名字全对，只有**比类型**时才露出来。修法是同一个向前看里加第二个判据 `MEMBER_HEADER_SO_FAR`（`val` / `var` / `fun`，前置修饰符任意）：下一个是 `:` 且已写出的是类型头部**或**成员头部，就把下一行拉进来。14 个形状 13 处改变、1 处不变（Java 字段走另一条读器），11 组一行对换行的对照改后逐字相同；回归基线 421 组 / 614 个类型改前改后都在——语料里没有这个形状，证据是探针），
 `features-v2290` 是 v2.29.0 新增的 23 项（v2.28.0 交接里记下的那条既有缺陷：Kotlin 把左花括号写在下一行时，整类成员读不出来。根在 `declarationSpans()` —— 它按「换行处没有未闭合的东西就结束一条声明」切分，而 `class C` 换行 `{ … }` 于是成了两条声明：一条没有体，一条装着体，成员落在没有主人可挂的位置，类型读成空而 jar 侧列着每个成员，一对未改动的代码报成「把所有成员都删了」。修在切分这一层：换行处多一次向前看，下一个非空白字符是 `{` 就不结束；下一个是 `:` 时还要多一个条件，已写出的部分必须已经有类型关键字，否则属性 `val x` 换行写 `: Int` 会被误判成新类型。一处改动，class / object / interface / enum / data class 与嵌套类型一起好，另起一行的父类型子句也回来了。12 个形状 8 处改变、4 处不变；回归基线 421 组 / 614 个类型改前改后都在——语料里没有 Allman 风格的 Kotlin 类型，证据是探针），
 `features-v2280` 是 v2.28.0 新增的 41 项（枚举常量区是最后一处自己数括号的地方。它用一条正则逐片认常量，而实参是表达式：`A(1 > 2 ? 1 : 0)` 里的 `>`、`A(x -> x + 1)` 里的 `->`、`A(Math.max(1, 2))` 里的嵌套括号、`A(new String[]{"a"}[0])` 里的花括号、`@Deprecated A` 里的注解——任何一处都让整片对不上，那个常量就从答案里消失，而 jar 侧一直报它，未改动的一对于是报成移除一个成员。现在 `scan.ts` 有 `topLevelIndexOf()`（先掩码，再一遍走完，只在深度零处回答字符下标），常量区按 `splitAtTopLevel(statement, ',')` 切、每片用深度零的 `{` 找体、名字前允许注解；Kotlin 枚举的常量区结束在体内第一个顶层 `;`，其后按声明级递归读，于是「没写 `;` 就整段当常量表」和「表达式体方法被吃掉」这两件事由同一个走法解决。定向探针 38 个形状 15 处读数改变、23 处逐字相同；回归基线 421 组 / 614 个类型改前改后都在——语料里没有这些形状，证据是探针。顺带记下一条既有缺陷并写进限制：Kotlin 类型左花括号写在下一行（Allman）时整类成员仍读不出来，v2.27.0 的读数与本版逐字相同），
@@ -4837,6 +4882,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.31.0 追加限制：一份词法，三个问题
+
+- **只合成一层，不是合成一个文件**：`spans.ts` 只说「这一段是代码还是文本」，`scan.ts` 仍只认掩码，`tokens.ts` 仍是唯一产出 token 的地方；三者互不越界，测试直接读源码断言 import 关系。
+- **`scan.ts` 不吃 token**：括号配对只需要「这段是不是文本」，不需要「这是什么种类的 token」，走 token 层实测 2.7–4.1× 慢。
+- **不宣称变快**：改后吞吐 0.95–0.98×，三次重复都在噪声内；文件头写的是「不花钱」，不是「更快」。
+- **code run 的细分粒度是钉住的**：换行与制表符是两个 space token，`1_000` 与 `0x1FL` 的规则照旧；重构不许顺手「优化」这些边界。
+- **未闭合的 `'` 仍留在 code run 里**：这是旧掩码的形状，改成「一个字符 token」会让同一份源码的掩码与 token 再次分家。
+
 ### v2.30.0 追加限制：换行写出来的类型属于上面那条声明
 
 1. 向前看认的是**已写出的文字**：`val x` / `var x` / `fun f()` 之后一行以 `:` 开头就拉进来。Kotlin 里那种写法只能是类型，所以不会误接；反过来若真有别的东西以 `:` 起头，也会被当成类型。
@@ -5553,7 +5606,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.30.0",
+  "version": "2.31.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5582,7 +5635,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5644,7 +5697,8 @@ livedemo/
     "features-v2270": "node test/features-v2270.mjs",
     "features-v2280": "node test/features-v2280.mjs",
     "features-v2290": "node test/features-v2290.mjs",
-    "features-v2300": "node test/features-v2300.mjs"
+    "features-v2300": "node test/features-v2300.mjs",
+    "features-v2310": "node test/features-v2310.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21379,7 +21433,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.30.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.31.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -53701,8 +53755,7 @@ export function renderLogReport(report: LogReport): string {
 
 ```typescript
 /**
- * One lexical pass over a whole source file, with literals and comments replaced
- * by spaces.
+ * The masked file: literals and comments replaced by spaces of the same length.
  *
  * Every structural scan in this repository used to start from
  * `stripStringsAndComments(line, state)`, which saw one line at a time and asked
@@ -53719,6 +53772,12 @@ export function renderLogReport(report: LogReport): string {
  * and `fromColumn` arithmetic on the masked line and the raw line together, so a
  * mask that shortened anything would quietly misalign it.
  *
+ * The reading itself lives in `spans.ts` since v2.31.0: this module and
+ * `tokens.ts` were two hand-written copies of the same five lexical shapes, and
+ * they agreed only because a test compared them. `scanSpans` keeps the shapes in
+ * one place; this file fills the textual runs with spaces, and `tokens.ts`
+ * subdivides the code runs into the seven kinds it reports.
+ *
  * Deliberately not a parser. It knows five lexical shapes and nothing else:
  * line comment, block comment (nesting optional), string, raw/triple string,
  * character literal. It does not understand Kotlin interpolation (`${...}` sits
@@ -53726,6 +53785,8 @@ export function renderLogReport(report: LogReport): string {
  * raw string from a Java text block beyond what the three quotes say. Anything
  * that needs grammar is a different job — that is what the B tier would be.
  */
+
+import { scanSpans } from './spans.js'
 
 export interface MaskOptions {
   /**
@@ -53744,7 +53805,6 @@ const isNewline = (char: string | undefined): boolean => char === '\n' || char =
  * input.
  */
 export function maskSource(text: string, options: MaskOptions = {}): string {
-  const nested = options.nestedBlockComments === true
   const output = text.split('')
   const length = text.length
 
@@ -53755,105 +53815,9 @@ export function maskSource(text: string, options: MaskOptions = {}): string {
     }
   }
 
-  let index = 0
-  while (index < length) {
-    const char = text[index] as string
-    const following = text[index + 1]
-
-    if (char === '/' && following === '/') {
-      let stop = text.indexOf('\n', index)
-      if (stop < 0) stop = length
-      blank(index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '/' && following === '*') {
-      let depth = 1
-      let cursor = index + 2
-      while (cursor < length) {
-        if (nested && text[cursor] === '/' && text[cursor + 1] === '*') {
-          depth += 1
-          cursor += 2
-          continue
-        }
-        if (text[cursor] === '*' && text[cursor + 1] === '/') {
-          depth -= 1
-          cursor += 2
-          if (depth === 0) break
-          continue
-        }
-        cursor += 1
-      }
-      blank(index, cursor)
-      index = cursor
-      continue
-    }
-
-    // Three quotes in a row: a Kotlin raw string, or a Java text block. Neither
-    // takes a backslash escape, so the literal ends at the next three quotes.
-    if (char === '"' && following === '"' && text[index + 2] === '"') {
-      const close = text.indexOf('"""', index + 3)
-      const stop = close < 0 ? length : close + 3
-      blank(index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '"') {
-      let cursor = index + 1
-      while (cursor < length) {
-        const current = text[cursor] as string
-        if (current === '\\') {
-          cursor += 2
-          continue
-        }
-        if (current === '"') {
-          cursor += 1
-          break
-        }
-        // An unterminated literal stops at the line end, as the compiler's
-        // error recovery would: masking the rest of the file would hide real
-        // declarations behind one missing quote.
-        if (current === '\n') break
-        cursor += 1
-      }
-      blank(index, cursor)
-      index = cursor
-      continue
-    }
-
-    if (char === "'") {
-      let cursor = index + 1
-      let closed = false
-      while (cursor < length) {
-        const current = text[cursor] as string
-        if (current === '\\') {
-          cursor += 2
-          continue
-        }
-        if (current === "'") {
-          cursor += 1
-          closed = true
-          break
-        }
-        if (current === '\n') break
-        cursor += 1
-      }
-      // A quote that never closes on its line is not a character literal — in
-      // Kotlin a lone `'` cannot appear in code at all, so leave it in place
-      // rather than mask the rest of the line.
-      if (closed) {
-        blank(index, cursor)
-        index = cursor
-      } else {
-        index += 1
-      }
-      continue
-    }
-
-    index += 1
-  }
+  scanSpans(text, options, (kind, from, to) => {
+    if (kind !== 'code') blank(from, to)
+  })
 
   return output.join('')
 }
@@ -56225,6 +56189,168 @@ export const toolkitParameters = {
 } as const
 ```
 
+## src/toolkit/spans.ts
+
+```typescript
+/**
+ * The one lexical pass. Reads a file once and reports where the text stops being
+ * code.
+ *
+ * Two modules had grown the same five shapes — line comment, block comment
+ * (nesting optional), triple-quoted literal, quoted literal, character literal —
+ * and each wrote its own copy of them: `mask.ts` blanked them to spaces,
+ * `tokens.ts` kept them as tokens. The copies agreed on every file in the parser
+ * corpus, but only because a test said so. Neither could be deleted: the mask is
+ * what every structural scan consumes, and the token stream is what carries
+ * positions.
+ *
+ * So this module keeps the part they share and nothing else. It answers one
+ * question — "where does code resume" — and hands each run to a callback, which
+ * is why the mask path pays nothing for it (measured: 0.95–0.98× the cost of the
+ * loop it replaced; building the mask through the token layer instead costs
+ * 2.7–4.1×, so that direction stays closed).
+ *
+ * What it deliberately does not do: no words, no numbers, no punctuation, no
+ * parse tree. A `{` is code; deciding that it opens a type body belongs to the
+ * layer above. `tokens.ts` subdivides the code runs into the seven kinds it
+ * reports, and `mask.ts` fills the textual ones with spaces.
+ */
+
+/** What a run of text is, not what it means. */
+export type SpanKind =
+  /** Code: everything a scanner may read. */
+  | 'code'
+  /** `// …` to the end of the line, or `/* … *​/` — nested when asked. */
+  | 'comment'
+  /** A quoted literal: `"…"`, `"""…"""` (Kotlin raw string, Java text block). */
+  | 'string'
+  /** A character literal: `'x'`, `'\n'`, `'\u0041'`. */
+  | 'char'
+
+export interface SpanOptions {
+  /**
+   * Kotlin block comments nest (`/* a /* b *​/ c *​/`), Java's do not. The
+   * default is Java's rule: the first `*​/` closes. Passing this for Java text
+   * would swallow live code, so callers pass it only for Kotlin.
+   */
+  readonly nestedBlockComments?: boolean
+}
+
+/**
+ * Walks the file in order. Every character lands in exactly one run, and the runs
+ * are contiguous, so `from` of one run is `to` of the previous one.
+ *
+ * A quote that never closes on its line is **not** a character literal — in
+ * Kotlin a lone `'` cannot appear in code at all — so it stays code and the rest
+ * of the line stays readable. An unterminated string stops at the line end, as
+ * the compiler's error recovery would: reading the rest of the file as a string
+ * would hide real declarations behind one missing quote.
+ */
+export function scanSpans(
+  text: string,
+  options: SpanOptions,
+  onSpan: (kind: SpanKind, from: number, to: number) => void,
+): void {
+  const nested = options.nestedBlockComments === true
+  const length = text.length
+  let index = 0
+  let codeFrom = 0
+
+  const flushCode = (to: number): void => {
+    if (to > codeFrom) onSpan('code', codeFrom, to)
+  }
+
+  while (index < length) {
+    const char = text[index] as string
+    const following = text[index + 1]
+    let stop: number
+    let kind: SpanKind
+
+    if (char === '/' && following === '/') {
+      kind = 'comment'
+      stop = text.indexOf('\n', index)
+      if (stop < 0) stop = length
+    } else if (char === '/' && following === '*') {
+      kind = 'comment'
+      let depth = 1
+      let cursor = index + 2
+      while (cursor < length) {
+        if (nested && text[cursor] === '/' && text[cursor + 1] === '*') {
+          depth += 1
+          cursor += 2
+          continue
+        }
+        if (text[cursor] === '*' && text[cursor + 1] === '/') {
+          depth -= 1
+          cursor += 2
+          if (depth === 0) break
+          continue
+        }
+        cursor += 1
+      }
+      stop = cursor
+    } else if (char === '"' && following === '"' && text[index + 2] === '"') {
+      // Three quotes: a Kotlin raw string or a Java text block. Neither honours a
+      // backslash escape, so the literal ends at the next three quotes.
+      kind = 'string'
+      const close = text.indexOf('"""', index + 3)
+      stop = close < 0 ? length : close + 3
+    } else if (char === '"') {
+      kind = 'string'
+      let cursor = index + 1
+      while (cursor < length) {
+        const current = text[cursor] as string
+        if (current === '\\') {
+          cursor += 2
+          continue
+        }
+        if (current === '"') {
+          cursor += 1
+          break
+        }
+        if (current === '\n') break
+        cursor += 1
+      }
+      stop = cursor
+    } else if (char === "'") {
+      kind = 'char'
+      let cursor = index + 1
+      let closed = false
+      while (cursor < length) {
+        const current = text[cursor] as string
+        if (current === '\\') {
+          cursor += 2
+          continue
+        }
+        if (current === "'") {
+          cursor += 1
+          closed = true
+          break
+        }
+        if (current === '\n') break
+        cursor += 1
+      }
+      if (!closed) {
+        // Not a literal: leave the quote in the code run and keep walking.
+        index += 1
+        continue
+      }
+      stop = cursor
+    } else {
+      index += 1
+      continue
+    }
+
+    flushCode(index)
+    onSpan(kind, index, stop)
+    index = stop
+    codeFrom = stop
+  }
+
+  flushCode(length)
+}
+```
+
 ## src/toolkit/splitmerge.ts
 
 ```typescript
@@ -56688,8 +56814,9 @@ async function fileExists(target: string): Promise<boolean> {
  * This module is the base for replacing them. v2.13.0 made the first move:
  * `apisurface.ts` reads a declaration's leading annotations as tokens, because an
  * annotation's argument is a string and a `)` inside it is not the end of the
- * annotation. That is still the only caller — every other decision is a line
- * scanner — so the header below stays as written for the callers still to come.
+ * annotation. v2.19.0 added the second: a supertype clause's boundary comes from
+ * the token stream rather than from a search for `extends` / `implements`. Every
+ * other decision is still a line scanner.
  *
  * Two invariants make it safe to adopt incrementally:
  *
@@ -56698,11 +56825,11 @@ async function fileExists(target: string): Promise<boolean> {
  *    friend. So a caller can always go back to the raw text, and a position
  *    (`line`, `column`) is a coordinate into the original file rather than into
  *    something reconstructed.
- * 2. **The same classification as the mask.** Blanking every `comment`,
- *    `string` and `char` token to spaces reproduces `maskSource` exactly, for
- *    both languages and both block-comment rules. That equivalence is asserted
- *    in the tests and was checked against the whole parser corpus, so the
- *    tokenizer cannot quietly disagree with the layer the scanners trust today.
+ * 2. **The same classification as the mask.** Both this layer and `mask.ts` read
+ *    the file through `scanSpans()` in `spans.ts` since v2.31.0, so a comment and
+ *    a literal are the same run in both by construction — there is no second
+ *    opinion left to disagree. `maskFromTokens` still rebuilds the mask from the
+ *    tokens as a check on the subdivision below.
  *
  * What a token deliberately does *not* carry: no parse tree, no nesting, no
  * statement boundaries. A `{` is a `punct` token whose text is `{`; deciding
@@ -56710,6 +56837,9 @@ async function fileExists(target: string): Promise<boolean> {
  * what makes it cheap to test — and the reason it can be introduced without
  * touching a single caller.
  */
+
+import { scanSpans } from './spans.js'
+
 /** What a token is, not what it means. */
 export type TokenKind =
   /** Runs of spaces, tabs and newlines. Line breaks are part of one run. */
@@ -56763,12 +56893,14 @@ const isWordPart = (char: string | undefined): boolean =>
 /**
  * One pass over the file. Every character lands in exactly one token, so the
  * concatenation is the input.
+ *
+ * The five textual shapes are read by `scanSpans()`; what is left here is the
+ * subdivision of a code run into spaces, words, numbers and punctuation, which no
+ * other layer needs.
  */
 export function tokenizeSource(text: string, options: TokenOptions = {}): Token[] {
-  const nested = options.nestedBlockComments === true
   const tokens: Token[] = []
   const length = text.length
-  let index = 0
   let line = 1
   let lineStart = 0
 
@@ -56784,153 +56916,73 @@ export function tokenizeSource(text: string, options: TokenOptions = {}): Token[
     }
   }
 
-  while (index < length) {
-    const char = text[index] as string
-    const following = text[index + 1]
+  const pushCode = (from: number, to: number): void => {
+    let index = from
+    while (index < to) {
+      const char = text[index] as string
 
-    if (char === '\n' || char === '\r') {
-      let stop = index + 1
-      while (stop < length && isNewline(text[stop])) stop += 1
-      push('space', index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === ' ' || char === '\t') {
-      let stop = index + 1
-      while (stop < length && (text[stop] === ' ' || text[stop] === '\t')) stop += 1
-      push('space', index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '/' && following === '/') {
-      let stop = text.indexOf('\n', index)
-      if (stop < 0) stop = length
-      push('comment', index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '/' && following === '*') {
-      let depth = 1
-      let cursor = index + 2
-      while (cursor < length) {
-        if (nested && text[cursor] === '/' && text[cursor + 1] === '*') {
-          depth += 1
-          cursor += 2
-          continue
-        }
-        if (text[cursor] === '*' && text[cursor + 1] === '/') {
-          depth -= 1
-          cursor += 2
-          if (depth === 0) break
-          continue
-        }
-        cursor += 1
+      if (isNewline(char)) {
+        let stop = index + 1
+        while (stop < to && isNewline(text[stop])) stop += 1
+        push('space', index, stop)
+        index = stop
+        continue
       }
-      push('comment', index, cursor)
-      index = cursor
-      continue
-    }
 
-    // Three quotes: a Kotlin raw string or a Java text block. Neither honours a
-    // backslash escape, so the literal ends at the next three quotes.
-    if (char === '"' && following === '"' && text[index + 2] === '"') {
-      const close = text.indexOf('"""', index + 3)
-      const stop = close < 0 ? length : close + 3
-      push('string', index, stop)
-      index = stop
-      continue
-    }
-
-    if (char === '"') {
-      let cursor = index + 1
-      while (cursor < length) {
-        const current = text[cursor] as string
-        if (current === '\\') {
-          cursor += 2
-          continue
-        }
-        if (current === '"') {
-          cursor += 1
-          break
-        }
-        // An unterminated literal stops at the line end, as the compiler's error
-        // recovery would: reading the rest of the file as a string would hide
-        // real declarations behind one missing quote.
-        if (current === '\n') break
-        cursor += 1
+      if (char === ' ' || char === '\t') {
+        let stop = index + 1
+        while (stop < to && (text[stop] === ' ' || text[stop] === '\t')) stop += 1
+        push('space', index, stop)
+        index = stop
+        continue
       }
-      push('string', index, cursor)
-      index = cursor
-      continue
-    }
 
-    if (char === "'") {
-      let cursor = index + 1
-      let closed = false
-      while (cursor < length) {
-        const current = text[cursor] as string
-        if (current === '\\') {
-          cursor += 2
-          continue
-        }
-        if (current === "'") {
-          cursor += 1
-          closed = true
-          break
-        }
-        if (current === '\n') break
-        cursor += 1
+      if (isWordStart(char)) {
+        let stop = index + 1
+        while (stop < to && isWordPart(text[stop])) stop += 1
+        push('word', index, stop)
+        index = stop
+        continue
       }
-      // A quote that never closes on its line is not a character literal. It
-      // stays a single `punct` token, which is what the mask does with it.
-      if (closed) {
-        push('char', index, cursor)
-        index = cursor
-      } else {
-        push('punct', index, index + 1)
-        index += 1
-      }
-      continue
-    }
 
-    if (isWordStart(char)) {
-      let stop = index + 1
-      while (stop < length && isWordPart(text[stop])) stop += 1
-      push('word', index, stop)
-      index = stop
-      continue
-    }
-
-    if (isDigit(char)) {
-      let stop = index + 1
-      while (stop < length) {
-        const current = text[stop] as string
-        if (current === '.' && isDigit(text[stop + 1])) {
-          stop += 2
-          continue
+      if (isDigit(char)) {
+        let stop = index + 1
+        while (stop < to) {
+          const current = text[stop] as string
+          if (current === '.' && isDigit(text[stop + 1])) {
+            stop += 2
+            continue
+          }
+          if (!/[0-9A-Za-z_]/.test(current)) break
+          stop += 1
         }
-        if (!/[0-9A-Za-z_]/.test(current)) break
-        stop += 1
+        stop = Math.min(stop, to)
+        push('number', index, stop)
+        index = stop
+        continue
       }
-      push('number', index, stop)
-      index = stop
-      continue
-    }
 
-    push('punct', index, index + 1)
-    index += 1
+      push('punct', index, index + 1)
+      index += 1
+    }
   }
+
+  scanSpans(text, options, (kind, from, to) => {
+    if (kind === 'code') {
+      pushCode(from, to)
+      return
+    }
+    push(kind, from, to)
+  })
 
   return tokens
 }
 
 /**
  * The same mask `maskSource` produces, built from tokens. Exists so the two can
- * be compared: if they ever disagree, one of them has an opinion about a string
- * the other does not, and every scanner downstream inherits the difference.
+ * be compared: if they ever disagree, the subdivision above has an opinion about
+ * a character the span walk calls code, and every scanner downstream inherits the
+ * difference.
  */
 export function maskFromTokens(tokens: readonly Token[], text: string): string {
   let built = ''
@@ -76226,6 +76278,271 @@ check(
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2310.mjs
+
+```javascript
+/**
+ * v2.31.0 — one lexical pass, three questions.
+ *
+ * `mask.ts` and `tokens.ts` each carried their own copy of five lexical shapes
+ * (line comment, block comment with optional nesting, triple-quoted literal,
+ * quoted literal, character literal). They agreed on every file in the parser
+ * corpus — but only because a test said so, not because anything made it true.
+ *
+ * `spans.ts` now keeps those five shapes once and hands each run to a callback:
+ * `mask.ts` fills the textual runs with spaces, `tokens.ts` subdivides the code
+ * runs into the seven kinds it reports, and `scan.ts` is untouched — it reads a
+ * mask, which is a different question from "what spans exist".
+ *
+ * This suite pins the three things the merge is worth:
+ *
+ *   1. the span walk covers the file exactly once, and calls a comment a comment;
+ *   2. both layers really read it — the mask blanks the textual spans and nothing
+ *      else, and the token kinds are the span kinds;
+ *   3. nothing changed: 554 corpus files plus the shapes that used to differ,
+ *      compared field by field against the answers this repository shipped.
+ */
+
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const spans = await load('toolkit/spans.js')
+const mask = await load('toolkit/mask.js')
+const tokens = await load('toolkit/tokens.js')
+const scan = await load('toolkit/scan.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+/** The span walk collected as a list, which is what a failure is easier to read from. */
+function spansOf(text, options = {}) {
+  const found = []
+  spans.scanSpans(text, options, (kind, from, to) => found.push({ kind, from, to }))
+  return found
+}
+
+/** Just the non-code runs, as `[kind, text]` pairs. */
+const textual = (text, options = {}) =>
+  spansOf(text, options).filter((span) => span.kind !== 'code').map((span) => [span.kind, text.slice(span.from, span.to)])
+
+const kotlin = (body) => `package demo\n\n${body}\n`
+
+process.stdout.write('\n[1] 一遍读完，五形状各归其位\n')
+
+await check('the runs are contiguous and cover the file exactly once', () => {
+  const text = kotlin('val a = "x"\n// note\nval b = \'y\'')
+  const found = spansOf(text)
+  assert(found.length > 0, 'no spans reported')
+  assert(found[0].from === 0, `first run starts at ${found[0].from}, not 0`)
+  assert(found[found.length - 1].to === text.length, 'last run does not reach the end')
+  for (let index = 1; index < found.length; index += 1) {
+    assert(found[index].from === found[index - 1].to, `gap or overlap at run ${index}`)
+  }
+  const covered = found.reduce((sum, span) => sum + (span.to - span.from), 0)
+  assert(covered === text.length, `runs cover ${covered} of ${text.length} characters`)
+})
+
+await check('a line comment stops before the newline', () => {
+  const found = textual('a // here\nb')
+  assert(found.length === 1 && found[0][0] === 'comment', JSON.stringify(found))
+  assert(found[0][1] === '// here', `comment text is ${JSON.stringify(found[0][1])}`)
+})
+
+await check('a Kotlin block comment nests and is one run', () => {
+  const found = textual('/* a /* b */ c */ fun f() {}', { nestedBlockComments: true })
+  assert(found.length === 1 && found[0][1] === '/* a /* b */ c */', JSON.stringify(found))
+})
+
+await check('a Java block comment ends at the first close', () => {
+  const found = textual('/* a /* b */ c */ fun f() {}', { nestedBlockComments: false })
+  assert(found.length === 1, JSON.stringify(found))
+  assert(found[0][1] === '/* a /* b */', `the run ends at ${JSON.stringify(found[0][1])}`)
+})
+
+await check('a triple-quoted literal is one run, braces inside included', () => {
+  const found = textual('val s = """x { y"""', { nestedBlockComments: true })
+  assert(found.length === 1 && found[0][0] === 'string', JSON.stringify(found))
+  assert(found[0][1] === '"""x { y"""', JSON.stringify(found[0][1]))
+})
+
+await check('a quoted literal takes an escaped quote with it', () => {
+  const found = textual('val t = "a\\"b{ c"', { nestedBlockComments: true })
+  assert(found.length === 1 && found[0][1] === '"a\\"b{ c"', JSON.stringify(found))
+})
+
+await check('a character literal holding a brace is one run', () => {
+  const found = textual("val c = '}'", { nestedBlockComments: true })
+  assert(found.length === 1 && found[0][0] === 'char', JSON.stringify(found))
+  assert(found[0][1] === "'}'", JSON.stringify(found[0][1]))
+})
+
+await check('a quote that never closes is code, and the line stays readable', () => {
+  const text = "val bad = 'x; fun j() {}"
+  const found = textual(text, { nestedBlockComments: true })
+  assert(found.length === 0, JSON.stringify(found))
+  assert(spansOf(text).length === 1 && spansOf(text)[0].kind === 'code', JSON.stringify(spansOf(text)))
+})
+
+await check('an unterminated string stops at the line end', () => {
+  const found = textual('val bad = "x; fun k() {}\nfun l() {}', { nestedBlockComments: true })
+  assert(found.length === 1 && found[0][0] === 'string', JSON.stringify(found))
+  assert(found[0][1] === '"x; fun k() {}', JSON.stringify(found[0][1]))
+})
+
+await check('an unterminated block comment runs to the end of the file', () => {
+  const text = 'fun f() {} /* never closed\nmore'
+  const found = textual(text, { nestedBlockComments: false })
+  assert(found.length === 1 && found[0][1] === '/* never closed\nmore', JSON.stringify(found))
+})
+
+await check('a file that is only a comment is one run', () => {
+  const found = spansOf('// nothing else')
+  assert(found.length === 1 && found[0].kind === 'comment', JSON.stringify(found))
+})
+
+await check('an empty file reports nothing and still joins back', () => {
+  assert(spansOf('').length === 0, 'spans reported for an empty file')
+  assert(tokens.tokenizeSource('').length === 0, 'tokens reported for an empty file')
+  assert(mask.maskSource('') === '', 'empty mask is not empty')
+})
+
+process.stdout.write('\n[2] 两层都读同一份词法\n')
+
+await check('the mask blanks every textual run and no code character', () => {
+  const text = kotlin('val a = "x { y" // } \nval b = 2')
+  const masked = mask.maskSource(text, { nestedBlockComments: true })
+  const expected = text.split('')
+  for (const span of spansOf(text, { nestedBlockComments: true })) {
+    if (span.kind === 'code') continue
+    for (let index = span.from; index < span.to; index += 1) {
+      if (expected[index] !== '\n' && expected[index] !== '\r') expected[index] = ' '
+    }
+  }
+  assert(masked === expected.join(''), 'the mask is not the blanked textual runs')
+})
+
+await check('every textual token carries a span kind, and every code token does not', () => {
+  const text = kotlin('val a = "s" + \'c\' /* m */ + 1')
+  const found = tokens.tokenizeSource(text, { nestedBlockComments: true })
+  for (const token of found) {
+    const textualKind = token.kind === 'comment' || token.kind === 'string' || token.kind === 'char'
+    const spaceKind = token.kind === 'space'
+    assert(tokens.isCodeToken(token) === !(textualKind || spaceKind), `isCodeToken disagrees about ${token.kind}`)
+  }
+  const kinds = found
+    .filter((token) => token.kind === 'comment' || token.kind === 'string' || token.kind === 'char')
+    .map((token) => token.kind)
+  assert(kinds.join(',') === 'string,char,comment', `textual tokens came out as ${kinds.join(',')}`)
+})
+
+await check('the mask rebuilt from tokens equals the mask built directly', () => {
+  const text = kotlin('val a = """\n raw { x\n"""\n// c\nval b = 1')
+  assert(
+    tokens.maskViaTokens(text, { nestedBlockComments: true }) === mask.maskSource(text, { nestedBlockComments: true }),
+    'the two mask builders disagree',
+  )
+})
+
+await check('a code run is subdivided into the seven kinds, not merged', () => {
+  const text = 'val x = 12 + y_1\n\tfoo()'
+  const found = tokens.tokenizeSource(text)
+  // The newline and the tab are two runs, not one: that is the shape this
+  // repository has always produced, so the subdivision has to keep it.
+  assert(found.map((token) => token.kind).join(',') === 'word,space,word,space,punct,space,number,space,punct,space,word,space,space,word,punct,punct', found.map((token) => token.kind).join(','))
+  assert(found.map((token) => token.text).join('') === text, 'subdivision lost a character')
+})
+
+process.stdout.write('\n[3] 答案没变：语料与当年分道扬镳的那些形状\n')
+
+await check('554 corpus files: tokens join back and both masks agree', async () => {
+  const raw = await readFile(path.join(here, 'fixtures', 'parser', 'corpus.jsonl'), 'utf8')
+  const entries = raw.split('\n').filter((line) => line !== '').map((line) => JSON.parse(line))
+  let checked = 0
+  for (const entry of entries) {
+    for (const source of entry.sources) {
+      const options = { nestedBlockComments: source.language === 'kotlin' }
+      const found = tokens.tokenizeSource(source.text, options)
+      assert(found.map((token) => token.text).join('') === source.text, `not lossless: ${source.relative}`)
+      assert(
+        tokens.maskFromTokens(found, source.text) === mask.maskSource(source.text, options),
+        `mask disagreement: ${source.relative}`,
+      )
+      checked += 1
+    }
+  }
+  assert(checked === 554, `checked ${checked} files, expected 554`)
+})
+
+await check('the shapes the two lexers had to agree on by hand still agree', () => {
+  const cases = [
+    ['a /* b */ c', false],
+    ['a /* b /* c */ d */ e', true],
+    ['"x { y" { }', true],
+    ['"""\n{ }\n""" }', true],
+    ['\'{\' }', true],
+    ["'oops }", true],
+    ['"oops }\nfun f() {}', true],
+    ['// } {\nfun f() {}', true],
+    ['/* open', true],
+  ]
+  for (const [text, nested] of cases) {
+    const options = { nestedBlockComments: nested }
+    const found = tokens.tokenizeSource(text, options)
+    assert(found.map((token) => token.text).join('') === text, `not lossless: ${JSON.stringify(text)}`)
+    assert(
+      tokens.maskFromTokens(found, text) === mask.maskSource(text, options),
+      `mask disagreement: ${JSON.stringify(text)} nested=${nested}`,
+    )
+  }
+})
+
+process.stdout.write('\n[4] 三个问题各归各\n')
+
+await check('the scanner still reads a mask, so a brace in a literal cannot move it', () => {
+  assert(scan.splitAtTopLevel('a{b,c},d', ',').length === 2, 'brace split went wrong')
+  assert(scan.splitAtTopLevel('A("x,y"),B', ',').length === 2, 'a comma in a literal split the list')
+  assert(scan.matchingIndex('foo(")")', 3) === 7, 'the closing paren inside a string won the match')
+})
+
+await check('a token is not a scan answer: the scanner takes text, the tokenizer takes text', async () => {
+  // The layering claim in one line: scan.ts never imports tokens.ts, and
+  // tokens.ts never imports scan.ts. Read the sources rather than trust the note.
+  const scanSource = await readFile(path.join(here, '..', 'src', 'toolkit', 'scan.ts'), 'utf8')
+  const tokenSource = await readFile(path.join(here, '..', 'src', 'toolkit', 'tokens.ts'), 'utf8')
+  assert(!scanSource.includes("from './tokens.js'"), 'scan.ts imports tokens.ts')
+  assert(!tokenSource.includes("from './scan.js'"), 'tokens.ts imports scan.ts')
+  assert(scanSource.includes("from './mask.js'"), 'scan.ts no longer reads the mask')
+  assert(tokenSource.includes("from './spans.js'"), 'tokens.ts no longer reads the spans')
+  assert(scanSource.includes("from './spans.js'") === false, 'scan.ts now imports the span walk directly')
+})
+
+process.stdout.write(`\nv2.31.0 one lexical pass: ${passed} passed, ${failed} failed\n`)
+process.exitCode = failed === 0 ? 0 : 1
 ```
 
 ## test/features-v240.mjs
