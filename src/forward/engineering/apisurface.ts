@@ -1899,12 +1899,48 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
   // across files before any file is read. Packages stay apart: a name aliased in
   // `demo.api` means nothing in `demo.impl`.
   const packageAliases = collectPackageAliases(sources)
+  // A file's facade class usually holds that one file's top-level declarations,
+  // but `@file:JvmMultifileClass` shares one JVM class between several files, so
+  // the facades are collected here and merged by fully qualified name below.
+  const facades = new Set<ApiType>()
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
-    if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases))
+    if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases, facades))
     else types.push(...extractJava(source))
   }
-  return types
+  return mergeFacades(types, facades)
+}
+
+/**
+ * Fold facades that share a fully qualified name into the first one.
+ *
+ * `@file:JvmName("Utils") @file:JvmMultifileClass` in two files is legal Kotlin
+ * and produces **one** class `Utils` holding both files' static members. Read
+ * file by file, each facade held exactly half — two types with one name, and a
+ * jar comparison that reported half of each as added and the other half as
+ * removed. Only facades are merged: a facade that collides with a real class of
+ * the same name is not valid Kotlin, and silently folding it into that class
+ * would hide the mistake.
+ */
+function mergeFacades(types: readonly ApiType[], facades: ReadonlySet<ApiType>): ApiType[] {
+  const kept = new Map<string, ApiType>()
+  const merged: ApiType[] = []
+  for (const type of types) {
+    if (!facades.has(type)) {
+      merged.push(type)
+      continue
+    }
+    const existing = kept.get(type.fqn)
+    if (existing === undefined) {
+      kept.set(type.fqn, type)
+      merged.push(type)
+      continue
+    }
+    // Same order as the files: the first file's members stay in front.
+    existing.members.push(...type.members)
+    dedupeMembers(existing)
+  }
+  return merged
 }
 
 /** Every Kotlin `typealias` in the project, grouped by the package that owns it. */
@@ -2288,7 +2324,11 @@ function topLevelSemicolon(text: string, from: number, to: number): number {
  * body arrives; a header with no brace at all (a bodyless data class) is closed
  * by the next declaration or the end of the file.
  */
-function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string, Map<string, TypeAlias>> = new Map()): ApiType[] {
+function extractKotlin(
+  source: ProjectSource,
+  packageAliases: ReadonlyMap<string, Map<string, TypeAlias>> = new Map(),
+  facades: Set<ApiType> = new Set(),
+): ApiType[] {
   const types: ApiType[] = []
   const lines = source.text.split(/\r?\n/)
   const maskedText = maskSource(source.text, { nestedBlockComments: true })
@@ -2327,6 +2367,12 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
    * becomes `UtilsKt`, and `@file:JvmName("X")` renames it. A Java caller sees
    * them as static members, so leaving them out reads as removed the moment a
    * Java helper class is rewritten as top-level Kotlin declarations.
+   *
+   * The facade is only made when a top-level declaration actually lands on it,
+   * so a file with nothing public outside its types gets no facade. Private and
+   * `internal` declarations are not published API (`internal` compiles to a
+   * public static member with a `$module` name mangling, which no source reader
+   * can match to a name), and a `typealias` has no class file carrier at all.
    */
   const facadeName = fileFacadeName(source.relative, lines)
   let facade: ApiType | undefined
@@ -2345,6 +2391,7 @@ function extractKotlin(source: ProjectSource, packageAliases: ReadonlyMap<string
       relative: source.relative,
     }
     types.push(facade)
+    facades.add(facade)
     return facade
   }
 

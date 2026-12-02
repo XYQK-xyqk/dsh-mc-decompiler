@@ -2,6 +2,52 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.23.0] — 2026-12-02
+
+### 门面类是按文件造的，而多文件类不是（次版本：清掉 v2.18.0 留下的那个疑问，并把 `@file:JvmMultifileClass` 收进来）
+
+病根一句话：**门面类是「一个文件一个」造出来的，可 `@file:JvmName("Utils") @file:JvmMultifileClass` 让几个文件共享同一个 JVM 类** —— 于是两个同 fqn 的类型，各自只拿着自己那一半成员。
+
+这一版本来是在查另一个问题。v2.18.0 的交接里留了一句「`extractApi` 对『只有顶层函数、没有任何类型声明』的 `.kt` 文件返回空数组」，这一版先把这句查清楚了：**它已经不成立了**，那句记的是一个当时正在修的缺陷的中间态 —— v2.18.0 自己修掉的第二号缺陷（`fun <K : Comparable<K>, V> pairOf(…)` 的自引用上界把成员整个吃掉）就是它的全部原因，成员没了，落在门面上的东西自然也没了。语料能自己证明这一点：421 组源码集合里 60 组是「只有顶层声明」的 Kotlin 文件，其中 **53 组**的答案里就有门面类型。
+
+真正剩下的是三件事：门面什么时候该有（有 public 顶层声明）、什么时候不该有（`private` / `internal` / `typealias` / 空文件 —— 前两者不是发布表面，`internal` 在字节码里是带 `$module` 名字修饰的 public static，源码侧无从对上；`typealias` 根本没有 class 文件载体），以及**多文件类**。只有最后一件是缺陷。
+
+### 改了什么
+
+| 模块 | 变化 |
+| --- | --- |
+| `apisurface.ts` | `extractApi()` 收集门面类型（`extractKotlin()` 多一个 `facades` 出参，`ensureFacade()` 里登记），返回前交给新的 `mergeFacades()` |
+| `apisurface.ts` | 新增 `mergeFacades(types, facades)`：同 fqn 的门面按出现顺序合并成员（先文件的在前），合并后按「种类 + 名字 + 参数表」去重，复用 `dedupeMembers()`；**只合门面** |
+| `apisurface.ts` | `ensureFacade()` 的注释补上「什么时候没有门面」与 `internal` 的 `$module` 修饰 |
+| `test/features-v2230.mjs` | 新增 31 项 |
+
+### 行为变化
+
+| 读数（`@file:JvmName("Utils") @file:JvmMultifileClass` 的文件） | 之前 | 现在 |
+| --- | --- | --- |
+| 两个文件各声明一个顶层函数 | 两个类型 `demo.Utils[one]`、`demo.Utils[two]` | 一个类型 `demo.Utils[one two]` |
+| 三个文件 | 三个类型，各一个成员 | 一个类型，三个成员 |
+| 两个文件声明同名函数 | 两个类型 | 一个类型，成员一条（去重） |
+| 门面 `@file:JvmName("Box")` 与真类 `Box` 同名 | 两个 `demo.Box` | 两个 `demo.Box`（**不变**，见边界） |
+
+两个同 fqn 的类型是比对里最坏的一种噪声：jar 侧是一个类带全部成员，源码侧是两个类各带一半，于是每一半都被报成「这一半被移除、另一半被新增」。
+
+### 没有新增
+
+工具、模式、参数、错误码、finding 码一个都没动。`ApiType` 的形状没变（没有为门面加标记字段，否则 421 组回归基线的每一行都会变）。
+
+### 边界
+
+- **只合并门面，不合并门面与真类**：`@file:JvmName("Box")` 撞上同文件的 `class Box` 不是合法 Kotlin（`Duplicate JVM class name`），读器仍报两个同 fqn 的类型 —— 把它悄悄折进那个类里，等于用读器的宽容掩盖一个编译错误。两个 `@file:JvmName` 指向同一个名字同理，只是合并对它们无害。
+- **合并后的门面记的是第一个文件的 `relative`**：成员各自带自己的 `line`，但没有文件字段，所以第二个文件的成员行号只在那一个文件里有意义。
+- **`internal` 仍然不算发布表面**：这条是 v1.9.0 定下的口径（`kotlinVisibilityOf()` 把 `internal` 映射成 `package`），这一版没有推翻它，只在注释里写清代价 —— 字节码里它是 public static，名字还带 `$module` 修饰，两侧本来就对不上名字。
+- **`typealias` 仍然不产出类型**：它在 class 文件里没有载体，补上反而制造反向偏差（源码有、jar 永远没有）。它的作用仍体现在被别处解析掉的类型名上。
+- **语料零漂移**：`scripts/snapshot-parser.mjs` 的 421 组源码集合 / 614 个类型改前改后 digest 相同 —— 语料里没有一个 `@file:JvmMultifileClass` 用例。证据是定向探针（`probe-merge.mjs` 四个形状的前后对拍）与 `test/features-v2230.mjs` 的 31 项。
+
+### 测试
+
+`test/features-v2230.mjs` 31 项：顶层声明落在门面上（7）· 什么时候没有门面（7）· 曾经读成空的那一类形状（3）· 门面的名字从哪来（4）· 多文件共享一个门面（6）· 门面与 jar 侧同形（4）。
+
 ## [2.22.0] — 2026-12-02
 
 ### 编译器写的那三个方法有名字了（次版本：`classfile.ts` 记下 ObjectMethods 引导方法）
