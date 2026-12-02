@@ -13,10 +13,10 @@
  * The merge now orders its contributions by `relative`. What is order-free after
  * that: the members and their order, the `relative` and `line` the merged type
  * claims, and — when two files declare the same signature, which Kotlin itself
- * rejects — which of the two answers survives. What still follows the caller is
- * the slot the merged type occupies in the returned list, exactly as it does for
- * every other type: a second ordering rule for facades alone would be worse than
- * the one every reader already knows.
+ * rejects — which of the two answers survives. The slot the merged type occupies
+ * in the returned list followed the caller in this version, and v2.25.0 closed
+ * that too: the whole list is now ordered by file, so the two checks below were
+ * rewritten to the newer rule rather than dropped.
  */
 
 const lib = 'file:///D:/works/dsh-mc-decompiler/lib/forward/engineering/apisurface.js'
@@ -82,13 +82,13 @@ check('and the survivor is the path-first declaration',
 process.stdout.write('\n[2] a single facade is left alone\n')
 check('one file, one facade, one member', shape([one]),
   [{ fqn: 'demo.Utils', relative: 'src/main/kotlin/demo/One.kt', members: ['one():Int'] }])
-check('the caller still decides the order of everything else',
-  fqns([zoo, one, box]), ['demo.Zoo', 'demo.Utils', 'demo.Box'])
+check('the list is ordered by file, not by the caller',
+  fqns([zoo, one, box]), ['demo.Box', 'demo.Utils', 'demo.Zoo'])
 check('the same file listed twice adds no second member',
   shape([one, one]), shape([one]))
 
-process.stdout.write('\n[3] the merged type sits where its canonical file sat\n')
-check('one file first, the facade comes first', fqns([one, box]), ['demo.Utils', 'demo.Box'])
+process.stdout.write('\n[3] the merged type sits in path order like every other type\n')
+check('a file that sorts before it puts the type first', fqns([one, box]), ['demo.Box', 'demo.Utils'])
 check('the merged file listed after a real type', fqns([box, one, two]), ['demo.Box', 'demo.Utils'])
 check('whichever half comes first, the slot is the canonical one',
   fqns([two, box, one]), fqns([box, one, two]))

@@ -1908,7 +1908,23 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
     if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases, facades))
     else types.push(...extractJava(source))
   }
-  return mergeFacades(types, facades)
+  return orderBySource(mergeFacades(types, facades))
+}
+
+/**
+ * Order the answer by the file each type came from, so the list is a function of
+ * the sources and not of the order the caller listed them in.
+ *
+ * Reading file by file inherits the caller's order, and every module hands
+ * `extractApi` whatever its own directory walk produced: the same source set
+ * listed another way then came back with the types in another order. Only the
+ * files are sorted — the sort is stable, so the declarations of one file stay in
+ * the order they are written in, which is the one order the sources themselves
+ * carry.
+ */
+function orderBySource(types: readonly ApiType[]): ApiType[] {
+  return [...types].sort((left, right) =>
+    left.relative < right.relative ? -1 : left.relative > right.relative ? 1 : 0)
 }
 
 /**
@@ -1959,9 +1975,9 @@ function mergeFacades(types: readonly ApiType[], facades: ReadonlySet<ApiType>):
       continue
     }
     // One entry per facade: the one the canonical order picked, kept in the
-    // place that contribution sat in the caller's list. The list's order is the
-    // caller's business for every other type too, so a second ordering rule for
-    // facades alone would be worse than the one every reader already knows.
+    // place that contribution sat in the caller's list. `orderBySource()` below
+    // then sorts the whole list by file, so this slot only decides where the
+    // merged type sits among the declarations of its own file.
     if (base.get(type.fqn) === type) merged.push(type)
   }
   return merged
