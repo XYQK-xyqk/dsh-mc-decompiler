@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.33.0
+# FULL SOURCE — dsh-mc-decompiler v2.34.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（241 files，共 82025 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（242 files，共 82359 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3081 |
+| CHANGELOG.md | 3124 |
 | LICENSE | 28 |
-| README.md | 2295 |
+| README.md | 2308 |
 | cordis.patch.yml | 60 |
-| package.json | 125 |
+| package.json | 126 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -99,10 +99,10 @@
 | src/core/signature.ts | 279 |
 | src/core/slim.ts | 144 |
 | src/core/strings.ts | 165 |
-| src/core/task-cache.ts | 220 |
+| src/core/task-cache.ts | 228 |
 | src/core/uml.ts | 230 |
 | src/core/vanilla.ts | 162 |
-| src/core/zip.ts | 434 |
+| src/core/zip.ts | 469 |
 | src/core/zipper.ts | 121 |
 | src/forward/branchtests.ts | 391 |
 | src/forward/checks.ts | 350 |
@@ -137,7 +137,7 @@
 | src/forward/vanilla-ids.ts | 330 |
 | src/index.ts | 313 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 2098 |
+| src/tool/execute.ts | 2119 |
 | src/tool/render.ts | 595 |
 | src/tool/schema.ts | 745 |
 | src/toolkit/api.ts | 199 |
@@ -226,6 +226,7 @@
 | test/features-v2310.mjs | 260 |
 | test/features-v2320.mjs | 135 |
 | test/features-v2330.mjs | 234 |
+| test/features-v2340.mjs | 213 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
 | test/features-v260.mjs | 282 |
@@ -269,6 +270,49 @@ tsconfig.emit.json
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.34.0] — 2026-12-02
+
+**缓存与读取器各信了一个不该信的数：载荷里装了 slim 和 Gradle 的产物、`compressedSize` 没有上界、反编译器的版本没进键**
+
+第一处是**缓存存多了一层**。`slim` 与 `gradle` 都不在 `taskCacheKey()` 里，这本身是设计：它们是从一份源码树派生的，不该改变「这份 jar + 这套选项 = 这份源码」的判断。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，而命中路径重放 `gradle`、完全不跑 `slim`。于是三种行为错位：`slim: true` 填过之后 `slim: false` 的调用拿到删过 `package-info` / `module-info` 的树；`slim: true` 一旦命中就静默 no-op；`gradle: true` 把 `build.gradle` / `settings.gradle` 当源码缓存，`gradle: false` 凭空得到 Gradle 工程，`filesWritten` 与 `bytes` 也跟着虚高。`execute.ts:1227` 那句「project scaffolding is not part of the cache payload」写的是意图，代码做的是反面。现在填充挪到第 5 步反混淆之后、slim 与 Gradle 之前：载荷只放「反编译 + 反混淆」这一层，两个派生在两条路径上都各自算一次，键仍然不必认识它们。
+
+第二处是**分配听命于中央目录**。`read()` 用 `entry.compressedSize` 直接 `Buffer.alloc()`，而上限只管 `uncompressedSize` —— 声明 2 GiB 压缩尺寸的条目在分配处炸成 `RangeError`，严重时 OOM，用户拿不到可读的错误。现在三处校验，全部抛 `E_JAR_INVALID`：压缩尺寸不得超过「条目上限 + 64 KiB」（deflate 在不可压数据上只涨零点几个百分点，这个余量只是不让分配听命于声明值）；本地头必须落在文件内；`dataOffset + compressedSize` 也必须落在文件内。顺带把 `30` 这个字面量收成 `LOCAL_HEADER_SIZE`。
+
+第三处是**键记的是后端名，不是构建**。`vineflower` 只是名字，升级一次 jar，同一个输入会产出不同的源码，而所有热条目继续服务。现在 `decompiler.version`（manifest 或文件名猜出，取不到就是空串）进键，也记进缓存条目的 meta。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 缓存填充从 Gradle 之后挪到 rename 之后、slim 之前 | `src/tool/execute.ts:1332-1358` |
+| 命中路径补跑 slim（原来只重放 Gradle） | `src/tool/execute.ts:1227-1243` |
+| 报告里补 `slim`，与 `gradle` 对齐 | `src/tool/execute.ts:1242` |
+| 新增 `COMPRESSED_SLACK`（64 KiB）与 `LOCAL_HEADER_SIZE` | `src/core/zip.ts:40-43` |
+| `ZipArchive` 记住文件长度 | `src/core/zip.ts:70`、`:105-108` |
+| `read()` 三道边界校验 | `src/core/zip.ts:126-156` |
+| `CacheKeyParts.decompilerVersion` 进 canonical JSON | `src/core/task-cache.ts:28`、`:82` |
+| 缓存键与 meta 带上 `decompiler.version` | `src/tool/execute.ts:1179`、`:1347`、`:1357` |
+| 新建 `test/features-v2340.mjs` | 31 项 |
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| `gradle: true` 填过缓存，再跑 `gradle: false` | 输出目录里出现 `build.gradle` | 没有脚手架 |
+| `slim: true` 命中缓存 | 静默不跑 slim（`report.slim` 缺失） | 跑一次，`report.slim` 有读数 |
+| `slim: true` 之后 `slim: false` | 拿到删过 `package-info` 的树 | 完整树 |
+| 声明 `compressedSize = 2 GiB` 的条目 | `RangeError` / OOM | `E_JAR_INVALID`，消息说明声明值与上限 |
+| 本地头偏移越过文件尾 | 读到错位字节后报「header 损坏」 | `E_JAR_INVALID`，消息说明偏移与文件长度 |
+| 载荷范围越过文件尾 | 短读后按损坏处理 | `E_JAR_INVALID`，消息说明需要多少字节、文件多大 |
+| 升级 vineflower jar 后再跑同一份 jar | 命中旧条目，喂上一版的源码 | 键不同，重跑 |
+
+**没有新增**：报告、SARIF、`parser-snapshot` 的输出没有新增字段或改变形状（421 组 / 614 个类型不变）；`compressedSize` 的余量只影响拒绝的阈值，正常条目一个字节都没变。
+
+**边界**
+
+- 载荷是「反编译 + 反混淆」，所以 `slim` 与 Gradle 的耗时不会因命中而消失 —— 省的是反编译器。
+- 压缩尺寸的上界是「条目上限 + 64 KiB」，不是精确的体积校验：CRC 不验，解压后仍按 `uncompressedSize` 上限截。
+- 版本取不到时用空串参与哈希：未知构建与任何具体版本不同档，也不用彼此之间的条目。
+- 键里不记反编译器的路径，同一个版本换一份拷贝仍命中；版本相同而内容不同（自编译 fork）不在这一版处理。
+- 升级反编译器会让旧条目全部失效 —— 这是有意的，要沿用就把 `decompilerPath` 指回原来的 jar。
+
+**测试**：新建 `test/features-v2340.mjs` 31 项（`gradle` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸给 `E_JAR_INVALID` 而不是崩溃、头偏移越界与载荷越界各有自己的消息、两个 vineflower 构建的键不同、未知版本自成一档）；`npm test` 共 2001 项。
 ## [2.33.0] — 2026-12-02
 
 **两处静默失败，外加同一段路上的两处重复：缓存键不认识映射表、资源提取按错了上限、一个 jar 的中央目录被解析两遍**
@@ -3698,6 +3742,7 @@ dsh-mc-decompiler/
 │   ├── features-v2300.mjs # 28 项检查（v2.30.0：换行写出来的类型属于上面那条声明——`val x` 换行 `: Int` 曾被切成两条声明，成员保住名字与种类却把类型读成 `Any`，`fun f()` 换行写返回类型读成空；`nextBelongs` 的 `:` 分支从「类型头部」扩成「类型头部或成员头部」，`MEMBER_HEADER_SO_FAR` 认 `val` / `var` / `fun`，于是换行写与一行写读出同一个答案）
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
+│   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
@@ -3889,11 +3934,13 @@ node test/features-v2290.mjs      # 23 项（v2.29.0：Allman 花括号与换行
 node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型属于上面那条声明——一行与换行五组对照逐字相同、五种属性头部（getter / setter / lateinit / override / 两个连写）、向前看不凭空造类型、相邻形状不变）
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
+node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1970 项检查
-本机实测结果：**1970 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2001 项检查
+本机实测结果：**2001 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+`features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
 `features-v2320` 是 v2.32.0 新增的 22 项（v2.24.0 起合并前先按 `relative` 排序、v2.25.0 起整份返回列表也按 `relative` 排序，两处都默认「`relative` 相同」只有一个来源 —— 同一个文件被列了两次。同一条路径上其实可以有两份不同内容的文件（不同目录映射到同一相对路径、同名不同扩展名），那时成员顺序、`line` 与同签名冲突的存活者仍跟着调用方走。现在 `extractApi()` 把每个类型产自哪份文本记进 `WeakMap`，比较器在 `relative` 相同时按来源文本定先后：九个形状的全排列各自收敛成一种答案，而同文件内的类型共享同一份文本、比较返回 0，书写顺序原样保住），
 `features-v2310` 是 v2.31.0 新增的 20 项（v2.11.0 给掩码加了一层词法、v2.12.0 又给 token 加了一层，两层各写了一份同样五个形状的循环——行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量、字符字面量——各 85 行，只靠一条测试保证「掩码抹掉的正好是 token 说不是代码的」。重复在两次分家时就注定了会分道扬镳。这一版把读法收进 `toolkit/spans.ts`：`scanSpans()` 一遍读完五种形状，只回答「代码从哪继续」，掩码与 token 都由它驱动，code run 的细分边界逐字保留（换行与制表符仍是两个 space token）。570 个文本（554 语料 + 16 对抗）token 差异 0、掩码差异 0；吞吐 0.95–0.98×。「让掩码改走 token 层」那个更省事的方向仍关着：小文件 2.68× 慢、415KB 文件 4.08× 慢。`scan.ts` 一行未改——它消费掩码，问的是「括号在哪闭合」，与词法不是一层），
@@ -5000,6 +5047,16 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.34.0 追加限制：载荷停在反混淆，声明的尺寸先要过账
+
+- 缓存载荷只有「反编译 + 反混淆」这一层。`slim` 与 Gradle 脚手架在命中路径上也从头算一遍，所以它们的耗时不会因为命中而消失 —— 省的是反编译器，不是它们。
+- `slim` 是否命中不改变载荷，但改变**这一次**的写盘结果：同一份载荷，`slim: true` 与 `slim: false` 写出的是两棵不同的树。
+- 压缩尺寸的上界是「条目上限 + 64 KiB」。这个余量对 deflate 的膨胀来说极宽，它的存在只是为了不让一次解压前的分配听命于中央目录；真正的判据仍是 `uncompressedSize`。
+- 头偏移与载荷范围都按**文件长度**校验，所以截断的 jar 会在 `read()` 里拿到可读的 `E_JAR_INVALID`，而不是 `RangeError`、短读或半截数据。
+- 版本进键意味着**升级反编译器会让所有旧条目失效**。这是有意的：同一份输入换个构建，输出会变。要沿用旧条目，把 `decompilerPath` 指回原来那个 jar。
+- 取不到版本时（路径名里没有、manifest 也没有）用空串参与哈希，与任何具体版本都不同档 —— 未知构建既不复用已知构建的条目，也不在彼此之间复用。
+- 键里仍然不记反编译器 jar 的**路径**：同一个版本换一份拷贝仍命中。版本相同而内容不同（自编译的 fork）不在这一版的处理范围里。
+
 ### v2.33.0 追加限制：缓存键认文本，资源上限只有一个，归档一次调用开一个
 
 - **摘要按字节算，不按解析结果算**：同一张表换个文件编码/行尾就换了摘要，代价是多跑一次，不会用错缓存。反过来，表尾多一个换行也算另一张表。
@@ -5747,7 +5804,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.33.0",
+  "version": "2.34.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5776,7 +5833,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5841,7 +5898,8 @@ livedemo/
     "features-v2300": "node test/features-v2300.mjs",
     "features-v2310": "node test/features-v2310.mjs",
     "features-v2320": "node test/features-v2320.mjs",
-    "features-v2330": "node test/features-v2330.mjs"
+    "features-v2330": "node test/features-v2330.mjs",
+    "features-v2340": "node test/features-v2340.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21576,7 +21634,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.33.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.34.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -33875,6 +33933,12 @@ export interface CacheKeyParts {
   sha256: string
   mode: string
   decompiler?: string
+  /**
+   * Version of the decompiler jar. `vineflower` names a backend, not a build:
+   * upgrading the jar changes the output for the same input, so an entry made
+   * by the previous build must not be served to the next one.
+   */
+  decompilerVersion?: string
   outputFormat?: string
   mappingsSource?: string
   mappingsDigest?: string
@@ -33900,6 +33964,7 @@ export interface TaskCacheMeta {
   sha256: string
   mode: string
   decompiler?: string
+  decompilerVersion?: string
   filesWritten?: number
   bytes?: number
   /** Deobfuscation counters, so a cache hit can still describe the run. */
@@ -33927,6 +33992,7 @@ export function taskCacheKey(parts: CacheKeyParts): string {
     sha256: parts.sha256,
     mode: parts.mode,
     decompiler: parts.decompiler ?? '',
+    decompilerVersion: parts.decompilerVersion ?? '',
     outputFormat: parts.outputFormat ?? 'directory',
     mappingsSource: parts.mappingsSource ?? '',
     mappingsDigest: parts.mappingsDigest ?? '',
@@ -34507,6 +34573,20 @@ const MAX_CENTRAL_DIRECTORY_BYTES = 64 * 1024 * 1024
 /** Refuse to inflate a single entry larger than this unless told otherwise. */
 const DEFAULT_ENTRY_LIMIT = 16 * 1024 * 1024
 
+/**
+ * How much larger than the inflated cap a *compressed* size may be.
+ *
+ * Deflate on incompressible input can grow the data by a few hundredths of a
+ * percent; 64 KiB covers that a thousand times over. The point is not precision
+ * — it is that `read()` allocates the compressed size up front, so without a
+ * bound a corrupt central directory could ask for a multi-gigabyte allocation
+ * before `inflateRawSync`'s own cap ever runs.
+ */
+const COMPRESSED_SLACK = 64 * 1024
+
+/** Fixed part of a local file header (signature, version, flags, sizes, name/extra lengths). */
+const LOCAL_HEADER_SIZE = 30
+
 export interface ZipEntry {
   name: string
   compressionMethod: number
@@ -34532,6 +34612,7 @@ export class ZipArchive {
     private readonly handle: FileHandle,
     private readonly entryList: ZipEntry[],
     private readonly maxEntryBytes: number,
+    private readonly fileSize: number,
   ) {}
 
   static async open(filePath: string, options: ZipOpenOptions = {}): Promise<ZipArchive> {
@@ -34545,7 +34626,7 @@ export class ZipArchive {
     try {
       const stat = await handle.stat()
       const entries = await readCentralDirectory(handle, filePath, stat.size)
-      return new ZipArchive(handle, entries, options.maxEntryBytes ?? DEFAULT_ENTRY_LIMIT)
+      return new ZipArchive(handle, entries, options.maxEntryBytes ?? DEFAULT_ENTRY_LIMIT, stat.size)
     } catch (error) {
       await handle.close().catch(() => undefined)
       throw error
@@ -34587,8 +34668,22 @@ export class ZipArchive {
       )
     }
 
-    const header = await readAt(this.handle, entry.localHeaderOffset, 30)
-    if (header.length < 30 || header.readUInt32LE(0) !== LOCAL_SIGNATURE) {
+    if (entry.compressedSize > this.maxEntryBytes + COMPRESSED_SLACK) {
+      throw new DecompileError(
+        'E_JAR_INVALID',
+        `Entry ${entry.name} claims an implausible compressed size (${entry.compressedSize} bytes; the inflated cap is ${this.maxEntryBytes}).`,
+        { hint: 'The central directory is inconsistent with the entry limit. A damaged or hand-crafted jar is the usual cause.' },
+      )
+    }
+    if (entry.localHeaderOffset + LOCAL_HEADER_SIZE > this.fileSize) {
+      throw new DecompileError(
+        'E_JAR_INVALID',
+        `Entry ${entry.name} points outside the file (header at ${entry.localHeaderOffset}, file is ${this.fileSize} bytes).`,
+      )
+    }
+
+    const header = await readAt(this.handle, entry.localHeaderOffset, LOCAL_HEADER_SIZE)
+    if (header.length < LOCAL_HEADER_SIZE || header.readUInt32LE(0) !== LOCAL_SIGNATURE) {
       throw new DecompileError(
         'E_JAR_INVALID',
         `Corrupt local file header for entry ${entry.name} (jar may be damaged or use an unsupported layout).`,
@@ -34597,7 +34692,13 @@ export class ZipArchive {
 
     const nameLength = header.readUInt16LE(26)
     const extraLength = header.readUInt16LE(28)
-    const dataOffset = entry.localHeaderOffset + 30 + nameLength + extraLength
+    const dataOffset = entry.localHeaderOffset + LOCAL_HEADER_SIZE + nameLength + extraLength
+    if (dataOffset + entry.compressedSize > this.fileSize) {
+      throw new DecompileError(
+        'E_JAR_INVALID',
+        `Entry ${entry.name} runs past the end of the file (needs ${entry.compressedSize} bytes at ${dataOffset}, file is ${this.fileSize} bytes).`,
+      )
+    }
     const compressed = await readAt(this.handle, dataOffset, entry.compressedSize)
 
     switch (entry.compressionMethod) {
@@ -49319,6 +49420,9 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     sha256,
     mode: 'decompile',
     decompiler: decompiler.kind,
+    // The backend name is not a build: a new vineflower jar produces different
+    // sources from the same input, so its version belongs in the key.
+    decompilerVersion: decompiler.version,
     outputFormat: args.outputFormat,
     mappingsSource: args.mappingsSource,
     // The source label and the class count are not enough: two mapping files can
@@ -49362,8 +49466,16 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
           outputDir,
           note: `cache hit ${cacheKey}`,
         }, warnings)
-        // The restored tree is identical, but project scaffolding is not part of
-        // the cache payload, so write it here as the fresh path does.
+        // The cache payload is "decompiled + renamed" only. Slim and the Gradle
+        // scaffold are derived per call, so both run here exactly as they do on
+        // the fresh path — skipping slim is what made `slim: true` a no-op as
+        // soon as the entry was warm.
+        const cachedSlim = args.slim === true && args.outputFormat === 'directory'
+          ? await slimSources(outputDir, { signal: context.signal }).catch((error: unknown) => {
+            warnings.push(`slim: ${describeFailure(error)} (the sources are complete, nothing was removed)`)
+            return undefined
+          })
+          : undefined
         const cachedGradle = await generateGradleIfEnabled(args, inspected, outputDir, context.config, warnings)
         return toLossless({
           ok: true,
@@ -49373,6 +49485,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
           decompiler: { kind: decompiler.kind, label: decompiler.label, path: decompiler.path, version: decompiler.version },
           vanilla: { mounted: vanilla.jars.map((hitJar) => hitJar.path), searched: vanilla.searched, warnings: vanilla.warnings },
           cache,
+          slim: cachedSlim,
           gradle: cachedGradle,
           mappings: summarizeMapping(mappingTable, args, hit.meta.renamedFiles === undefined
             ? undefined
@@ -49462,20 +49575,13 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     }
   }
 
-  // ---- 5b. slim the output ----------------------------------------------
-  let slim: SlimReport | undefined
-  if (args.slim === true && args.outputFormat === 'directory') {
-    try {
-      slim = await slimSources(outputDir, { signal: context.signal })
-    } catch (error) {
-      warnings.push(`slim: ${describeFailure(error)} (the sources are complete, nothing was removed)`)
-    }
-  }
-
-  // ---- 5c. Gradle scaffold ----------------------------------------------
-  const gradle = await generateGradleIfEnabled(args, inspected, outputDir, context.config, warnings)
-
-  // Fill the cache for the next identical call.
+  // Fill the cache before the steps below mutate `outputDir`: the payload is
+  // "decompiled + renamed", which is the state every post-processing step starts
+  // from. `slim` and the Gradle scaffold are re-derived on every call, so they
+  // stay out of the key — and a cache hit has to run them too. Filling the cache
+  // after them used to store a slimmed tree and the scaffold files as "sources",
+  // so `slim: false` could restore a slimmed tree and `gradle: false` could
+  // restore a Gradle project nobody asked for.
   if (cacheEnabled && args.outputFormat === 'directory') {
     try {
       await writeTaskCache(cacheDir, cacheKey, {
@@ -49484,6 +49590,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
           sha256,
           mode: 'decompile',
           decompiler: decompiler.kind,
+          decompilerVersion: decompiler.version,
           filesWritten: result.filesWritten,
           bytes: result.totalBytes,
           renamedFiles: rename?.renamedFiles,
@@ -49493,6 +49600,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
             sha256,
             mode: 'decompile',
             decompiler: decompiler.kind,
+            decompilerVersion: decompiler.version,
             outputFormat: args.outputFormat,
             mappingsSource: args.mappingsSource,
             mcVersion: resolveMcVersion(args, inspected),
@@ -49508,6 +49616,20 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       warnings.push(`cache: could not store ${cacheKey} (${describeFailure(error)})`)
     }
   }
+
+  // ---- 5b. slim the output ----------------------------------------------
+  let slim: SlimReport | undefined
+  if (args.slim === true && args.outputFormat === 'directory') {
+    try {
+      slim = await slimSources(outputDir, { signal: context.signal })
+    } catch (error) {
+      warnings.push(`slim: ${describeFailure(error)} (the sources are complete, nothing was removed)`)
+    }
+  }
+
+  // ---- 5c. Gradle scaffold ----------------------------------------------
+  const gradle = await generateGradleIfEnabled(args, inspected, outputDir, context.config, warnings)
+
 
   await recordAudit(auditPath, {
     ts: new Date().toISOString(),
@@ -77264,6 +77386,224 @@ await retryPool.close()
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2340.mjs
+
+```javascript
+/**
+ * v2.34.0 — three things the cache and the ZIP reader were allowed to get wrong:
+ * a cached payload carried more than it should, a declared size was trusted, and
+ * a backend version never reached the key.
+ *
+ * 1. `slim` and `gradle` are not in the cache key, which is fine as long as the
+ *    payload holds nothing derived from them. It did: the fill ran *after* slim
+ *    removed files and *after* the Gradle scaffold was written, and the hit path
+ *    replayed `gradle` but not `slim`. So `slim: true` then `slim: false` handed
+ *    back the slimmed tree, and `slim: true` on a warm entry did nothing at all.
+ *    The fill now sits between rename and slim: the payload is "decompiled +
+ *    renamed", and both derivations run per call, on both paths.
+ *
+ * 2. `read()` allocated `entry.compressedSize` straight from the central
+ *    directory, unbounded — the inflated cap only guarded `uncompressedSize`.
+ *    A jar claiming a 2 GiB compressed entry failed with RangeError/OOM instead
+ *    of a readable `E_JAR_INVALID`. Compressed size is now bounded by the cap
+ *    plus slack, and both the local header and the payload must fall inside the
+ *    file.
+ *
+ * 3. The key recorded `decompiler.kind` — "vineflower" is a backend name, not a
+ *    build. Upgrading the jar left every warm entry serving the old build's
+ *    sources. The version now goes in the key.
+ */
+
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { normalizeConfig } from '../lib/config.js'
+import { taskCacheKey } from '../lib/core/task-cache.js'
+import { ZipArchive } from '../lib/core/zip.js'
+import { writeZip } from '../lib/core/zipper.js'
+import { executeDecompileTool } from '../lib/tool/execute.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(here, '..')
+const fabricJar = path.join(here, 'fixtures', 'demo-fabric.jar')
+
+let passed = 0
+let failed = 0
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } else {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}${detail === undefined ? '' : ` — ${detail}`}\n`)
+  }
+}
+
+/** Read one entry as text; open/close noise lives here, not in the assertions. */
+async function readEntry(jarPath, entryName) {
+  const archive = await ZipArchive.open(jarPath)
+  try {
+    return (await archive.read(entryName)).toString('utf8')
+  } finally {
+    await archive.close()
+  }
+}
+
+async function exists(target) {
+  try {
+    await stat(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function main() {
+  const workDir = await mkdtemp(path.join(tmpdir(), 'dsh-v2340-'))
+  const config = {
+    ...normalizeConfig({}),
+    outputRoot: path.join(workDir, 'out'),
+    auditLogPath: path.join(workDir, 'audit.jsonl'),
+    taskCacheDir: path.join(workDir, 'cache'),
+  }
+  const run = (args) =>
+    executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd: workDir, pluginRoot, config })
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[1] A — the cached payload stops before slim and gradle\n')
+
+  // All four calls share one key: neither `slim` nor `gradle` is part of it.
+  const outGradle = path.join(workDir, 'out-gradle')
+  const first = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outGradle, gradle: true, overwrite: true })
+  check('first run fills the cache', first.cache?.hit === false, JSON.stringify(first.cache))
+  check('the gradle scaffold is still written on the fresh path', await exists(path.join(outGradle, 'build.gradle')))
+  check('the fresh run reports the scaffold', first.gradle !== undefined, JSON.stringify(first.gradle ?? null))
+
+  const outPlain = path.join(workDir, 'out-plain')
+  const second = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outPlain, gradle: false, overwrite: true })
+  check('second run is a cache hit', second.cache?.hit === true, JSON.stringify(second.cache))
+  check('the hit does not hand back the previous run\'s scaffold', !(await exists(path.join(outPlain, 'build.gradle'))))
+  check('the hit still restores real sources', await exists(path.join(outPlain, 'com', 'example', 'demo', 'DemoMod.java')))
+
+  const outSlim = path.join(workDir, 'out-slim')
+  const third = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outSlim, slim: true, overwrite: true })
+  check('slim run is a cache hit too', third.cache?.hit === true, JSON.stringify(third.cache))
+  check('slim runs on the hit path', third.slim !== undefined, JSON.stringify(third.slim ?? null))
+  check('slim scanned the restored tree', (third.slim?.scanned ?? 0) > 0, JSON.stringify(third.slim ?? null))
+
+  const outFull = path.join(workDir, 'out-full')
+  const fourth = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outFull, slim: false, overwrite: true })
+  check('plain run after a slim run is a cache hit', fourth.cache?.hit === true, JSON.stringify(fourth.cache))
+  check('plain run reports no slim', fourth.slim === undefined)
+
+  const removedSamples = third.slim?.samples ?? []
+  let keptEveryDroppedFile = true
+  let checkedSample = 0
+  for (const sample of removedSamples) {
+    checkedSample += 1
+    const asWritten = path.join(outSlim, ...sample.file.split('/'))
+    const asRestored = path.join(outFull, ...sample.file.split('/'))
+    if (await exists(asWritten)) keptEveryDroppedFile = false
+    if (!(await exists(asRestored))) keptEveryDroppedFile = false
+  }
+  check('the payload kept what slim dropped', keptEveryDroppedFile, `${checkedSample} sample(s)`)
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[2] B — a declared size is checked before it is allocated\n')
+
+  const goodJar = path.join(workDir, 'good.jar')
+  await writeZip(goodJar, [
+    { name: 'a.txt', data: 'hello' },
+    { name: 'b.txt', data: 'world' },
+  ])
+  const goodBytes = await readFile(goodJar)
+  check('the hand-built jar reads back', (await readEntry(goodJar, 'a.txt')) === 'hello')
+
+  const CENTRAL = Buffer.from([0x50, 0x4b, 0x01, 0x02])
+  const centralAt = goodBytes.lastIndexOf(CENTRAL)
+  check('the central directory record was located', centralAt > 0, String(centralAt))
+
+  /** Copy the good jar, then patch the last central-directory record. */
+  async function patched(name, patch) {
+    const bytes = Buffer.from(goodBytes)
+    patch(bytes, centralAt)
+    const target = path.join(workDir, name)
+    await writeFile(target, bytes)
+    return target
+  }
+
+  async function readError(jarPath, entryName, options) {
+    const archive = await ZipArchive.open(jarPath, options)
+    try {
+      await archive.read(entryName)
+      return undefined
+    } catch (error) {
+      return error
+    } finally {
+      await archive.close()
+    }
+  }
+
+  const huge = await patched('huge-compressed.jar', (bytes, at) => {
+    bytes.writeUInt32LE(0x7f_ff_ff_ff, at + 20) // compressedSize
+  })
+  const hugeError = await readError(huge, 'b.txt', { maxEntryBytes: 1024 })
+  check('an implausible compressed size is a readable error', hugeError?.code === 'E_JAR_INVALID', String(hugeError?.code))
+  check('the message names the claim and the cap', /implausible compressed size/.test(String(hugeError?.message)), String(hugeError?.message))
+  check('the error carries a hint', typeof hugeError?.hint === 'string' && hugeError.hint.length > 0, String(hugeError?.hint))
+
+  const outside = await patched('header-outside.jar', (bytes, at) => {
+    bytes.writeUInt32LE(bytes.length + 4096, at + 42) // localHeaderOffset
+  })
+  const outsideError = await readError(outside, 'b.txt', { maxEntryBytes: 1024 })
+  check('a local header past the end is a readable error', outsideError?.code === 'E_JAR_INVALID', String(outsideError?.code))
+  check('the message says it points outside the file', /points outside the file/.test(String(outsideError?.message)), String(outsideError?.message))
+
+  const pastEnd = await patched('past-end.jar', (bytes, at) => {
+    bytes.writeUInt32LE(500, at + 20) // compressedSize, inside cap+slack but past EOF
+    bytes.writeUInt32LE(500, at + 24) // uncompressedSize, still inside maxEntryBytes
+  })
+  const pastEndError = await readError(pastEnd, 'b.txt', { maxEntryBytes: 1024 })
+  check('an entry that runs past the end is a readable error', pastEndError?.code === 'E_JAR_INVALID', String(pastEndError?.code))
+  check('the message says it runs past the end', /runs past the end of the file/.test(String(pastEndError?.message)), String(pastEndError?.message))
+
+  // The guard has to leave the honest cases alone.
+  const smallCapError = await readError(goodJar, 'a.txt', { maxEntryBytes: 4 })
+  check('an oversized uncompressed entry is still refused first', smallCapError?.code === 'E_JAR_INVALID', String(smallCapError?.code))
+  check('that message is the size one, not the compressed one', /too large to read/.test(String(smallCapError?.message)), String(smallCapError?.message))
+  check('a normal read is untouched', (await readEntry(goodJar, 'b.txt')) === 'world')
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[3] C — the decompiler version reaches the key\n')
+
+  const parts = {
+    sha256: 'a'.repeat(64),
+    mode: 'decompile',
+    decompiler: 'vineflower',
+    outputFormat: 'directory',
+    mcVersion: '1.20.1',
+  }
+  const k1110 = taskCacheKey({ ...parts, decompilerVersion: '1.11.0' })
+  const k1111 = taskCacheKey({ ...parts, decompilerVersion: '1.11.1' })
+  check('two builds of one backend differ in the key', k1110 !== k1111, `${k1110} / ${k1111}`)
+  check('the key is still 24 hex characters', /^[0-9a-f]{24}$/.test(k1110), k1110)
+  check('the same build keys the same', taskCacheKey({ ...parts, decompilerVersion: '1.11.0' }) === k1110)
+  check('an unknown version has its own key', taskCacheKey(parts) !== k1110, taskCacheKey(parts))
+  check('an unknown version is stable', taskCacheKey(parts) === taskCacheKey({ ...parts, decompilerVersion: undefined }))
+  check('an explicit empty string matches an unknown version', taskCacheKey({ ...parts, decompilerVersion: '' }) === taskCacheKey(parts))
+  check('the backend name alone no longer collides with a build', taskCacheKey({ ...parts, decompiler: 'vineflower', decompilerVersion: undefined }) !== k1110)
+
+  // ------------------------------------------------------------------------
+  process.stdout.write(`\nfeatures-v2340: ${passed} passed, ${failed} failed\n`)
+  if (failed > 0) process.exitCode = 1
+}
+
+await main()
 ```
 
 ## test/features-v240.mjs

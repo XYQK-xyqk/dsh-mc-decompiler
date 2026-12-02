@@ -2,6 +2,49 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.34.0] — 2026-12-02
+
+**缓存与读取器各信了一个不该信的数：载荷里装了 slim 和 Gradle 的产物、`compressedSize` 没有上界、反编译器的版本没进键**
+
+第一处是**缓存存多了一层**。`slim` 与 `gradle` 都不在 `taskCacheKey()` 里，这本身是设计：它们是从一份源码树派生的，不该改变「这份 jar + 这套选项 = 这份源码」的判断。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，而命中路径重放 `gradle`、完全不跑 `slim`。于是三种行为错位：`slim: true` 填过之后 `slim: false` 的调用拿到删过 `package-info` / `module-info` 的树；`slim: true` 一旦命中就静默 no-op；`gradle: true` 把 `build.gradle` / `settings.gradle` 当源码缓存，`gradle: false` 凭空得到 Gradle 工程，`filesWritten` 与 `bytes` 也跟着虚高。`execute.ts:1227` 那句「project scaffolding is not part of the cache payload」写的是意图，代码做的是反面。现在填充挪到第 5 步反混淆之后、slim 与 Gradle 之前：载荷只放「反编译 + 反混淆」这一层，两个派生在两条路径上都各自算一次，键仍然不必认识它们。
+
+第二处是**分配听命于中央目录**。`read()` 用 `entry.compressedSize` 直接 `Buffer.alloc()`，而上限只管 `uncompressedSize` —— 声明 2 GiB 压缩尺寸的条目在分配处炸成 `RangeError`，严重时 OOM，用户拿不到可读的错误。现在三处校验，全部抛 `E_JAR_INVALID`：压缩尺寸不得超过「条目上限 + 64 KiB」（deflate 在不可压数据上只涨零点几个百分点，这个余量只是不让分配听命于声明值）；本地头必须落在文件内；`dataOffset + compressedSize` 也必须落在文件内。顺带把 `30` 这个字面量收成 `LOCAL_HEADER_SIZE`。
+
+第三处是**键记的是后端名，不是构建**。`vineflower` 只是名字，升级一次 jar，同一个输入会产出不同的源码，而所有热条目继续服务。现在 `decompiler.version`（manifest 或文件名猜出，取不到就是空串）进键，也记进缓存条目的 meta。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 缓存填充从 Gradle 之后挪到 rename 之后、slim 之前 | `src/tool/execute.ts:1332-1358` |
+| 命中路径补跑 slim（原来只重放 Gradle） | `src/tool/execute.ts:1227-1243` |
+| 报告里补 `slim`，与 `gradle` 对齐 | `src/tool/execute.ts:1242` |
+| 新增 `COMPRESSED_SLACK`（64 KiB）与 `LOCAL_HEADER_SIZE` | `src/core/zip.ts:40-43` |
+| `ZipArchive` 记住文件长度 | `src/core/zip.ts:70`、`:105-108` |
+| `read()` 三道边界校验 | `src/core/zip.ts:126-156` |
+| `CacheKeyParts.decompilerVersion` 进 canonical JSON | `src/core/task-cache.ts:28`、`:82` |
+| 缓存键与 meta 带上 `decompiler.version` | `src/tool/execute.ts:1179`、`:1347`、`:1357` |
+| 新建 `test/features-v2340.mjs` | 31 项 |
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| `gradle: true` 填过缓存，再跑 `gradle: false` | 输出目录里出现 `build.gradle` | 没有脚手架 |
+| `slim: true` 命中缓存 | 静默不跑 slim（`report.slim` 缺失） | 跑一次，`report.slim` 有读数 |
+| `slim: true` 之后 `slim: false` | 拿到删过 `package-info` 的树 | 完整树 |
+| 声明 `compressedSize = 2 GiB` 的条目 | `RangeError` / OOM | `E_JAR_INVALID`，消息说明声明值与上限 |
+| 本地头偏移越过文件尾 | 读到错位字节后报「header 损坏」 | `E_JAR_INVALID`，消息说明偏移与文件长度 |
+| 载荷范围越过文件尾 | 短读后按损坏处理 | `E_JAR_INVALID`，消息说明需要多少字节、文件多大 |
+| 升级 vineflower jar 后再跑同一份 jar | 命中旧条目，喂上一版的源码 | 键不同，重跑 |
+
+**没有新增**：报告、SARIF、`parser-snapshot` 的输出没有新增字段或改变形状（421 组 / 614 个类型不变）；`compressedSize` 的余量只影响拒绝的阈值，正常条目一个字节都没变。
+
+**边界**
+
+- 载荷是「反编译 + 反混淆」，所以 `slim` 与 Gradle 的耗时不会因命中而消失 —— 省的是反编译器。
+- 压缩尺寸的上界是「条目上限 + 64 KiB」，不是精确的体积校验：CRC 不验，解压后仍按 `uncompressedSize` 上限截。
+- 版本取不到时用空串参与哈希：未知构建与任何具体版本不同档，也不用彼此之间的条目。
+- 键里不记反编译器的路径，同一个版本换一份拷贝仍命中；版本相同而内容不同（自编译 fork）不在这一版处理。
+- 升级反编译器会让旧条目全部失效 —— 这是有意的，要沿用就把 `decompilerPath` 指回原来的 jar。
+
+**测试**：新建 `test/features-v2340.mjs` 31 项（`gradle` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸给 `E_JAR_INVALID` 而不是崩溃、头偏移越界与载荷越界各有自己的消息、两个 vineflower 构建的键不同、未知版本自成一档）；`npm test` 共 2001 项。
 ## [2.33.0] — 2026-12-02
 
 **两处静默失败，外加同一段路上的两处重复：缓存键不认识映射表、资源提取按错了上限、一个 jar 的中央目录被解析两遍**

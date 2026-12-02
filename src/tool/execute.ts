@@ -1174,6 +1174,9 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     sha256,
     mode: 'decompile',
     decompiler: decompiler.kind,
+    // The backend name is not a build: a new vineflower jar produces different
+    // sources from the same input, so its version belongs in the key.
+    decompilerVersion: decompiler.version,
     outputFormat: args.outputFormat,
     mappingsSource: args.mappingsSource,
     // The source label and the class count are not enough: two mapping files can
@@ -1217,8 +1220,16 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
           outputDir,
           note: `cache hit ${cacheKey}`,
         }, warnings)
-        // The restored tree is identical, but project scaffolding is not part of
-        // the cache payload, so write it here as the fresh path does.
+        // The cache payload is "decompiled + renamed" only. Slim and the Gradle
+        // scaffold are derived per call, so both run here exactly as they do on
+        // the fresh path — skipping slim is what made `slim: true` a no-op as
+        // soon as the entry was warm.
+        const cachedSlim = args.slim === true && args.outputFormat === 'directory'
+          ? await slimSources(outputDir, { signal: context.signal }).catch((error: unknown) => {
+            warnings.push(`slim: ${describeFailure(error)} (the sources are complete, nothing was removed)`)
+            return undefined
+          })
+          : undefined
         const cachedGradle = await generateGradleIfEnabled(args, inspected, outputDir, context.config, warnings)
         return toLossless({
           ok: true,
@@ -1228,6 +1239,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
           decompiler: { kind: decompiler.kind, label: decompiler.label, path: decompiler.path, version: decompiler.version },
           vanilla: { mounted: vanilla.jars.map((hitJar) => hitJar.path), searched: vanilla.searched, warnings: vanilla.warnings },
           cache,
+          slim: cachedSlim,
           gradle: cachedGradle,
           mappings: summarizeMapping(mappingTable, args, hit.meta.renamedFiles === undefined
             ? undefined
@@ -1317,20 +1329,13 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     }
   }
 
-  // ---- 5b. slim the output ----------------------------------------------
-  let slim: SlimReport | undefined
-  if (args.slim === true && args.outputFormat === 'directory') {
-    try {
-      slim = await slimSources(outputDir, { signal: context.signal })
-    } catch (error) {
-      warnings.push(`slim: ${describeFailure(error)} (the sources are complete, nothing was removed)`)
-    }
-  }
-
-  // ---- 5c. Gradle scaffold ----------------------------------------------
-  const gradle = await generateGradleIfEnabled(args, inspected, outputDir, context.config, warnings)
-
-  // Fill the cache for the next identical call.
+  // Fill the cache before the steps below mutate `outputDir`: the payload is
+  // "decompiled + renamed", which is the state every post-processing step starts
+  // from. `slim` and the Gradle scaffold are re-derived on every call, so they
+  // stay out of the key — and a cache hit has to run them too. Filling the cache
+  // after them used to store a slimmed tree and the scaffold files as "sources",
+  // so `slim: false` could restore a slimmed tree and `gradle: false` could
+  // restore a Gradle project nobody asked for.
   if (cacheEnabled && args.outputFormat === 'directory') {
     try {
       await writeTaskCache(cacheDir, cacheKey, {
@@ -1339,6 +1344,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
           sha256,
           mode: 'decompile',
           decompiler: decompiler.kind,
+          decompilerVersion: decompiler.version,
           filesWritten: result.filesWritten,
           bytes: result.totalBytes,
           renamedFiles: rename?.renamedFiles,
@@ -1348,6 +1354,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
             sha256,
             mode: 'decompile',
             decompiler: decompiler.kind,
+            decompilerVersion: decompiler.version,
             outputFormat: args.outputFormat,
             mappingsSource: args.mappingsSource,
             mcVersion: resolveMcVersion(args, inspected),
@@ -1363,6 +1370,20 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       warnings.push(`cache: could not store ${cacheKey} (${describeFailure(error)})`)
     }
   }
+
+  // ---- 5b. slim the output ----------------------------------------------
+  let slim: SlimReport | undefined
+  if (args.slim === true && args.outputFormat === 'directory') {
+    try {
+      slim = await slimSources(outputDir, { signal: context.signal })
+    } catch (error) {
+      warnings.push(`slim: ${describeFailure(error)} (the sources are complete, nothing was removed)`)
+    }
+  }
+
+  // ---- 5c. Gradle scaffold ----------------------------------------------
+  const gradle = await generateGradleIfEnabled(args, inspected, outputDir, context.config, warnings)
+
 
   await recordAudit(auditPath, {
     ts: new Date().toISOString(),

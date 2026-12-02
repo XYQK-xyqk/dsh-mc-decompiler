@@ -20,6 +20,12 @@ export interface CacheKeyParts {
   sha256: string
   mode: string
   decompiler?: string
+  /**
+   * Version of the decompiler jar. `vineflower` names a backend, not a build:
+   * upgrading the jar changes the output for the same input, so an entry made
+   * by the previous build must not be served to the next one.
+   */
+  decompilerVersion?: string
   outputFormat?: string
   mappingsSource?: string
   mappingsDigest?: string
@@ -45,6 +51,7 @@ export interface TaskCacheMeta {
   sha256: string
   mode: string
   decompiler?: string
+  decompilerVersion?: string
   filesWritten?: number
   bytes?: number
   /** Deobfuscation counters, so a cache hit can still describe the run. */
@@ -72,6 +79,7 @@ export function taskCacheKey(parts: CacheKeyParts): string {
     sha256: parts.sha256,
     mode: parts.mode,
     decompiler: parts.decompiler ?? '',
+    decompilerVersion: parts.decompilerVersion ?? '',
     outputFormat: parts.outputFormat ?? 'directory',
     mappingsSource: parts.mappingsSource ?? '',
     mappingsDigest: parts.mappingsDigest ?? '',

@@ -28,6 +28,20 @@ const MAX_CENTRAL_DIRECTORY_BYTES = 64 * 1024 * 1024
 /** Refuse to inflate a single entry larger than this unless told otherwise. */
 const DEFAULT_ENTRY_LIMIT = 16 * 1024 * 1024
 
+/**
+ * How much larger than the inflated cap a *compressed* size may be.
+ *
+ * Deflate on incompressible input can grow the data by a few hundredths of a
+ * percent; 64 KiB covers that a thousand times over. The point is not precision
+ * — it is that `read()` allocates the compressed size up front, so without a
+ * bound a corrupt central directory could ask for a multi-gigabyte allocation
+ * before `inflateRawSync`'s own cap ever runs.
+ */
+const COMPRESSED_SLACK = 64 * 1024
+
+/** Fixed part of a local file header (signature, version, flags, sizes, name/extra lengths). */
+const LOCAL_HEADER_SIZE = 30
+
 export interface ZipEntry {
   name: string
   compressionMethod: number
@@ -53,6 +67,7 @@ export class ZipArchive {
     private readonly handle: FileHandle,
     private readonly entryList: ZipEntry[],
     private readonly maxEntryBytes: number,
+    private readonly fileSize: number,
   ) {}
 
   static async open(filePath: string, options: ZipOpenOptions = {}): Promise<ZipArchive> {
@@ -66,7 +81,7 @@ export class ZipArchive {
     try {
       const stat = await handle.stat()
       const entries = await readCentralDirectory(handle, filePath, stat.size)
-      return new ZipArchive(handle, entries, options.maxEntryBytes ?? DEFAULT_ENTRY_LIMIT)
+      return new ZipArchive(handle, entries, options.maxEntryBytes ?? DEFAULT_ENTRY_LIMIT, stat.size)
     } catch (error) {
       await handle.close().catch(() => undefined)
       throw error
@@ -108,8 +123,22 @@ export class ZipArchive {
       )
     }
 
-    const header = await readAt(this.handle, entry.localHeaderOffset, 30)
-    if (header.length < 30 || header.readUInt32LE(0) !== LOCAL_SIGNATURE) {
+    if (entry.compressedSize > this.maxEntryBytes + COMPRESSED_SLACK) {
+      throw new DecompileError(
+        'E_JAR_INVALID',
+        `Entry ${entry.name} claims an implausible compressed size (${entry.compressedSize} bytes; the inflated cap is ${this.maxEntryBytes}).`,
+        { hint: 'The central directory is inconsistent with the entry limit. A damaged or hand-crafted jar is the usual cause.' },
+      )
+    }
+    if (entry.localHeaderOffset + LOCAL_HEADER_SIZE > this.fileSize) {
+      throw new DecompileError(
+        'E_JAR_INVALID',
+        `Entry ${entry.name} points outside the file (header at ${entry.localHeaderOffset}, file is ${this.fileSize} bytes).`,
+      )
+    }
+
+    const header = await readAt(this.handle, entry.localHeaderOffset, LOCAL_HEADER_SIZE)
+    if (header.length < LOCAL_HEADER_SIZE || header.readUInt32LE(0) !== LOCAL_SIGNATURE) {
       throw new DecompileError(
         'E_JAR_INVALID',
         `Corrupt local file header for entry ${entry.name} (jar may be damaged or use an unsupported layout).`,
@@ -118,7 +147,13 @@ export class ZipArchive {
 
     const nameLength = header.readUInt16LE(26)
     const extraLength = header.readUInt16LE(28)
-    const dataOffset = entry.localHeaderOffset + 30 + nameLength + extraLength
+    const dataOffset = entry.localHeaderOffset + LOCAL_HEADER_SIZE + nameLength + extraLength
+    if (dataOffset + entry.compressedSize > this.fileSize) {
+      throw new DecompileError(
+        'E_JAR_INVALID',
+        `Entry ${entry.name} runs past the end of the file (needs ${entry.compressedSize} bytes at ${dataOffset}, file is ${this.fileSize} bytes).`,
+      )
+    }
     const compressed = await readAt(this.handle, dataOffset, entry.compressedSize)
 
     switch (entry.compressionMethod) {
