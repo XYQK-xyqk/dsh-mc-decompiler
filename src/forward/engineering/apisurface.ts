@@ -2012,8 +2012,13 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
   const facades = new Set<ApiType>()
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
+    const before = types.length
     if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases, facades))
     else types.push(...extractJava(source))
+    // Remember which text each type came from: two entries can carry one path,
+    // and the tie has to be settled by the sources, not by the caller (see
+    // `compareSourceEntries`).
+    for (let index = before; index < types.length; index += 1) sourceTexts.set(types[index], source.text)
   }
   return orderBySource(mergeFacades(types, facades))
 }
@@ -2027,13 +2032,46 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
  * listed another way then came back with the types in another order. Only the
  * files are sorted — the sort is stable, so the declarations of one file stay in
  * the order they are written in, which is the one order the sources themselves
- * carry.
+ * carry. Two entries that carry the same path are told apart by
+ * `compareSourceEntries()`, so even those do not fall back to the caller's order.
  */
 function orderBySource(types: readonly ApiType[]): ApiType[] {
-  return [...types].sort((left, right) =>
-    left.relative < right.relative ? -1 : left.relative > right.relative ? 1 : 0)
+  return [...types].sort(compareSourceEntries)
 }
 
+/**
+ * Which text each type was read from.
+ *
+ * A `WeakMap` rather than a field on `ApiType`: this is a fact about the reading,
+ * not about the API, and it must not travel into reports or SARIF. It is asked
+ * only when two entries claim the same path (see `compareSourceEntries`).
+ */
+const sourceTexts = new WeakMap<ApiType, string>()
+
+/**
+ * Order two entries of the same source set the way the sources decide it.
+ *
+ * `relative` alone is not a total order: two entries can carry the very same
+ * path — the same file handed in twice, from two revisions, or through a caller
+ * that concatenated two walks. Sorting by path alone then fell back to the
+ * caller's order for those ties, so the same source set read back with the types
+ * swapped, and two facades carrying one path even answered with a different
+ * return type for a clashing signature.
+ *
+ * The keys therefore reach one level deeper: when the paths are equal, the texts
+ * they were read from decide; only when those are equal too does the comparator
+ * return 0. That keeps the one order that *is* the sources' own — the order the
+ * declarations of one file are written in — because every type read from one
+ * file carries that file's text, ties, and a stable sort leaves them where the
+ * reader put them.
+ */
+function compareSourceEntries(left: ApiType, right: ApiType): number {
+  if (left.relative !== right.relative) return left.relative < right.relative ? -1 : 1
+  const leftText = sourceTexts.get(left) ?? ''
+  const rightText = sourceTexts.get(right) ?? ''
+  if (leftText !== rightText) return leftText < rightText ? -1 : 1
+  return 0
+}
 /**
  * Fold facades that share a fully qualified name into the first one.
  *
@@ -2053,19 +2091,17 @@ function mergeFacades(types: readonly ApiType[], facades: ReadonlySet<ApiType>):
     if (bucket === undefined) groups.set(type.fqn, [type])
     else bucket.push(type)
   }
-  // The contributions are ordered by `relative`, not by the order the caller
-  // listed the files. `extractApi` hands its caller whatever order it walked,
-  // and two files of one multifile class used to arrive in that order: the same
-  // source set then read with the members in a different order, took its
-  // `relative` and `line` from a different file, and — when two files declared
-  // the same signature — even answered with a different return type. Sorting by
-  // path makes the merge a function of the sources alone. A tie only happens
-  // when the very same file is listed twice, and a stable sort keeps the
-  // caller's order for it.
+  // The contributions are ordered like the whole list is (`compareSourceEntries`),
+  // not by the order the caller listed the files. `extractApi` hands its caller
+  // whatever order it walked, and two files of one multifile class used to arrive
+  // in that order: the same source set then read with the members in a different
+  // order, took its `relative` and `line` from a different file, and — when two
+  // files declared the same signature — even answered with a different return
+  // type. Ordering by what the entries say makes the merge a function of the
+  // sources alone, including the two entries that carry one path.
   const base = new Map<string, ApiType>()
   for (const [fqn, bucket] of groups) {
-    const ordered = [...bucket].sort((left, right) =>
-      left.relative < right.relative ? -1 : left.relative > right.relative ? 1 : 0)
+    const ordered = [...bucket].sort(compareSourceEntries)
     const first = ordered[0] as ApiType
     base.set(fqn, first)
     if (ordered.length === 1) continue

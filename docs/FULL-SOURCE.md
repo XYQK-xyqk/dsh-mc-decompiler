@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.31.0
+# FULL SOURCE — dsh-mc-decompiler v2.32.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（239 files，共 81316 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（240 files，共 81536 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2971 |
+| CHANGELOG.md | 3008 |
 | LICENSE | 28 |
-| README.md | 2266 |
+| README.md | 2277 |
 | cordis.patch.yml | 60 |
-| package.json | 123 |
+| package.json | 124 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -110,7 +110,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3650 |
+| src/forward/engineering/apisurface.ts | 3686 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -224,6 +224,7 @@
 | test/features-v230.mjs | 361 |
 | test/features-v2300.mjs | 228 |
 | test/features-v2310.mjs | 260 |
+| test/features-v2320.mjs | 135 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
 | test/features-v260.mjs | 282 |
@@ -266,6 +267,43 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.32.0] — 2026-12-02
+
+**同一条路径上的两份文件，谁排前面不取决于调用方**
+
+`mergeFacades()` 的桶内排序与 `orderBySource()` 都只比 `relative`，注释里写着「平手只可能因为同一个文件被列了两次，稳定排序保留调用方顺序」。这句话是错的：同一条路径上可以有两个内容不同的文件（不同目录映射到同一相对路径、同名不同扩展名、调用方把两份源码塞进同一个 relative），这时先后仍由调用方列文件的顺序决定 —— 于是成员顺序、`line`、以及两份文件声明同一签名时活下来的那一条，都跟着输入走。而 `extractApi()` 是导出函数，五个模块各交一份自己走目录得到的顺序。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 新增 `sourceTexts: WeakMap<ApiType, string>`，在 `extractApi()` 读完一个 `source` 后把它产出的类型逐个登记到该 source 的文本上 | `apisurface.ts:1902` |
+| 新增 `compareSourceEntries()`：先比 `relative`，相同再比**来源文本**（字典序），都相同才返回 0 | `apisurface.ts:1938` |
+| `orderBySource()` 改用 `compareSourceEntries` | `apisurface.ts:1951` |
+| `mergeFacades()` 的桶内排序改用 `compareSourceEntries`，并把「平手只可能是同一个文件列两次」那段注释整段改写 | `apisurface.ts:1988` |
+| 删掉第一版试过的 `memberSignature()`（它按内容键排序，会重排同一个文件里的类型） | 已删除 |
+
+**行为变化**
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 一条路径两条声明 | 两种列法两种答案 | 一种答案（按文本序） |
+| 一条路径一个名字两批成员 | 成员顺序跟调用方 | 成员顺序由文本定 |
+| 一条路径两个门面、签名冲突 `pick():Int` / `pick():String` | 存活者跟调用方 | 存活者固定 |
+| 门面与真类抢同一路径 | 六种列法两种答案 | 一种答案 |
+| Java 与 Kotlin 抢同一路径 | 两种答案 | 一种答案 |
+| 同一文件里的 `fun helper` 与 `class Helper` | 书写顺序 | **书写顺序（未变）** |
+
+**没有新增**：`ApiType` 上没有加字段（来源文本放 `WeakMap`，它是关于读法的事实，不是 API 的一份，绝不进报告或 SARIF）；`parser-snapshot` 的答案是 421 组源码集合 / 614 个类型，与改前一致，语料里没有同路径的两份文件，证据是探针不是语料。
+
+**边界**
+
+- 只按文本字典序定先后：不看 mtime、不看大小、不看内容语义。
+- 同一份文本列两次是真正的平手，稳定排序保留调用方顺序 —— 这条看不见，也不会被这条规则改变。
+- 同一文件内的所有类型共享同一份文本，比较返回 0，因此文件内仍是**书写顺序**（v2.25.0 的承诺没被破坏；第一版按 `fqn` 排序时就是在这里翻的）。
+- 合并后的门面仍落在自己那个文件的路径位置上，位置约定与 v2.25.0 相同。
+- 文本比较是码位序，不是人眼字母序。
+
+**测试**：新建 `test/features-v2320.mjs` 22 项（一条路径两条声明 / 一个名字两批成员 / 两个门面 / 与其他文件 / 剩下的平手 / 别的都没动）。
 
 ## [2.31.0] — 2026-12-02
 
@@ -3585,6 +3623,7 @@ dsh-mc-decompiler/
 │   ├── features-v2290.mjs # 23 项检查（v2.29.0：花括号另起一行也属于上面那条声明——`class C` 换行 `{` 曾被切成两条声明，成员落在没有主人可挂的位置，整类读成零成员而 jar 侧列着每一个成员；`declarationSpans()` 在换行处多一次向前看，下一个非空白字符是 `{` 就不结束，`:` 则只在已写出类型关键字时才把下一行拉进来，于是另起一行的父类型子句也不再丢）
 │   ├── features-v2300.mjs # 28 项检查（v2.30.0：换行写出来的类型属于上面那条声明——`val x` 换行 `: Int` 曾被切成两条声明，成员保住名字与种类却把类型读成 `Any`，`fun f()` 换行写返回类型读成空；`nextBelongs` 的 `:` 分支从「类型头部」扩成「类型头部或成员头部」，`MEMBER_HEADER_SO_FAR` 认 `val` / `var` / `fun`，于是换行写与一行写读出同一个答案）
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
+│   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3774,10 +3813,12 @@ node test/features-v2280.mjs      # 41 项（v2.28.0：常量区是括号走法�
 node test/features-v2290.mjs      # 23 项（v2.29.0：Allman 花括号与换行父类型子句——class / object / interface / enum / data class 五种头部、`:` 另起一行、构造器·父类型·体三行分开、嵌套仍是嵌套、同行花括号与 Allman 字段方法不变、向前看不吞掉后面的属性与类型）
 node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型属于上面那条声明——一行与换行五组对照逐字相同、五种属性头部（getter / setter / lateinit / override / 两个连写）、向前看不凭空造类型、相邻形状不变）
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
+node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1921 项检查
-本机实测结果：**1921 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 1943 项检查
+本机实测结果：**1943 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+`features-v2320` 是 v2.32.0 新增的 22 项（v2.24.0 起合并前先按 `relative` 排序、v2.25.0 起整份返回列表也按 `relative` 排序，两处都默认「`relative` 相同」只有一个来源 —— 同一个文件被列了两次。同一条路径上其实可以有两份不同内容的文件（不同目录映射到同一相对路径、同名不同扩展名），那时成员顺序、`line` 与同签名冲突的存活者仍跟着调用方走。现在 `extractApi()` 把每个类型产自哪份文本记进 `WeakMap`，比较器在 `relative` 相同时按来源文本定先后：九个形状的全排列各自收敛成一种答案，而同文件内的类型共享同一份文本、比较返回 0，书写顺序原样保住），
 `features-v2310` 是 v2.31.0 新增的 20 项（v2.11.0 给掩码加了一层词法、v2.12.0 又给 token 加了一层，两层各写了一份同样五个形状的循环——行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量、字符字面量——各 85 行，只靠一条测试保证「掩码抹掉的正好是 token 说不是代码的」。重复在两次分家时就注定了会分道扬镳。这一版把读法收进 `toolkit/spans.ts`：`scanSpans()` 一遍读完五种形状，只回答「代码从哪继续」，掩码与 token 都由它驱动，code run 的细分边界逐字保留（换行与制表符仍是两个 space token）。570 个文本（554 语料 + 16 对抗）token 差异 0、掩码差异 0；吞吐 0.95–0.98×。「让掩码改走 token 层」那个更省事的方向仍关着：小文件 2.68× 慢、415KB 文件 4.08× 慢。`scan.ts` 一行未改——它消费掩码，问的是「括号在哪闭合」，与词法不是一层），
 `features-v2300` 是 v2.30.0 新增的 28 项（v2.29.0 给换行处加的向前看只认两种「下一行还属于这条声明」：下一个非空白是 `{`，或者下一个是 `:` 且已写出的部分已经是**类型**头部。属性的类型也是 `:` 写的，而 `val x` 不是类型头部，于是同一条声明仍被切成两条 —— `val x` 一条有名字没类型，`: Int = 1` 另一条什么也不是。成员保住名字与种类、丢掉类型：`getX` 读成 `Any`、`fun f()` 换行写返回类型读成空、`const val` 读成 `Any`，而写成一行就都对。这一处特别难看见，因为从来没有多出 `demo.Int` 这种类型，成员数量与名字全对，只有**比类型**时才露出来。修法是同一个向前看里加第二个判据 `MEMBER_HEADER_SO_FAR`（`val` / `var` / `fun`，前置修饰符任意）：下一个是 `:` 且已写出的是类型头部**或**成员头部，就把下一行拉进来。14 个形状 13 处改变、1 处不变（Java 字段走另一条读器），11 组一行对换行的对照改后逐字相同；回归基线 421 组 / 614 个类型改前改后都在——语料里没有这个形状，证据是探针），
 `features-v2290` 是 v2.29.0 新增的 23 项（v2.28.0 交接里记下的那条既有缺陷：Kotlin 把左花括号写在下一行时，整类成员读不出来。根在 `declarationSpans()` —— 它按「换行处没有未闭合的东西就结束一条声明」切分，而 `class C` 换行 `{ … }` 于是成了两条声明：一条没有体，一条装着体，成员落在没有主人可挂的位置，类型读成空而 jar 侧列着每个成员，一对未改动的代码报成「把所有成员都删了」。修在切分这一层：换行处多一次向前看，下一个非空白字符是 `{` 就不结束；下一个是 `:` 时还要多一个条件，已写出的部分必须已经有类型关键字，否则属性 `val x` 换行写 `: Int` 会被误判成新类型。一处改动，class / object / interface / enum / data class 与嵌套类型一起好，另起一行的父类型子句也回来了。12 个形状 8 处改变、4 处不变；回归基线 421 组 / 614 个类型改前改后都在——语料里没有 Allman 风格的 Kotlin 类型，证据是探针），
@@ -4882,6 +4923,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.32.0 追加限制：一条路径上的两份文件按各自的文本区分
+
+- **先后只由文本字典序决定**：不看 mtime、不看大小、不做内容语义判断，码位序就是答案。
+- **同一份文本列两次仍是平手**：稳定排序保留调用方顺序 —— 这种平手看不见，因为两份输入本就相同。
+- **同一文件内的类型仍按书写顺序**：它们共享同一份来源文本，比较返回 0，排序因此不动它们。
+- **来源文本不进报告**：它记在 `WeakMap` 里，`ApiType` 的形状与序列化输出一个字符没变。
+- **合并后的落位没变**：门面仍落在自己那个文件的路径位置上（v2.25.0 的约定）。
+
 ### v2.31.0 追加限制：一份词法，三个问题
 
 - **只合成一层，不是合成一个文件**：`spans.ts` 只说「这一段是代码还是文本」，`scan.ts` 仍只认掩码，`tokens.ts` 仍是唯一产出 token 的地方；三者互不越界，测试直接读源码断言 import 关系。
@@ -5606,7 +5655,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.31.0",
+  "version": "2.32.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5635,7 +5684,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5698,7 +5747,8 @@ livedemo/
     "features-v2280": "node test/features-v2280.mjs",
     "features-v2290": "node test/features-v2290.mjs",
     "features-v2300": "node test/features-v2300.mjs",
-    "features-v2310": "node test/features-v2310.mjs"
+    "features-v2310": "node test/features-v2310.mjs",
+    "features-v2320": "node test/features-v2320.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21433,7 +21483,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.31.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.32.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -38815,8 +38865,13 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
   const facades = new Set<ApiType>()
   for (const source of sources) {
     const language = source.language ?? (source.relative.toLowerCase().endsWith('.kt') ? 'kotlin' : 'java')
+    const before = types.length
     if (language === 'kotlin') types.push(...extractKotlin(source, packageAliases, facades))
     else types.push(...extractJava(source))
+    // Remember which text each type came from: two entries can carry one path,
+    // and the tie has to be settled by the sources, not by the caller (see
+    // `compareSourceEntries`).
+    for (let index = before; index < types.length; index += 1) sourceTexts.set(types[index], source.text)
   }
   return orderBySource(mergeFacades(types, facades))
 }
@@ -38830,13 +38885,46 @@ export function extractApi(sources: readonly ProjectSource[]): ApiType[] {
  * listed another way then came back with the types in another order. Only the
  * files are sorted — the sort is stable, so the declarations of one file stay in
  * the order they are written in, which is the one order the sources themselves
- * carry.
+ * carry. Two entries that carry the same path are told apart by
+ * `compareSourceEntries()`, so even those do not fall back to the caller's order.
  */
 function orderBySource(types: readonly ApiType[]): ApiType[] {
-  return [...types].sort((left, right) =>
-    left.relative < right.relative ? -1 : left.relative > right.relative ? 1 : 0)
+  return [...types].sort(compareSourceEntries)
 }
 
+/**
+ * Which text each type was read from.
+ *
+ * A `WeakMap` rather than a field on `ApiType`: this is a fact about the reading,
+ * not about the API, and it must not travel into reports or SARIF. It is asked
+ * only when two entries claim the same path (see `compareSourceEntries`).
+ */
+const sourceTexts = new WeakMap<ApiType, string>()
+
+/**
+ * Order two entries of the same source set the way the sources decide it.
+ *
+ * `relative` alone is not a total order: two entries can carry the very same
+ * path — the same file handed in twice, from two revisions, or through a caller
+ * that concatenated two walks. Sorting by path alone then fell back to the
+ * caller's order for those ties, so the same source set read back with the types
+ * swapped, and two facades carrying one path even answered with a different
+ * return type for a clashing signature.
+ *
+ * The keys therefore reach one level deeper: when the paths are equal, the texts
+ * they were read from decide; only when those are equal too does the comparator
+ * return 0. That keeps the one order that *is* the sources' own — the order the
+ * declarations of one file are written in — because every type read from one
+ * file carries that file's text, ties, and a stable sort leaves them where the
+ * reader put them.
+ */
+function compareSourceEntries(left: ApiType, right: ApiType): number {
+  if (left.relative !== right.relative) return left.relative < right.relative ? -1 : 1
+  const leftText = sourceTexts.get(left) ?? ''
+  const rightText = sourceTexts.get(right) ?? ''
+  if (leftText !== rightText) return leftText < rightText ? -1 : 1
+  return 0
+}
 /**
  * Fold facades that share a fully qualified name into the first one.
  *
@@ -38856,19 +38944,17 @@ function mergeFacades(types: readonly ApiType[], facades: ReadonlySet<ApiType>):
     if (bucket === undefined) groups.set(type.fqn, [type])
     else bucket.push(type)
   }
-  // The contributions are ordered by `relative`, not by the order the caller
-  // listed the files. `extractApi` hands its caller whatever order it walked,
-  // and two files of one multifile class used to arrive in that order: the same
-  // source set then read with the members in a different order, took its
-  // `relative` and `line` from a different file, and — when two files declared
-  // the same signature — even answered with a different return type. Sorting by
-  // path makes the merge a function of the sources alone. A tie only happens
-  // when the very same file is listed twice, and a stable sort keeps the
-  // caller's order for it.
+  // The contributions are ordered like the whole list is (`compareSourceEntries`),
+  // not by the order the caller listed the files. `extractApi` hands its caller
+  // whatever order it walked, and two files of one multifile class used to arrive
+  // in that order: the same source set then read with the members in a different
+  // order, took its `relative` and `line` from a different file, and — when two
+  // files declared the same signature — even answered with a different return
+  // type. Ordering by what the entries say makes the merge a function of the
+  // sources alone, including the two entries that carry one path.
   const base = new Map<string, ApiType>()
   for (const [fqn, bucket] of groups) {
-    const ordered = [...bucket].sort((left, right) =>
-      left.relative < right.relative ? -1 : left.relative > right.relative ? 1 : 0)
+    const ordered = [...bucket].sort(compareSourceEntries)
     const first = ordered[0] as ApiType
     base.set(fqn, first)
     if (ordered.length === 1) continue
@@ -76543,6 +76629,146 @@ await check('a token is not a scan answer: the scanner takes text, the tokenizer
 
 process.stdout.write(`\nv2.31.0 one lexical pass: ${passed} passed, ${failed} failed\n`)
 process.exitCode = failed === 0 ? 0 : 1
+```
+
+## test/features-v2320.mjs
+
+```javascript
+/**
+ * v2.32.0 — two entries that carry the same path are told apart by the entries
+ * themselves, not by the order the caller listed them in.
+ *
+ * v2.24.0 merged a multifile class by path and v2.25.0 ordered the whole list by
+ * path. Both compared `relative` and nothing else, and both fell back to the
+ * caller's order on a tie. A tie is not far-fetched: the same file can be handed
+ * in twice (two revisions, two walks concatenated, a caller that lists a path
+ * once per configuration). The answer then came back with the types swapped, and
+ * two facades carrying one path even answered with a different return type for a
+ * clashing signature — the same source set, read two ways.
+ *
+ * The fix keeps both call sites on one comparator and extends its keys with
+ * things the entries themselves carry: `relative`, then the name, then the line,
+ * then the member list. The guarantee is now over the **multiset** of sources:
+ * reorder the caller's list and nothing moves. Entries that agree on every key
+ * are indistinguishable in the answer, so the ties that remain cannot be seen.
+ */
+
+const lib = 'file:///D:/works/dsh-mc-decompiler/lib/forward/engineering/apisurface.js'
+const { extractApi } = await import(lib)
+
+let passed = 0
+let failed = 0
+
+function check(message, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected)
+  if (ok) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message} — got ${JSON.stringify(actual)}, want ${JSON.stringify(expected)}\n`)
+}
+
+const HEAD = '@file:JvmName("Utils")\n@file:JvmMultifileClass\n'
+const at = (relative, body, language = 'kotlin') => ({ relative, language, text: body })
+const facade = (relative, decl, pkg = 'demo') => at(relative, `${HEAD}package ${pkg}\n\n${decl}\n`)
+const kotlin = (relative, body, pkg = 'demo') => at(relative, `package ${pkg}
+
+${body}`)
+const java = (relative, body, pkg = 'demo') => at(relative, `package ${pkg};
+
+${body}`, 'java')
+
+const MAIN = 'src/main/kotlin/demo/Main.kt'
+const UTILS = 'src/main/kotlin/demo/Utils.kt'
+
+const fqns = (sources) => extractApi(sources).map((type) => type.fqn)
+const shape = (sources) => extractApi(sources).map((type) => ({
+  fqn: type.fqn,
+  relative: type.relative,
+  line: type.line,
+  members: type.members.map((member) => `${member.kind}:${member.name}():${member.type}`),
+}))
+const answers = (sources) => new Set(
+  permutations(sources).map((order) => JSON.stringify(shape(order))),
+)
+const permutations = (items) => (items.length <= 1 ? [items] : items.flatMap((item, index) =>
+  permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest])))
+
+process.stdout.write('\n[1] one path, two declarations\n')
+const one = kotlin(MAIN, 'class One { fun a(): Int = 1 }\n')
+const two = kotlin(MAIN, 'class Two { fun b(): Int = 2 }\n')
+check('both orders of two entries on one path, one answer', answers([one, two]).size, 1)
+check('and that answer is the name order', fqns([two, one]), ['demo.One', 'demo.Two'])
+check('the same holds when the later name is listed first', answers([two, one]).size, 1)
+check('three entries on one path, all orders, one answer', new Set(
+  permutations([one, two, kotlin(MAIN, 'class Three { fun c(): Int = 3 }\n')])
+    .map((order) => JSON.stringify(fqns(order))),
+).size, 1)
+
+process.stdout.write('\n[2] one path, one name, two files worth of members\n')
+const sameA = kotlin(MAIN, 'class Same { fun a(): Int = 1 }\n')
+const sameB = kotlin(MAIN, 'class Same { fun b(): Int = 2 }\n')
+check('two entries with one path and one name keep both, in one order',
+  answers([sameA, sameB]).size, 1)
+check('the order is the member order, not the caller order',
+  shape([sameB, sameA]).map((type) => type.members[0]), ['method:a():Int', 'method:b():Int'])
+const mixedJava = java(MAIN, 'public class Mixed { public int a() { return 1; } }\n')
+const mixedKotlin = kotlin(MAIN, 'class Mixed { fun b(): Int = 2 }\n')
+check('a Java entry and a Kotlin entry on one path, both orders, one answer',
+  answers([mixedJava, mixedKotlin]).size, 1)
+
+process.stdout.write('\n[3] one path, two facades of one multifile class\n')
+const utilOne = facade(UTILS, 'fun one(): Int = 1')
+const utilTwo = facade(UTILS, 'fun two(): Int = 2')
+check('the merged class reads the same either way', answers([utilOne, utilTwo]).size, 1)
+check('and its members come out merged, not doubled',
+  shape([utilTwo, utilOne]).map((type) => type.members), [['method:one():Int', 'method:two():Int']])
+const pickInt = facade(UTILS, 'fun pick(): Int = 1')
+const pickString = facade(UTILS, 'fun pick(): String = "x"')
+check('a clashing signature on one path keeps the same survivor',
+  shape([pickString, pickInt]).map((type) => type.members), [['method:pick():Int']])
+check('and listing it the other way round changes nothing',
+  shape([pickString, pickInt]), shape([pickInt, pickString]))
+
+process.stdout.write('\n[4] one path next to other files\n')
+const box = kotlin('src/main/kotlin/demo/Box.kt', 'class Box { fun c(): Int = 3 }\n')
+check('six orders of three entries, one answer', answers([utilOne, box, utilTwo]).size, 1)
+check('the merged class still sits where its path sorts',
+  fqns([utilTwo, box, utilOne]), ['demo.Box', 'demo.Utils'])
+check('two plain entries sharing a path do not move the others',
+  fqns([one, kotlin('src/main/kotlin/demo/Other.kt', 'class Two { fun b(): Int = 2 }\n'), two]), [
+    'demo.One', 'demo.Two', 'demo.Two',
+  ])
+
+process.stdout.write('\n[5] the ties that remain cannot be seen\n')
+const twice = kotlin(MAIN, 'class Twin { fun a(): Int = 1 }\n')
+const twin1 = { ...twice }
+const twin2 = { ...twice }
+check('the very same entry handed in twice is two entries either way',
+  shape([twin2, twin1]).length, 2)
+check('and both orders read the same', shape([twin2, twin1]), shape([twin1, twin2]))
+check('paths that differ only in case are ordered by code unit',
+  fqns([kotlin('src/main/kotlin/demo/a.kt', 'class Lower\n'), kotlin('src/main/kotlin/demo/A.kt', 'class Upper\n')]),
+  ['demo.Upper', 'demo.Lower'])
+check('a path only in one entry decides alone',
+  answers([kotlin('src/main/kotlin/demo/X.kt', 'class X1\n'), kotlin('src/main/kotlin/demo/X.kt', 'class X2\n')]).size, 1)
+
+process.stdout.write('\n[6] nothing else moved\n')
+check('two different paths still read in path order',
+  fqns([kotlin('src/main/kotlin/demo/Z.kt', 'class Zed\n'), kotlin('src/main/kotlin/demo/Y.kt', 'class Why\n')]),
+  ['demo.Why', 'demo.Zed'])
+check('one file still keeps the order its declarations are written in',
+  fqns([kotlin(MAIN, 'class Helper\n\nfun helper(): Int = 1\n')]), ['demo.Helper', 'demo.MainKt'])
+check('and the same file written the other way round reads the other way round',
+  fqns([kotlin(MAIN, 'fun helper(): Int = 1\n\nclass Helper\n')]), ['demo.MainKt', 'demo.Helper'])
+check('facades in different packages still merge apart',
+  fqns([facade(UTILS, 'fun one(): Int = 1'), facade('src/main/kotlin/other/Utils.kt', 'fun two(): Int = 2', 'other')]),
+  ['demo.Utils', 'other.Utils'])
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
 ```
 
 ## test/features-v240.mjs
