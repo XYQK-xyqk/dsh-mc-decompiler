@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.27.0
+# FULL SOURCE — dsh-mc-decompiler v2.28.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（234 files，共 79985 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（235 files，共 80408 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2763 |
+| CHANGELOG.md | 2822 |
 | LICENSE | 28 |
-| README.md | 2220 |
+| README.md | 2232 |
 | cordis.patch.yml | 60 |
-| package.json | 119 |
+| package.json | 120 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -110,7 +110,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3576 |
+| src/forward/engineering/apisurface.ts | 3612 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -157,7 +157,7 @@
 | src/toolkit/rename.ts | 377 |
 | src/toolkit/render.ts | 183 |
 | src/toolkit/run.ts | 570 |
-| src/toolkit/scan.ts | 206 |
+| src/toolkit/scan.ts | 250 |
 | src/toolkit/schema.ts | 331 |
 | src/toolkit/splitmerge.ts | 286 |
 | src/toolkit/textures.ts | 151 |
@@ -218,6 +218,7 @@
 | test/features-v2250.mjs | 130 |
 | test/features-v2260.mjs | 461 |
 | test/features-v2270.mjs | 228 |
+| test/features-v2280.mjs | 271 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
@@ -261,6 +262,65 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.28.0] — 2026-12-02
+
+枚举常量区按括号走法读（次版本：`apisurface.ts` 最后一处手写扫描收进 `scan.ts`）。
+
+### 病根
+
+常量区以前用一条正则逐片匹配：`^\s*(名字)\s*(?:\(([^)]*)\))?\s*[,;{]?\s*$`。这条正则假设常量的实参是一段没有括号的文本，而实参是表达式——
+
+- `A(1 > 2 ? 1 : 0)`、`A(x -> x + 1)`：`>` 与 `->` 让后面的括号看起来是多余的；
+- `A(Math.max(1, 2))`、`A(maxOf(1, 2))`、`A(java.util.List.<String>of("a"))`：`[^)]*` 在第一个 `)` 就停，剩下的 `)` 让整片对不上；
+- `A(new String[]{"a", "b"}[0].trim())`：切常量体用的又是「第一个 `{`」，于是在数组初始化器处截断；
+- `@Deprecated A, B;`：注解让整片对不上。
+
+一整片对不上，那个常量就从答案里消失，而 jar 侧一直报它 —— 一对未改动的代码于是报成「移除一个成员」。同一个病的另一面在 Kotlin：枚举里 `;` 可以省略，于是整个体被当常量表；体里的表达式方法（`fun f(): Int = 1`）没有花括号，被一起吃进常量名。
+
+### 改了什么
+
+| 位置 | 改动 |
+|---|---|
+| `src/toolkit/scan.ts` | 新增 `topLevelIndexOf(text, character, options)`——先掩码，再一遍走完，只在括号深度零处回答某个字符的下标；`TopLevelOptions` 带 `from` / `to` 窗口与 `angles` 开关 |
+| `apisurface.ts` `topLevelSemicolon()` | 14 行手写循环改成一行委托（旧版在原文上数，字符串里的 `;` 或 `{` 会把深度带偏） |
+| `apisurface.ts` `readEnumConstants()` | 常量区按 `splitAtTopLevel(statement, ',')` 切；每片用 `topLevelIndexOf(piece, '{')` 找体，只有深度零的 `{` 才算 |
+| `apisurface.ts` `enumConstantName()` | 替掉那条正则：先剥注解，取前导标识符，余下要么为空、要么是一对配平括号（`matchingIndex`） |
+| `apisurface.ts` Kotlin 枚举 | 常量区结束在体内第一个**顶层** `;`，其后的声明照旧按声明级递归读 |
+| `apisurface.ts` | 删掉「枚举 span 里没有花括号就整段当常量表」的分支——它把表达式体的方法吃掉了 |
+
+### 行为变化
+
+定向探针 38 个形状里 15 处读数改变，其余逐字相同：
+
+| 形状 | 改前 | 改后 |
+|---|---|---|
+| `A(1 > 2 ? 1 : 0), B;` | 常量全丢 | `A B` |
+| `A(x -> x + 1), B;` | 常量全丢 | `A B` |
+| `A(Math.max(1, 2)), B;` | `A` 丢 | `A B` |
+| `A(new ArrayList<>()), B;` | `A` 丢 | `A B` |
+| `A(new String[]{"a"}[0]), B;` | `A` 丢 | `A B` |
+| `@Deprecated A, B;` | `A` 丢 | `A B` |
+| Kotlin `A(maxOf(1, 2)), B;` | `A` 丢 | `A B` |
+| Kotlin `A {\n fun g() {}\n }` | `A` 丢 | `A` 带体 |
+| Kotlin 表达式体方法 | 被当常量吃掉 | 读成成员 |
+
+### 没有新增
+
+没有新的工具、模式、参数、错误码或 finding 码。
+
+### 边界
+
+- `topLevelIndexOf()` **不夹零**：深度转负的文本没有「顶层字符」可指，返回 `-1`。
+- 常量实参按 `splitAtTopLevel(statement, ',')` 切时 `angles` 是**关**的——实参是表达式，`<` 与 `>` 是比较而不是泛型。
+- Kotlin 常量区只到体内第一个顶层 `;`；`;` 之前出现的 `{ … }` 全算常量体。
+- 注解只认名字前面的那一段；写在实参里的注解不影响边界。
+- Kotlin 类型的左花括号如果写在**下一行**（Allman 风格），整类成员仍然读不出来——这是既有缺陷（v2.27.0 逐字相同），不属于本版。
+- Java 常量区仍以体内第一个顶层 `;` 结束；没有 `;` 时整段都是常量。
+
+### 测试
+
+`test/features-v2280.mjs` 41 项：`topLevelIndexOf()` 的九种边界、实参是表达式（10）、常量可以带体（4）、常量区之后照旧（6）、Kotlin 同两条规则（8）、整文件（4）。纯源码读器，不需要 JDK，也不需要 jar。
 
 ## [2.27.0] — 2026-12-02
 
@@ -3368,6 +3428,7 @@ dsh-mc-decompiler/
 │   ├── features-v2250.mjs # 22 项检查（v2.25.0：返回列表的顺序——`extractApi()` 以前按「调用方列文件的顺序」排类型，同一份源码换个列法读出另一种排列；现在整份列表按每个类型来自的文件路径排，同一文件内仍是书写顺序）
 │   ├── features-v2260.mjs # 20 项检查（v2.26.0：
 │   ├── features-v2270.mjs # 28 项检查（v2.27.0：`typealias` 是类型的名字，不是类型——别名折行时收集器逐行读、参数表用 `[^<>]*` 切，于是带上界或折了行的别名漏收或参数丢失，类型停在别名名上（`take(Ref)` 而 jar 侧是 `take(String)`），一对未改动的代码就报成改了一个成员；现在按 `matchingAngle()` 配对读参数表、跨行累加到声明写完为止，`out T` / `T : Comparable<T>` / `where` 子句都读对，`Ref?` 里的空安全标记不挡查找；别名仍不产 `ApiType`，因为它不产任何 class 文件描述符）Kotlin 的 `internal` 两侧对得上——class 文件里它是 public 加 `$<module>` 后缀，源码侧却按 package 不发布，于是一对未改动的代码只要有一处 `internal` 就报新增成员；现在 Kotlin 类上名字含 `$` 的成员一律不报，`@PublishedApi internal` 反过来按 public 读，因为编译器把它按原名发出去）
+│   ├── features-v2280.mjs # 41 项检查（v2.28.0：枚举常量区按括号走法读——旧的常量正则假设实参里没有括号，于是 `A(1 > 2 ? 1 : 0)`、`A(x -> x + 1)`、`A(Math.max(1, 2))`、`A(new String[]{"a"}[0])`、`@Deprecated A` 这些常量的整片都对不上，常量从答案里消失而 jar 侧一直报它；现在常量区按 `splitAtTopLevel` 切、体按 `topLevelIndexOf(piece, '{')` 找，`scan.ts` 多了只在深度零处回答字符下标的 `topLevelIndexOf()`）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3553,10 +3614,12 @@ node test/features-v2240.mjs      # 16 项（v2.24.0：合并结果与文件顺�
 node test/features-v2250.mjs      # 22 项（v2.25.0：列表顺序是源码集合的函数——四个文件的 24 种列法只得到一种答案、门面落在它自己那个文件的路径位置上、一个文件里仍按书写顺序、`src/main/java` 排在 `src/main/kotlin` 前、成员顺序与行号不受影响）
 node test/features-v2260.mjs      # 20 项（
 node test/features-v2270.mjs      # 28 项（v2.27.0：别名的两种漏收——折行的别名与带界参数的别名——都把类型停在 `Ref` 上；改写后参数表按尖括号配对、声明跨行读完、`where` 子句剥掉、`Ref?` 仍找得到别名，五个位置（参数 / 返回 / 属性 / 父类型 / 泛型实参）与写开的类型逐字相同；别名本身仍不产类型）v2.26.0：`$` 名不是成员——`$<module>` 内部名、Compose 的 `$stable` 与 `$lambda$1`、`$delegate` 全不报；`@PublishedApi internal` 两侧都报原名；空门面类不报；Java 类上含 `$` 的成员照旧报）
+node test/features-v2280.mjs      # 41 项（v2.28.0：常量区是括号走法——实参里的 `>`、`<`、`->`、嵌套括号、菱形、数组初始化器、注解都不再吃掉常量；带体的常量与 Kotlin 的多行常量区读得出；Kotlin 枚举里没写 `;` 时不再是「整段常量表」而是按体内首个顶层 `;` 切开，表达式体的方法不再被吃；`topLevelIndexOf()` 自己的九种边界）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1809 项检查
-本机实测结果：**1809 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），，`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 1850 项检查
+本机实测结果：**1850 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），，`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+`features-v2280` 是 v2.28.0 新增的 41 项（枚举常量区是最后一处自己数括号的地方。它用一条正则逐片认常量，而实参是表达式：`A(1 > 2 ? 1 : 0)` 里的 `>`、`A(x -> x + 1)` 里的 `->`、`A(Math.max(1, 2))` 里的嵌套括号、`A(new String[]{"a"}[0])` 里的花括号、`@Deprecated A` 里的注解——任何一处都让整片对不上，那个常量就从答案里消失，而 jar 侧一直报它，未改动的一对于是报成移除一个成员。现在 `scan.ts` 有 `topLevelIndexOf()`（先掩码，再一遍走完，只在深度零处回答字符下标），常量区按 `splitAtTopLevel(statement, ',')` 切、每片用深度零的 `{` 找体、名字前允许注解；Kotlin 枚举的常量区结束在体内第一个顶层 `;`，其后按声明级递归读，于是「没写 `;` 就整段当常量表」和「表达式体方法被吃掉」这两件事由同一个走法解决。定向探针 38 个形状 15 处读数改变、23 处逐字相同；回归基线 421 组 / 614 个类型改前改后都在——语料里没有这些形状，证据是探针。顺带记下一条既有缺陷并写进限制：Kotlin 类型左花括号写在下一行（Allman）时整类成员仍读不出来，v2.27.0 的读数与本版逐字相同），
 `features-v2270` 是 v2.27.0 新增的 28 项（`typealias` 到底算不算 API，这一版给了答案：不算条目、必须展开。编译器把它擦掉，任何描述符都不会提到它，所以 jar 侧永远看不到；把它读成一条 `ApiType`，每一对源码与 jar 都会多出一条 jar 根本没有的「新增类型」——判据和 v2.26.0 一致，class 文件表达不出来的东西不进两侧共用的表面（名字确实还留在 `kotlin.Metadata` 这个不解码的 protobuf 里，将来若解码才可能报别名改名）。真正坏掉的是**展开**：别名会折行，收集器逐行读，于是 `typealias Ref =` 换行再写 `String` 的那种根本没被收进来；参数表用 `[^<>]*` 切，而 `<T : Comparable<T>>` 自带尖括号，参数被丢、`Ref<String>` 一个都不展开。两处合起来让类型停在别名名上——`take(Ref)` 对 jar 的 `take(String)`，一对未改动的代码报成「改了一个成员」。现在参数表按 `matchingAngle()` 配对切、每项只取前导名字（`out T` / `in T` / `T : Comparable<T>` 都读成 `T`），声明从名字后一直累加到 `typeAliasComplete()` 说写完为止，`where` 子句剥掉，`Ref?` 这种空安全标记在查找前剥掉（标记属于使用处，不属于名字）。语料里 25 处 `typealias` 全是单行无上界，回归基线因此一行没动，证据是九个形状的前后对拍），
 `features-v2260` 是 v2.26.0 新增的 20 项（Kotlin 的 `internal` 在 class 文件里是 public 加 `$<module>` 后缀，源码侧却按 package 不发布，一对未改动的代码只要有一处 `internal` 就报新增成员；判据只能从改名来，因为 class 文件不记录「这是 internal」，而 `@PublishedApi internal` 恰好保留原名——它就是为了让 public inline 能调用才存在，所以源码侧反过来按 public 读。这条规则比 `internal` 更宽：Compose 的 `$stable`、`$lambda$1`、`$delegate`、`$0` 都是编译器的脚手架，一个 Compose jar 里有 6439 个。真实 jar 上 `$` 名从 235 / 73 / 1085 / 6439 全部归零，三个对照组逐字不变；回归基线 421 组没有这两种形状，证据是真 jar 与手搓 class 文件），`features-v2250` 是 v2.25.0 新增的 22 项（v2.24.0 把多文件类的**内容**变成了源码的函数，只把「合并后类型在返回列表里的位置」留给调用方，理由是「那个列表里每一个类型的顺序都是调用方的」——这恰好就是问题本身。`extractApi()` 是导出函数，五个模块各交一份自己走目录得到的顺序，同一份源码集合换个列法就得到另一种排列；本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告一次都没翻过，可答案仍不是它输入的纯函数。这一版在列表这一层修：按每个类型来自的文件路径做稳定排序，同一文件的声明仍是书写顺序（那是源码自己带的唯一一种顺序），文件之间按路径排；门面不另立第二套规则），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
@@ -4657,6 +4720,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.28.0 追加限制：常量区按括号走法读，不按正则读
+
+- 实参里出现 `<` / `>` 不再被当成括号，因为常量实参按 `splitAtTopLevel(statement, ',')` 切时**尖括号开关是关的**——那里是表达式，不是类型表。
+- `topLevelIndexOf()` 不夹零：深度转负时返回 `-1`，也就是「找不到」。只有配平的文本才有顶层字符。
+- Kotlin 常量区结束在体内第一个顶层 `;`。`;` 之前的一切都算常量，包括带体的常量。
+- 注解只认常量名前面那一段；写在实参里的注解不改变边界。
+- Kotlin 类型的左花括号写在**下一行**（Allman 风格）时整类成员仍然读不出来——`declarationSpans()` 把类头与 `{ … }` 切成两个 span，`bodyBrace()` 在类头里找不到体。这是既有缺陷，v2.27.0 的读数与本版逐字相同。
+- Java 枚举没有 `;` 时整段都是常量；有 `;` 时其后照旧按声明级递归读。
+
 ### v2.27.0 追加限制：别名是名字，不是类型
 
 1. **别名不进表面。** class 文件的描述符里没有它，读成 `ApiType` 会让每一对源码与 jar 都多一条 jar 永远没有的条目；判据与 v2.26.0 相同：两侧必须能对齐的东西才算 API。
@@ -5347,7 +5419,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.27.0",
+  "version": "2.28.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5376,7 +5448,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5435,7 +5507,8 @@ livedemo/
     "features-v2240": "node test/features-v2240.mjs",
     "features-v2250": "node test/features-v2250.mjs",
     "features-v2260": "node test/features-v2260.mjs",
-    "features-v2270": "node test/features-v2270.mjs"
+    "features-v2270": "node test/features-v2270.mjs",
+    "features-v2280": "node test/features-v2280.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21170,7 +21243,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.27.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.28.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -36796,7 +36869,7 @@ function compatMarkdown(summary: string, breaking: readonly Breaking[], added: r
  */
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
-import { splitAtTopLevel } from '../../toolkit/scan.js'
+import { matchingIndex, splitAtTopLevel, topLevelIndexOf } from '../../toolkit/scan.js'
 import { isCodeToken, tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
@@ -37513,8 +37586,31 @@ function scopeAliases(aliases: ReadonlyMap<string, TypeAlias>, scope: AliasScope
   return scoped
 }
 
-/** `FOO`, `FOO(1, 2),`, `BAR { … }` — a constant inside an enum body. */
-const ENUM_CONSTANT = /^\s*([A-Za-z_$][\w$]*)\s*(?:\(([^)]*)\))?\s*[,;{]?\s*$/
+/**
+ * The name an enum constant carries: everything up to its arguments or its body.
+ *
+ * The pattern stops at the identifier on purpose. The previous one required the
+ * whole constant to match `name` or `name(<no parentheses inside>)`, so a
+ * constant whose arguments held a call (`A(Math.max(1, 2))`, `A(maxOf(1, 2))`),
+ * a cast with a generic (`A(List.<String>of("a"))`) or an annotation
+ * (`@Deprecated A,`) lost its name entirely — the jar lists such a constant and
+ * the source did not, which reads as a removal.
+ */
+const ENUM_CONSTANT_HEAD = /^\s*([A-Za-z_$][\w$]*)/
+
+/** `RED`, `RED(1, 2)`, `@Deprecated RED(1) { … }` — the name of one constant. */
+function enumConstantName(text: string): string | undefined {
+  const stripped = stripLeadingAnnotations(text).body.trim()
+  const head = ENUM_CONSTANT_HEAD.exec(stripped)
+  if (head === null || head[1] === undefined) return undefined
+  const rest = stripped.slice(head[0].length).trim()
+  if (rest === '') return head[1]
+  // Arguments are an expression list: their commas, parentheses and angle
+  // brackets are the expression's business. All that matters is that the group
+  // is balanced and nothing follows it.
+  if (!rest.startsWith('(')) return undefined
+  return matchingIndex(rest, 0) === rest.length - 1 ? head[1] : undefined
+}
 
 function visibilityOf(modifiers: readonly string[]): ApiVisibility {
   if (modifiers.includes('public')) return 'public'
@@ -38959,22 +39055,16 @@ function javaDeclarationSpans(
   return spans
 }
 
-/** The first `;` of a body that belongs to the body itself, not to something inside it. */
+/**
+ * The first `;` of a body that belongs to the body itself, not to something
+ * inside it — the end of an enum's constants.
+ *
+ * Masked and counted by `scan.ts`: the local copy walked the raw text, so a
+ * brace or a semicolon inside a string literal moved its depth and the region
+ * ended in the wrong place.
+ */
 function topLevelSemicolon(text: string, from: number, to: number): number {
-  let braces = 0
-  let brackets = 0
-  let parens = 0
-  for (let cursor = from; cursor < to; cursor += 1) {
-    const char = text[cursor] as string
-    if (char === '{') braces += 1
-    else if (char === '}') braces -= 1
-    else if (char === '[') brackets += 1
-    else if (char === ']') brackets -= 1
-    else if (char === '(') parens += 1
-    else if (char === ')') parens -= 1
-    else if (char === ';' && braces === 0 && brackets === 0 && parens === 0) return cursor
-  }
-  return -1
+  return topLevelIndexOf(text, ';', { from, to })
 }
 
 /**
@@ -39250,18 +39340,29 @@ function extractKotlin(
         if (open >= 0) {
           const close = matchingBrace(body, open)
           const inner = { type: declared, bodyDepth: 0 }
-          readDeclarations(bodyAt + open + 1, close < 0 ? span.end : bodyAt + close, inner)
+          const interiorEnd = close < 0 ? span.end : bodyAt + close
+          if (declared.kind === 'enum') {
+            // A Kotlin enum's constants come first and end at the first `;` at
+            // that depth, exactly like a Java one — and a constant may carry a
+            // body of its own (`A { fun g() {} }`), which is why this cannot be
+            // decided per line: the span that carries a constant with a body has
+            // a brace in it, and reading it as a member lost the constant.
+            const semi = topLevelSemicolon(maskedText, bodyAt + open + 1, interiorEnd)
+            const constantsEnd = semi < 0 ? interiorEnd : semi
+            readEnumConstants(declared, maskedText.slice(bodyAt + open + 1, constantsEnd).replace(/\s+/g, ' '), index)
+            readDeclarations(constantsEnd === interiorEnd ? interiorEnd : constantsEnd + 1, interiorEnd, inner)
+            continue
+          }
+          readDeclarations(bodyAt + open + 1, interiorEnd, inner)
         }
         continue
       }
 
-      if (owner !== undefined && owner.type.kind === 'enum' && !body.includes('{')) {
-        // `RED,` and `RED, GREEN;` are both legal, so the span is split first: a
-        // jar lists every constant, and reading only one would report the rest as
-        // removals the moment the two sides are compared.
-        readEnumConstants(owner.type, body.trim().replace(/[;{]\s*$/, ''), index)
-        continue
-      }
+      // An enum's constants were read with its body, before this walk started:
+      // a span that reaches here is a member. It used to be read as a constants
+      // list whenever the span held no brace, which quietly ate every Kotlin
+      // enum method written with an expression body (`fun f(): Int = 1`) — no
+      // brace, so it was handed to the constant reader and answered nothing.
 
       // An initializer that runs past its line is handed over whole: the span ends
       // where the declaration ends, so there is no line to follow.
@@ -39373,24 +39474,32 @@ function bodyBrace(text: string): number {
   return -1
 }
 
-/** Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`. */
+/**
+ * Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`.
+ *
+ * The list is split at bracket depth zero with angle brackets **off**: a
+ * constant's arguments are expressions, so `A(x < y ? 1 : 0), B` holds a
+ * comparison rather than a generic, and counting it as a bracket swallowed the
+ * separating comma — both constants disappeared from the surface. Strings are
+ * masked, so a `,` inside one cannot split a constant either.
+ */
 function readEnumConstants(type: ApiType, statement: string, index: number): void {
-  for (const piece of splitTopLevel(statement)) {
+  for (const piece of splitAtTopLevel(statement, ',')) {
     // `RED(1) { … }` is a constant with a body; the body says nothing about the
-    // constant's name and the braces before it are what the pattern cannot read.
-    const open = piece.indexOf('{')
-    const text = (open < 0 ? piece : piece.slice(0, open)).replace(/;\s*$/, '')
-    const constant = ENUM_CONSTANT.exec(text)
-    if (constant === null || constant[1] === undefined) continue
+    // constant's name. The `{` is searched at depth zero, so a brace inside the
+    // arguments (`A(new int[]{1, 2}[0])`) is not mistaken for the body's.
+    const open = topLevelIndexOf(piece, '{')
+    const name = enumConstantName((open < 0 ? piece : piece.slice(0, open)).replace(/;\s*$/, ''))
+    if (name === undefined) continue
     type.members.push({
       kind: 'field',
-      name: constant[1],
+      name,
       params: [],
       type: type.name,
       visibility: 'public',
       modifiers: ['static', 'final'],
       line: index + 1,
-      text: `public ${type.name} ${constant[1]}`,
+      text: `public ${type.name} ${name}`,
     })
   }
 }
@@ -55501,6 +55610,50 @@ function splitAtDepthZero(
   }
   parts.push(text.slice(start))
   return parts
+}
+
+/**
+ * Where a character sits at bracket depth zero: the `;` that ends an enum's
+ * constants, for instance.
+ *
+ * Depth counts `()`, `[]` and `{}`, so a `;` inside a constant's arguments or
+ * inside a constant's own body never answers. The text is masked first, so a
+ * brace or a semicolon inside a string literal cannot move the depth either —
+ * that is the bug this replaced (`enum E { A { String s() { return "{"; } } }`
+ * left the opening count one too high and the region never ended).
+ *
+ * A stray closer drives the depth negative and keeps it there, and no index is
+ * returned: text that is not well formed has no top-level character to point at,
+ * and guessing one would hand the caller a region that is worse than none.
+ */
+export function topLevelIndexOf(text: string, character: string, options: TopLevelOptions = {}): number {
+  const masked = maskSource(text, options)
+  const angles = options.angles === true
+  const from = options.from ?? 0
+  const to = Math.min(options.to ?? masked.length, masked.length)
+  let depth = 0
+  for (let index = Math.max(0, from); index < to; index += 1) {
+    const current = masked[index]
+    // The target is tested before the bracket branches: asking for `{` has to
+    // answer with the brace that opens a body, and a brace is also the thing
+    // that raises the depth, so testing it afterwards would never match.
+    if (depth === 0 && current === character) return index
+    if (current === '(' || current === '[' || current === '{') depth += 1
+    else if (current === ')' || current === ']' || current === '}') depth -= 1
+    else if (angles && current === '<') depth += 1
+    else if (angles && current === '>') depth = Math.max(0, depth - 1)
+  }
+  return -1
+}
+
+/** Masking options, plus the window `topLevelIndexOf` looks in. */
+export interface TopLevelOptions extends MaskOptions {
+  /** First index to consider. */
+  readonly from?: number
+  /** One past the last index to consider. */
+  readonly to?: number
+  /** Count `<` and `>` as brackets. Off by default: `<` is usually a comparison. */
+  readonly angles?: boolean
 }
 
 /** Masking options, plus whether `<` and `>` pair as brackets. */
@@ -74835,6 +74988,282 @@ const one = (text) => shape(read([text]))
     one('package demo\n// typealias Ref = Int\nfun take(a: String): Int = 0'),
     ['F0Kt[|method:take(String):Int]'],
   )
+}
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2280.mjs
+
+```javascript
+/**
+ * v2.28.0 — the enum constant region is read with brackets, not with a pattern.
+ *
+ * An enum's constants end at the first `;` that belongs to the body, and the
+ * constants themselves are separated by commas at bracket depth zero. Both were
+ * answered by hand-written code in `apisurface.ts`: a depth counter over the raw
+ * text, and a pattern that required a constant to be `name` or
+ * `name(<no parenthesis inside>)`. Everything a real constant carries broke one
+ * of them —
+ *
+ *   A(1 > 2 ? 1 : 0), B      the `>` was counted as a bracket, the comma after
+ *                            the arguments fell at the wrong depth, both gone
+ *   A(x -> x + 1), B         same, through the arrow's `>`
+ *   A(Math.max(1, 2)), B     the pattern's `[^)]*` stopped at the inner `)`
+ *   A(new int[]{1, 2}[0])    the brace in the arguments ended the constant early
+ *   @Deprecated A, B         the pattern anchored on the name, so the annotation
+ *                            meant no name at all
+ *   A { … }, B  (Kotlin)     only constants without a body were read per line
+ *
+ * Every one of them reads as a removal of a constant the jar still lists.
+ *
+ * The region cut and the name reader both live in `scan.ts` now, masked, so a
+ * literal cannot move the depth. No jar, no JDK: the evidence is source against
+ * source, on shapes whose answer is not in doubt.
+ */
+
+import os from 'node:os'
+import path from 'node:path'
+import { mkdtemp } from 'node:fs/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2280-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const apisurface = await load('forward/engineering/apisurface.js')
+const scan = await load('toolkit/scan.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message}\n`)
+}
+
+function check(message, actual, expected) {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} — got ${JSON.stringify(actual)}`)
+}
+
+const javaOne = (text) =>
+  apisurface
+    .extractApi([{ relative: 'src/main/java/demo/E.java', language: 'java', text }])
+    .map((type) => `${type.name}[${type.kind}|${type.members.map((member) => member.name).join(' ')}]`)
+
+const kotlinOne = (text) =>
+  apisurface
+    .extractApi([{ relative: 'src/main/kotlin/demo/E.kt', language: 'kotlin', text }])
+    .map((type) => `${type.name}[${type.kind}|${type.members.map((member) => member.name).join(' ')}]`)
+
+const constants = (rendered, name) => {
+  const line = rendered.find((entry) => entry.startsWith(`${name}[`))
+  return line === undefined ? [] : line.slice(line.indexOf('|') + 1, -1).split(' ').filter((part) => part !== '')
+}
+
+/* ---------------------------------------- [1] the region cut is a bracket walk */
+
+{
+  assert(scan.topLevelIndexOf('a; b', ';') === 1, 'a top-level `;` is found where it sits')
+  assert(scan.topLevelIndexOf('f(a; b)', ';') === -1, 'a `;` inside parentheses is not top level')
+  assert(scan.topLevelIndexOf('A { int x; }', ';') === -1, 'a `;` inside a brace is not top level')
+  assert(scan.topLevelIndexOf('A(";"), B', ';') === -1, 'a `;` inside a string literal is not top level')
+  assert(scan.topLevelIndexOf('A { }; B', ';') === 5, 'the first `;` after a body is the answer')
+  assert(scan.topLevelIndexOf('A { }', '{') === 2, 'asking for `{` answers with the brace that opens a body')
+  assert(scan.topLevelIndexOf('A(new int[]{1})', '{') === -1, 'a brace inside the arguments is not the body')
+  assert(scan.topLevelIndexOf('x; y; z', ';', { from: 2, to: 9 }) === 4, 'the window is honoured')
+  assert(scan.topLevelIndexOf('x; y; z', ';', { from: 2, to: 4 }) === -1, 'a `;` past the window is not returned')
+}
+
+/* ------------------------------- [2] a constant's arguments are an expression */
+
+{
+  const rendered = javaOne('enum E { A(1 > 2 ? 1 : 0), B; public void f() {} }')
+  check('a `>` in the arguments does not split the constants', constants(rendered, 'E'), ['A', 'B', 'f'])
+  check('a `<` in the arguments does not split the constants', constants(javaOne('enum E { A(1 < 2 ? 1 : 0), B; public void f() {} }'), 'E'), [
+    'A',
+    'B',
+    'f',
+  ])
+  check('an arrow in the arguments keeps both constants', constants(javaOne('enum E { A(x -> x + 1), B; public void f() {} }'), 'E'), [
+    'A',
+    'B',
+    'f',
+  ])
+  check(
+    'two comparisons in one argument still read',
+    constants(javaOne('enum E { A(Math.max(1 < 2 ? 1 : 2, 3 > 4 ? 5 : 6)), B; public void f() {} }'), 'E'),
+    ['A', 'B', 'f'],
+  )
+  check('a nested call in the arguments keeps the name', constants(javaOne('enum E { A(Math.max(1, 2)), B; }'), 'E'), ['A', 'B'])
+  check('a diamond in the arguments keeps the name', constants(javaOne('enum E { A(new java.util.ArrayList<>()), B; }'), 'E'), [
+    'A',
+    'B',
+  ])
+  check(
+    'an array initialiser in the arguments keeps the name',
+    constants(javaOne('enum E { A(new String[]{"a", "b"}[0].trim()), B; }'), 'E'),
+    ['A', 'B'],
+  )
+  check('a generic call in the arguments keeps the name', constants(javaOne('enum E { A(java.util.List.<String>of("a")), B; }'), 'E'), [
+    'A',
+    'B',
+  ])
+  check('an annotated constant keeps its name', constants(javaOne('enum E { @Deprecated A, B; }'), 'E'), ['A', 'B'])
+  check(
+    'two annotations on a constant keep its name',
+    constants(javaOne('enum E { @Deprecated @SuppressWarnings("x") A, B; }'), 'E'),
+    ['A', 'B'],
+  )
+}
+
+/* ------------------------------------------- [3] a constant may carry a body */
+
+{
+  check('a constant with a body on one line is still a constant', constants(javaOne('enum E { A { void g() {} }, B; public void f() {} }'), 'E'), [
+    'A',
+    'B',
+    'f',
+  ])
+  check(
+    'a constant body holding a string with a semicolon is still a constant',
+    constants(javaOne('enum E { A { String s() { return ";"; } }, B; }'), 'E'),
+    ['A', 'B'],
+  )
+  check(
+    'a constant body holding a brace in a string does not swallow the region',
+    constants(javaOne('enum E { A { String s() { return "{"; } }, B; public void f() {} }'), 'E'),
+    ['A', 'B', 'f'],
+  )
+  check(
+    'a constant with a multi-line body in Kotlin is read once',
+    constants(kotlinOne('enum class E {\n  A {\n    fun g() {}\n  },\n  B;\n  fun f() {}\n}'), 'E'),
+    ['A', 'B', 'f'],
+  )
+}
+
+/* ---------------------------------------- [4] what follows the constants区 */
+
+{
+  check('fields and methods after the constants are read', constants(javaOne('enum E { A, B; private final int x = 1; public int getX() { return x; } }'), 'E'), [
+    'A',
+    'B',
+    'getX',
+  ])
+  check('an enum with no constants keeps its methods', constants(javaOne('enum E { ; public void f() {} }'), 'E'), ['f'])
+  check('an enum with no semicolon has only constants', constants(javaOne('enum E { A, B }'), 'E'), ['A', 'B'])
+  check('a static initialiser after the constants is not a constant', constants(javaOne('enum E { A, B; static { } public void f() {} }'), 'E'), [
+    'A',
+    'B',
+    'f',
+  ])
+  check('a trailing comma produces no blank constant', constants(javaOne('enum E { A, B,; public void f() {} }'), 'E'), ['A', 'B', 'f'])
+  check(
+    'a nested enum is read inside its owner',
+    javaOne('class Outer { enum E { A, B; public void f() {} } }').join(' '),
+    'Outer[class|] E[enum|A B f]',
+  )
+}
+
+/* ------------------------------------------------ [5] Kotlin, same two rules */
+
+{
+  check('Kotlin constants then a method', constants(kotlinOne('enum class E {\n  A, B;\n  fun f() {}\n}'), 'E'), ['A', 'B', 'f'])
+  check(
+    'Kotlin constants with arguments then a method',
+    constants(kotlinOne('enum class E {\n  A(1), B(2);\n  fun f() {}\n}'), 'E'),
+    ['A', 'B', 'f'],
+  )
+  check(
+    'a Kotlin comparison in the arguments keeps both constants',
+    constants(kotlinOne('enum class E {\n  A(if (1 < 2) 1 else 2), B;\n  fun f() {}\n}'), 'E'),
+    ['A', 'B', 'f'],
+  )
+  check(
+    'a Kotlin nested call in the arguments keeps the name',
+    constants(kotlinOne('enum class E {\n  A(maxOf(1, 2)),\n  B;\n  fun f() {}\n}'), 'E'),
+    ['A', 'B', 'f'],
+  )
+  check(
+    'an annotated Kotlin constant keeps its name',
+    constants(kotlinOne('enum class E {\n  @Deprecated("x") A,\n  B;\n  fun f() {}\n}'), 'E'),
+    ['A', 'B', 'f'],
+  )
+  check(
+    'a Kotlin enum with constructor parameters reads the property and the constants',
+    constants(kotlinOne('enum class E(val v: Int) {\n  A(1), B(2);\n  fun f() {}\n}'), 'E'),
+    ['getV', 'A', 'B', 'f'],
+  )
+  check('a Kotlin enum with no members has only constants', constants(kotlinOne('enum class E {\n  A, B\n}'), 'E'), ['A', 'B'])
+  check(
+    'a Kotlin enum nested in a class is read inside its owner',
+    kotlinOne('class Outer {\n  enum class E {\n    A;\n    fun f() {}\n  }\n}').join(' '),
+    'Outer[class|] E[enum|A f]',
+  )
+}
+
+/* ------------------------------------------------------- [6] a whole file each */
+
+{
+  const java = javaOne(`
+public enum Status {
+    OK(200, "OK"),
+    NOT_FOUND(404, "Not Found"),
+    SERVER_ERROR(500, "Error") {
+        @Override
+        public boolean isRetryable() {
+            return true;
+        }
+    };
+
+    private final int code;
+    private final String label;
+
+    Status(int code, String label) {
+        this.code = code;
+        this.label = label;
+    }
+
+    public int getCode() {
+        return code;
+    }
+
+    public boolean isRetryable() {
+        return false;
+    }
+}`)
+  check('a real enum file reads every constant and every method', constants(java, 'Status'), [
+    'OK',
+    'NOT_FOUND',
+    'SERVER_ERROR',
+    'getCode',
+    'isRetryable',
+  ])
+  check('the constants keep the order they are written in', constants(java, 'Status').slice(0, 3), ['OK', 'NOT_FOUND', 'SERVER_ERROR'])
+
+  const kotlin = kotlinOne(`
+enum class Mode(val wire: String) {
+    FAST("fast"),
+    SAFE("safe") {
+        override fun toString(): String = "safe-mode"
+    };
+
+    fun same(other: Mode): Boolean = this == other
+}`)
+  check('a real Kotlin enum file reads every constant and method', constants(kotlin, 'Mode'), ['getWire', 'FAST', 'SAFE', 'same'])
+  check('a constant with a body does not disappear from the Kotlin file', constants(kotlin, 'Mode').includes('SAFE'), true)
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)

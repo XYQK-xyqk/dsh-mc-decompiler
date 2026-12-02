@@ -256,7 +256,7 @@
  */
 
 import { maskSource, maskSourceLines } from '../../toolkit/mask.js'
-import { splitAtTopLevel } from '../../toolkit/scan.js'
+import { matchingIndex, splitAtTopLevel, topLevelIndexOf } from '../../toolkit/scan.js'
 import { isCodeToken, tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
@@ -973,8 +973,31 @@ function scopeAliases(aliases: ReadonlyMap<string, TypeAlias>, scope: AliasScope
   return scoped
 }
 
-/** `FOO`, `FOO(1, 2),`, `BAR { … }` — a constant inside an enum body. */
-const ENUM_CONSTANT = /^\s*([A-Za-z_$][\w$]*)\s*(?:\(([^)]*)\))?\s*[,;{]?\s*$/
+/**
+ * The name an enum constant carries: everything up to its arguments or its body.
+ *
+ * The pattern stops at the identifier on purpose. The previous one required the
+ * whole constant to match `name` or `name(<no parentheses inside>)`, so a
+ * constant whose arguments held a call (`A(Math.max(1, 2))`, `A(maxOf(1, 2))`),
+ * a cast with a generic (`A(List.<String>of("a"))`) or an annotation
+ * (`@Deprecated A,`) lost its name entirely — the jar lists such a constant and
+ * the source did not, which reads as a removal.
+ */
+const ENUM_CONSTANT_HEAD = /^\s*([A-Za-z_$][\w$]*)/
+
+/** `RED`, `RED(1, 2)`, `@Deprecated RED(1) { … }` — the name of one constant. */
+function enumConstantName(text: string): string | undefined {
+  const stripped = stripLeadingAnnotations(text).body.trim()
+  const head = ENUM_CONSTANT_HEAD.exec(stripped)
+  if (head === null || head[1] === undefined) return undefined
+  const rest = stripped.slice(head[0].length).trim()
+  if (rest === '') return head[1]
+  // Arguments are an expression list: their commas, parentheses and angle
+  // brackets are the expression's business. All that matters is that the group
+  // is balanced and nothing follows it.
+  if (!rest.startsWith('(')) return undefined
+  return matchingIndex(rest, 0) === rest.length - 1 ? head[1] : undefined
+}
 
 function visibilityOf(modifiers: readonly string[]): ApiVisibility {
   if (modifiers.includes('public')) return 'public'
@@ -2419,22 +2442,16 @@ function javaDeclarationSpans(
   return spans
 }
 
-/** The first `;` of a body that belongs to the body itself, not to something inside it. */
+/**
+ * The first `;` of a body that belongs to the body itself, not to something
+ * inside it — the end of an enum's constants.
+ *
+ * Masked and counted by `scan.ts`: the local copy walked the raw text, so a
+ * brace or a semicolon inside a string literal moved its depth and the region
+ * ended in the wrong place.
+ */
 function topLevelSemicolon(text: string, from: number, to: number): number {
-  let braces = 0
-  let brackets = 0
-  let parens = 0
-  for (let cursor = from; cursor < to; cursor += 1) {
-    const char = text[cursor] as string
-    if (char === '{') braces += 1
-    else if (char === '}') braces -= 1
-    else if (char === '[') brackets += 1
-    else if (char === ']') brackets -= 1
-    else if (char === '(') parens += 1
-    else if (char === ')') parens -= 1
-    else if (char === ';' && braces === 0 && brackets === 0 && parens === 0) return cursor
-  }
-  return -1
+  return topLevelIndexOf(text, ';', { from, to })
 }
 
 /**
@@ -2710,18 +2727,29 @@ function extractKotlin(
         if (open >= 0) {
           const close = matchingBrace(body, open)
           const inner = { type: declared, bodyDepth: 0 }
-          readDeclarations(bodyAt + open + 1, close < 0 ? span.end : bodyAt + close, inner)
+          const interiorEnd = close < 0 ? span.end : bodyAt + close
+          if (declared.kind === 'enum') {
+            // A Kotlin enum's constants come first and end at the first `;` at
+            // that depth, exactly like a Java one — and a constant may carry a
+            // body of its own (`A { fun g() {} }`), which is why this cannot be
+            // decided per line: the span that carries a constant with a body has
+            // a brace in it, and reading it as a member lost the constant.
+            const semi = topLevelSemicolon(maskedText, bodyAt + open + 1, interiorEnd)
+            const constantsEnd = semi < 0 ? interiorEnd : semi
+            readEnumConstants(declared, maskedText.slice(bodyAt + open + 1, constantsEnd).replace(/\s+/g, ' '), index)
+            readDeclarations(constantsEnd === interiorEnd ? interiorEnd : constantsEnd + 1, interiorEnd, inner)
+            continue
+          }
+          readDeclarations(bodyAt + open + 1, interiorEnd, inner)
         }
         continue
       }
 
-      if (owner !== undefined && owner.type.kind === 'enum' && !body.includes('{')) {
-        // `RED,` and `RED, GREEN;` are both legal, so the span is split first: a
-        // jar lists every constant, and reading only one would report the rest as
-        // removals the moment the two sides are compared.
-        readEnumConstants(owner.type, body.trim().replace(/[;{]\s*$/, ''), index)
-        continue
-      }
+      // An enum's constants were read with its body, before this walk started:
+      // a span that reaches here is a member. It used to be read as a constants
+      // list whenever the span held no brace, which quietly ate every Kotlin
+      // enum method written with an expression body (`fun f(): Int = 1`) — no
+      // brace, so it was handed to the constant reader and answered nothing.
 
       // An initializer that runs past its line is handed over whole: the span ends
       // where the declaration ends, so there is no line to follow.
@@ -2833,24 +2861,32 @@ function bodyBrace(text: string): number {
   return -1
 }
 
-/** Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`. */
+/**
+ * Enum constants, written `RED` / `RED, GREEN;` / `A(1), B(2)`.
+ *
+ * The list is split at bracket depth zero with angle brackets **off**: a
+ * constant's arguments are expressions, so `A(x < y ? 1 : 0), B` holds a
+ * comparison rather than a generic, and counting it as a bracket swallowed the
+ * separating comma — both constants disappeared from the surface. Strings are
+ * masked, so a `,` inside one cannot split a constant either.
+ */
 function readEnumConstants(type: ApiType, statement: string, index: number): void {
-  for (const piece of splitTopLevel(statement)) {
+  for (const piece of splitAtTopLevel(statement, ',')) {
     // `RED(1) { … }` is a constant with a body; the body says nothing about the
-    // constant's name and the braces before it are what the pattern cannot read.
-    const open = piece.indexOf('{')
-    const text = (open < 0 ? piece : piece.slice(0, open)).replace(/;\s*$/, '')
-    const constant = ENUM_CONSTANT.exec(text)
-    if (constant === null || constant[1] === undefined) continue
+    // constant's name. The `{` is searched at depth zero, so a brace inside the
+    // arguments (`A(new int[]{1, 2}[0])`) is not mistaken for the body's.
+    const open = topLevelIndexOf(piece, '{')
+    const name = enumConstantName((open < 0 ? piece : piece.slice(0, open)).replace(/;\s*$/, ''))
+    if (name === undefined) continue
     type.members.push({
       kind: 'field',
-      name: constant[1],
+      name,
       params: [],
       type: type.name,
       visibility: 'public',
       modifiers: ['static', 'final'],
       line: index + 1,
-      text: `public ${type.name} ${constant[1]}`,
+      text: `public ${type.name} ${name}`,
     })
   }
 }

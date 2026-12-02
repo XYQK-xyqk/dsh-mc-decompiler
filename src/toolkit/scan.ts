@@ -145,6 +145,50 @@ function splitAtDepthZero(
   return parts
 }
 
+/**
+ * Where a character sits at bracket depth zero: the `;` that ends an enum's
+ * constants, for instance.
+ *
+ * Depth counts `()`, `[]` and `{}`, so a `;` inside a constant's arguments or
+ * inside a constant's own body never answers. The text is masked first, so a
+ * brace or a semicolon inside a string literal cannot move the depth either —
+ * that is the bug this replaced (`enum E { A { String s() { return "{"; } } }`
+ * left the opening count one too high and the region never ended).
+ *
+ * A stray closer drives the depth negative and keeps it there, and no index is
+ * returned: text that is not well formed has no top-level character to point at,
+ * and guessing one would hand the caller a region that is worse than none.
+ */
+export function topLevelIndexOf(text: string, character: string, options: TopLevelOptions = {}): number {
+  const masked = maskSource(text, options)
+  const angles = options.angles === true
+  const from = options.from ?? 0
+  const to = Math.min(options.to ?? masked.length, masked.length)
+  let depth = 0
+  for (let index = Math.max(0, from); index < to; index += 1) {
+    const current = masked[index]
+    // The target is tested before the bracket branches: asking for `{` has to
+    // answer with the brace that opens a body, and a brace is also the thing
+    // that raises the depth, so testing it afterwards would never match.
+    if (depth === 0 && current === character) return index
+    if (current === '(' || current === '[' || current === '{') depth += 1
+    else if (current === ')' || current === ']' || current === '}') depth -= 1
+    else if (angles && current === '<') depth += 1
+    else if (angles && current === '>') depth = Math.max(0, depth - 1)
+  }
+  return -1
+}
+
+/** Masking options, plus the window `topLevelIndexOf` looks in. */
+export interface TopLevelOptions extends MaskOptions {
+  /** First index to consider. */
+  readonly from?: number
+  /** One past the last index to consider. */
+  readonly to?: number
+  /** Count `<` and `>` as brackets. Off by default: `<` is usually a comparison. */
+  readonly angles?: boolean
+}
+
 /** Masking options, plus whether `<` and `>` pair as brackets. */
 export interface SplitOptions extends MaskOptions {
   /**
