@@ -913,10 +913,20 @@ function visibilityOf(modifiers: readonly string[]): ApiVisibility {
  * Kotlin has no package-private: a declaration without a modifier is public, and
  * `internal` is the module-wide one. `internal` is mapped to `package` because
  * neither is part of the published API surface, which is what this reader is for.
+ *
+ * `@PublishedApi internal` is the exception, and it is not a small one: the
+ * annotation exists so that a public `inline` function may call the declaration,
+ * which means the compiler emits it as an ordinary public member under its own
+ * name — no `$<module>` mangling. Reading it as unpublished makes the source side
+ * of an unchanged pair lose a member the class file still has.
  */
-function kotlinVisibilityOf(modifiers: readonly string[]): ApiVisibility {
+function kotlinVisibilityOf(
+  modifiers: readonly string[],
+  annotations: readonly KotlinAnnotation[] = [],
+): ApiVisibility {
   if (modifiers.includes('private')) return 'private'
   if (modifiers.includes('protected')) return 'protected'
+  if (annotations.some((annotation) => annotation.name === 'PublishedApi')) return 'public'
   if (modifiers.includes('internal')) return 'package'
   return 'public'
 }
@@ -1752,7 +1762,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     const receiver = signature.receiver === '' ? '' : resolve(signature.receiver)
     const declared = kotlinParamsOf(text.slice(open + 1, close), resolve)
     const params = receiver === '' ? declared : [receiver, ...declared]
-    const visibility = kotlinVisibilityOf(modifiers)
+    const visibility = kotlinVisibilityOf(modifiers, annotations)
     const declaredReturn = returnMatch?.[1] !== undefined ? returnMatch[1] : undefined
     const type =
       declaredReturn !== undefined
@@ -1809,7 +1819,7 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     if (signature === undefined) return []
     const declared = parts.declared
     const initializer = parts.initializer
-    const visibility = kotlinVisibilityOf(modifiers)
+    const visibility = kotlinVisibilityOf(modifiers, annotations)
     const equals = initializer === undefined ? -1 : text.indexOf('=')
     const rawInitializer =
       options.expression === undefined
@@ -2552,7 +2562,7 @@ function extractKotlin(
           fqn: ownerPrefix === '' ? name : `${ownerPrefix}.${name}`,
           name,
           kind,
-          visibility: kotlinVisibilityOf(modifiers),
+          visibility: kotlinVisibilityOf(modifiers, annotations),
           modifiers,
           supertypes,
           members: [],
@@ -2603,7 +2613,7 @@ function extractKotlin(
           fqn: ownerPrefix === '' ? 'Companion' : `${ownerPrefix}.Companion`,
           name: 'Companion',
           kind: 'class',
-          visibility: kotlinVisibilityOf((companion[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== '')),
+          visibility: kotlinVisibilityOf((companion[1] ?? '').trim().split(/\s+/).filter((piece) => piece !== ''), annotations),
           modifiers: ['companion'],
           supertypes: [],
           members: [],
@@ -3271,6 +3281,7 @@ function compiledMember(
   member: ClassMember,
   kind: 'field' | 'method',
   ownerIsInterface: boolean,
+  kotlin: boolean,
 ): ApiMember | undefined {
   // A synthetic or bridge member is compiler scaffolding: it exists so an old
   // call site links, not because an author declared it. Reading it as API would
@@ -3278,6 +3289,20 @@ function compiledMember(
   if ((member.access & ACC_SYNTHETIC) !== 0) return undefined
   if (kind === 'method' && (member.access & ACC_BRIDGE) !== 0) return undefined
   if (kind === 'method' && (member.name === '<init>' || member.name === '<clinit>')) return undefined
+  // Kotlin renames what it compiles: an `internal` declaration keeps its public
+  // access but gains `$<module>` (`kotlin-stdlib` becomes `$kotlin_stdlib`, which
+  // is how the standard library reads in a jar), and the compiler's own
+  // scaffolding in a Compose module arrives as `$stable`, `$lambda$1`,
+  // `$delegate` and `$0`. None of it is API, and no source reads as any of those
+  // names, so taking them reports members the author never wrote — 6439 of them
+  // in one Compose jar.
+  //
+  // A Kotlin identifier cannot contain `$`; only a backticked name or
+  // `@JvmName("a$b")` puts one there on purpose. On a Kotlin class the dollar
+  // sign is therefore the compiler's. `@PublishedApi internal` keeps its plain
+  // name, which is why this keys on the mangling rather than on a visibility the
+  // class file does not record.
+  if (kotlin && member.name.includes('$')) return undefined
 
   const visibility = compiledVisibility(member.access)
   if (visibility === 'private') return undefined
@@ -3319,6 +3344,35 @@ function compiledMember(
   }
 }
 
+/**
+ * A Kotlin file with nothing public in it still compiles to its facade class:
+ * `Internal.kt` becomes `InternalKt`, carrying only the `$<module>` names of its
+ * internal declarations. Once those are dropped there is no type left, and the
+ * source reader has nothing to pair such a class with — the file published
+ * nothing at all. A class that merely happens to read empty is kept: its source
+ * did declare a type, and the source reader declares it too.
+ *
+ * Only the plain `X.kt` → `XKt` shape is recognised. `@file:JvmName("Utils")`
+ * makes the class name unrelated to the file name, so a JvmName facade whose
+ * declarations are all internal still reads as one empty type.
+ */
+function emptyKotlinFacade(
+  structure: ClassStructure,
+  kotlin: boolean,
+  members: readonly ApiMember[],
+): boolean {
+  if (!kotlin || members.length > 0) return false
+  const base = structure.sourceFile?.replace(/\.kt$/i, '')
+  if (base === undefined || base === '') return false
+  const simple = structure.name.slice(structure.name.lastIndexOf('.') + 1)
+  if (simple !== `${base}Kt`) return false
+  const declared = [...structure.fields, ...structure.methods].filter(
+    (member) =>
+      (member.access & ACC_SYNTHETIC) === 0 && member.name !== '<init>' && member.name !== '<clinit>',
+  )
+  return declared.length > 0 && declared.every((member) => member.name.includes('$'))
+}
+
 function compiledType(structure: ClassStructure, entryName: string): ApiType | undefined {
   const access = structure.access
   if ((access & ACC_SYNTHETIC) !== 0) return undefined
@@ -3347,9 +3401,17 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
             : 'class'
 
   const ownerIsInterface = (access & ACC_INTERFACE) !== 0
+  // Kotlin writes no marker a class file must carry. Every class it compiles
+  // names the `.kt` it came from, and that attribute is explicit evidence either
+  // way, so it decides on its own; the metadata annotation is the fallback for a
+  // build that stripped the source file attribute.
+  const kotlin =
+    structure.sourceFile !== undefined
+      ? structure.sourceFile.endsWith('.kt')
+      : structure.annotations.some((annotation) => /(^|\.)Metadata$/.test(annotation.type))
   const members: ApiMember[] = []
   for (const field of structure.fields) {
-    const member = compiledMember(field, 'field', ownerIsInterface)
+    const member = compiledMember(field, 'field', ownerIsInterface, kotlin)
     if (member !== undefined) members.push(member)
   }
   for (const method of structure.methods) {
@@ -3362,9 +3424,11 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
     // reader recognised them by their `ObjectMethods` bootstrap instead, so a
     // hand-written override stays a member and a generated one does not.
     if (structure.compilerGenerated.includes(method.name)) continue
-    const member = compiledMember(method, 'method', ownerIsInterface)
+    const member = compiledMember(method, 'method', ownerIsInterface, kotlin)
     if (member !== undefined) members.push(member)
   }
+
+  if (emptyKotlinFacade(structure, kotlin, members)) return undefined
 
   const modifiers: string[] = [visibility]
   if ((access & ACC_STATIC) !== 0) modifiers.push('static')

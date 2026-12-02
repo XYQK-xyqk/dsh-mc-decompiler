@@ -2,6 +2,56 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.26.0] — 2026-12-02
+
+**`internal` 有名字了**（次版本：Kotlin 的 `internal` 声明两侧终于对得上，`@PublishedApi` 按 public 读）
+
+Kotlin 的 `internal` 在 class 文件里不是 private，也不是 package-private —— 它是 public，名字后面加 `$<module>`（`kotlin-stdlib` 编出来是 `kotlin_stdlib`）。所以同一个文件的两侧读数是这样分的：源码侧 `kotlinVisibilityOf()` 把 `internal` 映射成 `package`，不发布、连文件门面类都不给；jar 侧 `compiledMember()` 只看访问标志，public 就收，把 `hidden$demo` 当成一个成员。一对未改动的源码与 jar，只要有一处 `internal`，就报「新增一个成员」。
+
+判据只能从字节码来，因为 class 文件不记录「这是 internal」这件事 —— 但它记录了改名。反过来，`@PublishedApi internal` 是**保留原名**的：注解存在的意义就是让 public inline 函数能调用它，编译器因此按普通 public 成员发出去（`kotlin.ResultKt :: createFailure` 就是它，public static 且没有 `$`）。所以判据是「改了名」，不是「可见性低」。源码侧对应地把 `@PublishedApi` 按 public 算。
+
+顺手发现的第二件事让这条规则比原来的设想更宽：Compose 模块里编译器的脚手架全是带 `$` 的名字 —— `$stable` 稳定性字段、`$lambda$1` lambda 体、`$delegate` 委托访问器、`$0` 捕获序号。它们和 `$<module>` 一样不是 API，源码里也没有任何东西读作这些名字。一个 Compose jar 里这样的成员有 6439 个，改前全部被报成成员。
+
+### 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `apisurface.ts` | `kotlinVisibilityOf()` 多收注解：出现 `@PublishedApi` 就返回 `public`；四个调用点都补上 |
+| `apisurface.ts` | `compiledMember()` 多收一个 `kotlin: boolean`，Kotlin 类上成员名含 `$` 就跳过 |
+| `apisurface.ts` | `compiledType()` 判 Kotlin：有 `SourceFile` 时由它独占决定（`.kt` 才算），没有时退回 `kotlin.Metadata` 注解 |
+| `apisurface.ts` | 新增 `emptyKotlinFacade()`：`X.kt` → `XKt` 且全部成员都是被丢掉的 `$` 名时，整个类型不报 |
+| `test/features-v2260.mjs` | 新增 20 项 |
+
+### 行为变化
+
+| 之前 | 之后 |
+| --- | --- |
+| 源码侧 `internal fun hidden()` 不发布，jar 侧报 `hidden$demo()` | 两侧都不报 |
+| 源码侧 `@PublishedApi internal fun visible()` 不发布 | 两侧都报 `visible()` |
+| Kotlin 类上 `$stable` / `$lambda$1` / `$delegate` / `$0` 被报成成员 | 不报 |
+| 只有 `internal` 声明的 `.kt` 文件在 jar 侧读出一个空门面类 | 整个类型不报 |
+| Java 类上名字含 `$` 的成员 | 照旧报，`kotlin` 只对 Kotlin 类成立 |
+| 类名里的 `$`（`Outer$Inner` 之类） | 照旧不动，只有成员名受影响 |
+
+真实 jar 上的读数（`mangled` = 成员名含 `$` 的个数，改前 → 改后）：`kotlin-stdlib-2.1.20` 235 → 0（类型数 612 不变，77 个文件门面全留）· `collection-jvm-1.4.0` 73 → 0 · `foundation-desktop-1.7.3` 1085 → 0 · `desktop.jar` 6439 → 0；对照组 `annotation-jvm-1.8.0`、`atomicfu-jvm-0.23.2`、`core-bundle-desktop-1.0.1` 都是 0 → 0，逐字不变。
+
+### 没有新增
+
+没有新参数、没有新导出、没有新工具，`ApiType` 与 `ApiMember` 的形状不变。
+
+### 边界
+
+- 判据是「名字里有 `$`」，不是「可见性是 internal」—— class 文件里没有后者。
+- 唯一能让作者故意写 `$` 的写法是反引号名与 `@JvmName("a$b")`；这两种会被一起丢掉。
+- Kotlin 判定先看 `SourceFile`（明确证据），没有才看 `kotlin.Metadata` 注解（兜底）。
+- 空门面只认 `X.kt` → `XKt` 这一种形状；`@file:JvmName("Utils")` 让类名与文件名无关，那种空门面仍会读成一个空类型。
+- 空门面这条规则在测过的七个真 jar 上都没有见证（`emptyFacades=0`），它由手搓的 class 文件钉住。
+- `internal class` 本身两侧一致，受影响的只有 `internal` 的成员与顶层声明。
+
+### 测试
+
+`test/features-v2260.mjs` 20 项全绿，自带 class 文件字节构造器（写 `SourceFile` 属性与 `Lkotlin/Metadata;` 注解），不需要 JDK。回归基线 421 组源码集合 / 614 个类型改前改后一致 —— 语料里既没有 `@PublishedApi internal`，也没有「只有 internal 声明」的 Kotlin 文件，所以这次修复的证据是真 jar 与手搓 class 文件，不是语料。
+
 ## [2.25.0] — 2026-12-02
 
 **列表的顺序也是答案**（次版本：`extractApi()` 的返回顺序按文件排，不再按调用方列文件的顺序）
