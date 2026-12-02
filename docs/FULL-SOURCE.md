@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.26.0
+# FULL SOURCE — dsh-mc-decompiler v2.27.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（233 files，共 79625 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（234 files，共 79985 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 2726 |
+| CHANGELOG.md | 2763 |
 | LICENSE | 28 |
-| README.md | 2208 |
+| README.md | 2220 |
 | cordis.patch.yml | 60 |
-| package.json | 118 |
+| package.json | 119 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -110,7 +110,7 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3494 |
+| src/forward/engineering/apisurface.ts | 3576 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -217,6 +217,7 @@
 | test/features-v2240.mjs | 107 |
 | test/features-v2250.mjs | 130 |
 | test/features-v2260.mjs | 461 |
+| test/features-v2270.mjs | 228 |
 | test/features-v230.mjs | 361 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
@@ -260,6 +261,43 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.27.0] — 2026-12-02
+
+**The alias was a name for a type, and the reader read it as one.** 源码侧的 `typealias` 只用来展开，本身不产 `ApiType` —— 这是对的，class 文件里没有别名的位置，编译器早把它擦掉了，调用方链接的是展开后的类型。错的是**收集**：别名会折行，收集器却逐行读；参数表用 `[^<>]*` 切，而一个带上界的参数自带尖括号。两处都让别名漏收或参数丢失，于是类型停在别名名上：`fun take(a: Ref)` 读成 `take(Ref)`，jar 侧是 `take(String)`，一对未改动的源码与 jar 就报成「改了一个成员」。
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `src/forward/engineering/apisurface.ts` | `KT_TYPEALIAS` 只抓名字，参数表与类型体改由 `parseTypeAlias()` 从后续文本读；新增 `typeAliasComplete()` 判断声明是否已经写完（括号闭合、末字符不在 `[=,.:(&\|-]` 里），`collectTypeAliases()` 因此可以跨行累加；参数表用 `matchingAngle()` 配对切分，每项只取前导名字，所以 `out T`、`T : Comparable<T>` 都读成 `T`；`where` 子句在展开前剥掉 |
+| 同上，`resolveAliasType()` | 查找前先剥掉名字尾部的 `?`：空安全标记属于使用处，不属于名字，`Ref?` 仍然指向别名 `Ref` |
+| 同上，`ensureFacade()` 注释 | 原句「a `typealias` has no class file carrier at all」说得太满，改成「描述符里没有；名字还留在 `kotlin.Metadata` 这个本工具不解码的 protobuf 里」 |
+
+**行为变化**（`probe-alias2.mjs` 十个形状，改前 → 改后）
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 折行的别名当父类型 | `Impl[Alias]` | `Impl[Base]` |
+| 折行的别名当属性类型 | `getName():Ref` | `getName():String` |
+| 折行的别名当泛型实参 | `take(List<Ref>):Int` | `take(List<String>):Int` |
+| 两个别名串联、第一个折行 | `take(A):A` | `take(String):String` |
+| 折行的别名在另一个文件里 | `take(Ref):Int` | `take(String):Int` |
+| 折行 + 上界 + 实参 | `take(Ref<Int>):Ref<Int>` | `take(Map<String,List<Int>>):Map<String,List<Int>>` |
+| 带上界的别名当父类型 | `Impl[Alias<String>]` | `Impl[Base<String>]` |
+| 同一文件两个折行别名 | `take(Two):Two` | `take(String):String` |
+| 可空标记挡在别名名前（`Ref?`） | `take(Ref):Int` | `take(String):Int` |
+
+**没有新增。** 没有新的 `ApiType` 种类，没有新的导出，也没有新的文件。别名仍然不产类型 —— 这一版修的是「它作为名字没被展开」。
+
+**边界**
+
+1. **别名不是 API 条目。** 编译器把 `typealias` 擦掉，任何描述符都不会提到它；把它读成 `ApiType` 会让每一对源码与 jar 都多出一条 jar 永远没有的「新增类型」。判据和 v2.26.0 一致：class 文件表达不出来的东西，就不进两侧共用的表面。
+2. 名字确实还活在 `kotlin.Metadata` 里（protobuf）。将来若解码它，才可能报「别名改名」；代价是源码侧多一条 jar 对不上的条目。
+3. 自引用的别名（`typealias A = A`）原样保留，不循环展开。
+4. 别名只在**同一个文件**或**同包按 `import` 跟随**时展开；跨模块的别名（例如依赖里的别名）无从得知。
+5. `typealias` 折行时，一行里有 `=` 但后面什么都没有也算「没写完」，会继续吃下一行 —— 直到括号闭合、末字符不像还要接东西为止。
+6. 一个只有 `typealias` 的文件什么也不发布（既没有类型，也没有门面类），这和 v2.23.0 钉住的「什么时候没有门面」一致。
+
+**测试**：`test/features-v2270.mjs`，28 项。语料里 25 处 `typealias` 全是单行无上界，所以 `parser-snapshot` 改前改后都 matches —— 这一版的证据是探针，不是基线。
 
 ## [2.26.0] — 2026-12-02
 
@@ -3328,7 +3366,8 @@ dsh-mc-decompiler/
 │   ├── features-v2230.mjs # 31 项检查（v2.23.0：门面类按 fqn 合并——`@file:JvmName("Utils") @file:JvmMultifileClass` 的几个文件共享一个 JVM 类，此前读成几个同 fqn 的类型各带一半成员；顺带把「什么时候没有门面」钉住：`private`/`internal`/`typealias`/空文件）
 │   ├── features-v2240.mjs # 16 项检查（v2.24.0：多文件类的合并顺序——`@file:JvmMultifileClass` 的几个文件按调用方给的顺序合并，同一份源码换个文件顺序读出不同的成员顺序、不同的 `relative`，两份文件声明同一签名时连答案都不同；现在按 `relative` 排序后再合并）
 │   ├── features-v2250.mjs # 22 项检查（v2.25.0：返回列表的顺序——`extractApi()` 以前按「调用方列文件的顺序」排类型，同一份源码换个列法读出另一种排列；现在整份列表按每个类型来自的文件路径排，同一文件内仍是书写顺序）
-│   ├── features-v2260.mjs # 20 项检查（v2.26.0：Kotlin 的 `internal` 两侧对得上——class 文件里它是 public 加 `$<module>` 后缀，源码侧却按 package 不发布，于是一对未改动的代码只要有一处 `internal` 就报新增成员；现在 Kotlin 类上名字含 `$` 的成员一律不报，`@PublishedApi internal` 反过来按 public 读，因为编译器把它按原名发出去）
+│   ├── features-v2260.mjs # 20 项检查（v2.26.0：
+│   ├── features-v2270.mjs # 28 项检查（v2.27.0：`typealias` 是类型的名字，不是类型——别名折行时收集器逐行读、参数表用 `[^<>]*` 切，于是带上界或折了行的别名漏收或参数丢失，类型停在别名名上（`take(Ref)` 而 jar 侧是 `take(String)`），一对未改动的代码就报成改了一个成员；现在按 `matchingAngle()` 配对读参数表、跨行累加到声明写完为止，`out T` / `T : Comparable<T>` / `where` 子句都读对，`Ref?` 里的空安全标记不挡查找；别名仍不产 `ApiType`，因为它不产任何 class 文件描述符）Kotlin 的 `internal` 两侧对得上——class 文件里它是 public 加 `$<module>` 后缀，源码侧却按 package 不发布，于是一对未改动的代码只要有一处 `internal` 就报新增成员；现在 Kotlin 类上名字含 `$` 的成员一律不报，`@PublishedApi internal` 反过来按 public 读，因为编译器把它按原名发出去）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3512,11 +3551,13 @@ node test/features-v2220.mjs      # 14 项（v2.22.0：class 文件读器从引�
 node test/features-v2230.mjs      # 31 项（v2.23.0：顶层声明落在文件门面上、没有门面的六种文件、曾被自引用上界吃掉的泛型头、门面名字的来源、多文件共享一个门面时合并成一个类型、门面与 jar 侧同形）
 node test/features-v2240.mjs      # 16 项（v2.24.0：合并结果与文件顺序无关——两个文件的两种顺序、三个文件的六种顺序都只得到一种结果；合并后的类型自称的 `relative` 是路径最靠前的那个文件；成员按路径排序而不是到达顺序；两份文件声明同一签名时答案不再随顺序翻；单个门面逐字不变；位置仍跟着规范文件在输入里的位置）
 node test/features-v2250.mjs      # 22 项（v2.25.0：列表顺序是源码集合的函数——四个文件的 24 种列法只得到一种答案、门面落在它自己那个文件的路径位置上、一个文件里仍按书写顺序、`src/main/java` 排在 `src/main/kotlin` 前、成员顺序与行号不受影响）
-node test/features-v2260.mjs      # 20 项（v2.26.0：`$` 名不是成员——`$<module>` 内部名、Compose 的 `$stable` 与 `$lambda$1`、`$delegate` 全不报；`@PublishedApi internal` 两侧都报原名；空门面类不报；Java 类上含 `$` 的成员照旧报）
+node test/features-v2260.mjs      # 20 项（
+node test/features-v2270.mjs      # 28 项（v2.27.0：别名的两种漏收——折行的别名与带界参数的别名——都把类型停在 `Ref` 上；改写后参数表按尖括号配对、声明跨行读完、`where` 子句剥掉、`Ref?` 仍找得到别名，五个位置（参数 / 返回 / 属性 / 父类型 / 泛型实参）与写开的类型逐字相同；别名本身仍不产类型）v2.26.0：`$` 名不是成员——`$<module>` 内部名、Compose 的 `$stable` 与 `$lambda$1`、`$delegate` 全不报；`@PublishedApi internal` 两侧都报原名；空门面类不报；Java 类上含 `$` 的成员照旧报）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1781 项检查
-本机实测结果：**1781 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），，`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 1809 项检查
+本机实测结果：**1809 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），，`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+`features-v2270` 是 v2.27.0 新增的 28 项（`typealias` 到底算不算 API，这一版给了答案：不算条目、必须展开。编译器把它擦掉，任何描述符都不会提到它，所以 jar 侧永远看不到；把它读成一条 `ApiType`，每一对源码与 jar 都会多出一条 jar 根本没有的「新增类型」——判据和 v2.26.0 一致，class 文件表达不出来的东西不进两侧共用的表面（名字确实还留在 `kotlin.Metadata` 这个不解码的 protobuf 里，将来若解码才可能报别名改名）。真正坏掉的是**展开**：别名会折行，收集器逐行读，于是 `typealias Ref =` 换行再写 `String` 的那种根本没被收进来；参数表用 `[^<>]*` 切，而 `<T : Comparable<T>>` 自带尖括号，参数被丢、`Ref<String>` 一个都不展开。两处合起来让类型停在别名名上——`take(Ref)` 对 jar 的 `take(String)`，一对未改动的代码报成「改了一个成员」。现在参数表按 `matchingAngle()` 配对切、每项只取前导名字（`out T` / `in T` / `T : Comparable<T>` 都读成 `T`），声明从名字后一直累加到 `typeAliasComplete()` 说写完为止，`where` 子句剥掉，`Ref?` 这种空安全标记在查找前剥掉（标记属于使用处，不属于名字）。语料里 25 处 `typealias` 全是单行无上界，回归基线因此一行没动，证据是九个形状的前后对拍），
 `features-v2260` 是 v2.26.0 新增的 20 项（Kotlin 的 `internal` 在 class 文件里是 public 加 `$<module>` 后缀，源码侧却按 package 不发布，一对未改动的代码只要有一处 `internal` 就报新增成员；判据只能从改名来，因为 class 文件不记录「这是 internal」，而 `@PublishedApi internal` 恰好保留原名——它就是为了让 public inline 能调用才存在，所以源码侧反过来按 public 读。这条规则比 `internal` 更宽：Compose 的 `$stable`、`$lambda$1`、`$delegate`、`$0` 都是编译器的脚手架，一个 Compose jar 里有 6439 个。真实 jar 上 `$` 名从 235 / 73 / 1085 / 6439 全部归零，三个对照组逐字不变；回归基线 421 组没有这两种形状，证据是真 jar 与手搓 class 文件），`features-v2250` 是 v2.25.0 新增的 22 项（v2.24.0 把多文件类的**内容**变成了源码的函数，只把「合并后类型在返回列表里的位置」留给调用方，理由是「那个列表里每一个类型的顺序都是调用方的」——这恰好就是问题本身。`extractApi()` 是导出函数，五个模块各交一份自己走目录得到的顺序，同一份源码集合换个列法就得到另一种排列；本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告一次都没翻过，可答案仍不是它输入的纯函数。这一版在列表这一层修：按每个类型来自的文件路径做稳定排序，同一文件的声明仍是书写顺序（那是源码自己带的唯一一种顺序），文件之间按路径排；门面不另立第二套规则），`regressions-v110` 是 14 项「踩过的坑」回归）。
 改完源码后若更新了 `docs/FULL-SOURCE.md`，用 `node scripts/gen-full-source.mjs`（`--check` 只判是否过期）。
 
@@ -4616,6 +4657,15 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.27.0 追加限制：别名是名字，不是类型
+
+1. **别名不进表面。** class 文件的描述符里没有它，读成 `ApiType` 会让每一对源码与 jar 都多一条 jar 永远没有的条目；判据与 v2.26.0 相同：两侧必须能对齐的东西才算 API。
+2. 名字还活在 `kotlin.Metadata` 里（protobuf），本工具不解码它——所以「别名改了名」这件事现在报不出来，这是取舍不是遗漏。
+3. 自引用的别名（`typealias A = A`）原样保留，不循环展开。
+4. 只展开同文件与同包按 `import` 跟随得到的别名；依赖里的别名无从得知，仍按未知名字报。
+5. `typealias` 折行时以「括号闭合且末字符不在 `[=,.:(&|-]` 里」判断写完，所以一行写 `=` 后面什么都没有会继续吃下一行——宁可多吃一行，也不要在类型中途停下。
+6. 一个只有 `typealias` 的文件什么也不发布：既没有类型，也没有门面类（与 v2.23.0 钉住的「什么时候没有门面」一致）。
+
 ### v2.26.0 追加限制：美元符是编译器的，不是作者的
 
 - 判据是成员名里有美元符，不是「可见性是 internal」——class 文件不记录后者，只记录了改名。
@@ -5297,7 +5347,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.26.0",
+  "version": "2.27.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5326,7 +5376,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5384,7 +5434,8 @@ livedemo/
     "features-v2230": "node test/features-v2230.mjs",
     "features-v2240": "node test/features-v2240.mjs",
     "features-v2250": "node test/features-v2250.mjs",
-    "features-v2260": "node test/features-v2260.mjs"
+    "features-v2260": "node test/features-v2260.mjs",
+    "features-v2270": "node test/features-v2270.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21119,7 +21170,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.26.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.27.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -36865,8 +36916,17 @@ const KT_PROPERTY_START =
 /** `Foo(…)`, `Foo<T>(…)` — a constructor call, and the only call shape read as a type. */
 const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 
-/** `typealias RegistryRef<T> = RegistryObject<T>`, at file level. */
-const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<([^<>]*)>)?\s*=\s*([^\n]+)$/
+/**
+ * The head of `typealias RegistryRef<T> = RegistryObject<T>`, at file level.
+ *
+ * Only the name is taken from the line: the parameter list and the body are read
+ * from the text that follows, because a `typealias` may wrap (`typealias Ref =`
+ * on one line, the type on the next) and a long body may span several lines.
+ * Reading it line by line left the alias uncollected, and an uncollected alias
+ * is worse than an unsupported one: the member keeps the name (`Ref`) where the
+ * class file has the expanded type (`String`).
+ */
+const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)/
 
 /**
  * One annotation in front of a declaration, with the two parts that change what
@@ -37242,17 +37302,78 @@ interface AliasHit {
   readonly pkg: string
 }
 
+/**
+ * Does the text after the alias name already hold the whole declaration?
+ *
+ * `typealias` has no body, so the declaration ends where the type ends: the
+ * brackets are closed and the last character is not one that promises more
+ * (`=`, `,`, `.`, `(`, `:` for a trailing bound, `&` / `|` for an intersection,
+ * `-` for an arrow split across lines).
+ */
+function typeAliasComplete(text: string): boolean {
+  const equals = text.indexOf('=')
+  if (equals < 0) return false
+  const body = text.slice(equals + 1).trimEnd()
+  if (body === '') return false
+  let depth = 0
+  for (const character of body) {
+    if (character === '<' || character === '(' || character === '[') depth += 1
+    else if (character === '>' || character === ')' || character === ']') depth = Math.max(0, depth - 1)
+  }
+  if (depth > 0) return false
+  return !/[=,.:(&|-]$/.test(body)
+}
+
+/**
+ * Read one `typealias` from the text that follows its name.
+ *
+ * The parameter list is cut by angle brackets, not by a regular expression: a
+ * bound carries its own angle brackets (`<T : Comparable<T>>`), and the old
+ * `[^<>]*` stopped at the first one, which dropped the parameter and left every
+ * use of the alias unexpanded. Only the leading name of each entry is taken, so
+ * `out T` and `T : Comparable<T>` both read as `T`.
+ */
+function parseTypeAlias(text: string): TypeAlias | undefined {
+  let rest = text.trimStart()
+  let params: readonly string[] = []
+  if (rest.startsWith('<')) {
+    const close = matchingAngle(rest, 0)
+    if (close < 0) return undefined
+    params = splitTopLevel(rest.slice(1, close))
+      .map((part) => /^\s*(?:in\s+|out\s+)?([A-Za-z_]\w*)/.exec(part)?.[1] ?? '')
+      .filter((name) => /^[A-Za-z_]\w*$/.test(name))
+    rest = rest.slice(close + 1).trimStart()
+  }
+  if (!rest.startsWith('=')) return undefined
+  const written = rest
+    .slice(1)
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([<>])\s*/g, '$1')
+    .replace(/\s*,\s*/g, ',')
+    .trim()
+  // A `where` clause constrains the parameters; it is not part of the type.
+  const body = written.replace(/\s+where\s[\s\S]*$/, '').trim()
+  if (body === '') return undefined
+  return { params, body }
+}
+
 function collectTypeAliases(masked: readonly string[]): Map<string, TypeAlias> {
   const collected = new Map<string, TypeAlias>()
-  for (const line of masked) {
+  for (let index = 0; index < masked.length; index += 1) {
+    const line = masked[index] as string
     const match = KT_TYPEALIAS.exec(line)
-    if (match?.[1] === undefined || match[3] === undefined) continue
-    const body = (match[3] ?? '').trim()
-    if (body === '' || body === match[1]) continue
-    const params = splitTopLevel(match[2] ?? '')
-      .map((part) => part.trim().split(/\s+/).pop() ?? '')
-      .filter((name) => /^[A-Za-z_]\w*$/.test(name))
-    collected.set(match[1], { params, body })
+    if (match?.[1] === undefined) continue
+    const start = (match.index ?? 0) + match[0].length
+    let text = line.slice(start)
+    let cursor = index
+    while (!typeAliasComplete(text) && cursor + 1 < masked.length) {
+      cursor += 1
+      text += `\n${masked[cursor] as string}`
+    }
+    index = cursor
+    const parsed = parseTypeAlias(text)
+    if (parsed === undefined || parsed.body === match[1]) continue
+    collected.set(match[1], parsed)
   }
   return collected
 }
@@ -37290,7 +37411,11 @@ function resolveAliasType(
   // Everything after the closing `>` belongs to the type too: `Foo<Bar>[]`, or
   // the `) -> Unit` that ends a function type.
   const rest = close < 0 ? '' : type.slice(close + 1)
-  const hit = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? lookup(name, scope) : undefined
+  // A nullability mark belongs to the use, not to the name: `Ref?` still names
+  // the alias `Ref`. The mark is dropped when the type is rendered, so it must
+  // not decide whether the alias is found.
+  const looked = name.endsWith('?') ? name.slice(0, -1).trim() : name
+  const hit = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(looked) ? lookup(looked, scope) : undefined
   if (hit === undefined) {
     // Not an alias itself, but an argument may be one: `List<RegistryRef<Block>>`.
     if (close < 0) return type
@@ -38911,7 +39036,15 @@ function extractKotlin(
    * so a file with nothing public outside its types gets no facade. Private and
    * `internal` declarations are not published API (`internal` compiles to a
    * public static member with a `$module` name mangling, which no source reader
-   * can match to a name), and a `typealias` has no class file carrier at all.
+   * can match to a name).
+   *
+   * A `typealias` is a name for a type, not a declaration of one: the compiler
+   * erases it, so no descriptor mentions it and a caller links against the
+   * expanded type. It is therefore not an `ApiType` of its own, and it earns no
+   * facade — but every use of it must be expanded, which is what
+   * `collectTypeAliases()` is for. (The name does survive in `kotlin.Metadata`,
+   * the protobuf this tool does not decode; a version that did could report
+   * renames, at the cost of a source-side entry no jar can match.)
    */
   const facadeName = fileFacadeName(source.relative, lines)
   let facade: ApiType | undefined
@@ -74469,6 +74602,239 @@ process.stdout.write('\n[5] both sides of one unchanged pair now agree\n')
     ['demo.Hidden[]'],
     ['demo.Hidden[]'],
   ])
+}
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2270.mjs
+
+```javascript
+/**
+ * v2.27.0 — a `typealias` is a name for a type, not a type.
+ *
+ * The class file has no room for an alias: the compiler erases it, so every
+ * descriptor already names the expanded type. A reader that keeps the alias name
+ * therefore reports `Ref` where the jar reports `String`, and an unchanged pair
+ * shows one member changed on both sides.
+ *
+ * Two defects produced that. The alias collector read one line at a time, so an
+ * alias written across lines was never collected, and its parameter list was cut
+ * by `[^<>]*`, so a bound with its own angle brackets (`<T : Comparable<T>>`)
+ * dropped the parameter. Both left the name unexpanded.
+ *
+ * The invariant this file pins is the one that keeps the two sides equal: a type
+ * written through an alias must read exactly like the same type written out. No
+ * jar, no JDK, no Kotlin compiler — the comparison is source against source.
+ */
+
+import os from 'node:os'
+import path from 'node:path'
+import { mkdtemp } from 'node:fs/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2270-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const apisurface = await load('forward/engineering/apisurface.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+    return
+  }
+  failed += 1
+  process.stdout.write(`  FAIL ${message}\n`)
+}
+
+function check(message, actual, expected) {
+  assert(JSON.stringify(actual) === JSON.stringify(expected), `${message} — got ${JSON.stringify(actual)}`)
+}
+
+const kt = (text) => ({
+  relative: `src/main/kotlin/demo/${text.split('\n')[1] ?? 'F'}.kt`,
+  language: 'kotlin',
+  text,
+})
+
+/** One file per string, each one its own path, so multi-file shapes work too. */
+const read = (texts) =>
+  apisurface.extractApi(
+    texts.map((text, index) => ({
+      relative: `src/main/kotlin/demo/F${index}.kt`,
+      language: 'kotlin',
+      text,
+    })),
+  )
+
+/** The rendered surface, in a form both sides of a comparison can share. */
+const shape = (types) =>
+  types.map(
+    (type) =>
+      `${type.name}[${type.supertypes.join('/')}|${type.members
+        .map((member) => `${member.kind}:${member.name}(${member.params.join(',')}):${member.type}`)
+        .join(' ')}]`,
+  )
+
+const one = (text) => shape(read([text]))
+
+/* ------------------------------------------- [1] an alias written across lines */
+
+{
+  check('a single-line alias is read and expanded', one('package demo\ntypealias Ref = String\nfun take(a: Ref): Int = 0'), [
+    'F0Kt[|method:take(String):Int]',
+  ])
+  check('an alias folded once is read and expanded', one('package demo\ntypealias Ref =\n  String\nfun take(a: Ref): Int = 0'), [
+    'F0Kt[|method:take(String):Int]',
+  ])
+  check(
+    'an alias folded twice, with angle brackets split across lines',
+    one('package demo\ntypealias Ref =\n  Map<\n  String,\n  Int\n  >\nfun take(a: Ref): Int = 0'),
+    ['F0Kt[|method:take(Map<String,Int>):Int]'],
+  )
+  check(
+    'a comment between the alias name and the type does not stop it',
+    one('package demo\ntypealias Ref = // the ref\n  String\nfun take(a: Ref): Int = 0'),
+    ['F0Kt[|method:take(String):Int]'],
+  )
+  check(
+    'two aliases folded one after another both expand',
+    one('package demo\ntypealias A =\n  String\ntypealias B =\n  A\nfun take(a: B): B = a'),
+    ['F0Kt[|method:take(String):String]'],
+  )
+}
+
+/* ------------------------------------- [2] a bound carries its own brackets */
+
+{
+  check(
+    'a bounded parameter keeps the parameter, so the alias still fills it',
+    one('package demo\ntypealias Ref<T : Comparable<T>> = List<T>\nfun take(a: Ref<String>): Int = 0'),
+    ['F0Kt[|method:take(List<String>):Int]'],
+  )
+  check(
+    'an `out` parameter is a parameter name, not a type',
+    one('package demo\ntypealias Ref<out T> = List<T>\nfun take(a: Ref<String>): Int = 0'),
+    ['F0Kt[|method:take(List<String>):Int]'],
+  )
+  check(
+    'an `in` parameter is a parameter name too',
+    one('package demo\ntypealias Sink<in T> = (T) -> Unit\nfun take(a: Sink<String>): Int = 0'),
+    ['F0Kt[|method:take((String) -> Unit):Int]'],
+  )
+  check(
+    'a `where` clause is not part of the expanded type',
+    one('package demo\ntypealias Ref<T> = List<T> where T : Comparable<T>\nfun take(a: Ref<String>): Int = 0'),
+    ['F0Kt[|method:take(List<String>):Int]'],
+  )
+}
+
+/* ------------------------------ [3] an alias reads like the type written out */
+
+{
+  const pairs = [
+    ['a parameter', 'fun take(a: Ref): Int = 0', 'fun take(a: String): Int = 0'],
+    ['a return type', 'fun give(): Ref = ""', 'fun give(): String = ""'],
+    ['a property', 'val name: Ref = ""', 'val name: String = ""'],
+    ['a generic argument', 'fun take(a: List<Ref>): Int = 0', 'fun take(a: List<String>): Int = 0'],
+    ['a chain of two aliases', 'typealias A = B\ntypealias B = String\nfun take(a: A): Int = 0', 'fun take(a: String): Int = 0'],
+  ]
+  for (const [label, aliased, written] of pairs) {
+    check(
+      `${label} through an alias reads like the same type written out`,
+      one(`package demo\ntypealias Ref = String\n${aliased}`),
+      one(`package demo\n${written}`),
+    )
+  }
+  check(
+    'a supertype through an alias reads like the interface written out',
+    shape(read(['package demo\ninterface Base\ntypealias Alias =\n  Base\nclass Impl : Alias'])),
+    shape(read(['package demo\ninterface Base\nclass Impl : Base'])),
+  )
+  check(
+    'an alias from another file expands in this one',
+    shape(read(['package demo\ntypealias Ref =\n  String', 'package demo\nfun take(a: Ref): Int = 0'])),
+    ['F1Kt[|method:take(String):Int]'],
+  )
+}
+
+/* ----------------------------- [4] a nullability mark is not part of the name */
+
+{
+  check('`Ref?` in a parameter still finds the alias', one('package demo\ntypealias Ref =\n  String\nfun take(a: Ref?): Int = 0'), [
+    'F0Kt[|method:take(String):Int]',
+  ])
+  check('`Ref?` inside a generic argument still finds it', one('package demo\ntypealias Ref =\n  String\nfun take(a: List<Ref?>): Int = 0'), [
+    'F0Kt[|method:take(List<String>):Int]',
+  ])
+  check('`Ref?` as a return type still finds it', one('package demo\ntypealias Ref =\n  String\nfun give(): Ref? = null'), [
+    'F0Kt[|method:give():String]',
+  ])
+  check('`Ref?` on a property still finds it', one('package demo\ntypealias Ref =\n  String\nval name: Ref? = null'), [
+    'F0Kt[|method:getName():String]',
+  ])
+}
+
+/* ------------------------------- [5] the alias itself is not a declared type */
+
+{
+  check(
+    'a file that declares only an alias publishes nothing at all',
+    one('package demo\ntypealias Ref =\n  String'),
+    [],
+  )
+  check(
+    'an alias that points at itself is left alone instead of looping',
+    one('package demo\ntypealias A = A\nfun take(a: A): Int = 0'),
+    ['F0Kt[|method:take(A):Int]'],
+  )
+  check(
+    'a private alias still expands at its uses in the same file',
+    one('package demo\nprivate typealias Ref =\n  String\nfun take(a: Ref): Int = 0'),
+    ['F0Kt[|method:take(String):Int]'],
+  )
+  check(
+    'an internal alias still expands at its uses in the same file',
+    one('package demo\ninternal typealias Ref =\n  String\nfun take(a: Ref): Int = 0'),
+    ['F0Kt[|method:take(String):Int]'],
+  )
+}
+
+/* ------------------------------------------------------------- [6] boundaries */
+
+{
+  check(
+    'a function folded across lines is not read as an alias',
+    one('package demo\nfun take(\n  a: String,\n): Int = 0'),
+    ['F0Kt[|method:take(String):Int]'],
+  )
+  check(
+    'a type whose name starts with the alias name is a different type',
+    one('package demo\ntypealias Ref = String\nclass RefBox(val a: Ref)'),
+    ['RefBox[|method:getA():String]'],
+  )
+  check(
+    'an alias declared after the use in the same file still applies',
+    one('package demo\nclass Box(val a: Ref)\ntypealias Ref =\n  String'),
+    ['Box[|method:getA():String]'],
+  )
+  check(
+    'a comment mentioning the alias name does not create one',
+    one('package demo\n// typealias Ref = Int\nfun take(a: String): Int = 0'),
+    ['F0Kt[|method:take(String):Int]'],
+  )
 }
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)

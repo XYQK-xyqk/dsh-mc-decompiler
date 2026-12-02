@@ -2,6 +2,43 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.27.0] — 2026-12-02
+
+**The alias was a name for a type, and the reader read it as one.** 源码侧的 `typealias` 只用来展开，本身不产 `ApiType` —— 这是对的，class 文件里没有别名的位置，编译器早把它擦掉了，调用方链接的是展开后的类型。错的是**收集**：别名会折行，收集器却逐行读；参数表用 `[^<>]*` 切，而一个带上界的参数自带尖括号。两处都让别名漏收或参数丢失，于是类型停在别名名上：`fun take(a: Ref)` 读成 `take(Ref)`，jar 侧是 `take(String)`，一对未改动的源码与 jar 就报成「改了一个成员」。
+
+| 文件 | 改了什么 |
+| --- | --- |
+| `src/forward/engineering/apisurface.ts` | `KT_TYPEALIAS` 只抓名字，参数表与类型体改由 `parseTypeAlias()` 从后续文本读；新增 `typeAliasComplete()` 判断声明是否已经写完（括号闭合、末字符不在 `[=,.:(&\|-]` 里），`collectTypeAliases()` 因此可以跨行累加；参数表用 `matchingAngle()` 配对切分，每项只取前导名字，所以 `out T`、`T : Comparable<T>` 都读成 `T`；`where` 子句在展开前剥掉 |
+| 同上，`resolveAliasType()` | 查找前先剥掉名字尾部的 `?`：空安全标记属于使用处，不属于名字，`Ref?` 仍然指向别名 `Ref` |
+| 同上，`ensureFacade()` 注释 | 原句「a `typealias` has no class file carrier at all」说得太满，改成「描述符里没有；名字还留在 `kotlin.Metadata` 这个本工具不解码的 protobuf 里」 |
+
+**行为变化**（`probe-alias2.mjs` 十个形状，改前 → 改后）
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 折行的别名当父类型 | `Impl[Alias]` | `Impl[Base]` |
+| 折行的别名当属性类型 | `getName():Ref` | `getName():String` |
+| 折行的别名当泛型实参 | `take(List<Ref>):Int` | `take(List<String>):Int` |
+| 两个别名串联、第一个折行 | `take(A):A` | `take(String):String` |
+| 折行的别名在另一个文件里 | `take(Ref):Int` | `take(String):Int` |
+| 折行 + 上界 + 实参 | `take(Ref<Int>):Ref<Int>` | `take(Map<String,List<Int>>):Map<String,List<Int>>` |
+| 带上界的别名当父类型 | `Impl[Alias<String>]` | `Impl[Base<String>]` |
+| 同一文件两个折行别名 | `take(Two):Two` | `take(String):String` |
+| 可空标记挡在别名名前（`Ref?`） | `take(Ref):Int` | `take(String):Int` |
+
+**没有新增。** 没有新的 `ApiType` 种类，没有新的导出，也没有新的文件。别名仍然不产类型 —— 这一版修的是「它作为名字没被展开」。
+
+**边界**
+
+1. **别名不是 API 条目。** 编译器把 `typealias` 擦掉，任何描述符都不会提到它；把它读成 `ApiType` 会让每一对源码与 jar 都多出一条 jar 永远没有的「新增类型」。判据和 v2.26.0 一致：class 文件表达不出来的东西，就不进两侧共用的表面。
+2. 名字确实还活在 `kotlin.Metadata` 里（protobuf）。将来若解码它，才可能报「别名改名」；代价是源码侧多一条 jar 对不上的条目。
+3. 自引用的别名（`typealias A = A`）原样保留，不循环展开。
+4. 别名只在**同一个文件**或**同包按 `import` 跟随**时展开；跨模块的别名（例如依赖里的别名）无从得知。
+5. `typealias` 折行时，一行里有 `=` 但后面什么都没有也算「没写完」，会继续吃下一行 —— 直到括号闭合、末字符不像还要接东西为止。
+6. 一个只有 `typealias` 的文件什么也不发布（既没有类型，也没有门面类），这和 v2.23.0 钉住的「什么时候没有门面」一致。
+
+**测试**：`test/features-v2270.mjs`，28 项。语料里 25 处 `typealias` 全是单行无上界，所以 `parser-snapshot` 改前改后都 matches —— 这一版的证据是探针，不是基线。
+
 ## [2.26.0] — 2026-12-02
 
 **`internal` 有名字了**（次版本：Kotlin 的 `internal` 声明两侧终于对得上，`@PublishedApi` 按 public 读）

@@ -376,8 +376,17 @@ const KT_PROPERTY_START =
 /** `Foo(…)`, `Foo<T>(…)` — a constructor call, and the only call shape read as a type. */
 const KT_CONSTRUCTOR_CALL = /^([A-Z][A-Za-z0-9_]*)\s*(?:<[^()]*>)?\s*\(/
 
-/** `typealias RegistryRef<T> = RegistryObject<T>`, at file level. */
-const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)\s*(?:<([^<>]*)>)?\s*=\s*([^\n]+)$/
+/**
+ * The head of `typealias RegistryRef<T> = RegistryObject<T>`, at file level.
+ *
+ * Only the name is taken from the line: the parameter list and the body are read
+ * from the text that follows, because a `typealias` may wrap (`typealias Ref =`
+ * on one line, the type on the next) and a long body may span several lines.
+ * Reading it line by line left the alias uncollected, and an uncollected alias
+ * is worse than an unsupported one: the member keeps the name (`Ref`) where the
+ * class file has the expanded type (`String`).
+ */
+const KT_TYPEALIAS = /^\s*(?:(?:public|internal|private|protected)\s+)?typealias\s+([A-Za-z_]\w*)/
 
 /**
  * One annotation in front of a declaration, with the two parts that change what
@@ -753,17 +762,78 @@ interface AliasHit {
   readonly pkg: string
 }
 
+/**
+ * Does the text after the alias name already hold the whole declaration?
+ *
+ * `typealias` has no body, so the declaration ends where the type ends: the
+ * brackets are closed and the last character is not one that promises more
+ * (`=`, `,`, `.`, `(`, `:` for a trailing bound, `&` / `|` for an intersection,
+ * `-` for an arrow split across lines).
+ */
+function typeAliasComplete(text: string): boolean {
+  const equals = text.indexOf('=')
+  if (equals < 0) return false
+  const body = text.slice(equals + 1).trimEnd()
+  if (body === '') return false
+  let depth = 0
+  for (const character of body) {
+    if (character === '<' || character === '(' || character === '[') depth += 1
+    else if (character === '>' || character === ')' || character === ']') depth = Math.max(0, depth - 1)
+  }
+  if (depth > 0) return false
+  return !/[=,.:(&|-]$/.test(body)
+}
+
+/**
+ * Read one `typealias` from the text that follows its name.
+ *
+ * The parameter list is cut by angle brackets, not by a regular expression: a
+ * bound carries its own angle brackets (`<T : Comparable<T>>`), and the old
+ * `[^<>]*` stopped at the first one, which dropped the parameter and left every
+ * use of the alias unexpanded. Only the leading name of each entry is taken, so
+ * `out T` and `T : Comparable<T>` both read as `T`.
+ */
+function parseTypeAlias(text: string): TypeAlias | undefined {
+  let rest = text.trimStart()
+  let params: readonly string[] = []
+  if (rest.startsWith('<')) {
+    const close = matchingAngle(rest, 0)
+    if (close < 0) return undefined
+    params = splitTopLevel(rest.slice(1, close))
+      .map((part) => /^\s*(?:in\s+|out\s+)?([A-Za-z_]\w*)/.exec(part)?.[1] ?? '')
+      .filter((name) => /^[A-Za-z_]\w*$/.test(name))
+    rest = rest.slice(close + 1).trimStart()
+  }
+  if (!rest.startsWith('=')) return undefined
+  const written = rest
+    .slice(1)
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([<>])\s*/g, '$1')
+    .replace(/\s*,\s*/g, ',')
+    .trim()
+  // A `where` clause constrains the parameters; it is not part of the type.
+  const body = written.replace(/\s+where\s[\s\S]*$/, '').trim()
+  if (body === '') return undefined
+  return { params, body }
+}
+
 function collectTypeAliases(masked: readonly string[]): Map<string, TypeAlias> {
   const collected = new Map<string, TypeAlias>()
-  for (const line of masked) {
+  for (let index = 0; index < masked.length; index += 1) {
+    const line = masked[index] as string
     const match = KT_TYPEALIAS.exec(line)
-    if (match?.[1] === undefined || match[3] === undefined) continue
-    const body = (match[3] ?? '').trim()
-    if (body === '' || body === match[1]) continue
-    const params = splitTopLevel(match[2] ?? '')
-      .map((part) => part.trim().split(/\s+/).pop() ?? '')
-      .filter((name) => /^[A-Za-z_]\w*$/.test(name))
-    collected.set(match[1], { params, body })
+    if (match?.[1] === undefined) continue
+    const start = (match.index ?? 0) + match[0].length
+    let text = line.slice(start)
+    let cursor = index
+    while (!typeAliasComplete(text) && cursor + 1 < masked.length) {
+      cursor += 1
+      text += `\n${masked[cursor] as string}`
+    }
+    index = cursor
+    const parsed = parseTypeAlias(text)
+    if (parsed === undefined || parsed.body === match[1]) continue
+    collected.set(match[1], parsed)
   }
   return collected
 }
@@ -801,7 +871,11 @@ function resolveAliasType(
   // Everything after the closing `>` belongs to the type too: `Foo<Bar>[]`, or
   // the `) -> Unit` that ends a function type.
   const rest = close < 0 ? '' : type.slice(close + 1)
-  const hit = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? lookup(name, scope) : undefined
+  // A nullability mark belongs to the use, not to the name: `Ref?` still names
+  // the alias `Ref`. The mark is dropped when the type is rendered, so it must
+  // not decide whether the alias is found.
+  const looked = name.endsWith('?') ? name.slice(0, -1).trim() : name
+  const hit = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(looked) ? lookup(looked, scope) : undefined
   if (hit === undefined) {
     // Not an alias itself, but an argument may be one: `List<RegistryRef<Block>>`.
     if (close < 0) return type
@@ -2422,7 +2496,15 @@ function extractKotlin(
    * so a file with nothing public outside its types gets no facade. Private and
    * `internal` declarations are not published API (`internal` compiles to a
    * public static member with a `$module` name mangling, which no source reader
-   * can match to a name), and a `typealias` has no class file carrier at all.
+   * can match to a name).
+   *
+   * A `typealias` is a name for a type, not a declaration of one: the compiler
+   * erases it, so no descriptor mentions it and a caller links against the
+   * expanded type. It is therefore not an `ApiType` of its own, and it earns no
+   * facade — but every use of it must be expanded, which is what
+   * `collectTypeAliases()` is for. (The name does survive in `kotlin.Metadata`,
+   * the protobuf this tool does not decode; a version that did could report
+   * renames, at the cost of a source-side entry no jar can match.)
    */
   const facadeName = fileFacadeName(source.relative, lines)
   let facade: ApiType | undefined
