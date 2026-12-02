@@ -1,11 +1,11 @@
 # FULL SOURCE — dsh-mc-decompiler v2.32.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（240 files，共 81536 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（240 files，共 81552 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3008 |
+| CHANGELOG.md | 3024 |
 | LICENSE | 28 |
 | README.md | 2277 |
 | cordis.patch.yml | 60 |
@@ -304,6 +304,22 @@ tsconfig.emit.json
 - 文本比较是码位序，不是人眼字母序。
 
 **测试**：新建 `test/features-v2320.mjs` 22 项（一条路径两条声明 / 一个名字两批成员 / 两个门面 / 与其他文件 / 剩下的平手 / 别的都没动）。
+
+**一并入库：交接记录与实测报告**
+
+每一轮的交接记录（32 份，v2.0.0→v2.32.0）与 4 份 `MEASURED.md` 一直放在仓库外的 `D:/works/.scratch/`，而且**没有任何文档引用过它们** —— 也就是说，按「只留被引用的」这条标准整理中间文件时，它们会一起进垃圾桶。它们记的恰恰是 `CHANGELOG` 里没有的那部分：这一版在回答什么问题、病根在哪个函数、试过什么没成、下一版还剩什么。这次收进仓库：
+
+| 收了什么 | 去处 |
+| --- | --- |
+| 32 份交接记录 + 版本索引 | `docs/handoff/`（`README.md` 里是 v2.0.0→v2.32.0 清单） |
+| 4 份实测报告（p2100 / p220 / p250 / p270） | `docs/evidence/<轮>/MEASURED.md` |
+| 13 个只被裸文件名引用的探针（`probe-order.mjs` 这类） | `docs/evidence/<轮>/` |
+
+判定标准：**能自己打印读数**的才留 —— 探针、实测报告、改前改后的原始输出。一次性补丁脚本、文档片段、二分中间探针（`probe2…probe8`）、构建日志，内容都已落进本文件或 `docs/maintenance/`，随 `.scratch` 一起删除；`p2200`/`p2220` 的测试 jar 与 java 样本不留（测试里会临时重建）。
+
+裸文件名原来根本对不上文件，现在有对照表（`docs/evidence/README.md`）；92 处 `docs/evidence/…` 引用全部落地，唯一两处「缺失」是 `p250/run-suites.sh` 自己写出的 `suites.txt` / `red.txt`，运行时产物不算悬空。`p220/apply-member-accessors.mjs` 是对 v2.1.0 源码打锚点的实验脚本，对今天的源码会报 `markers not found` 后 `exit 2` —— 预期结果，不是坏。
+
+**核验**：代码无改动，`npm test` 64 个套件 1943 passed / 0 failed，`gen-full-source --check` 与 `tsc --noEmit` 均通过。
 
 ## [2.31.0] — 2026-12-02
 
