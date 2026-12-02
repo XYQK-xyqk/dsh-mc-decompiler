@@ -108,7 +108,7 @@ export class ZipArchive {
       )
     }
 
-    const header = await this.readAt(entry.localHeaderOffset, 30)
+    const header = await readAt(this.handle, entry.localHeaderOffset, 30)
     if (header.length < 30 || header.readUInt32LE(0) !== LOCAL_SIGNATURE) {
       throw new DecompileError(
         'E_JAR_INVALID',
@@ -119,7 +119,7 @@ export class ZipArchive {
     const nameLength = header.readUInt16LE(26)
     const extraLength = header.readUInt16LE(28)
     const dataOffset = entry.localHeaderOffset + 30 + nameLength + extraLength
-    const compressed = await this.readAt(dataOffset, entry.compressedSize)
+    const compressed = await readAt(this.handle, dataOffset, entry.compressedSize)
 
     switch (entry.compressionMethod) {
       case 0:
@@ -170,17 +170,65 @@ export class ZipArchive {
   async close(): Promise<void> {
     await this.handle.close().catch(() => undefined)
   }
+}
 
-  private async readAt(position: number, length: number): Promise<Buffer> {
-    if (length <= 0) return Buffer.alloc(0)
-    const buffer = Buffer.alloc(length)
-    let offset = 0
-    while (offset < length) {
-      const { bytesRead } = await this.handle.read(buffer, offset, length - offset, position + offset)
-      if (bytesRead === 0) break
-      offset += bytesRead
+/**
+ * One archive per jar for the length of a single tool call.
+ *
+ * Opening a jar is not cheap and it is not incremental: `open()` re-finds the
+ * end-of-central-directory record and parses the whole central directory (one
+ * `readAt` of up to 64 MiB). A call that runs inspect and then a read-only mode
+ * opened the same file twice for identical data; a `decompile` call did it three
+ * times (inspect, encryption scan, then nothing — the branches each opened their
+ * own). The pool keeps the first parse and hands the same archive to every later
+ * borrower.
+ *
+ * Ownership: a borrower must not close what it borrows. `executeDecompileTool`
+ * creates one pool per call and closes it in a `finally`, so an exception on any
+ * path still releases every handle. The key is the path plus the entry cap,
+ * because two different caps are two genuinely different guards.
+ */
+export class ZipArchivePool {
+  private readonly archives = new Map<string, Promise<ZipArchive>>()
+  private closed = false
+
+  /**
+   * The open archive for this path and cap, opening it on first use.
+   *
+   * A failed open is not cached: the entry is dropped so the next borrow reports
+   * the real reason for that attempt instead of replaying an old rejection.
+   */
+  async borrow(filePath: string, options: ZipOpenOptions = {}): Promise<ZipArchive> {
+    if (this.closed) {
+      throw new DecompileError('E_JAR_INVALID', `Archive pool is already closed: ${filePath}`, {
+        hint: 'Internal error: the tool call released its archives before it finished with this jar. Report it — the pool is closed exactly once, at the end of a call.',
+      })
     }
-    return offset === length ? buffer : buffer.subarray(0, offset)
+    const key = `${filePath}\u0000${options.maxEntryBytes ?? DEFAULT_ENTRY_LIMIT}`
+    const existing = this.archives.get(key)
+    if (existing !== undefined) return existing
+    const pending = ZipArchive.open(filePath, options)
+    this.archives.set(key, pending)
+    pending.catch(() => {
+      if (this.archives.get(key) === pending) this.archives.delete(key)
+    })
+    return pending
+  }
+
+  /** Close every archive this pool opened. Safe to call twice. */
+  async close(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
+    const pending = [...this.archives.values()]
+    this.archives.clear()
+    for (const archive of pending) {
+      // A failed open has nothing to close; the borrow that triggered it already
+      // saw the rejection.
+      await archive.then(
+        (open) => open.close(),
+        () => undefined,
+      )
+    }
   }
 }
 

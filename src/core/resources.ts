@@ -55,10 +55,19 @@ export interface ExtractResourcesOptions {
   signal?: AbortSignal
 }
 
-const MAX_ENTRY_BYTES = 32 * 1024 * 1024
+/**
+ * Cap on bytes read and written per entry (32 MiB).
+ *
+ * Exported because a caller that opens the archive itself must pass the same
+ * number: `ZipArchive.read()` throws `E_JAR_INVALID` past the archive's own
+ * limit, so an entry between the 16 MiB archive default and this limit would
+ * fail the whole call instead of being skipped.
+ */
+export const MAX_ENTRY_BYTES = 32 * 1024 * 1024
 
 export async function extractResources(jarPath: string, options: ExtractResourcesOptions): Promise<ResourceReport> {
-  const archive = options.archive ?? (await ZipArchive.open(jarPath, { maxEntryBytes: options.maxEntryBytes ?? MAX_ENTRY_BYTES }))
+  const entryLimit = options.maxEntryBytes ?? MAX_ENTRY_BYTES
+  const archive = options.archive ?? (await ZipArchive.open(jarPath, { maxEntryBytes: entryLimit }))
   const ownsArchive = options.archive === undefined
   const wanted = new Set<ResourceKind>(options.types !== undefined && options.types.length > 0 ? options.types : RESOURCE_KINDS)
   const maxListed = Math.max(1, options.maxListed ?? 400)
@@ -85,8 +94,13 @@ export async function extractResources(jarPath: string, options: ExtractResource
           hint: 'The jar contains absolute or parent-relative entry names; inspect it before extracting.',
         })
       }
+      // Check the declared size *before* reading: `read()` throws past the
+      // archive's limit, and one huge texture must be skipped, not turn the whole
+      // call into a failure. The check after the read stays as a second line of
+      // defence for an entry whose header understates its size.
+      if (entry.sizeBytes > entryLimit) continue
       const buffer = await archive.read(entry.path)
-      if (buffer.length > (options.maxEntryBytes ?? MAX_ENTRY_BYTES)) continue
+      if (buffer.length > entryLimit) continue
       await ensureDir(path.dirname(target))
       await writeFile(target, buffer)
       written += 1

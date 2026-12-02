@@ -2,6 +2,63 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.33.0] — 2026-12-02
+
+**两处静默失败，外加同一段路上的两处重复：缓存键不认识映射表、资源提取按错了上限、一个 jar 的中央目录被解析两遍**
+
+第一处是**缓存命中一件不该命中的事**。`taskCacheKey()` 把映射表描述成 `${source}:${classes}` —— 来源名加类数，`args.mappingsPath` 本身不进 key。换一份类数相同的 `.tsrg`（调试映射时最常做的事）key 逐字节相同，`readTaskCache()` 于是把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示。被 `refresh` 更新过的官方映射同理。现在映射表自己记着它是从哪段文本读出来的（sha256 前 16 位；合成表把两半都记上），缓存键改用这个摘要。
+
+第二处是**设计要跳过的条目变成了整单失败**。`mode: "resources"` 开归档时不传 `maxEntryBytes`，走 `zip.ts` 默认的 16 MiB；而 `extractResources()` 是**先读后判**——`buffer.length > 32 MiB` 才 `continue`。于是 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张大贴图就能让整个调用失败，尽管提取器本来就打算跳过它。`resources.ts:61` 自己开归档时设的是 32 MiB，行为随「谁开的归档」分叉。现在上限从 `resources.ts` 导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`。
+
+第三处不是失败，是**同一件事做了两遍**（审查报告里的两处 P3，同一条调用链上）。`zip.ts` 里的 `readAt` 写了两份、逐字相同：私有方法给 `read()` 用，模块级那份给中央目录解析用。而一次调用会把同一个 jar 的中央目录解析两遍——第一遍是 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 则是加密扫描那一次）。解析一遍要重找 EOCD 再把整段目录读出来（上限 64 MiB 分配），两遍就付两遍。现在 `ZipArchivePool` 在一次工具调用里只开一个归档：`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方全部改成 `borrowArchive()` 借用；借来的归档由池子关，借用方不关。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| `MappingTable` 新增 `digest?: string`：解析所用文本的 sha256 前 16 位，合成表记 `a+b` | `src/core/mappings.ts:64` |
+| 新增 `digestOf()` / `combineDigests()` | `src/core/mappings.ts:114`、`:119` |
+| 五个装载器都登记摘要：Mojang、SRG、intermediary、yarn、本地文件（含 CSV 别名分支） | `src/core/mappings.ts:773`、`:790`、`:836`、`:859`、`:864-885`（`loadFromFile`） |
+| `chainTables()` 与 `buildSrgReadable()` 把两半合成一个摘要 | `src/core/mappings.ts:262`、`:329` |
+| 缓存键改用 `${source}:${classes}:${digest ?? origin}` | `src/tool/execute.ts:1130` |
+| `MAX_ENTRY_BYTES` 改为导出，`extractResources()` 里先算 `entryLimit` | `src/core/resources.ts:66`、`:69` |
+| 大小判断提到 `read()` 之前（按 `entry.uncompressedSize`），读后的长度检查留作第二道防线 | `src/core/resources.ts:101`、`:103` |
+| resources 模式开归档时传同一个上限 | `src/tool/execute.ts:488` |
+| `zip.ts` 的两份 `readAt` 合成一份：`read()` 改走模块级那一份 | `src/core/zip.ts:111`、`:122`、`:243` |
+| 新增 `ZipArchivePool`：按「路径 + 条目上限」借出同一个归档，失败不缓存 | `src/core/zip.ts:191-232` |
+| `ExecuteContext.archives?` 与 `borrowArchive()`：有池就借、没池就自己开并且自己关 | `src/tool/execute.ts:102`、`:117-128` |
+| `executeDecompileTool` 建池并在 `finally` 关闭，原函数体改名 `runDecompileTool` | `src/tool/execute.ts:174-190` |
+| 八处 `ZipArchive.open` 改成借用：嵌套后处理、inspect、preflight、resources、mixin、bytecode、metadata、加密扫描 | `src/tool/execute.ts:214`、`:395`、`:438`、`:488`、`:550`、`:586`、`:812`、`:1940` |
+| `resources` 模式下 inspect 那次也用 32 MiB 上限，免得为不同上限再解析一遍 | `src/tool/execute.ts:394` |
+| `scanJarEncryption()` 改收 context（它原来自己开一次归档） | `src/tool/execute.ts:1933` |
+
+**行为变化**
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 换一份类数相同的 `mappingsPath` | 命中旧条目、rename 结果回滚、日志写 `cache hit` | key 不同，重跑 |
+| 同一份映射换个路径/文件名 | 重跑一次（`origin` 变了） | 命中旧条目（摘要只认文本） |
+| 表尾多一个换行 | 重跑 | 重跑（摘要按字节；表内容相同不影响结果） |
+| resources 里 17 MiB 的贴图（归档默认 16 MiB） | 整单抛 `E_JAR_INVALID` | 正常提取（在上限 32 MiB 之内） |
+| resources 里 33 MiB 的条目 | 抛 `E_JAR_INVALID` | 跳过，其余照常写出 |
+| entry 头声明的尺寸小于实际 | 读后按实际长度跳过 | 同（`read()` 后仍检查一次） |
+| 一次调用里同一个 jar 的中央目录解析次数（五种只读模式） | 2 | 1 |
+| 同上，`decompile` | 2（inspect + 加密扫描） | 1 |
+| 同上，`decompile` + `includeNestedJars` | 3 | 1 |
+
+**没有新增**：`MappingTable.digest` 是可选字段，只在缓存键里用；`ZipArchivePool` 是内部结构，报告、SARIF、`parser-snapshot` 的输出一个字符没变（421 组 / 614 个类型）。摘要不是完整性校验（不做逐字节比对，也不写进审计日志）。
+
+**边界**
+
+- 摘要按**文本字节**算：换行、编码、行尾空白不同就是另一张表，即使解析出的映射一模一样 —— 这只会多跑一次，不会用错缓存。
+- 手上没有文本的表（手工构造的 `MappingTable`）回落到 `origin`；五个装载器产出的表都带摘要，所以这条回落只为将来留着。
+- 资源上限仍是 32 MiB，没有变大：17–32 MiB 现在能提取，是因为上限一致了，不是因为放宽了。
+- `listOnly` 不受影响：列目录本来就不读内容，也不受上限约束。
+- 池子是**每次工具调用**一个：batch 的每个 job 各自跑一次 `executeDecompileTool`，建池关池都跟着自己的调用走，不会把一整批 jar 同时开在手上；Jar-in-Jar 的 payload 属于同一次调用，共用一个池。
+- 借用方不得关闭借来的归档；池关掉之后再借会抛 `E_JAR_INVALID`（走到这里说明代码有 bug，不是输入问题）。
+- 池子的前提是「一次调用里同一个 jar 不会被改写」：现在唯一的写入目标是输出 jar，且总是新路径。将来若有原地改写的路径，必须先关池。
+- 归档句柄现在活到调用结束，`decompile` 期间 JVM 在读同一个 jar（只读共享）。七个模式（含 `decompile`，`modmenu-7.2.2.jar` 写出 40 个文件）实测全部通过。
+
+**测试**：新建 `test/features-v2330.mjs` 27 项（映射表的身份是文本 / 缓存键跟着摘要走 / 17 MiB 不再整单失败 / 尺寸在读之前读出来 / 一个 jar 在一次调用里只解析一次中央目录）；`npm test` 共 1970 项。
+
 ## [2.32.0] — 2026-12-02
 
 **同一条路径上的两份文件，谁排前面不取决于调用方**

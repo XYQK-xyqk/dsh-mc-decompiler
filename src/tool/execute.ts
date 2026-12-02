@@ -51,11 +51,11 @@ import { exportUml } from '../core/uml.js'
 import { scanPreflight } from '../core/preflight.js'
 import { buildPreview, collectJavaFiles } from '../core/preview.js'
 import { renameDecompiledSources, type RenameResult } from '../core/rename.js'
-import { describeResources, extractResources, type ResourceKind } from '../core/resources.js'
+import { MAX_ENTRY_BYTES, describeResources, extractResources, type ResourceKind } from '../core/resources.js'
 import { previewStructure, searchSources } from '../core/search.js'
 import { pruneTaskCache, readTaskCache, taskCacheKey, writeTaskCache } from '../core/task-cache.js'
 import { findVanillaJars } from '../core/vanilla.js'
-import { ZipArchive } from '../core/zip.js'
+import { ZipArchive, ZipArchivePool, type ZipOpenOptions } from '../core/zip.js'
 import { toLossless } from '../util/json.js'
 import { writeFile as writeText } from 'node:fs/promises'
 import type { SignatureReport as ImportedSignatureReport } from '../core/signature.js'
@@ -92,6 +92,39 @@ export interface ExecuteContext {
   pluginRoot: string
   config: PluginConfig
   signal?: AbortSignal
+  /**
+   * Open jars, shared for the length of one tool call.
+   *
+   * Set by `executeDecompileTool`; absent when a caller builds a context by hand
+   * (tests), in which case every open is a plain `ZipArchive.open` that the site
+   * closes itself. Borrowers never close what they borrow — see `borrowArchive`.
+   */
+  archives?: ZipArchivePool
+}
+
+/**
+ * A jar opened through the call's pool, or a private one when there is no pool.
+ *
+ * `close()` is the whole point: a pooled archive is released once, by the pool, at
+ * the end of the call, so the call site keeps its `finally { await close() }`
+ * shape without closing a handle its neighbours still need.
+ */
+interface BorrowedArchive {
+  archive: ZipArchive
+  close: () => Promise<void>
+}
+
+async function borrowArchive(
+  context: ExecuteContext,
+  jarPath: string,
+  options: ZipOpenOptions = {},
+): Promise<BorrowedArchive> {
+  const noop = async (): Promise<void> => undefined
+  if (context.archives !== undefined) {
+    return { archive: await context.archives.borrow(jarPath, options), close: noop }
+  }
+  const archive = await ZipArchive.open(jarPath, options)
+  return { archive, close: () => archive.close() }
 }
 
 interface InspectedJar {
@@ -139,6 +172,20 @@ const BATCH_MODES = new Set(['batch', 'batch-status', 'batch-control'])
  * core flow stays as it was.
  */
 export async function executeDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
+  // One pool per tool call, even when the context already carries one: a batch
+  // child reuses its parent's context, and sharing that pool would hold every jar
+  // in the batch open until the last job finished. Nested payloads are the case
+  // that *does* share — they run inside this call and go through
+  // `executeDecompileCore` directly.
+  const archives = new ZipArchivePool()
+  try {
+    return await runDecompileTool(rawArgs, { ...context, archives })
+  } finally {
+    await archives.close()
+  }
+}
+
+async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
   const args = parseToolArgsWithContext(rawArgs, context)
   let report: DecompileReport
   try {
@@ -164,7 +211,7 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
   if (BATCH_MODES.has(args.mode) || args.mode === 'history') return report
   if (args.jarPath === undefined || report.jar === undefined) return report
 
-  const archive = await ZipArchive.open(args.jarPath)
+  const { archive, close } = await borrowArchive(context, args.jarPath)
   try {
     const outcome = await withNestedJars(
       archive,
@@ -213,7 +260,7 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
     }
     return report
   } finally {
-    await archive.close()
+    await close()
   }
 }
 
@@ -341,7 +388,11 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   let classEntries: string[] = []
   let dependencies: DependencyReport | undefined
   let encryption: EncryptionReport | undefined
-  const archive = await ZipArchive.open(args.jarPath)
+  // The entry cap travels with the mode: `resources` extracts against the 32 MiB
+  // limit, so opening the inspection archive at the 16 MiB default would force a
+  // second parse of the same file just to get a bigger cap.
+  const inspectionOptions: ZipOpenOptions = args.mode === 'resources' ? { maxEntryBytes: MAX_ENTRY_BYTES } : {}
+  const { archive, close } = await borrowArchive(context, args.jarPath, inspectionOptions)
   try {
     const summary = await summarizeJar(archive, args.jarPath, jarStat.size, sha256)
     classEntries = archive
@@ -353,7 +404,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     inspected = { summary, loader, metadata, mixins }
     dependencies = await readDependencies(archive, loader.type)
   } finally {
-    await archive.close()
+    await close()
   }
 
   if (inspected.summary.classCount === 0) {
@@ -384,7 +435,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   // ---- 2b. preflight (read-only, no Java) --------------------------------
   if (args.mode === 'preflight') {
-    const preflightArchive = await ZipArchive.open(args.jarPath)
+    const { archive: preflightArchive, close: closePreflight } = await borrowArchive(context, args.jarPath)
     let preflight
     try {
       encryption = await scanEncryption(preflightArchive, { signal: context.signal })
@@ -396,7 +447,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         archive: preflightArchive,
       })
     } finally {
-      await preflightArchive.close()
+      await closePreflight()
     }
     if (encryption !== undefined && shouldBlockDecompile(encryption)) {
       preflight.risks.push({
@@ -430,7 +481,13 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   // ---- 2c. resources (read-only, no Java) --------------------------------
   if (args.mode === 'resources') {
     const outputDir = args.outputDir ?? path.join(context.cwd, 'resources', path.basename(args.jarPath, '.jar'))
-    const resourceArchive = await ZipArchive.open(args.jarPath)
+    // Borrow with the cap extractResources counts against, otherwise entries between
+    // the archive default (16 MiB) and the resource limit (32 MiB) throw inside
+    // read() instead of being skipped. The inspection archive above already used
+    // this cap in this mode, so the borrow hands back that parse.
+    const { archive: resourceArchive, close: closeResources } = await borrowArchive(context, args.jarPath, {
+      maxEntryBytes: MAX_ENTRY_BYTES,
+    })
     let resources
     try {
       resources = await extractResources(args.jarPath, {
@@ -442,7 +499,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } finally {
-      await resourceArchive.close()
+      await closeResources()
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -490,7 +547,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   }
 
   if (args.mode === 'mixin') {
-    const mixinArchive = await ZipArchive.open(args.jarPath)
+    const { archive: mixinArchive, close: closeMixin } = await borrowArchive(context, args.jarPath)
     let mixinAnalysis
     try {
       mixinAnalysis = await analyzeMixins(mixinArchive, inspected.metadata?.declaredMixinConfigs ?? [], {
@@ -499,7 +556,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } finally {
-      await mixinArchive.close()
+      await closeMixin()
     }
     const outputDir = args.outputDir
     let markdownPath: string | undefined
@@ -526,7 +583,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   }
 
   if (args.mode === 'bytecode') {
-    const codeArchive = await ZipArchive.open(args.jarPath)
+    const { archive: codeArchive, close: closeCode } = await borrowArchive(context, args.jarPath)
     let listing
     try {
       const classes = codeArchive
@@ -566,7 +623,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         warnings: formatted.warnings,
       }
     } finally {
-      await codeArchive.close()
+      await closeCode()
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -752,7 +809,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   // ---- 2c3. metadata view (read-only) -----------------------------------
   if (args.mode === 'metadata') {
     const metadataDir = args.outputDir ?? path.join(context.cwd, 'metadata', path.basename(args.jarPath, '.jar'))
-    const metadataArchive = await ZipArchive.open(args.jarPath)
+    const { archive: metadataArchive, close: closeMetadata } = await borrowArchive(context, args.jarPath)
     let metadataView
     try {
       metadataView = await buildMetadataView(metadataArchive, inspected.metadata, inspected.loader.type, {
@@ -760,7 +817,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } finally {
-      await metadataArchive.close()
+      await closeMetadata()
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -1060,7 +1117,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   // ---- 4. decompile ------------------------------------------------------
   try {
-    encryption = await scanJarEncryption(args.jarPath)
+    encryption = await scanJarEncryption(context, args.jarPath)
   } catch (error) {
     warnings.push(`encryption scan failed: ${describeFailure(error)}`)
   }
@@ -1119,7 +1176,14 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     decompiler: decompiler.kind,
     outputFormat: args.outputFormat,
     mappingsSource: args.mappingsSource,
-    mappingsDigest: mappingTable === undefined ? undefined : `${mappingTable.source}:${mappingTable.stats.classes}`,
+    // The source label and the class count are not enough: two mapping files can
+    // parse into tables with the same counters, and `mappingsPath` itself is not
+    // part of the key, so the digest of the text (plus `origin` for a table that
+    // has none) is what tells them apart. Without it, pointing mappingsPath at a
+    // different table of the same size silently restored the old rename output.
+    mappingsDigest: mappingTable === undefined
+      ? undefined
+      : `${mappingTable.source}:${mappingTable.stats.classes}:${mappingTable.digest ?? mappingTable.origin}`,
     mcVersion: resolveMcVersion(args, inspected),
     only: args.only,
     rename: args.rename ?? true,
@@ -1872,12 +1936,12 @@ export type { LoadedMapping }
 /* -------------------------------------------------------------------------- */
 
 /** Open the jar just to measure encryption/packing, then close it again. */
-async function scanJarEncryption(jarPath: string, signal?: AbortSignal): Promise<EncryptionReport> {
-  const archive = await ZipArchive.open(jarPath)
+async function scanJarEncryption(context: ExecuteContext, jarPath: string): Promise<EncryptionReport> {
+  const { archive, close } = await borrowArchive(context, jarPath)
   try {
-    return await scanEncryption(archive, { signal })
+    return await scanEncryption(archive, { signal: context.signal })
   } finally {
-    await archive.close()
+    await close()
   }
 }
 

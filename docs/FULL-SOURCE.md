@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.32.0
+# FULL SOURCE — dsh-mc-decompiler v2.33.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（240 files，共 81552 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（241 files，共 82025 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3024 |
+| CHANGELOG.md | 3081 |
 | LICENSE | 28 |
-| README.md | 2277 |
+| README.md | 2295 |
 | cordis.patch.yml | 60 |
-| package.json | 124 |
+| package.json | 125 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -83,7 +83,7 @@
 | src/core/graph.ts | 239 |
 | src/core/history.ts | 103 |
 | src/core/loader.ts | 602 |
-| src/core/mappings.ts | 877 |
+| src/core/mappings.ts | 914 |
 | src/core/metadata-view.ts | 163 |
 | src/core/mixin-analysis.ts | 301 |
 | src/core/mixin.ts | 353 |
@@ -93,7 +93,7 @@
 | src/core/preview.ts | 219 |
 | src/core/refmap.ts | 295 |
 | src/core/rename.ts | 829 |
-| src/core/resources.ts | 120 |
+| src/core/resources.ts | 134 |
 | src/core/risks.ts | 234 |
 | src/core/search.ts | 245 |
 | src/core/signature.ts | 279 |
@@ -102,7 +102,7 @@
 | src/core/task-cache.ts | 220 |
 | src/core/uml.ts | 230 |
 | src/core/vanilla.ts | 162 |
-| src/core/zip.ts | 386 |
+| src/core/zip.ts | 434 |
 | src/core/zipper.ts | 121 |
 | src/forward/branchtests.ts | 391 |
 | src/forward/checks.ts | 350 |
@@ -137,7 +137,7 @@
 | src/forward/vanilla-ids.ts | 330 |
 | src/index.ts | 313 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 2034 |
+| src/tool/execute.ts | 2098 |
 | src/tool/render.ts | 595 |
 | src/tool/schema.ts | 745 |
 | src/toolkit/api.ts | 199 |
@@ -225,6 +225,7 @@
 | test/features-v2300.mjs | 228 |
 | test/features-v2310.mjs | 260 |
 | test/features-v2320.mjs | 135 |
+| test/features-v2330.mjs | 234 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
 | test/features-v260.mjs | 282 |
@@ -267,6 +268,63 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.33.0] — 2026-12-02
+
+**两处静默失败，外加同一段路上的两处重复：缓存键不认识映射表、资源提取按错了上限、一个 jar 的中央目录被解析两遍**
+
+第一处是**缓存命中一件不该命中的事**。`taskCacheKey()` 把映射表描述成 `${source}:${classes}` —— 来源名加类数，`args.mappingsPath` 本身不进 key。换一份类数相同的 `.tsrg`（调试映射时最常做的事）key 逐字节相同，`readTaskCache()` 于是把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示。被 `refresh` 更新过的官方映射同理。现在映射表自己记着它是从哪段文本读出来的（sha256 前 16 位；合成表把两半都记上），缓存键改用这个摘要。
+
+第二处是**设计要跳过的条目变成了整单失败**。`mode: "resources"` 开归档时不传 `maxEntryBytes`，走 `zip.ts` 默认的 16 MiB；而 `extractResources()` 是**先读后判**——`buffer.length > 32 MiB` 才 `continue`。于是 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张大贴图就能让整个调用失败，尽管提取器本来就打算跳过它。`resources.ts:61` 自己开归档时设的是 32 MiB，行为随「谁开的归档」分叉。现在上限从 `resources.ts` 导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`。
+
+第三处不是失败，是**同一件事做了两遍**（审查报告里的两处 P3，同一条调用链上）。`zip.ts` 里的 `readAt` 写了两份、逐字相同：私有方法给 `read()` 用，模块级那份给中央目录解析用。而一次调用会把同一个 jar 的中央目录解析两遍——第一遍是 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 则是加密扫描那一次）。解析一遍要重找 EOCD 再把整段目录读出来（上限 64 MiB 分配），两遍就付两遍。现在 `ZipArchivePool` 在一次工具调用里只开一个归档：`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方全部改成 `borrowArchive()` 借用；借来的归档由池子关，借用方不关。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| `MappingTable` 新增 `digest?: string`：解析所用文本的 sha256 前 16 位，合成表记 `a+b` | `src/core/mappings.ts:64` |
+| 新增 `digestOf()` / `combineDigests()` | `src/core/mappings.ts:114`、`:119` |
+| 五个装载器都登记摘要：Mojang、SRG、intermediary、yarn、本地文件（含 CSV 别名分支） | `src/core/mappings.ts:773`、`:790`、`:836`、`:859`、`:864-885`（`loadFromFile`） |
+| `chainTables()` 与 `buildSrgReadable()` 把两半合成一个摘要 | `src/core/mappings.ts:262`、`:329` |
+| 缓存键改用 `${source}:${classes}:${digest ?? origin}` | `src/tool/execute.ts:1130` |
+| `MAX_ENTRY_BYTES` 改为导出，`extractResources()` 里先算 `entryLimit` | `src/core/resources.ts:66`、`:69` |
+| 大小判断提到 `read()` 之前（按 `entry.uncompressedSize`），读后的长度检查留作第二道防线 | `src/core/resources.ts:101`、`:103` |
+| resources 模式开归档时传同一个上限 | `src/tool/execute.ts:488` |
+| `zip.ts` 的两份 `readAt` 合成一份：`read()` 改走模块级那一份 | `src/core/zip.ts:111`、`:122`、`:243` |
+| 新增 `ZipArchivePool`：按「路径 + 条目上限」借出同一个归档，失败不缓存 | `src/core/zip.ts:191-232` |
+| `ExecuteContext.archives?` 与 `borrowArchive()`：有池就借、没池就自己开并且自己关 | `src/tool/execute.ts:102`、`:117-128` |
+| `executeDecompileTool` 建池并在 `finally` 关闭，原函数体改名 `runDecompileTool` | `src/tool/execute.ts:174-190` |
+| 八处 `ZipArchive.open` 改成借用：嵌套后处理、inspect、preflight、resources、mixin、bytecode、metadata、加密扫描 | `src/tool/execute.ts:214`、`:395`、`:438`、`:488`、`:550`、`:586`、`:812`、`:1940` |
+| `resources` 模式下 inspect 那次也用 32 MiB 上限，免得为不同上限再解析一遍 | `src/tool/execute.ts:394` |
+| `scanJarEncryption()` 改收 context（它原来自己开一次归档） | `src/tool/execute.ts:1933` |
+
+**行为变化**
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| 换一份类数相同的 `mappingsPath` | 命中旧条目、rename 结果回滚、日志写 `cache hit` | key 不同，重跑 |
+| 同一份映射换个路径/文件名 | 重跑一次（`origin` 变了） | 命中旧条目（摘要只认文本） |
+| 表尾多一个换行 | 重跑 | 重跑（摘要按字节；表内容相同不影响结果） |
+| resources 里 17 MiB 的贴图（归档默认 16 MiB） | 整单抛 `E_JAR_INVALID` | 正常提取（在上限 32 MiB 之内） |
+| resources 里 33 MiB 的条目 | 抛 `E_JAR_INVALID` | 跳过，其余照常写出 |
+| entry 头声明的尺寸小于实际 | 读后按实际长度跳过 | 同（`read()` 后仍检查一次） |
+| 一次调用里同一个 jar 的中央目录解析次数（五种只读模式） | 2 | 1 |
+| 同上，`decompile` | 2（inspect + 加密扫描） | 1 |
+| 同上，`decompile` + `includeNestedJars` | 3 | 1 |
+
+**没有新增**：`MappingTable.digest` 是可选字段，只在缓存键里用；`ZipArchivePool` 是内部结构，报告、SARIF、`parser-snapshot` 的输出一个字符没变（421 组 / 614 个类型）。摘要不是完整性校验（不做逐字节比对，也不写进审计日志）。
+
+**边界**
+
+- 摘要按**文本字节**算：换行、编码、行尾空白不同就是另一张表，即使解析出的映射一模一样 —— 这只会多跑一次，不会用错缓存。
+- 手上没有文本的表（手工构造的 `MappingTable`）回落到 `origin`；五个装载器产出的表都带摘要，所以这条回落只为将来留着。
+- 资源上限仍是 32 MiB，没有变大：17–32 MiB 现在能提取，是因为上限一致了，不是因为放宽了。
+- `listOnly` 不受影响：列目录本来就不读内容，也不受上限约束。
+- 池子是**每次工具调用**一个：batch 的每个 job 各自跑一次 `executeDecompileTool`，建池关池都跟着自己的调用走，不会把一整批 jar 同时开在手上；Jar-in-Jar 的 payload 属于同一次调用，共用一个池。
+- 借用方不得关闭借来的归档；池关掉之后再借会抛 `E_JAR_INVALID`（走到这里说明代码有 bug，不是输入问题）。
+- 池子的前提是「一次调用里同一个 jar 不会被改写」：现在唯一的写入目标是输出 jar，且总是新路径。将来若有原地改写的路径，必须先关池。
+- 归档句柄现在活到调用结束，`decompile` 期间 JVM 在读同一个 jar（只读共享）。七个模式（含 `decompile`，`modmenu-7.2.2.jar` 写出 40 个文件）实测全部通过。
+
+**测试**：新建 `test/features-v2330.mjs` 27 项（映射表的身份是文本 / 缓存键跟着摘要走 / 17 MiB 不再整单失败 / 尺寸在读之前读出来 / 一个 jar 在一次调用里只解析一次中央目录）；`npm test` 共 1970 项。
 
 ## [2.32.0] — 2026-12-02
 
@@ -3640,6 +3698,7 @@ dsh-mc-decompiler/
 │   ├── features-v2300.mjs # 28 项检查（v2.30.0：换行写出来的类型属于上面那条声明——`val x` 换行 `: Int` 曾被切成两条声明，成员保住名字与种类却把类型读成 `Any`，`fun f()` 换行写返回类型读成空；`nextBelongs` 的 `:` 分支从「类型头部」扩成「类型头部或成员头部」，`MEMBER_HEADER_SO_FAR` 认 `val` / `var` / `fun`，于是换行写与一行写读出同一个答案）
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
+│   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
@@ -3830,10 +3889,12 @@ node test/features-v2290.mjs      # 23 项（v2.29.0：Allman 花括号与换行
 node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型属于上面那条声明——一行与换行五组对照逐字相同、五种属性头部（getter / setter / lateinit / override / 两个连写）、向前看不凭空造类型、相邻形状不变）
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
+node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 1943 项检查
-本机实测结果：**1943 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 1970 项检查
+本机实测结果：**1970 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+`features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
 `features-v2320` 是 v2.32.0 新增的 22 项（v2.24.0 起合并前先按 `relative` 排序、v2.25.0 起整份返回列表也按 `relative` 排序，两处都默认「`relative` 相同」只有一个来源 —— 同一个文件被列了两次。同一条路径上其实可以有两份不同内容的文件（不同目录映射到同一相对路径、同名不同扩展名），那时成员顺序、`line` 与同签名冲突的存活者仍跟着调用方走。现在 `extractApi()` 把每个类型产自哪份文本记进 `WeakMap`，比较器在 `relative` 相同时按来源文本定先后：九个形状的全排列各自收敛成一种答案，而同文件内的类型共享同一份文本、比较返回 0，书写顺序原样保住），
 `features-v2310` 是 v2.31.0 新增的 20 项（v2.11.0 给掩码加了一层词法、v2.12.0 又给 token 加了一层，两层各写了一份同样五个形状的循环——行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量、字符字面量——各 85 行，只靠一条测试保证「掩码抹掉的正好是 token 说不是代码的」。重复在两次分家时就注定了会分道扬镳。这一版把读法收进 `toolkit/spans.ts`：`scanSpans()` 一遍读完五种形状，只回答「代码从哪继续」，掩码与 token 都由它驱动，code run 的细分边界逐字保留（换行与制表符仍是两个 space token）。570 个文本（554 语料 + 16 对抗）token 差异 0、掩码差异 0；吞吐 0.95–0.98×。「让掩码改走 token 层」那个更省事的方向仍关着：小文件 2.68× 慢、415KB 文件 4.08× 慢。`scan.ts` 一行未改——它消费掩码，问的是「括号在哪闭合」，与词法不是一层），
 `features-v2300` 是 v2.30.0 新增的 28 项（v2.29.0 给换行处加的向前看只认两种「下一行还属于这条声明」：下一个非空白是 `{`，或者下一个是 `:` 且已写出的部分已经是**类型**头部。属性的类型也是 `:` 写的，而 `val x` 不是类型头部，于是同一条声明仍被切成两条 —— `val x` 一条有名字没类型，`: Int = 1` 另一条什么也不是。成员保住名字与种类、丢掉类型：`getX` 读成 `Any`、`fun f()` 换行写返回类型读成空、`const val` 读成 `Any`，而写成一行就都对。这一处特别难看见，因为从来没有多出 `demo.Int` 这种类型，成员数量与名字全对，只有**比类型**时才露出来。修法是同一个向前看里加第二个判据 `MEMBER_HEADER_SO_FAR`（`val` / `var` / `fun`，前置修饰符任意）：下一个是 `:` 且已写出的是类型头部**或**成员头部，就把下一行拉进来。14 个形状 13 处改变、1 处不变（Java 字段走另一条读器），11 组一行对换行的对照改后逐字相同；回归基线 421 组 / 614 个类型改前改后都在——语料里没有这个形状，证据是探针），
@@ -4939,6 +5000,21 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v2.33.0 追加限制：缓存键认文本，资源上限只有一个，归档一次调用开一个
+
+- **摘要按字节算，不按解析结果算**：同一张表换个文件编码/行尾就换了摘要，代价是多跑一次，不会用错缓存。反过来，表尾多一个换行也算另一张表。
+- **摘要不是完整性校验**：只取 sha256 前 16 位，只拿来分键，不进报告、不回显、不做信任判断。
+- **没有文本的表回落到 `origin`**：手工构造的 `MappingTable` 走这条；五个装载器产出的表都带摘要。
+- **官方映射被 `refresh` 重下也会换键**：摘要来自缓存文件的内容，文件变了键就变 —— 这是顺带的好处，不是新机制。
+- **资源上限仍是 32 MiB**：17–32 MiB 现在能提取，是因为调用方与提取器用同一个数，不是因为放宽；33 MiB 以上照旧跳过（跳过，不是失败）。
+- **`entry.uncompressedSize` 来自中央目录**：它可以撒谎，所以读之后的长度检查没删；撒谎只会让那一条被跳过。
+- **`listOnly` 不受上限影响**：列目录不读内容。
+- **池子是每次工具调用一个**：batch 的每个 job 各自建池关池，所以不会把一整批 jar 同时开在手上；Jar-in-Jar 的 payload 属于同一次调用，共用一个池。
+- **借用方不得关闭借来的归档**：池子统一在 `finally` 里关；关池之后再借会抛 `E_JAR_INVALID` —— 走到那里说明代码有 bug，不是输入问题。
+- **池子的前提是「一次调用里同一个 jar 不会被改写」**：现在唯一的写入目标是输出 jar，且总是新路径；将来若有原地改写的路径，必须先关池。
+- **归档句柄活到调用结束**：`decompile` 期间 vineflower 的 JVM 在读同一个 jar（只读共享），七个模式实测都通过。
+- **解析次数只减到 1，不能到 0**：不给 `--format` 之类的选项时仍要读一遍目录才知道有什么；这一版保证的是「同一个文件在一次调用里只读一遍」。
+
 ### v2.32.0 追加限制：一条路径上的两份文件按各自的文本区分
 
 - **先后只由文本字典序决定**：不看 mtime、不看大小、不做内容语义判断，码位序就是答案。
@@ -5671,7 +5747,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.32.0",
+  "version": "2.33.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5700,7 +5776,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5764,7 +5840,8 @@ livedemo/
     "features-v2290": "node test/features-v2290.mjs",
     "features-v2300": "node test/features-v2300.mjs",
     "features-v2310": "node test/features-v2310.mjs",
-    "features-v2320": "node test/features-v2320.mjs"
+    "features-v2320": "node test/features-v2320.mjs",
+    "features-v2330": "node test/features-v2330.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21499,7 +21576,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.32.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.33.0', rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -28807,6 +28884,17 @@ export interface MappingTable {
   methodDescriptors?: Map<string, string>
   stats: { classes: number; fields: number; methods: number }
   /**
+   * sha256 of the mapping text this table was parsed from, joined with the
+   * digests of anything it was composed with (`a+b`).
+   *
+   * Two different files parse into tables with the same class count, so a cache
+   * key built from the source label and the counters cannot tell them apart:
+   * pointing `mappingsPath` at another table, or refreshing a cached download,
+   * would hit the entry the previous table produced. The task cache keys on this
+   * instead.
+   */
+  digest?: string
+  /**
    * Non-fatal degradation, e.g. "Mojang mappings are unavailable for this
    * version, so Forge jars keep SRG member names". Surfaced in the report's
    * warnings instead of failing the run.
@@ -28848,6 +28936,20 @@ function emptyTable(source: MappingSource, format: MappingFormat, origin: string
 
 function slash(name: string): string {
   return name.trim().replace(/\./g, '/').replace(/^\/+|\/+$/g, '')
+}
+
+/**
+ * Identity of the mapping text, not of the file that carried it: the same table
+ * renamed must keep its cache entry, and a rewritten table at the same path must
+ * lose it. 16 hex chars is plenty — this decides cache hits, not integrity.
+ */
+function digestOf(text: string): string {
+  return createHash('sha256').update(text).digest('hex').slice(0, 16)
+}
+
+/** A composed table (`SRG + official`, `intermediary + yarn`) depends on both halves. */
+function combineDigests(base: string | undefined, overlay: string | undefined): string {
+  return `${base ?? 'none'}+${overlay ?? 'none'}`
 }
 
 function putClass(table: MappingTable, obf: string, named: string): void {
@@ -28989,6 +29091,7 @@ export function chainTables(base: MappingTable, overlay: MappingTable): MappingT
   chainMembers(base.fields, overlay.fields)
   chainMembers(base.methods, overlay.methods)
   base.origin = `${base.origin} + ${overlay.origin}`
+  base.digest = combineDigests(base.digest, overlay.digest)
   return finalize(base)
 }
 
@@ -29055,6 +29158,7 @@ export function buildSrgReadable(srg: MappingTable, official: MappingTable): Map
   composeMembers(srg.fields, official.fields, table.fields)
   composeMembers(srg.methods, official.methods, table.methods)
 
+  table.digest = combineDigests(srg.digest, official.digest)
   return finalize(table)
 }
 
@@ -29497,7 +29601,9 @@ async function loadMojang(mcVersion: string, cacheDir: string, signal?: AbortSig
 
   const file = await download(url, { cacheDir, refresh, signal, extension: '.txt' })
   const table = emptyTable('mojang', 'proguard', url, mcVersion)
-  return parseProguard(await readFile(file, 'utf8'), table)
+  const text = await readFile(file, 'utf8')
+  table.digest = digestOf(text)
+  return parseProguard(text, table)
 }
 
 const SRG_URLS = (version: string): string[] => [
@@ -29513,6 +29619,7 @@ async function loadSrg(mcVersion: string, cacheDir: string, signal?: AbortSignal
       const file = await download(url, { cacheDir, refresh, signal, extension: '.zip' })
       const table = emptyTable('srg', 'tsrg', url, mcVersion)
       const text = await readMappingText(file)
+      table.digest = digestOf(text)
       parseTsrg(text, table)
 
       const fieldCsv = await readCsvFromArchive(file, /fields\.csv$/i)
@@ -29557,7 +29664,9 @@ async function loadIntermediary(mcVersion: string, cacheDir: string, signal?: Ab
   const url = `https://maven.fabricmc.net/net/fabricmc/intermediary/${mcVersion}/intermediary-${mcVersion}-v2.jar`
   const file = await download(url, { cacheDir, refresh, signal, extension: '.jar' })
   const table = emptyTable('intermediary', 'tiny', url, mcVersion)
-  parseTiny(await readMappingText(file), table)
+  const text = await readMappingText(file)
+  table.digest = digestOf(text)
+  parseTiny(text, table)
   if (table.stats.classes === 0) throw new DecompileError('E_MAPPINGS_INVALID', `Intermediary archive for ${mcVersion} had no classes.`)
   return finalize(table)
 }
@@ -29578,19 +29687,24 @@ async function loadYarn(mcVersion: string, cacheDir: string, signal?: AbortSigna
   const url = `https://maven.fabricmc.net/net/fabricmc/yarn/${yarnVersion}/yarn-${yarnVersion}-v2.jar`
   const file = await download(url, { cacheDir, refresh, signal, extension: '.jar' })
   const yarn = emptyTable('yarn', 'tiny', url, mcVersion)
-  parseTiny(await readMappingText(file), yarn)
+  const text = await readMappingText(file)
+  yarn.digest = digestOf(text)
+  parseTiny(text, yarn)
   return chainTables(intermediary, yarn)
 }
 
 async function loadFromFile(file: string): Promise<MappingTable> {
   const text = await readMappingText(file)
+  const digest = digestOf(text)
   const format = detectFormat(text, file)
   if (format === 'csv') {
     const table = emptyTable('file', 'csv', file)
+    table.digest = digest
     applyAliases(table, { fields: parseCsvAliases(text, 'field'), methods: parseCsvAliases(text, 'method') })
     return table
   }
   const table = emptyTable('file', format, file)
+  table.digest = digest
   if (format === 'tiny') parseTiny(text, table)
   else if (format === 'tsrg') parseTsrg(text, table)
   else parseProguard(text, table)
@@ -32571,10 +32685,19 @@ export interface ExtractResourcesOptions {
   signal?: AbortSignal
 }
 
-const MAX_ENTRY_BYTES = 32 * 1024 * 1024
+/**
+ * Cap on bytes read and written per entry (32 MiB).
+ *
+ * Exported because a caller that opens the archive itself must pass the same
+ * number: `ZipArchive.read()` throws `E_JAR_INVALID` past the archive's own
+ * limit, so an entry between the 16 MiB archive default and this limit would
+ * fail the whole call instead of being skipped.
+ */
+export const MAX_ENTRY_BYTES = 32 * 1024 * 1024
 
 export async function extractResources(jarPath: string, options: ExtractResourcesOptions): Promise<ResourceReport> {
-  const archive = options.archive ?? (await ZipArchive.open(jarPath, { maxEntryBytes: options.maxEntryBytes ?? MAX_ENTRY_BYTES }))
+  const entryLimit = options.maxEntryBytes ?? MAX_ENTRY_BYTES
+  const archive = options.archive ?? (await ZipArchive.open(jarPath, { maxEntryBytes: entryLimit }))
   const ownsArchive = options.archive === undefined
   const wanted = new Set<ResourceKind>(options.types !== undefined && options.types.length > 0 ? options.types : RESOURCE_KINDS)
   const maxListed = Math.max(1, options.maxListed ?? 400)
@@ -32601,8 +32724,13 @@ export async function extractResources(jarPath: string, options: ExtractResource
           hint: 'The jar contains absolute or parent-relative entry names; inspect it before extracting.',
         })
       }
+      // Check the declared size *before* reading: `read()` throws past the
+      // archive's limit, and one huge texture must be skipped, not turn the whole
+      // call into a failure. The check after the read stays as a second line of
+      // defence for an entry whose header understates its size.
+      if (entry.sizeBytes > entryLimit) continue
       const buffer = await archive.read(entry.path)
-      if (buffer.length > (options.maxEntryBytes ?? MAX_ENTRY_BYTES)) continue
+      if (buffer.length > entryLimit) continue
       await ensureDir(path.dirname(target))
       await writeFile(target, buffer)
       written += 1
@@ -34459,7 +34587,7 @@ export class ZipArchive {
       )
     }
 
-    const header = await this.readAt(entry.localHeaderOffset, 30)
+    const header = await readAt(this.handle, entry.localHeaderOffset, 30)
     if (header.length < 30 || header.readUInt32LE(0) !== LOCAL_SIGNATURE) {
       throw new DecompileError(
         'E_JAR_INVALID',
@@ -34470,7 +34598,7 @@ export class ZipArchive {
     const nameLength = header.readUInt16LE(26)
     const extraLength = header.readUInt16LE(28)
     const dataOffset = entry.localHeaderOffset + 30 + nameLength + extraLength
-    const compressed = await this.readAt(dataOffset, entry.compressedSize)
+    const compressed = await readAt(this.handle, dataOffset, entry.compressedSize)
 
     switch (entry.compressionMethod) {
       case 0:
@@ -34521,17 +34649,65 @@ export class ZipArchive {
   async close(): Promise<void> {
     await this.handle.close().catch(() => undefined)
   }
+}
 
-  private async readAt(position: number, length: number): Promise<Buffer> {
-    if (length <= 0) return Buffer.alloc(0)
-    const buffer = Buffer.alloc(length)
-    let offset = 0
-    while (offset < length) {
-      const { bytesRead } = await this.handle.read(buffer, offset, length - offset, position + offset)
-      if (bytesRead === 0) break
-      offset += bytesRead
+/**
+ * One archive per jar for the length of a single tool call.
+ *
+ * Opening a jar is not cheap and it is not incremental: `open()` re-finds the
+ * end-of-central-directory record and parses the whole central directory (one
+ * `readAt` of up to 64 MiB). A call that runs inspect and then a read-only mode
+ * opened the same file twice for identical data; a `decompile` call did it three
+ * times (inspect, encryption scan, then nothing — the branches each opened their
+ * own). The pool keeps the first parse and hands the same archive to every later
+ * borrower.
+ *
+ * Ownership: a borrower must not close what it borrows. `executeDecompileTool`
+ * creates one pool per call and closes it in a `finally`, so an exception on any
+ * path still releases every handle. The key is the path plus the entry cap,
+ * because two different caps are two genuinely different guards.
+ */
+export class ZipArchivePool {
+  private readonly archives = new Map<string, Promise<ZipArchive>>()
+  private closed = false
+
+  /**
+   * The open archive for this path and cap, opening it on first use.
+   *
+   * A failed open is not cached: the entry is dropped so the next borrow reports
+   * the real reason for that attempt instead of replaying an old rejection.
+   */
+  async borrow(filePath: string, options: ZipOpenOptions = {}): Promise<ZipArchive> {
+    if (this.closed) {
+      throw new DecompileError('E_JAR_INVALID', `Archive pool is already closed: ${filePath}`, {
+        hint: 'Internal error: the tool call released its archives before it finished with this jar. Report it — the pool is closed exactly once, at the end of a call.',
+      })
     }
-    return offset === length ? buffer : buffer.subarray(0, offset)
+    const key = `${filePath}\u0000${options.maxEntryBytes ?? DEFAULT_ENTRY_LIMIT}`
+    const existing = this.archives.get(key)
+    if (existing !== undefined) return existing
+    const pending = ZipArchive.open(filePath, options)
+    this.archives.set(key, pending)
+    pending.catch(() => {
+      if (this.archives.get(key) === pending) this.archives.delete(key)
+    })
+    return pending
+  }
+
+  /** Close every archive this pool opened. Safe to call twice. */
+  async close(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
+    const pending = [...this.archives.values()]
+    this.archives.clear()
+    for (const archive of pending) {
+      // A failed open has nothing to close; the borrow that triggered it already
+      // saw the rejection.
+      await archive.then(
+        (open) => open.close(),
+        () => undefined,
+      )
+    }
   }
 }
 
@@ -48020,11 +48196,11 @@ import { exportUml } from '../core/uml.js'
 import { scanPreflight } from '../core/preflight.js'
 import { buildPreview, collectJavaFiles } from '../core/preview.js'
 import { renameDecompiledSources, type RenameResult } from '../core/rename.js'
-import { describeResources, extractResources, type ResourceKind } from '../core/resources.js'
+import { MAX_ENTRY_BYTES, describeResources, extractResources, type ResourceKind } from '../core/resources.js'
 import { previewStructure, searchSources } from '../core/search.js'
 import { pruneTaskCache, readTaskCache, taskCacheKey, writeTaskCache } from '../core/task-cache.js'
 import { findVanillaJars } from '../core/vanilla.js'
-import { ZipArchive } from '../core/zip.js'
+import { ZipArchive, ZipArchivePool, type ZipOpenOptions } from '../core/zip.js'
 import { toLossless } from '../util/json.js'
 import { writeFile as writeText } from 'node:fs/promises'
 import type { SignatureReport as ImportedSignatureReport } from '../core/signature.js'
@@ -48061,6 +48237,39 @@ export interface ExecuteContext {
   pluginRoot: string
   config: PluginConfig
   signal?: AbortSignal
+  /**
+   * Open jars, shared for the length of one tool call.
+   *
+   * Set by `executeDecompileTool`; absent when a caller builds a context by hand
+   * (tests), in which case every open is a plain `ZipArchive.open` that the site
+   * closes itself. Borrowers never close what they borrow — see `borrowArchive`.
+   */
+  archives?: ZipArchivePool
+}
+
+/**
+ * A jar opened through the call's pool, or a private one when there is no pool.
+ *
+ * `close()` is the whole point: a pooled archive is released once, by the pool, at
+ * the end of the call, so the call site keeps its `finally { await close() }`
+ * shape without closing a handle its neighbours still need.
+ */
+interface BorrowedArchive {
+  archive: ZipArchive
+  close: () => Promise<void>
+}
+
+async function borrowArchive(
+  context: ExecuteContext,
+  jarPath: string,
+  options: ZipOpenOptions = {},
+): Promise<BorrowedArchive> {
+  const noop = async (): Promise<void> => undefined
+  if (context.archives !== undefined) {
+    return { archive: await context.archives.borrow(jarPath, options), close: noop }
+  }
+  const archive = await ZipArchive.open(jarPath, options)
+  return { archive, close: () => archive.close() }
 }
 
 interface InspectedJar {
@@ -48108,6 +48317,20 @@ const BATCH_MODES = new Set(['batch', 'batch-status', 'batch-control'])
  * core flow stays as it was.
  */
 export async function executeDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
+  // One pool per tool call, even when the context already carries one: a batch
+  // child reuses its parent's context, and sharing that pool would hold every jar
+  // in the batch open until the last job finished. Nested payloads are the case
+  // that *does* share — they run inside this call and go through
+  // `executeDecompileCore` directly.
+  const archives = new ZipArchivePool()
+  try {
+    return await runDecompileTool(rawArgs, { ...context, archives })
+  } finally {
+    await archives.close()
+  }
+}
+
+async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
   const args = parseToolArgsWithContext(rawArgs, context)
   let report: DecompileReport
   try {
@@ -48133,7 +48356,7 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
   if (BATCH_MODES.has(args.mode) || args.mode === 'history') return report
   if (args.jarPath === undefined || report.jar === undefined) return report
 
-  const archive = await ZipArchive.open(args.jarPath)
+  const { archive, close } = await borrowArchive(context, args.jarPath)
   try {
     const outcome = await withNestedJars(
       archive,
@@ -48182,7 +48405,7 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
     }
     return report
   } finally {
-    await archive.close()
+    await close()
   }
 }
 
@@ -48310,7 +48533,11 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   let classEntries: string[] = []
   let dependencies: DependencyReport | undefined
   let encryption: EncryptionReport | undefined
-  const archive = await ZipArchive.open(args.jarPath)
+  // The entry cap travels with the mode: `resources` extracts against the 32 MiB
+  // limit, so opening the inspection archive at the 16 MiB default would force a
+  // second parse of the same file just to get a bigger cap.
+  const inspectionOptions: ZipOpenOptions = args.mode === 'resources' ? { maxEntryBytes: MAX_ENTRY_BYTES } : {}
+  const { archive, close } = await borrowArchive(context, args.jarPath, inspectionOptions)
   try {
     const summary = await summarizeJar(archive, args.jarPath, jarStat.size, sha256)
     classEntries = archive
@@ -48322,7 +48549,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     inspected = { summary, loader, metadata, mixins }
     dependencies = await readDependencies(archive, loader.type)
   } finally {
-    await archive.close()
+    await close()
   }
 
   if (inspected.summary.classCount === 0) {
@@ -48353,7 +48580,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   // ---- 2b. preflight (read-only, no Java) --------------------------------
   if (args.mode === 'preflight') {
-    const preflightArchive = await ZipArchive.open(args.jarPath)
+    const { archive: preflightArchive, close: closePreflight } = await borrowArchive(context, args.jarPath)
     let preflight
     try {
       encryption = await scanEncryption(preflightArchive, { signal: context.signal })
@@ -48365,7 +48592,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         archive: preflightArchive,
       })
     } finally {
-      await preflightArchive.close()
+      await closePreflight()
     }
     if (encryption !== undefined && shouldBlockDecompile(encryption)) {
       preflight.risks.push({
@@ -48399,7 +48626,13 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   // ---- 2c. resources (read-only, no Java) --------------------------------
   if (args.mode === 'resources') {
     const outputDir = args.outputDir ?? path.join(context.cwd, 'resources', path.basename(args.jarPath, '.jar'))
-    const resourceArchive = await ZipArchive.open(args.jarPath)
+    // Borrow with the cap extractResources counts against, otherwise entries between
+    // the archive default (16 MiB) and the resource limit (32 MiB) throw inside
+    // read() instead of being skipped. The inspection archive above already used
+    // this cap in this mode, so the borrow hands back that parse.
+    const { archive: resourceArchive, close: closeResources } = await borrowArchive(context, args.jarPath, {
+      maxEntryBytes: MAX_ENTRY_BYTES,
+    })
     let resources
     try {
       resources = await extractResources(args.jarPath, {
@@ -48411,7 +48644,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } finally {
-      await resourceArchive.close()
+      await closeResources()
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -48459,7 +48692,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   }
 
   if (args.mode === 'mixin') {
-    const mixinArchive = await ZipArchive.open(args.jarPath)
+    const { archive: mixinArchive, close: closeMixin } = await borrowArchive(context, args.jarPath)
     let mixinAnalysis
     try {
       mixinAnalysis = await analyzeMixins(mixinArchive, inspected.metadata?.declaredMixinConfigs ?? [], {
@@ -48468,7 +48701,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } finally {
-      await mixinArchive.close()
+      await closeMixin()
     }
     const outputDir = args.outputDir
     let markdownPath: string | undefined
@@ -48495,7 +48728,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   }
 
   if (args.mode === 'bytecode') {
-    const codeArchive = await ZipArchive.open(args.jarPath)
+    const { archive: codeArchive, close: closeCode } = await borrowArchive(context, args.jarPath)
     let listing
     try {
       const classes = codeArchive
@@ -48535,7 +48768,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         warnings: formatted.warnings,
       }
     } finally {
-      await codeArchive.close()
+      await closeCode()
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -48721,7 +48954,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   // ---- 2c3. metadata view (read-only) -----------------------------------
   if (args.mode === 'metadata') {
     const metadataDir = args.outputDir ?? path.join(context.cwd, 'metadata', path.basename(args.jarPath, '.jar'))
-    const metadataArchive = await ZipArchive.open(args.jarPath)
+    const { archive: metadataArchive, close: closeMetadata } = await borrowArchive(context, args.jarPath)
     let metadataView
     try {
       metadataView = await buildMetadataView(metadataArchive, inspected.metadata, inspected.loader.type, {
@@ -48729,7 +48962,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } finally {
-      await metadataArchive.close()
+      await closeMetadata()
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -49029,7 +49262,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   // ---- 4. decompile ------------------------------------------------------
   try {
-    encryption = await scanJarEncryption(args.jarPath)
+    encryption = await scanJarEncryption(context, args.jarPath)
   } catch (error) {
     warnings.push(`encryption scan failed: ${describeFailure(error)}`)
   }
@@ -49088,7 +49321,14 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     decompiler: decompiler.kind,
     outputFormat: args.outputFormat,
     mappingsSource: args.mappingsSource,
-    mappingsDigest: mappingTable === undefined ? undefined : `${mappingTable.source}:${mappingTable.stats.classes}`,
+    // The source label and the class count are not enough: two mapping files can
+    // parse into tables with the same counters, and `mappingsPath` itself is not
+    // part of the key, so the digest of the text (plus `origin` for a table that
+    // has none) is what tells them apart. Without it, pointing mappingsPath at a
+    // different table of the same size silently restored the old rename output.
+    mappingsDigest: mappingTable === undefined
+      ? undefined
+      : `${mappingTable.source}:${mappingTable.stats.classes}:${mappingTable.digest ?? mappingTable.origin}`,
     mcVersion: resolveMcVersion(args, inspected),
     only: args.only,
     rename: args.rename ?? true,
@@ -49841,12 +50081,12 @@ export type { LoadedMapping }
 /* -------------------------------------------------------------------------- */
 
 /** Open the jar just to measure encryption/packing, then close it again. */
-async function scanJarEncryption(jarPath: string, signal?: AbortSignal): Promise<EncryptionReport> {
-  const archive = await ZipArchive.open(jarPath)
+async function scanJarEncryption(context: ExecuteContext, jarPath: string): Promise<EncryptionReport> {
+  const { archive, close } = await borrowArchive(context, jarPath)
   try {
-    return await scanEncryption(archive, { signal })
+    return await scanEncryption(archive, { signal: context.signal })
   } finally {
-    await archive.close()
+    await close()
   }
 }
 
@@ -76782,6 +77022,245 @@ check('and the same file written the other way round reads the other way round',
 check('facades in different packages still merge apart',
   fqns([facade(UTILS, 'fun one(): Int = 1'), facade('src/main/kotlin/other/Utils.kt', 'fun two(): Int = 2', 'other')]),
   ['demo.Utils', 'other.Utils'])
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v2330.mjs
+
+```javascript
+/**
+ * v2.33.0 — the cache key learned what the mapping table *is*, and the resource
+ * extractor stops throwing at an entry it was designed to skip.
+ *
+ * Two independent silent failures, both found by reading the call chains rather
+ * than by a test:
+ *
+ * 1. `taskCacheKey` described the mapping table as `${source}:${classes}` and
+ *    never looked at `mappingsPath`. Swap in another `.tsrg` with the same class
+ *    count — the normal thing to do while debugging a mapping — and the key is
+ *    byte-identical, so `readTaskCache` restores the previous run's renamed
+ *    sources, writes `cache hit` in the audit log and says nothing. The table now
+ *    carries a sha256 of the text it was parsed from (composed tables carry both
+ *    halves), and the key uses it.
+ *
+ * 2. `mode: "resources"` opened the archive without a cap, so entries between the
+ *    archive default (16 MiB) and the resource limit (32 MiB) threw
+ *    `E_JAR_INVALID` inside `read()` — one huge texture failed the whole call,
+ *    although `extractResources()` is written to skip oversized entries. The
+ *    declared size is now checked before the read, and the caller opens the
+ *    archive with the same cap the extractor counts against.
+ *
+ * Two findings on the same code path came with it (both P3): `zip.ts` carried the
+ * same `readAt` twice, and one `decompile` call parsed the same jar's central
+ * directory five times. `ZipArchivePool` holds one archive per call now.
+ */
+
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { pathToFileURL, fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const mappings = await load('core/mappings.js')
+const taskCache = await load('core/task-cache.js')
+const resources = await load('core/resources.js')
+const zipper = await load('core/zipper.js')
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v2330-'))
+
+let passed = 0
+let failed = 0
+
+function check(message, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected)
+  if (ok) {
+    passed += 1
+    process.stdout.write(`  ok   ${message}\n`)
+  } else {
+    failed += 1
+    process.stdout.write(`  FAIL ${message}\n        expected ${JSON.stringify(expected)}\n        actual   ${JSON.stringify(actual)}\n`)
+  }
+}
+
+const TSRG_A = ['tsrg2 obf srg', 'a demo/Alpha', '\tfield srgField', '\tmethod ()V srgMethod', 'b demo/Beta', '\tc srgOther'].join('\n')
+// Same four lines, same counters, one readable name different: this is the pair
+// the old cache key could not tell apart.
+const TSRG_B = TSRG_A.replace('demo/Beta', 'demo/Gamma')
+
+async function writeText(name, text) {
+  const file = path.join(base, name)
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, text, 'utf8')
+  return file
+}
+
+process.stdout.write('\n[1] a table knows the text it was read from')
+
+const fileA = await writeText('a.tsrg', TSRG_A)
+const fileB = await writeText('b.tsrg', TSRG_B)
+const tableA = await mappings.loadMappings({ source: 'file', path: fileA })
+const tableB = await mappings.loadMappings({ source: 'file', path: fileB })
+
+check('two tables with the same counters', [tableA.stats.classes, tableB.stats.classes], [2, 2])
+check('...still carry different digests', tableA.digest !== tableB.digest && typeof tableA.digest === 'string', true)
+
+const copyOfA = await writeText(path.join('renamed', 'a-copy.tsrg'), TSRG_A)
+const tableA2 = await mappings.loadMappings({ source: 'file', path: copyOfA })
+check('the same text under another path keeps its digest', tableA2.digest, tableA.digest)
+check('...and its origin is still the path it came from', tableA2.origin !== tableA.origin, true)
+
+const digestOnlyOneLineDifference = await mappings.loadMappings({ source: 'file', path: await writeText('c.tsrg', TSRG_A + '\n') })
+check('a trailing newline alone changes the digest', digestOnlyOneLineDifference.digest !== tableA.digest, true)
+check('...while still parsing into the same table', [digestOnlyOneLineDifference.stats.classes, digestOnlyOneLineDifference.stats.fields], [2, 2])
+
+process.stdout.write('\n[2] the cache key follows the digest')
+
+const keyParts = (table) => ({
+  sha256: 'f'.repeat(64),
+  mode: 'decompile',
+  decompiler: 'vineflower',
+  mappingsSource: 'file',
+  mappingsDigest: `${table.source}:${table.stats.classes}:${table.digest}`,
+})
+check('two mapping tables of equal size no longer share a key', taskCache.taskCacheKey(keyParts(tableA)) !== taskCache.taskCacheKey(keyParts(tableB)), true)
+check('the same table twice still shares one', taskCache.taskCacheKey(keyParts(tableA)), taskCache.taskCacheKey(keyParts(tableA)))
+check('and the key stays 24 hex chars', taskCache.taskCacheKey(keyParts(tableA)).length, 24)
+
+// The old parts, for the record: this is what used to be the whole story.
+const oldParts = (table) => ({ sha256: 'f'.repeat(64), mode: 'decompile', decompiler: 'vineflower', mappingsSource: 'file', mappingsDigest: `${table.source}:${table.stats.classes}` })
+check('the pre-fix parts really did collide', taskCache.taskCacheKey(oldParts(tableA)), taskCache.taskCacheKey(oldParts(tableB)))
+
+process.stdout.write('\n[3] resources: an oversized entry is skipped, not fatal')
+
+check('the limit is exported so callers can match it', resources.MAX_ENTRY_BYTES, 32 * 1024 * 1024)
+
+// 17 MiB uncompressed, a few KiB deflated: past the archive default (16 MiB),
+// inside the resource limit (32 MiB) — the gap the bug lived in.
+const big = Buffer.alloc(17 * 1024 * 1024, 0)
+const jarPath = path.join(base, 'demo-big-entry.jar')
+await zipper.writeZip(jarPath, [
+  { name: 'assets/demo/textures/ok.png', data: Buffer.from('PNG-SMALL') },
+  { name: 'assets/demo/textures/big.png', data: big },
+  { name: 'assets/demo/lang/en_us.json', data: Buffer.from('{"a":"b"}') },
+])
+
+const zip = await load('core/zip.js')
+const defaultArchive = await zip.ZipArchive.open(jarPath)
+let defaultError
+try {
+  await defaultArchive.read('assets/demo/textures/big.png')
+} catch (error) {
+  defaultError = error.code ?? error.name
+} finally {
+  await defaultArchive.close()
+}
+check('the archive default still refuses 17 MiB', defaultError, 'E_JAR_INVALID')
+
+const cappedArchive = await zip.ZipArchive.open(jarPath, { maxEntryBytes: resources.MAX_ENTRY_BYTES })
+let extracted
+let extractionError
+try {
+  extracted = await resources.extractResources(jarPath, {
+    outputDir: path.join(base, 'out-eff'),
+    archive: cappedArchive,
+  })
+} catch (error) {
+  extractionError = error.message
+} finally {
+  await cappedArchive.close()
+}
+
+check('with the matching cap the call does not throw', extractionError, undefined)
+check('17 MiB is inside the resource limit, so it is extracted', extracted?.written, 3)
+check('every entry it matched came through', extracted?.matched, 3)
+check('the big texture is on disk after all', await readdir(path.join(base, 'out-eff', 'assets', 'demo', 'textures')).then((names) => names.sort()), ['big.png', 'ok.png'])
+check('and the byte count adds up', extracted?.totalBytes, big.length + 18)
+
+process.stdout.write('\n[4] the size is read from the header, before any read happens')
+
+const stub = (entries, reads) => ({
+  entries,
+  async close() {},
+  async read(name) {
+    reads.push(name)
+    const entry = entries.find((item) => item.name === name)
+    return entry?.bytes ?? Buffer.alloc(0)
+  },
+})
+
+const skippedReads = []
+const skipped = await resources.extractResources(jarPath, {
+  outputDir: path.join(base, 'out-skip'),
+  archive: stub([{ name: 'assets/demo/textures/huge.png', isDirectory: false, uncompressedSize: resources.MAX_ENTRY_BYTES + 1 }], skippedReads),
+})
+check('a declared-oversized entry is never read', skippedReads, [])
+check('...and the run reports zero written', skipped.written, 0)
+
+const lyingReads = []
+const lying = await resources.extractResources(jarPath, {
+  outputDir: path.join(base, 'out-lying'),
+  maxEntryBytes: 64,
+  archive: stub([{ name: 'assets/demo/textures/liar.png', isDirectory: false, uncompressedSize: 10, bytes: Buffer.alloc(100) }], lyingReads),
+})
+check('a header that understates the size is caught after the read', [lyingReads.length, lying.written], [1, 0])
+
+const smallReads = []
+const kept = await resources.extractResources(jarPath, {
+  outputDir: path.join(base, 'out-kept'),
+  maxEntryBytes: 64,
+  archive: stub([{ name: 'assets/demo/textures/tiny.png', isDirectory: false, uncompressedSize: 10, bytes: Buffer.alloc(10) }], smallReads),
+})
+check('an entry inside the limit is written', [smallReads.length, kept.written], [1, 1])
+
+process.stdout.write('\n[5] one archive per call, one readAt per file')
+
+const pool = new zip.ZipArchivePool()
+const firstBorrow = await pool.borrow(jarPath)
+const secondBorrow = await pool.borrow(jarPath)
+check('the same path and cap borrow one archive', firstBorrow === secondBorrow, true)
+
+const otherCap = await pool.borrow(jarPath, { maxEntryBytes: resources.MAX_ENTRY_BYTES })
+check('a different cap is a different archive', otherCap === firstBorrow, false)
+
+await pool.close()
+let closedCode
+try {
+  await pool.borrow(jarPath)
+} catch (error) {
+  closedCode = error.code
+}
+check('a closed pool refuses to borrow', closedCode, 'E_JAR_INVALID')
+
+let secondCloseThrew = false
+try {
+  await pool.close()
+} catch {
+  secondCloseThrew = true
+}
+check('closing a closed pool does nothing', secondCloseThrew, false)
+
+// A failed open must not be cached: the pool drops the entry so the next borrow
+// reports the real reason for *that* attempt instead of replaying the old one.
+const retryPool = new zip.ZipArchivePool()
+const missingPath = path.join(base, 'appears-later.jar')
+let missingCode
+try {
+  await retryPool.borrow(missingPath)
+} catch (error) {
+  missingCode = error.code
+}
+check('a missing jar fails with E_JAR_INVALID', missingCode, 'E_JAR_INVALID')
+await zipper.writeZip(missingPath, [{ name: 'a.txt', data: Buffer.from('x') }])
+check('the failure was not cached: the same borrow now succeeds', (await retryPool.borrow(missingPath)) instanceof zip.ZipArchive, true)
+await retryPool.close()
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1

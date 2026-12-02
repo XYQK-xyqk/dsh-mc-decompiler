@@ -52,6 +52,17 @@ export interface MappingTable {
   methodDescriptors?: Map<string, string>
   stats: { classes: number; fields: number; methods: number }
   /**
+   * sha256 of the mapping text this table was parsed from, joined with the
+   * digests of anything it was composed with (`a+b`).
+   *
+   * Two different files parse into tables with the same class count, so a cache
+   * key built from the source label and the counters cannot tell them apart:
+   * pointing `mappingsPath` at another table, or refreshing a cached download,
+   * would hit the entry the previous table produced. The task cache keys on this
+   * instead.
+   */
+  digest?: string
+  /**
    * Non-fatal degradation, e.g. "Mojang mappings are unavailable for this
    * version, so Forge jars keep SRG member names". Surfaced in the report's
    * warnings instead of failing the run.
@@ -93,6 +104,20 @@ function emptyTable(source: MappingSource, format: MappingFormat, origin: string
 
 function slash(name: string): string {
   return name.trim().replace(/\./g, '/').replace(/^\/+|\/+$/g, '')
+}
+
+/**
+ * Identity of the mapping text, not of the file that carried it: the same table
+ * renamed must keep its cache entry, and a rewritten table at the same path must
+ * lose it. 16 hex chars is plenty — this decides cache hits, not integrity.
+ */
+function digestOf(text: string): string {
+  return createHash('sha256').update(text).digest('hex').slice(0, 16)
+}
+
+/** A composed table (`SRG + official`, `intermediary + yarn`) depends on both halves. */
+function combineDigests(base: string | undefined, overlay: string | undefined): string {
+  return `${base ?? 'none'}+${overlay ?? 'none'}`
 }
 
 function putClass(table: MappingTable, obf: string, named: string): void {
@@ -234,6 +259,7 @@ export function chainTables(base: MappingTable, overlay: MappingTable): MappingT
   chainMembers(base.fields, overlay.fields)
   chainMembers(base.methods, overlay.methods)
   base.origin = `${base.origin} + ${overlay.origin}`
+  base.digest = combineDigests(base.digest, overlay.digest)
   return finalize(base)
 }
 
@@ -300,6 +326,7 @@ export function buildSrgReadable(srg: MappingTable, official: MappingTable): Map
   composeMembers(srg.fields, official.fields, table.fields)
   composeMembers(srg.methods, official.methods, table.methods)
 
+  table.digest = combineDigests(srg.digest, official.digest)
   return finalize(table)
 }
 
@@ -742,7 +769,9 @@ async function loadMojang(mcVersion: string, cacheDir: string, signal?: AbortSig
 
   const file = await download(url, { cacheDir, refresh, signal, extension: '.txt' })
   const table = emptyTable('mojang', 'proguard', url, mcVersion)
-  return parseProguard(await readFile(file, 'utf8'), table)
+  const text = await readFile(file, 'utf8')
+  table.digest = digestOf(text)
+  return parseProguard(text, table)
 }
 
 const SRG_URLS = (version: string): string[] => [
@@ -758,6 +787,7 @@ async function loadSrg(mcVersion: string, cacheDir: string, signal?: AbortSignal
       const file = await download(url, { cacheDir, refresh, signal, extension: '.zip' })
       const table = emptyTable('srg', 'tsrg', url, mcVersion)
       const text = await readMappingText(file)
+      table.digest = digestOf(text)
       parseTsrg(text, table)
 
       const fieldCsv = await readCsvFromArchive(file, /fields\.csv$/i)
@@ -802,7 +832,9 @@ async function loadIntermediary(mcVersion: string, cacheDir: string, signal?: Ab
   const url = `https://maven.fabricmc.net/net/fabricmc/intermediary/${mcVersion}/intermediary-${mcVersion}-v2.jar`
   const file = await download(url, { cacheDir, refresh, signal, extension: '.jar' })
   const table = emptyTable('intermediary', 'tiny', url, mcVersion)
-  parseTiny(await readMappingText(file), table)
+  const text = await readMappingText(file)
+  table.digest = digestOf(text)
+  parseTiny(text, table)
   if (table.stats.classes === 0) throw new DecompileError('E_MAPPINGS_INVALID', `Intermediary archive for ${mcVersion} had no classes.`)
   return finalize(table)
 }
@@ -823,19 +855,24 @@ async function loadYarn(mcVersion: string, cacheDir: string, signal?: AbortSigna
   const url = `https://maven.fabricmc.net/net/fabricmc/yarn/${yarnVersion}/yarn-${yarnVersion}-v2.jar`
   const file = await download(url, { cacheDir, refresh, signal, extension: '.jar' })
   const yarn = emptyTable('yarn', 'tiny', url, mcVersion)
-  parseTiny(await readMappingText(file), yarn)
+  const text = await readMappingText(file)
+  yarn.digest = digestOf(text)
+  parseTiny(text, yarn)
   return chainTables(intermediary, yarn)
 }
 
 async function loadFromFile(file: string): Promise<MappingTable> {
   const text = await readMappingText(file)
+  const digest = digestOf(text)
   const format = detectFormat(text, file)
   if (format === 'csv') {
     const table = emptyTable('file', 'csv', file)
+    table.digest = digest
     applyAliases(table, { fields: parseCsvAliases(text, 'field'), methods: parseCsvAliases(text, 'method') })
     return table
   }
   const table = emptyTable('file', format, file)
+  table.digest = digest
   if (format === 'tiny') parseTiny(text, table)
   else if (format === 'tsrg') parseTsrg(text, table)
   else parseProguard(text, table)
