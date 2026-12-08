@@ -1,13 +1,13 @@
 # FULL SOURCE — dsh-mc-decompiler v3.0.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（247 files，共 84781 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（248 files，共 85862 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3261 |
+| CHANGELOG.md | 3291 |
 | LICENSE | 28 |
-| README.md | 2335 |
+| README.md | 2346 |
 | cordis.patch.yml | 60 |
 | package.json | 128 |
 | scripts/check-vendor.mjs | 91 |
@@ -129,7 +129,7 @@
 | src/forward/perf.ts | 262 |
 | src/forward/platform.ts | 334 |
 | src/forward/recipes.ts | 745 |
-| src/forward/registry.ts | 492 |
+| src/forward/registry.ts | 559 |
 | src/forward/run.ts | 104 |
 | src/forward/schema.ts | 264 |
 | src/forward/semantic-migrate.ts | 295 |
@@ -157,13 +157,14 @@
 | src/toolkit/mask.ts | 75 |
 | src/toolkit/migrate.ts | 371 |
 | src/toolkit/packcheck.ts | 248 |
-| src/toolkit/rename.ts | 377 |
+| src/toolkit/rename.ts | 668 |
 | src/toolkit/render.ts | 183 |
 | src/toolkit/run.ts | 585 |
 | src/toolkit/scan.ts | 250 |
 | src/toolkit/schema.ts | 329 |
 | src/toolkit/spans.ts | 157 |
 | src/toolkit/splitmerge.ts | 286 |
+| src/toolkit/symbols.ts | 448 |
 | src/toolkit/textures.ts | 151 |
 | src/toolkit/tokens.ts | 206 |
 | src/toolkit/toml.ts | 362 |
@@ -237,7 +238,7 @@
 | test/features-v270.mjs | 317 |
 | test/features-v280.mjs | 261 |
 | test/features-v290.mjs | 255 |
-| test/features-v300.mjs | 350 |
+| test/features-v300.mjs | 584 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -354,7 +355,37 @@ Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typeali
 - Java 侧的 `@Nullable` / `@NotNull` 注解不看。可空性这一版只认 Kotlin 元数据。
 - 损坏的 `d1`（长度越界、未知 wire type）让整条元数据作废，不猜半个。
 
-**测试**：新建 `test/features-v300.mjs`（66 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄）。三处 v2 断言随本版翻转。`npm test` 共 2101 项。
+**测试**：新建 `test/features-v300.mjs`（87 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄），以及模块二的符号索引、作用域化改名与跨文件注册边（两文件两注册、kind 取自常量、`ModBlocks.RUBY_BLOCK` 引用连出跨文件边）。三处 v2 断言随本版翻转。`npm test` 共 2122 项。
+
+### 模块二（本版第三批）：改名看作用域，注册看常量
+
+两个工具都在猜名字的含义：`rename` 把「同名」当作「同一个东西」，所以改 `com.example.util.Helper` 时把 `com.example.client.Helper` 一起改了，项目从能编译变成不能；`registry-graph` 把「同一个文件」当作「同一个项目」，所以 `BLOCKS` 声明在 `ModBlocks` 里、`BLOCKS.register` 写在别处时，那个注册条目根本不会出现（kind 落成 `other` 被当作非注册跳过），跨类的依赖边也从来不画。
+
+### 模块二：改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/toolkit/symbols.ts`（新增） | 轻量符号索引：每个文件的包名、显式/静态/通配 import、类型声明（kind、可见性、行号、体范围）、字段与方法（类型、参数、静态、final）。`resolve(relative, name)` 按「声明 → 本包 → 单类型 import → 通配 import」给出归属，通配有多候选时返回带 `rivals` 的 `unknown` |
+| `src/toolkit/rename.ts` | `RenameKind` 增 `method` / `field`；三种改名走 `renameSymbol()`：只改「声明它的文件」与「解析到它的文件」，其余进 `warnings`；成员改名支持 `Owner.name` 写法、保留同名参数；类改名连带改文件名 |
+| `src/forward/registry.ts` | 边扫描前先建**项目级常量表**（`DeferredRegister` 常量 → kind / 声明文件 / 行号 / 所属类型），注册节点的 kind 改为「本文件常量 → 项目常量 → 文件名兜底」；文件只读一次，节点与边共用文本；边改为跨文件：裸名在项目内唯一时连边，`Owner.NAME` 总连边 |
+
+### 行为变化
+
+- 改一个包里的 `Helper` 不再动另一个包里的同名类；被跳过的文件在 `warnings` 里点名（最多列 4 个）。
+- `renameKind: "class"` / `"method"` / `"field"` 现在要求 `from` 能解析到唯一声明；同简单名多处声明时抛 `E_BAD_ARGUMENT` 并列出全部候选 fqn，不再任选其一。
+- `renameKind: "package"` / `"registryId"` / `"langKey"` 行为不变（仍是文本与资源层的改名）。
+- 注册常量声明在别的类里时，注册条目不再消失，kind 取常量的类型而不是对文件名的猜测。
+- `registry-graph` 的边可以跨文件，报告里新增说明；同一个字段名在两个文件里各有一份时，裸名引用不连边（qualified 引用照连）。
+
+### 模块二：边界
+
+- 索引是**写法级**的：不读 classpath、不做继承链推导，`import static` 只用于绑定名字。
+- 通配 import 只有一个候选时才指认；多个候选一律 `unknown`，改名不会因此误伤。
+- 类改名连带改文件名，这是 Java 的硬要求；资源（模型、lang 键）不在改名范围内。
+- 成员改名不碰反射与字符串里的名字，也不改 `@JvmName` 之外的名字。
+- 注册边只看字段初始化器里的**名字**，方法内部拼出来的引用不画（报告 notes 里写明）。
+- 文件上限沿用 `maxFiles`（默认 20000），超过就只索引前 20000 个。
+
 ## [2.35.0] — 2026-12-08
 
 **三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**
@@ -3885,7 +3916,7 @@ dsh-mc-decompiler/
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
-│   ├── features-v300.mjs # 66 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`）
+│   ├── features-v300.mjs # 87 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`；模块二：符号索引、`rename` 的 class/method/field 只在解析到这个声明的地方改写、`registry-graph` 跨文件认常量与跨类引用边）
 │   ├── features-v2350.mjs # 34 项检查（v2.35.0：`type` 是依赖的权威字段——`type = "incompatible"` 的 Create 两条依赖曾读成 required，作者写的 `reason` 整条丢弃，GeckoLib 的 `geckoanimfix` 同样读反；现在 kind 由 `type` 决定（`discouraged` 与 `optional` 同归 optional），`reason` 进条目并按 80 字截断显示，格式未定义的 `type` 记一条 note 而不是静默当 required。mixin 配置曾按「文件名含 mixin」发现，Create 的两张数据包配方 `mud_by_mixing.json` 被当成配置解析并告警；现在要求 `mixin` / `mixins` 是 basename 的完整点分段，未声明的候选还要过内容形状闸门（有 `package` 或 `mixins`/`client`/`server` 字符串数组），Create 的配置数从 3 回到 1、警告从一串回到 0）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
@@ -4079,13 +4110,13 @@ node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型�
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
-node test/features-v300.mjs       # 66 项（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入）
+node test/features-v300.mjs       # 87 项（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入、符号索引与作用域化改名、跨文件注册边）
 node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报成 required 且 `reason` 跟着回来、`discouraged` 归 optional、未知 `type` 有 note、`mud_by_mixing.json` 这类配方不再当 mixin 配置、真未声明的配置仍告警仍解析、名字判定十个形状（`mixins.json` / `mixins.dev.json` / `foo.mixins.client.json` / `mixing.json` / `MixinHelper.java` / `*.class`）各归其位、pipeline 把「没有活跃 workspace」与「`name` 指名的那个不在库里」分开说、活跃时概览真写进 `reports/`）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2101 项检查
-本机实测结果：**2101 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 66 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2122 项检查
+本机实测结果：**2122 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 87 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -5193,6 +5224,17 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`splitAtTopLevelMatch()` 不认纯空白匹配**：`/\s*,\s*/` 这类正则能匹配空串，空串不算分隔符，否则每个字符之间都会被切开。
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
+
+### v3.0.0 追加限制：改名看作用域，注册看常量
+
+- **改名只改解析得到的那个声明。** 一个简单名在某个文件里指向哪个类型，由「文件自己的包 → 单类型 import → 通配 import」三层决定；解析不到这个声明的文件一律不动，并在报告的 `warnings` 里列出来。
+- **类改名会连文件名一起改，成员改名不会。** Java 要求公开类与文件名一致，所以 `Helper.java` 改名后旧路径就不存在了；方法、字段改名只改文本。
+- **与成员同名的参数会保留。** `this.label = label` 改成 `this.title = label` 之后语义不变；把参数也一起改，会让 `this.title = title` 变得可疑。
+- **项目里根本没声明这个名字时退回文本重写**，并警告 `nothing could be scoped`。这是给「名字来自依赖包」的情形留的路，不是静默成功。
+- **符号索引读的是写法，不是类型系统。** 没有 classpath、没有继承链推导：`import static` 只用来绑定名字，通配 import 只有在「项目内恰好一个候选」时才敢指认。
+- **注册边跨文件的条件**：字段名在项目内唯一时认裸名，写成 `Owner.NAME` 时总认。两个文件各有一个 `BLOCKS` 且都用裸名引用时，宁可不连边也不猜。
+- **文件只读一次。** 节点扫描与边扫描共用同一份文本，所以一边看到的字节就是另一边看到的字节。
+- **改名不碰资源**：`class` 改名不会跟着改 `assets/` 里的模型或 lang 键；那些要用 `renameKind: "registryId"` / `"langKey"`。
 
 ### v3.0.0 追加限制：Kotlin 的别名与可空性来自注解，而不是常量池
 
@@ -47078,6 +47120,10 @@ interface RegistrationNode {
   id: string
   kind: string
   field: string
+  /** The `DeferredRegister` constant this id went through, e.g. `BLOCKS`. */
+  registry: string
+  /** The type that declares that constant; registrations cross files through it. */
+  registryOwner?: string
   file: string
   line: number
   outgoing: string[]
@@ -47183,6 +47229,24 @@ export function declaredFieldBefore(text: string, at: number): string | undefine
   return java?.[1]
 }
 
+/** A name inside a regex, with nothing left to interpret. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** The type declared most recently before `at` — the owner of a field. */
+function enclosingTypeName(text: string, at: number): string | undefined {
+  const window = text.slice(0, at)
+  const pattern = /\b(?:class|object|interface|record)\s+([A-Za-z_$][\w$]*)/g
+  let name: string | undefined
+  let match = pattern.exec(window)
+  while (match !== null) {
+    name = match[1]
+    match = pattern.exec(window)
+  }
+  return name
+}
+
 export function registryKindForFile(file: string): string {
   const lowered = file.toLowerCase()
   if (/blockentity/.test(lowered)) return 'block_entity'
@@ -47217,15 +47281,47 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
   const registries: ScanResult['registries'] = []
   const byId = new Map<string, RegistrationNode>()
 
+  /* One read per file: the edge pass needs the same text the node pass used. */
+  const texts = new Map<string, string>()
+  for (const relative of files) {
+    try {
+      texts.set(relative, await readFile(join(root, relative), 'utf8'))
+    } catch {
+      /* A file that vanished between the walk and the read is simply not scanned. */
+    }
+  }
+
+  /*
+   * `BLOCKS.register(...)` is usually written in one class and used in another, so
+   * the constant registry is built for the whole project before any node is made.
+   */
+  const constants = new Map<string, { kind: string; file: string; line: number; owner: string }>()
+  for (const relative of files) {
+    const text = texts.get(relative)
+    if (text === undefined) continue
+    const normalized = relative.split('\\').join('/')
+    DEFERRED.lastIndex = 0
+    let deferred = DEFERRED.exec(text)
+    while (deferred !== null) {
+      const kind = kindOfRegistry(deferred[1]) === 'other' ? kindFromDeclaration(text, deferred.index) : kindOfRegistry(deferred[1])
+      const field = declaredFieldBefore(text, deferred.index)
+      if (field !== undefined && !constants.has(field)) {
+        constants.set(field, {
+          kind,
+          file: normalized,
+          line: text.slice(0, deferred.index).split('\n').length,
+          owner: enclosingTypeName(text, deferred.index) ?? field,
+        })
+      }
+      deferred = DEFERRED.exec(text)
+    }
+  }
+
   for (const relative of files) {
     if (signal?.aborted === true) throw new Error('aborted')
     const normalized = relative.split('\\').join('/')
-    let text: string
-    try {
-      text = await readFile(join(root, relative), 'utf8')
-    } catch {
-      continue
-    }
+    const text = texts.get(relative)
+    if (text === undefined) continue
 
     // Which DeferredRegister fields this file owns, and for which registry.
     const localRegistries = new Map<string, string>()
@@ -47256,8 +47352,9 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
       const receiver = call[1]
       const id = call[2]
       const line = text.slice(0, call.index).split('\n').length
-      const kind = localRegistries.get(receiver) ?? registryKindForFile(normalized)
-      if (kind === 'other' && localRegistries.size === 0) {
+      const constant = constants.get(receiver)
+      const kind = localRegistries.get(receiver) ?? constant?.kind ?? registryKindForFile(normalized)
+      if (kind === 'other' && localRegistries.size === 0 && constant === undefined) {
         call = DEFERRED_CALL.exec(text)
         continue
       }
@@ -47265,8 +47362,10 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
         id: `${modId}:${id}`,
         kind,
         field: id.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+        registry: receiver,
         file: normalized,
         line,
+        registryOwner: constant?.owner,
         outgoing: [],
         incoming: [],
         hasModel: false,
@@ -47292,21 +47391,29 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
 
   for (const relative of files) {
     const normalized = relative.split('\\').join('/')
-    let text: string
-    try {
-      text = await readFile(join(root, relative), 'utf8')
-    } catch {
-      continue
-    }
-    const localFields = nodes.filter((node) => node.file === normalized).map((node) => node.field)
+    const text = texts.get(relative)
+    if (text === undefined) continue
+    /*
+     * An initialiser may name a registered field that lives in another class:
+     * `super(ModBlocks.RUBY_BLOCK.get(), …)` in the item, `RUBY_BLOCK` next to it.
+     * A bare name is only trusted when the project has one field by that name;
+     * a qualified `Owner.NAME` always is.
+     */
     const link = (name: string, body: string): void => {
       const target = fieldToNode.get(name)?.find((node) => node.file === normalized)
       if (target === undefined) return
-      for (const other of localFields) {
+      for (const [other, group] of fieldToNode) {
         if (other === name) continue
-        if (!new RegExp(`\\b${other}\\b`).test(body)) continue
-        for (const node of fieldToNode.get(other) ?? []) {
-          if (node.file !== normalized) continue
+        const bare = new RegExp(`\\b${escapeRegExp(other)}\\b`).test(body)
+        const qualified = group.some(
+          (node) =>
+            node.registryOwner !== undefined &&
+            new RegExp(`\\b${escapeRegExp(node.registryOwner)}\\s*\\.\\s*${escapeRegExp(other)}\\b`).test(body),
+        )
+        if (!bare && !qualified) continue
+        if (group.length > 1 && !qualified) continue
+        for (const node of group) {
+          if (node === target) continue
           if (target.outgoing.includes(node.id)) continue
           target.outgoing.push(node.id)
           node.incoming.push(target.id)
@@ -47533,7 +47640,9 @@ export async function runRegistryGraph(args: ForwardToolArgs, signal?: AbortSign
       },
     ],
   }
-  report.notes.push('Edges come from field initialisers that name another registered field in the same source file; a reference through a helper method is not drawn.')
+  report.notes.push(
+    'Edges come from field initialisers that name another registered field: a bare name counts when the project has one field by that name, a qualified `Owner.NAME` always does. A reference through a helper method is not drawn.',
+  )
   report.nextSteps.push('Fix any REGISTRY_CYCLE with a supplier, then run mode="release-check" to confirm the assets line up.')
   return finishReport(report)
 }
@@ -56458,9 +56567,10 @@ import path from 'node:path'
 import { DecompileError } from '../core/errors.js'
 import { readTextFile, walkFiles, writeTextFile } from './javasource.js'
 import { scanProject } from './splitmerge.js'
+import { buildSymbolIndex, type SymbolIndex, type TypeSymbol } from './symbols.js'
 import type { Finding, WrittenFile } from './types.js'
 
-export type RenameKind = 'class' | 'package' | 'registryId' | 'langKey'
+export type RenameKind = 'class' | 'method' | 'field' | 'package' | 'registryId' | 'langKey'
 
 export interface RenameOptions {
   root: string
@@ -56511,13 +56621,13 @@ function validate(kind: RenameKind, from: string, to: string): void {
   if (from === to) {
     throw new DecompileError('E_BAD_ARGUMENT', 'renameFrom and renameTo are identical; nothing would change.')
   }
-  const pattern =
-    kind === 'class' ? JAVA_IDENTIFIER : kind === 'package' ? PACKAGE_NAME : kind === 'registryId' ? RESOURCE_ID : LANG_KEY
+  const identifier = kind === 'class' || kind === 'method' || kind === 'field'
+  const pattern = identifier ? JAVA_IDENTIFIER : kind === 'package' ? PACKAGE_NAME : kind === 'registryId' ? RESOURCE_ID : LANG_KEY
   if (!pattern.test(to)) {
     throw new DecompileError('E_BAD_ARGUMENT', `"${to}" is not a valid ${kind === 'package' ? 'package name' : kind === 'registryId' ? 'resource id' : kind === 'langKey' ? 'translation key' : 'Java identifier'}.`, {
       hint:
-        kind === 'class'
-          ? 'Class names are letters, digits, `_` or `$`, and cannot start with a digit.'
+        identifier
+          ? 'Type and member names are letters, digits, `_` or `$`, and cannot start with a digit.'
           : kind === 'package'
             ? 'Package names are dot-separated lowercase identifiers, e.g. com.example.mymod.machines.'
             : kind === 'registryId'
@@ -56561,6 +56671,7 @@ function rewrite(
 export async function renameInProject(options: RenameOptions): Promise<RenameResult> {
   const { root, kind, from, to } = options
   validate(kind, from, to)
+  if (kind === 'class' || kind === 'method' || kind === 'field') return renameSymbol(options)
 
   const patches: RenamePatch[] = []
   const findings: Finding[] = []
@@ -56584,32 +56695,6 @@ export async function renameInProject(options: RenameOptions): Promise<RenameRes
   )).map(normalize)
 
   const isLangFile = (relative: string): boolean => /\/lang\/[^/]+\.json$/i.test(relative)
-
-  if (kind === 'class') {
-    const pattern = (): RegExp => new RegExp(`\\b${escapeRegExp(from)}\\b`, 'g')
-    for (const relative of javaFiles) {
-      const text = await readTextFile(path.join(root, relative))
-      if (text === undefined) continue
-      const next = rewrite(text, relative, 'CLASS_REF', pattern, to, patches)
-      if (next !== undefined) edits.set(relative, next)
-    }
-    for (const relative of javaFiles) {
-      const base = relative.split('/').pop() ?? ''
-      if (base.replace(/\.java$/i, '') !== from) continue
-      const target = relative.replace(/[^/]+$/, `${to}.java`)
-      if ((await readTextFile(path.join(root, target))) !== undefined) {
-        conflicts.push({
-          file: target,
-          severity: 'error',
-          code: 'RENAME_CONFLICT',
-          message: `${target} already exists; renaming ${relative} would overwrite it`,
-          suggestion: 'Pick another name, or move the existing type out of the way first.',
-        })
-        continue
-      }
-      renames.push({ from: relative, to: target })
-    }
-  }
 
   if (kind === 'package') {
     const fromPath = from.split('.').join('/')
@@ -56817,6 +56902,321 @@ export async function renameInProject(options: RenameOptions): Promise<RenameRes
     findings,
     warnings,
   }
+}
+
+/** `rewrite`, restricted to one span — a member rename must not leave the class body. */
+function rewriteSpan(
+  text: string,
+  start: number,
+  end: number,
+  file: string,
+  code: string,
+  pattern: () => RegExp,
+  replacement: string,
+  patches: RenamePatch[],
+): string | undefined {
+  const head = text.slice(0, start)
+  const body = text.slice(start, end)
+  const tail = text.slice(end)
+  const nextBody = body.replace(pattern(), replacement)
+  if (nextBody === body) return undefined
+  const lineBase = head.split(/\r?\n/).length - 1
+  const before = body.split(/\r?\n/)
+  const after = nextBody.split(/\r?\n/)
+  for (let index = 0; index < before.length; index += 1) {
+    const was = before[index] as string
+    const now = after[index] ?? ''
+    if (was === now) continue
+    if (patches.length >= 400) break
+    patches.push({
+      file,
+      line: lineBase + index + 1,
+      before: was.trim().slice(0, 160),
+      after: now.trim().slice(0, 160),
+      code,
+    })
+  }
+  return head + nextBody + tail
+}
+
+/** Byte offset where `line` starts (1-based). */
+function lineOffset(text: string, line: number): number {
+  let offset = 0
+  let current = 1
+  while (current < line) {
+    const next = text.indexOf('\n', offset)
+    if (next < 0) return text.length
+    offset = next + 1
+    current += 1
+  }
+  return offset
+}
+
+/**
+ * Rename a member inside its own class body, leaving shadowing parameters alone.
+ *
+ * Only `this.name`, `.name` and the declaration identifier move; a bare `name`
+ * is also moved because a field is usually read as `name`, but matches that fall
+ * inside a parameter list carrying the same name are skipped.
+ */
+function rewriteMemberBody(
+  text: string,
+  start: number,
+  end: number,
+  name: string,
+  to: string,
+  shielded: ReadonlyArray<{ start: number; end: number }>,
+  file: string,
+  code: string,
+  patches: RenamePatch[],
+): string | undefined {
+  const pattern = new RegExp(`(\\bthis\\s*\\.\\s*|\\b[A-Za-z_$][\\w$]*\\s*\\.\\s*)?\\b${escapeRegExp(name)}\\b`, 'g')
+  let out = ''
+  let last = 0
+  let changed = false
+  let match = pattern.exec(text)
+  while (match !== null) {
+    /* Advance before any branch can `continue`; a skipped match must not re-enter. */
+    const at = match.index
+    const whole = match[0]
+    pattern.lastIndex = at + whole.length
+    if (at < start || at + whole.length > end) {
+      match = pattern.exec(text)
+      continue
+    }
+    const exposed = whole.startsWith('this') || /\.\s*$/.test(whole)
+    const hidden = !exposed && shielded.some((range) => at >= range.start && at < range.end)
+    if (hidden) {
+      match = pattern.exec(text)
+      continue
+    }
+    const head = whole.slice(0, whole.length - name.length)
+    out += text.slice(last, at) + head + to
+    last = at + whole.length
+    changed = true
+    if (patches.length < 400) {
+      const line = text.slice(0, at).split('\n').length
+      const lineEnd = text.indexOf('\n', at)
+      const source = text.slice(text.lastIndexOf('\n', at) + 1, lineEnd < 0 ? text.length : lineEnd + 1)
+      patches.push({ file, line, before: source.trim().slice(0, 160), after: `${head}${to}`, code })
+    }
+    match = pattern.exec(text)
+  }
+  if (!changed) return undefined
+  return out + text.slice(last)
+}
+
+/** The type a `class` rename means: one declaration, or the fully qualified name. */
+function classTarget(index: SymbolIndex, from: string): TypeSymbol | undefined {
+  if (from.includes('.')) {
+    const direct = index.types.get(from)
+    if (direct !== undefined) return direct
+    throw new DecompileError('E_BAD_ARGUMENT', `No type named "${from}" is declared in this project.`, {
+      hint: 'Check the package, or pass the simple name when only one type carries it.',
+    })
+  }
+  const rivals = index.bySimpleName.get(from) ?? []
+  if (rivals.length > 1) {
+    throw new DecompileError('E_BAD_ARGUMENT', `"${from}" names ${rivals.length} types: ${rivals.map((type) => type.fqn).join(', ')}`, {
+      hint: 'Pass the fully qualified name as renameFrom, e.g. com.example.util.Helper.',
+    })
+  }
+  return rivals[0]
+}
+
+/**
+ * Rename a type or a member with the symbol index deciding what a name reaches.
+ *
+ * Without the index every occurrence of `Helper` moved, including the ones that
+ * resolved to another package. Files whose `Helper` is a different class are left
+ * alone and listed, because a rename the reviewer cannot see is indistinguishable
+ * from a rename that missed a file.
+ */
+async function renameSymbol(options: RenameOptions): Promise<RenameResult> {
+  const { root, kind, from, to } = options
+  const patches: RenamePatch[] = []
+  const findings: Finding[] = []
+  const warnings: string[] = []
+  const conflicts: Finding[] = []
+  const renames: Array<{ from: string; to: string }> = []
+  const edits = new Map<string, string>()
+  const walkOptions = { maxFiles: options.maxFiles, signal: options.signal }
+  const sources = (await walkFiles(root, (relative) => /\.(java|kt)$/i.test(relative), walkOptions)).map(normalize)
+  const index = await buildSymbolIndex(root, walkOptions)
+
+  /** Files that mention the name but resolve it to something else. */
+  const elsewhere: string[] = []
+
+  if (kind === 'class') {
+    const target = classTarget(index, from)
+    const name = target === undefined ? from : target.name
+    const pattern = (): RegExp => new RegExp(`\\b${escapeRegExp(name)}\\b`, 'g')
+    for (const relative of sources) {
+      const text = await readTextFile(path.join(root, relative))
+      if (text === undefined) continue
+      if (target === undefined) {
+        /* Nothing declares the name, so scoping has no ground to stand on. */
+        const next = rewrite(text, relative, 'CLASS_REF', pattern, to, patches)
+        if (next !== undefined) edits.set(relative, next)
+        continue
+      }
+      const resolution = index.resolve(relative, name)
+      if (relative === target.file || resolution.fqn === target.fqn) {
+        const next = rewrite(text, relative, 'CLASS_REF', pattern, to, patches)
+        if (next !== undefined) edits.set(relative, next)
+        continue
+      }
+      if (text.includes(target.fqn)) {
+        /* Written out in full: only the qualified occurrences belong to this type. */
+        const qualified = (): RegExp => new RegExp(`\\b${escapeRegExp(target.fqn)}\\b`, 'g')
+        const replacement = `${target.fqn.slice(0, target.fqn.lastIndexOf('.'))}.${to}`
+        const next = rewrite(text, relative, 'CLASS_QUALIFIED', qualified, replacement, patches)
+        if (next !== undefined) edits.set(relative, next)
+        continue
+      }
+      if (pattern().test(text)) elsewhere.push(relative)
+    }
+    if (target === undefined) {
+      warnings.push(`"${from}" is not declared in this project, so every occurrence was rewritten; nothing could be scoped.`)
+    }
+    if (target !== undefined) {
+      const declaration = target.file
+      const base = declaration.split('/').pop() ?? ''
+      if (base.replace(/\.(java|kt)$/i, '') === name) {
+        const target2 = declaration.replace(/[^/]+$/, () => `${to}.${base.split('.').pop() ?? 'java'}`)
+        if ((await readTextFile(path.join(root, target2))) !== undefined) {
+          conflicts.push({
+            file: target2,
+            severity: 'error',
+            code: 'RENAME_CONFLICT',
+            message: `${target2} already exists; renaming ${declaration} would overwrite it`,
+            suggestion: 'Pick another name, or move the existing type out of the way first.',
+          })
+        } else {
+          renames.push({ from: declaration, to: target2 })
+        }
+      }
+    }
+  } else {
+    const dot = from.lastIndexOf('.')
+    const ownerWritten = dot > 0 ? from.slice(0, dot) : undefined
+    const memberName = dot > 0 ? from.slice(dot + 1) : from
+    const wanted = kind === 'method' ? 'method' : 'field'
+    let candidates = index.members(memberName).filter((entry) => entry.member.sort === wanted)
+    if (ownerWritten === undefined) {
+      /* No owner given: every type that declares the name is a candidate. */
+    } else {
+      const byFqn = index.types.get(ownerWritten)
+      if (byFqn !== undefined) {
+        candidates = candidates.filter((entry) => entry.owner.fqn === byFqn.fqn)
+      } else {
+        const bySimple = candidates.filter((entry) => entry.owner.name === ownerWritten)
+        if (bySimple.length === 0) {
+          throw new DecompileError('E_BAD_ARGUMENT', `No type named "${ownerWritten}" declares a ${wanted} named "${memberName}".`, {
+            hint: `Pass renameFrom as Owner.${memberName}, with a type this project declares.`,
+          })
+        }
+        candidates = bySimple
+      }
+    }
+    if (candidates.length > 1) {
+      throw new DecompileError(
+        'E_BAD_ARGUMENT',
+        `"${memberName}" is declared in ${candidates.length} types: ${candidates.map((entry) => entry.owner.fqn).join(', ')}`,
+        { hint: `Pass renameFrom as Owner.${memberName}, e.g. ${candidates[0]?.owner.fqn}.${memberName}.` },
+      )
+    }
+    const chosen = candidates[0]
+    if (chosen === undefined) {
+      findings.push({
+        severity: 'info',
+        code: 'NO_MATCH',
+        message: `No ${wanted} named "${memberName}" is declared in this project`,
+        suggestion: 'The symbol index reads declarations; a member that only appears in bytecode cannot be renamed.',
+      })
+    } else {
+      const { owner, member } = chosen
+      const ownerText = await readTextFile(path.join(root, owner.file))
+      if (ownerText !== undefined) {
+        const bodyStart = Math.max(0, owner.bodyStart)
+        const bodyEnd = owner.bodyEnd < 0 ? ownerText.length : owner.bodyEnd
+        /*
+         * A parameter that carries the member's name shadows it, so it keeps its
+         * own name: `this.label = label` becomes `this.title = label`, which still
+         * assigns the parameter to the field.
+         */
+        const shielded = owner.members
+          .filter((other) => other.sort === 'method' && other.params.includes(memberName))
+          .map((other) => ({ start: lineOffset(ownerText, other.line), end: lineOffset(ownerText, other.line + 6) }))
+        const next = rewriteMemberBody(ownerText, bodyStart, bodyEnd, memberName, to, shielded, owner.file, 'MEMBER_DECL', patches)
+        if (next !== undefined) edits.set(owner.file, next)
+      }
+      const ownerSimple = owner.name
+      for (const relative of sources) {
+        if (relative === owner.file) continue
+        const text = await readTextFile(path.join(root, relative))
+        if (text === undefined) continue
+        if (index.resolve(relative, ownerSimple).fqn !== owner.fqn) continue
+        let next: string | undefined
+        const qualified = (): RegExp => new RegExp(`\\b${escapeRegExp(ownerSimple)}\\s*\\.\\s*${escapeRegExp(memberName)}\\b`, 'g')
+        next = rewrite(text, relative, 'MEMBER_QUALIFIED', qualified, `${ownerSimple}.${to}`, patches)
+        const receivers = new RegExp(`\\b${escapeRegExp(ownerSimple)}\\s+([A-Za-z_$][\\w$]*)\\b`, 'g')
+        const variables = new Set<string>()
+        let receiver = receivers.exec(text)
+        while (receiver !== null) {
+          variables.add(receiver[1] as string)
+          receiver = receivers.exec(text)
+        }
+        for (const variable of variables) {
+          const access = (): RegExp => new RegExp(`\\b${escapeRegExp(variable)}\\s*\\.\\s*${escapeRegExp(memberName)}\\b`, 'g')
+          const rewritten = rewrite(next ?? text, relative, 'MEMBER_REF', access, `${variable}.${to}`, patches)
+          if (rewritten !== undefined) next = rewritten
+        }
+        if (next !== undefined) edits.set(relative, next)
+      }
+    }
+  }
+  if (patches.length === 0 && renames.length === 0 && findings.length === 0) {
+    findings.push({
+      severity: 'info',
+      code: 'NO_MATCH',
+      message: `"${from}" does not appear anywhere a ${kind} rename looks`,
+      suggestion: 'Check the spelling and that root points at the project that owns the name.',
+    })
+  }
+  if (elsewhere.length > 0) {
+    warnings.push(
+      `${elsewhere.length} file(s) mention "${from}" but resolve it to another type and were left alone: ${elsewhere.slice(0, 4).join(', ')}${elsewhere.length > 4 ? ', …' : ''}`,
+    )
+  }
+
+  const applied = options.dryRun !== true && conflicts.length === 0
+  const writes: WrittenFile[] = []
+  const movedFrom = new Set(renames.map((entry) => entry.from))
+  if (applied) {
+    for (const [relative, text] of edits) {
+      if (movedFrom.has(relative)) continue
+      const outcome = await writeTextFile(path.join(root, relative), text, { overwrite: true })
+      writes.push({ path: relative, bytes: outcome.bytes, action: outcome.action })
+    }
+    for (const rename of renames) {
+      const text = edits.get(rename.from)
+      if (text === undefined) continue
+      const outcome = await writeTextFile(path.join(root, rename.to), text, { overwrite: true })
+      writes.push({ path: rename.to, bytes: outcome.bytes, action: outcome.action })
+      await rm(path.join(root, rename.from), { force: true })
+    }
+  } else {
+    for (const [relative, text] of edits) {
+      if (movedFrom.has(relative)) continue
+      writes.push({ path: relative, bytes: Buffer.byteLength(text, 'utf8'), action: 'skipped' })
+    }
+    for (const rename of renames) writes.push({ path: rename.to, bytes: 0, action: 'skipped' })
+  }
+  if (conflicts.length > 0) warnings.push(`${conflicts.length} conflict(s) found; nothing was written even though dryRun was false.`)
+  if (options.dryRun !== false) warnings.push('dryRun is on: this report lists the plan, nothing was written. Pass dryRun: false to apply it.')
+
+  return { kind, from, to, applied, patches: patches.slice(0, 400), renames, writes, conflicts, findings, warnings }
 }
 ```
 
@@ -58631,6 +59031,458 @@ export async function mergeProjects(options: {
     },
     written,
     warnings,
+  }
+}
+```
+
+## src/toolkit/symbols.ts
+
+```typescript
+/**
+ * Lightweight symbol index: what a name means where it is written.
+ *
+ * A rename that works on text alone cannot tell `Helper` in `com.example.util`
+ * from `Helper` in `com.example.client`, so it rewrites both and leaves a project
+ * that compiles nowhere. This index answers the one question a textual rename
+ * needs — given a file and a simple name, which declaration does that name reach?
+ * — from three facts per file: its package, its imports, and the types it
+ * declares. Nothing is inferred from types that are not written down.
+ *
+ * Members are indexed too, with the byte range of the type body, so a member
+ * rename can stay inside the class that owns it plus the receivers whose declared
+ * type it can see.
+ */
+
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+
+import { matchingIndex } from './scan.js'
+import { maskViaTokens } from './tokens.js'
+import { walkFiles } from './javasource.js'
+
+export type TypeSort = 'class' | 'interface' | 'enum' | 'record' | 'annotation' | 'object'
+export type Visibility = 'public' | 'protected' | 'private' | 'package'
+
+export interface ImportEntry {
+  /** `type` = single type, `static` = single static member, `wildcard` = `pkg.*`. */
+  sort: 'type' | 'static' | 'static-wildcard' | 'wildcard'
+  /** Fully qualified target, without a trailing `.*`. */
+  fqn: string
+  /** Simple name the import binds, or `*` for a wildcard. */
+  name: string
+  line: number
+}
+
+export interface FieldSymbol {
+  sort: 'field'
+  name: string
+  /** Declared type as written, e.g. `DeferredRegister<Block>`. */
+  type: string
+  visibility: Visibility
+  isStatic: boolean
+  isFinal: boolean
+  line: number
+}
+
+export interface MethodSymbol {
+  sort: 'method'
+  name: string
+  returns: string
+  params: string[]
+  visibility: Visibility
+  isStatic: boolean
+  line: number
+}
+
+export type MemberSymbol = FieldSymbol | MethodSymbol
+
+export interface TypeSymbol {
+  name: string
+  fqn: string
+  sort: TypeSort
+  visibility: Visibility
+  file: string
+  line: number
+  /** Offset of the `{` that opens the body, or -1 for a Kotlin `object` header. */
+  bodyStart: number
+  /** Offset of the `}` that closes it. */
+  bodyEnd: number
+  extendsName?: string
+  implementsNames: string[]
+  members: MemberSymbol[]
+}
+
+export interface FileSymbols {
+  file: string
+  packageName: string
+  imports: ImportEntry[]
+  types: TypeSymbol[]
+}
+
+export type ResolutionSort = 'declare' | 'same-package' | 'import' | 'wildcard' | 'unknown'
+
+export interface Resolution {
+  sort: ResolutionSort
+  /** The fully qualified name the simple name reaches, when it is knowable. */
+  fqn?: string
+  /** The declaring type, when it is one of ours. */
+  type?: TypeSymbol
+  /** Other project types sharing the simple name, for ambiguity reports. */
+  rivals?: string[]
+}
+
+export interface SymbolIndex {
+  readonly files: ReadonlyMap<string, FileSymbols>
+  readonly types: ReadonlyMap<string, TypeSymbol>
+  readonly bySimpleName: ReadonlyMap<string, TypeSymbol[]>
+  packages(): string[]
+  file(relative: string): FileSymbols | undefined
+  resolve(relative: string, simpleName: string): Resolution
+  /** Resolve a written name (simple or qualified) to a project type. */
+  typeAt(relative: string, written: string): TypeSymbol | undefined
+  /** Every member with this name, across the project. */
+  members(name: string): Array<{ owner: TypeSymbol; member: MemberSymbol }>
+}
+
+const TYPE_DECLARATION =
+  /(?:^|[;{}\s])((?:(?:public|protected|private)\s+)?(?:static\s+|final\s+|abstract\s+|sealed\s+|non-sealed\s+|strictfp\s+|open\s+|data\s+|internal\s+|annotation\s+)*(class|interface|enum|record|@interface|object)\s+([A-Za-z_$][\w$]*))/g
+
+const IMPORT = /^[ \t]*import\s+(static\s+)?([\w.$*]+)\s*;/gm
+const PACKAGE = /^[ \t]*package\s+([\w.]+)\s*;/m
+
+const FIELD_MODIFIERS = ['public', 'protected', 'private', 'static', 'final', 'transient', 'volatile', 'const', 'lateinit', 'override', 'open']
+
+function visOf(modifiers: readonly string[]): Visibility {
+  if (modifiers.includes('private')) return 'private'
+  if (modifiers.includes('protected')) return 'protected'
+  if (modifiers.includes('public')) return 'public'
+  return 'package'
+}
+
+function lineAt(text: string, offset: number): number {
+  let line = 1
+  for (let index = 0; index < offset && index < text.length; index += 1) {
+    if (text[index] === '\n') line += 1
+  }
+  return line
+}
+
+/** Strip annotations and modifiers from a member header. */
+function headerWords(header: string): string[] {
+  return header
+    .replace(/@[\w.]+(?:\s*\([^)]*\))?/g, ' ')
+    .replace(/[<>\[\],?]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word !== '')
+}
+
+function parseMembers(masked: string, original: string, type: TypeSymbol): MemberSymbol[] {
+  const members: MemberSymbol[] = []
+  if (type.bodyStart < 0) return members
+  /* Start inside the body: the opening brace is the body itself, not a block. */
+  let depth = 0
+  let boundary = type.bodyStart + 1
+  let cursor = type.bodyStart + 1
+  const end = type.bodyEnd < 0 ? masked.length : type.bodyEnd
+
+  const statement = (from: number, to: number): void => {
+    /* The statement starts right after the previous `;`, on that same line. */
+    let lead = from
+    while (lead < to && /[ \t\r\n]/.test(masked[lead] as string)) lead += 1
+    const header = masked.slice(lead, to).trim()
+    if (header === '' || header.startsWith('//') || header.startsWith('/*')) return
+    if (/^(?:package|import)\b/.test(header)) return
+
+    const kotlinFun = /\bfun\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/.exec(header)
+    if (kotlinFun !== null) {
+      const params = kotlinFun[2]
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .map((part) => part.replace(/:\s*[^=]+$/, '').replace(/=.*$/, '').trim())
+        .filter((part) => /^[A-Za-z_$][\w$]*$/.test(part))
+      const before = header.slice(0, kotlinFun.index)
+      const returns = /:\s*([^=]+)$/.exec(before)?.[1]?.trim() ?? ''
+      members.push({
+        sort: 'method',
+        name: kotlinFun[1],
+        returns,
+        params,
+        visibility: header.includes('private ') ? 'private' : header.includes('internal ') ? 'package' : 'public',
+        isStatic: /@JvmStatic/.test(original.slice(from, to)),
+        line: lineAt(original, lead),
+      })
+      return
+    }
+
+    const parsed = /([A-Za-z_$][\w$]*)\s*\(([^)]*)\)\s*(?:throws\s+[\w.,\s]+)?$/.exec(header)
+    if (parsed !== null) {
+      /* `parsed.index` starts at the name, so the slice holds only what is to its left. */
+      const words = headerWords(header.slice(0, parsed.index))
+      const params = parsed[2]
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .map((part) => part.split(/\s+/).pop() ?? '')
+        .filter((part) => /^[A-Za-z_$][\w$]*$/.test(part))
+      members.push({
+        sort: 'method',
+        name: parsed[1] as string,
+        returns: words.length === 0 ? '' : (words[words.length - 1] as string),
+        params,
+        visibility: visOf(words),
+        isStatic: words.includes('static'),
+        line: lineAt(original, lead),
+      })
+      return
+    }
+
+    /* A field: `[modifiers] Type NAME [= …]`. Kotlin writes `val NAME: Type`. */
+    const kotlinVal = /\b(?:val|var)\s+([A-Za-z_$][\w$]*)\s*:?\s*([^=]*)/.exec(header)
+    if (kotlinVal !== null) {
+      members.push({
+        sort: 'field',
+        name: kotlinVal[1],
+        type: kotlinVal[2].trim(),
+        visibility: header.includes('private ') ? 'private' : header.includes('internal ') ? 'package' : 'public',
+        isStatic: /@JvmField|companion object/.test(original.slice(from, to)),
+        isFinal: header.includes('val '),
+        line: lineAt(original, lead),
+      })
+      return
+    }
+
+    const withoutValue = header.split('=')[0] ?? header
+    const words = headerWords(withoutValue)
+    if (words.length < 2) return
+    const name = words[words.length - 1] as string
+    if (!/^[A-Za-z_$][\w$]*$/.test(name)) return
+    if (FIELD_MODIFIERS.includes(name)) return
+    members.push({
+      sort: 'field',
+      name,
+      type: words[words.length - 2] as string,
+      visibility: visOf(words),
+      isStatic: words.includes('static'),
+      isFinal: words.includes('final'),
+      line: lineAt(original, lead),
+    })
+  }
+
+  while (cursor < end) {
+    const character = masked[cursor] as string
+    if (character === '{') {
+      if (depth === 0) {
+        statement(boundary, cursor)
+        const close = matchingIndex(masked, cursor)
+        if (close < 0) break
+        cursor = close + 1
+        boundary = cursor
+        continue
+      }
+      depth += 1
+    } else if (character === '}') {
+      if (depth === 0) break
+      depth -= 1
+    } else if (character === ';' && depth === 0) {
+      statement(boundary, cursor)
+      boundary = cursor + 1
+    }
+    cursor += 1
+  }
+  return members
+}
+
+function parseFile(relative: string, text: string): FileSymbols {
+  const masked = maskViaTokens(text)
+  const packageName = PACKAGE.exec(masked)?.[1] ?? ''
+  const imports: ImportEntry[] = []
+  IMPORT.lastIndex = 0
+  let importMatch = IMPORT.exec(masked)
+  while (importMatch !== null) {
+    const isStatic = importMatch[1] !== undefined
+    const target = importMatch[2] as string
+    const line = lineAt(text, importMatch.index)
+    if (target.endsWith('.*')) {
+      imports.push({ sort: isStatic ? 'static-wildcard' : 'wildcard', fqn: target.slice(0, -2), name: '*', line })
+    } else if (isStatic) {
+      const cut = target.lastIndexOf('.')
+      imports.push({ sort: 'static', fqn: target.slice(0, cut), name: target.slice(cut + 1), line })
+    } else {
+      const cut = target.lastIndexOf('.')
+      imports.push({ sort: 'type', fqn: target, name: target.slice(cut + 1), line })
+    }
+    importMatch = IMPORT.exec(masked)
+  }
+
+  const types: TypeSymbol[] = []
+  const seen = new Set<number>()
+  TYPE_DECLARATION.lastIndex = 0
+  let declaration = TYPE_DECLARATION.exec(masked)
+  while (declaration !== null) {
+    const header = declaration[1] as string
+    const keyword = declaration[2] as string
+    const name = declaration[3] as string
+    const at = declaration.index + declaration[0].length - header.length
+    if (!seen.has(at)) {
+      seen.add(at)
+      const words = headerWords(header.slice(0, header.length - name.length))
+      const sort: TypeSort =
+        keyword === '@interface' ? 'annotation' : (keyword as TypeSort)
+      const open = masked.indexOf('{', at + header.length)
+      const bodyStart = open < 0 ? -1 : open
+      const bodyEnd = bodyStart < 0 ? -1 : matchingIndex(masked, bodyStart)
+      const extendsMatch = /\bextends\s+([\w.$]+)/.exec(header)
+      const implementsMatch = /\bimplements\s+([\w.$,\s]+)/.exec(header)
+      const kotlinSupers = /:\s*([\w.$]+(?:\s*\([^)]*\))?(?:\s*,\s*[\w.$]+)*)/.exec(header)
+      const type: TypeSymbol = {
+        name,
+        fqn: packageName === '' ? name : `${packageName}.${name}`,
+        sort,
+        visibility: visOf(words),
+        file: relative,
+        line: lineAt(text, at),
+        bodyStart,
+        bodyEnd,
+        implementsNames:
+          implementsMatch === null
+            ? (kotlinSupers?.[1] ?? '').split(',').map((part) => part.trim().replace(/\(.*$/, '')).filter((part) => part !== '')
+            : implementsMatch[1].split(',').map((part) => part.trim()).filter((part) => part !== ''),
+        members: [],
+      }
+      if (extendsMatch !== null) type.extendsName = extendsMatch[1]
+      else if (kotlinSupers !== null && type.implementsNames.length > 0) type.extendsName = type.implementsNames.shift()
+      type.members = parseMembers(masked, text, type)
+      types.push(type)
+    }
+    declaration = TYPE_DECLARATION.exec(masked)
+  }
+
+  return { file: relative, packageName, imports, types }
+}
+
+function indexOfTypes(files: Iterable<FileSymbols>): { types: Map<string, TypeSymbol>; bySimpleName: Map<string, TypeSymbol[]> } {
+  const types = new Map<string, TypeSymbol>()
+  const bySimpleName = new Map<string, TypeSymbol[]>()
+  for (const file of files) {
+    for (const type of file.types) {
+      types.set(type.fqn, type)
+      const bucket = bySimpleName.get(type.name) ?? []
+      bucket.push(type)
+      bySimpleName.set(type.name, bucket)
+    }
+  }
+  return { types, bySimpleName }
+}
+
+/** The package a `src/main/java/...` path implies, for files that declare none. */
+export function packageOfPath(relative: string): string {
+  const marker = 'src/main/java/'
+  const at = relative.indexOf(marker)
+  if (at < 0) return ''
+  const rest = relative.slice(at + marker.length)
+  const cut = rest.lastIndexOf('/')
+  return cut < 0 ? '' : rest.slice(0, cut).split('/').join('.')
+}
+
+export async function buildSymbolIndex(
+  root: string,
+  options: { maxFiles?: number; signal?: AbortSignal } = {},
+): Promise<SymbolIndex> {
+  const relatives = await walkFiles(
+    root,
+    (relative) => /\.(java|kt)$/i.test(relative) && !/(^|\/)build\//.test(relative.split(path.sep).join('/')),
+    { maxFiles: options.maxFiles ?? 20000, signal: options.signal },
+  )
+
+  const files = new Map<string, FileSymbols>()
+  for (const relativeRaw of relatives) {
+    const relative = relativeRaw.split(path.sep).join('/')
+    let text: string
+    try {
+      text = await readFile(path.join(root, relativeRaw), 'utf8')
+    } catch {
+      continue
+    }
+    const parsed = parseFile(relative, text)
+    if (parsed.packageName === '') parsed.packageName = packageOfPath(relative)
+    for (const type of parsed.types) type.fqn = parsed.packageName === '' ? type.name : `${parsed.packageName}.${type.name}`
+    files.set(relative, parsed)
+  }
+
+  const { types, bySimpleName } = indexOfTypes(files.values())
+  const packages = new Set<string>()
+  for (const file of files.values()) if (file.packageName !== '') packages.add(file.packageName)
+
+  const typesByPackage = new Map<string, TypeSymbol[]>()
+  for (const type of types.values()) {
+    const cut = type.fqn.lastIndexOf('.')
+    const pkg = cut < 0 ? '' : type.fqn.slice(0, cut)
+    const bucket = typesByPackage.get(pkg) ?? []
+    bucket.push(type)
+    typesByPackage.set(pkg, bucket)
+  }
+
+  const resolve = (relative: string, simpleName: string): Resolution => {
+    const file = files.get(relative)
+    const rivals = (bySimpleName.get(simpleName) ?? []).map((type) => type.fqn)
+    if (file === undefined) return { sort: 'unknown', rivals }
+    const declared = file.types.find((type) => type.name === simpleName)
+    if (declared !== undefined) return { sort: 'declare', fqn: declared.fqn, type: declared, rivals }
+
+    const single = file.imports.find((entry) => entry.sort === 'type' && entry.name === simpleName)
+    if (single !== undefined) {
+      const known = types.get(single.fqn)
+      return { sort: 'import', fqn: single.fqn, type: known, rivals }
+    }
+    if (file.packageName !== '') {
+      const samePackage = (typesByPackage.get(file.packageName) ?? []).find((type) => type.name === simpleName)
+      if (samePackage !== undefined) {
+        /*
+         * A single-type import of another `Helper` would make the same-package
+         * one unreachable, but that is a compile error, so nothing is chosen here
+         * that the compiler would have chosen differently.
+         */
+        return { sort: 'same-package', fqn: samePackage.fqn, type: samePackage, rivals }
+      }
+    }
+    for (const entry of file.imports) {
+      if (entry.sort !== 'wildcard') continue
+      const known = types.get(`${entry.fqn}.${simpleName}`)
+      if (known !== undefined) return { sort: 'wildcard', fqn: known.fqn, type: known, rivals }
+    }
+    return { sort: 'unknown', rivals }
+  }
+
+  const typeAt = (relative: string, written: string): TypeSymbol | undefined => {
+    if (written.includes('.')) {
+      const direct = types.get(written)
+      if (direct !== undefined) return direct
+      const bySuffix = [...types.values()].filter((type) => written.endsWith(`.${type.fqn}`))
+      return bySuffix.length === 1 ? bySuffix[0] : undefined
+    }
+    return resolve(relative, written).type
+  }
+
+  const members = (name: string): Array<{ owner: TypeSymbol; member: MemberSymbol }> => {
+    const found: Array<{ owner: TypeSymbol; member: MemberSymbol }> = []
+    for (const type of types.values()) {
+      for (const member of type.members) {
+        if (member.name === name) found.push({ owner: type, member })
+      }
+    }
+    return found
+  }
+
+  return {
+    files,
+    types,
+    bySimpleName,
+    packages: () => [...packages].sort(),
+    file: (relative) => files.get(relative),
+    resolve,
+    typeAt,
+    members,
   }
 }
 ```
@@ -81632,11 +82484,14 @@ import { SARIF_DRIVER_VERSION, toSarifLog } from '../lib/common/tiers.js'
 import { toolkitParameters } from '../lib/toolkit/schema.js'
 import { parameters as decompileParameters } from '../lib/tool/schema.js'
 import { workspaceParameters } from '../lib/workspace/schema.js'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 
 import { extractApi, extractJarSurface } from '../lib/forward/engineering/apisurface.js'
 import { parseForwardArgs } from '../lib/forward/schema.js'
 import { runApiCompat } from '../lib/forward/engineering/apicompat.js'
+import { runRegistryGraph } from '../lib/forward/registry.js'
+import { renameInProject } from '../lib/toolkit/rename.js'
+import { buildSymbolIndex } from '../lib/toolkit/symbols.js'
 import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
 import { authorParameters } from '../lib/author/schema.js'
 
@@ -81943,6 +82798,237 @@ async function main() {
     'an unchanged tree reports no nullability change',
     unchangedReport.findings.every((finding) => finding.code !== 'API_NULLABILITY_NARROWED'),
   )
+
+
+  /* ------------------------------------------------------------------ [2] symbols */
+  console.log('\n[2] symbol index, scoped rename, cross-file registrations')
+  const symbolsRoot = path.join(here, '.build', 'v300-symbols')
+  await rm(symbolsRoot, { recursive: true, force: true })
+  const write = async (relative, text) => {
+    const target = path.join(symbolsRoot, relative)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text)
+  }
+  const read = async (relative) => readFile(path.join(symbolsRoot, relative), 'utf8')
+
+  await write('gradle.properties', 'mod_id=demomod\n')
+  await write(
+    'src/main/java/com/example/util/Helper.java',
+    [
+      'package com.example.util;',
+      '',
+      'public class Helper {',
+      '  private final String label;',
+      '',
+      '  public Helper(String label) {',
+      '    this.label = label;',
+      '  }',
+      '',
+      '  public static Helper of(String label) {',
+      '    return new Helper(label);',
+      '  }',
+      '',
+      '  public String getLabel() {',
+      '    return this.label;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/client/Helper.java',
+    [
+      'package com.example.client;',
+      '',
+      'public class Helper {',
+      '  public static String render() {',
+      '    return "client";',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/app/Main.java',
+    [
+      'package com.example.app;',
+      '',
+      'import com.example.util.Helper;',
+      '',
+      'public class Main {',
+      '  public void run() {',
+      '    Helper helper = Helper.of("main");',
+      '    System.out.println(helper.getLabel());',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/app/User.java',
+    [
+      'package com.example.app;',
+      '',
+      'import com.example.client.*;',
+      '',
+      'public class User {',
+      '  public String name() {',
+      '    return Helper.render();',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+
+  const index = await buildSymbolIndex(symbolsRoot)
+  const mainFile = 'src/main/java/com/example/app/Main.java'
+  const userFile = 'src/main/java/com/example/app/User.java'
+  const utilFile = 'src/main/java/com/example/util/Helper.java'
+
+  const imported = index.resolve(mainFile, 'Helper')
+  check('an explicit import decides what a simple name means', imported.fqn === 'com.example.util.Helper', JSON.stringify(imported))
+  const wildcard = index.resolve(userFile, 'Helper')
+  check(
+    'a wildcard import resolves to the one type it could bind',
+    wildcard.sort === 'wildcard' && wildcard.fqn === 'com.example.client.Helper',
+    JSON.stringify(wildcard),
+  )
+  const declared = index.resolve(utilFile, 'Helper')
+  check('a declaration resolves to itself', declared.sort === 'declare' && declared.fqn === 'com.example.util.Helper', JSON.stringify(declared))
+  const nowhere = index.resolve(mainFile, 'Nothing')
+  check('a name nobody declares resolves as unknown', nowhere.sort === 'unknown', JSON.stringify(nowhere))
+  check(
+    'the index lists both packages',
+    index.packages().includes('com.example.util') && index.packages().includes('com.example.app'),
+    index.packages().join(','),
+  )
+  const ofMembers = index.members('of')
+  check(
+    'members are indexed with the type that owns them',
+    ofMembers.length === 1 && ofMembers[0].owner.fqn === 'com.example.util.Helper' && ofMembers[0].member.sort === 'method',
+    JSON.stringify(ofMembers.map((entry) => entry.owner.fqn)),
+  )
+  const fieldMembers = index.members('label')
+  check(
+    'a field is indexed with its declared type',
+    fieldMembers.length === 1 && fieldMembers[0].member.sort === 'field' && fieldMembers[0].member.type === 'String',
+    JSON.stringify(fieldMembers.map((entry) => entry.member.name)),
+  )
+
+  const classRename = await renameInProject({
+    root: symbolsRoot,
+    kind: 'class',
+    from: 'com.example.util.Helper',
+    to: 'Tool',
+    dryRun: false,
+  })
+  const renamedMain = await read(mainFile)
+  const renamedUser = await read(userFile)
+  /* A class rename moves the file too, so the old path is gone from here on. */
+  const renamedUtilFile = 'src/main/java/com/example/util/Tool.java'
+  const renamedUtil = await read(renamedUtilFile)
+  check(
+    'a class rename follows the import that binds the name',
+    renamedMain.includes('import com.example.util.Tool;') && renamedMain.includes('Tool.of("main")'),
+    renamedMain,
+  )
+  check('a class rename rewrites its own declaration', renamedUtil.includes('public class Tool {'), renamedUtil)
+  check(
+    'a same-named class in another package is left alone',
+    renamedUser.includes('Helper.render()') &&
+      classRename.warnings.some((text) => text.includes('left alone') && text.includes('User.java')),
+    `${renamedUser}\n${classRename.warnings.join(' | ')}`,
+  )
+
+  const methodRename = await renameInProject({
+    root: symbolsRoot,
+    kind: 'method',
+    from: 'Tool.of',
+    to: 'create',
+    dryRun: false,
+  })
+  const methodText = await read(renamedUtilFile)
+  const methodCall = await read(mainFile)
+  check('a member rename rewrites the declaration', methodText.includes('public static Tool create(String label)'), methodText)
+  check('a member rename rewrites the qualified call', methodCall.includes('Tool.create("main")'), methodCall)
+  check('the rename reports the patches it wrote', methodRename.patches.length >= 2, String(methodRename.patches.length))
+
+  await renameInProject({ root: symbolsRoot, kind: 'field', from: 'Tool.label', to: 'title', dryRun: false })
+  const fieldText = await read(renamedUtilFile)
+  check(
+    'a field rename rewrites the declaration and `this.` accesses',
+    fieldText.includes('private final String title;') && fieldText.includes('this.title = label') && fieldText.includes('return this.title;'),
+    fieldText,
+  )
+  check(
+    'a constructor parameter that shares the old name keeps its name',
+    fieldText.includes('public Tool(String label)') && fieldText.includes('this.title = label'),
+    fieldText,
+  )
+
+  const unscoped = await renameInProject({ root: symbolsRoot, kind: 'class', from: 'Nobody', to: 'Someone', dryRun: true })
+  check(
+    'renaming a name no file declares warns instead of rewriting text blindly',
+    unscoped.warnings.some((text) => text.includes('nothing could be scoped')),
+    unscoped.warnings.join(' | '),
+  )
+
+  /* Two files, one registry constant per file: the item is built from the block. */
+  await write(
+    'src/main/java/com/example/reg/ModBlocks.java',
+    [
+      'package com.example.reg;',
+      '',
+      'import net.neoforged.neoforge.registries.DeferredRegister;',
+      'import net.minecraft.world.level.block.Block;',
+      '',
+      'public class ModBlocks {',
+      '  public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(Block.class, "demomod");',
+      '  public static final Object RUBY_BLOCK = BLOCKS.register("ruby_block", () -> null);',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/reg/ModItems.java',
+    [
+      'package com.example.reg;',
+      '',
+      'import net.neoforged.neoforge.registries.DeferredRegister;',
+      'import net.minecraft.world.item.Item;',
+      '',
+      'public class ModItems {',
+      '  public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(Item.class, "demomod");',
+      '  public static final Object RUBY_BLOCK_ITEM = ITEMS.register("ruby_block_item", () -> make(ModBlocks.RUBY_BLOCK));',
+      '',
+      '  private static Item make(Object block) {',
+      '    return null;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  const registryReport = await runRegistryGraph(parseForwardArgs({ mode: 'registry-graph', root: symbolsRoot }, { cwd: symbolsRoot, enabled: true }))
+  const registrations = registryReport.data.tables[0].rows
+  const edges = registryReport.data.tables[1].rows
+  check('both files contribute a registration', registryReport.data.registrations === 2, JSON.stringify(registrations))
+  check(
+    'kinds come from the registry constant, not the file name',
+    registrations.some((row) => row[0] === 'demomod:ruby_block' && row[1] === 'block') &&
+      registrations.some((row) => row[0] === 'demomod:ruby_block_item' && row[1] === 'item'),
+    JSON.stringify(registrations),
+  )
+  check(
+    'a registration made through a constant from another file keeps its kind',
+    !registryReport.findings.some((entry) => entry.code === 'REGISTRY_ISOLATED' && entry.message.includes('ruby_block_item')),
+    JSON.stringify(registryReport.findings.map((entry) => entry.code)),
+  )
+  check(
+    'the item is drawn as depending on the block across files',
+    edges.some((row) => row[0] === 'demomod:ruby_block_item' && row[1] === 'demomod:ruby_block'),
+    JSON.stringify(edges),
+  )
+  check('the graph reports its edge count', registryReport.data.edges === 1, String(registryReport.data.edges))
 
   process.stdout.write(`\nfeatures-v300: ${passed} passed, ${failed} failed\n`)
   if (failed > 0) process.exitCode = 1

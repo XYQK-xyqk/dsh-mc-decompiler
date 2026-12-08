@@ -31,6 +31,10 @@ interface RegistrationNode {
   id: string
   kind: string
   field: string
+  /** The `DeferredRegister` constant this id went through, e.g. `BLOCKS`. */
+  registry: string
+  /** The type that declares that constant; registrations cross files through it. */
+  registryOwner?: string
   file: string
   line: number
   outgoing: string[]
@@ -136,6 +140,24 @@ export function declaredFieldBefore(text: string, at: number): string | undefine
   return java?.[1]
 }
 
+/** A name inside a regex, with nothing left to interpret. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** The type declared most recently before `at` — the owner of a field. */
+function enclosingTypeName(text: string, at: number): string | undefined {
+  const window = text.slice(0, at)
+  const pattern = /\b(?:class|object|interface|record)\s+([A-Za-z_$][\w$]*)/g
+  let name: string | undefined
+  let match = pattern.exec(window)
+  while (match !== null) {
+    name = match[1]
+    match = pattern.exec(window)
+  }
+  return name
+}
+
 export function registryKindForFile(file: string): string {
   const lowered = file.toLowerCase()
   if (/blockentity/.test(lowered)) return 'block_entity'
@@ -170,15 +192,47 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
   const registries: ScanResult['registries'] = []
   const byId = new Map<string, RegistrationNode>()
 
+  /* One read per file: the edge pass needs the same text the node pass used. */
+  const texts = new Map<string, string>()
+  for (const relative of files) {
+    try {
+      texts.set(relative, await readFile(join(root, relative), 'utf8'))
+    } catch {
+      /* A file that vanished between the walk and the read is simply not scanned. */
+    }
+  }
+
+  /*
+   * `BLOCKS.register(...)` is usually written in one class and used in another, so
+   * the constant registry is built for the whole project before any node is made.
+   */
+  const constants = new Map<string, { kind: string; file: string; line: number; owner: string }>()
+  for (const relative of files) {
+    const text = texts.get(relative)
+    if (text === undefined) continue
+    const normalized = relative.split('\\').join('/')
+    DEFERRED.lastIndex = 0
+    let deferred = DEFERRED.exec(text)
+    while (deferred !== null) {
+      const kind = kindOfRegistry(deferred[1]) === 'other' ? kindFromDeclaration(text, deferred.index) : kindOfRegistry(deferred[1])
+      const field = declaredFieldBefore(text, deferred.index)
+      if (field !== undefined && !constants.has(field)) {
+        constants.set(field, {
+          kind,
+          file: normalized,
+          line: text.slice(0, deferred.index).split('\n').length,
+          owner: enclosingTypeName(text, deferred.index) ?? field,
+        })
+      }
+      deferred = DEFERRED.exec(text)
+    }
+  }
+
   for (const relative of files) {
     if (signal?.aborted === true) throw new Error('aborted')
     const normalized = relative.split('\\').join('/')
-    let text: string
-    try {
-      text = await readFile(join(root, relative), 'utf8')
-    } catch {
-      continue
-    }
+    const text = texts.get(relative)
+    if (text === undefined) continue
 
     // Which DeferredRegister fields this file owns, and for which registry.
     const localRegistries = new Map<string, string>()
@@ -209,8 +263,9 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
       const receiver = call[1]
       const id = call[2]
       const line = text.slice(0, call.index).split('\n').length
-      const kind = localRegistries.get(receiver) ?? registryKindForFile(normalized)
-      if (kind === 'other' && localRegistries.size === 0) {
+      const constant = constants.get(receiver)
+      const kind = localRegistries.get(receiver) ?? constant?.kind ?? registryKindForFile(normalized)
+      if (kind === 'other' && localRegistries.size === 0 && constant === undefined) {
         call = DEFERRED_CALL.exec(text)
         continue
       }
@@ -218,8 +273,10 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
         id: `${modId}:${id}`,
         kind,
         field: id.toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+        registry: receiver,
         file: normalized,
         line,
+        registryOwner: constant?.owner,
         outgoing: [],
         incoming: [],
         hasModel: false,
@@ -245,21 +302,29 @@ async function scanRegistrations(root: string, modId: string, maxFiles: number, 
 
   for (const relative of files) {
     const normalized = relative.split('\\').join('/')
-    let text: string
-    try {
-      text = await readFile(join(root, relative), 'utf8')
-    } catch {
-      continue
-    }
-    const localFields = nodes.filter((node) => node.file === normalized).map((node) => node.field)
+    const text = texts.get(relative)
+    if (text === undefined) continue
+    /*
+     * An initialiser may name a registered field that lives in another class:
+     * `super(ModBlocks.RUBY_BLOCK.get(), …)` in the item, `RUBY_BLOCK` next to it.
+     * A bare name is only trusted when the project has one field by that name;
+     * a qualified `Owner.NAME` always is.
+     */
     const link = (name: string, body: string): void => {
       const target = fieldToNode.get(name)?.find((node) => node.file === normalized)
       if (target === undefined) return
-      for (const other of localFields) {
+      for (const [other, group] of fieldToNode) {
         if (other === name) continue
-        if (!new RegExp(`\\b${other}\\b`).test(body)) continue
-        for (const node of fieldToNode.get(other) ?? []) {
-          if (node.file !== normalized) continue
+        const bare = new RegExp(`\\b${escapeRegExp(other)}\\b`).test(body)
+        const qualified = group.some(
+          (node) =>
+            node.registryOwner !== undefined &&
+            new RegExp(`\\b${escapeRegExp(node.registryOwner)}\\s*\\.\\s*${escapeRegExp(other)}\\b`).test(body),
+        )
+        if (!bare && !qualified) continue
+        if (group.length > 1 && !qualified) continue
+        for (const node of group) {
+          if (node === target) continue
           if (target.outgoing.includes(node.id)) continue
           target.outgoing.push(node.id)
           node.incoming.push(target.id)
@@ -486,7 +551,9 @@ export async function runRegistryGraph(args: ForwardToolArgs, signal?: AbortSign
       },
     ],
   }
-  report.notes.push('Edges come from field initialisers that name another registered field in the same source file; a reference through a helper method is not drawn.')
+  report.notes.push(
+    'Edges come from field initialisers that name another registered field: a bare name counts when the project has one field by that name, a qualified `Owner.NAME` always does. A reference through a helper method is not drawn.',
+  )
   report.nextSteps.push('Fix any REGISTRY_CYCLE with a supplier, then run mode="release-check" to confirm the assets line up.')
   return finishReport(report)
 }

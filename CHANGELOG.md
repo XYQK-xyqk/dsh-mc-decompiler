@@ -81,7 +81,37 @@ Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typeali
 - Java 侧的 `@Nullable` / `@NotNull` 注解不看。可空性这一版只认 Kotlin 元数据。
 - 损坏的 `d1`（长度越界、未知 wire type）让整条元数据作废，不猜半个。
 
-**测试**：新建 `test/features-v300.mjs`（66 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄）。三处 v2 断言随本版翻转。`npm test` 共 2101 项。
+**测试**：新建 `test/features-v300.mjs`（87 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄），以及模块二的符号索引、作用域化改名与跨文件注册边（两文件两注册、kind 取自常量、`ModBlocks.RUBY_BLOCK` 引用连出跨文件边）。三处 v2 断言随本版翻转。`npm test` 共 2122 项。
+
+### 模块二（本版第三批）：改名看作用域，注册看常量
+
+两个工具都在猜名字的含义：`rename` 把「同名」当作「同一个东西」，所以改 `com.example.util.Helper` 时把 `com.example.client.Helper` 一起改了，项目从能编译变成不能；`registry-graph` 把「同一个文件」当作「同一个项目」，所以 `BLOCKS` 声明在 `ModBlocks` 里、`BLOCKS.register` 写在别处时，那个注册条目根本不会出现（kind 落成 `other` 被当作非注册跳过），跨类的依赖边也从来不画。
+
+### 模块二：改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/toolkit/symbols.ts`（新增） | 轻量符号索引：每个文件的包名、显式/静态/通配 import、类型声明（kind、可见性、行号、体范围）、字段与方法（类型、参数、静态、final）。`resolve(relative, name)` 按「声明 → 本包 → 单类型 import → 通配 import」给出归属，通配有多候选时返回带 `rivals` 的 `unknown` |
+| `src/toolkit/rename.ts` | `RenameKind` 增 `method` / `field`；三种改名走 `renameSymbol()`：只改「声明它的文件」与「解析到它的文件」，其余进 `warnings`；成员改名支持 `Owner.name` 写法、保留同名参数；类改名连带改文件名 |
+| `src/forward/registry.ts` | 边扫描前先建**项目级常量表**（`DeferredRegister` 常量 → kind / 声明文件 / 行号 / 所属类型），注册节点的 kind 改为「本文件常量 → 项目常量 → 文件名兜底」；文件只读一次，节点与边共用文本；边改为跨文件：裸名在项目内唯一时连边，`Owner.NAME` 总连边 |
+
+### 行为变化
+
+- 改一个包里的 `Helper` 不再动另一个包里的同名类；被跳过的文件在 `warnings` 里点名（最多列 4 个）。
+- `renameKind: "class"` / `"method"` / `"field"` 现在要求 `from` 能解析到唯一声明；同简单名多处声明时抛 `E_BAD_ARGUMENT` 并列出全部候选 fqn，不再任选其一。
+- `renameKind: "package"` / `"registryId"` / `"langKey"` 行为不变（仍是文本与资源层的改名）。
+- 注册常量声明在别的类里时，注册条目不再消失，kind 取常量的类型而不是对文件名的猜测。
+- `registry-graph` 的边可以跨文件，报告里新增说明；同一个字段名在两个文件里各有一份时，裸名引用不连边（qualified 引用照连）。
+
+### 模块二：边界
+
+- 索引是**写法级**的：不读 classpath、不做继承链推导，`import static` 只用于绑定名字。
+- 通配 import 只有一个候选时才指认；多个候选一律 `unknown`，改名不会因此误伤。
+- 类改名连带改文件名，这是 Java 的硬要求；资源（模型、lang 键）不在改名范围内。
+- 成员改名不碰反射与字符串里的名字，也不改 `@JvmName` 之外的名字。
+- 注册边只看字段初始化器里的**名字**，方法内部拼出来的引用不画（报告 notes 里写明）。
+- 文件上限沿用 `maxFiles`（默认 20000），超过就只索引前 20000 个。
+
 ## [2.35.0] — 2026-12-08
 
 **三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**

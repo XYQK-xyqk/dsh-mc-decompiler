@@ -31,11 +31,14 @@ import { SARIF_DRIVER_VERSION, toSarifLog } from '../lib/common/tiers.js'
 import { toolkitParameters } from '../lib/toolkit/schema.js'
 import { parameters as decompileParameters } from '../lib/tool/schema.js'
 import { workspaceParameters } from '../lib/workspace/schema.js'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 
 import { extractApi, extractJarSurface } from '../lib/forward/engineering/apisurface.js'
 import { parseForwardArgs } from '../lib/forward/schema.js'
 import { runApiCompat } from '../lib/forward/engineering/apicompat.js'
+import { runRegistryGraph } from '../lib/forward/registry.js'
+import { renameInProject } from '../lib/toolkit/rename.js'
+import { buildSymbolIndex } from '../lib/toolkit/symbols.js'
 import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
 import { authorParameters } from '../lib/author/schema.js'
 
@@ -342,6 +345,237 @@ async function main() {
     'an unchanged tree reports no nullability change',
     unchangedReport.findings.every((finding) => finding.code !== 'API_NULLABILITY_NARROWED'),
   )
+
+
+  /* ------------------------------------------------------------------ [2] symbols */
+  console.log('\n[2] symbol index, scoped rename, cross-file registrations')
+  const symbolsRoot = path.join(here, '.build', 'v300-symbols')
+  await rm(symbolsRoot, { recursive: true, force: true })
+  const write = async (relative, text) => {
+    const target = path.join(symbolsRoot, relative)
+    await mkdir(path.dirname(target), { recursive: true })
+    await writeFile(target, text)
+  }
+  const read = async (relative) => readFile(path.join(symbolsRoot, relative), 'utf8')
+
+  await write('gradle.properties', 'mod_id=demomod\n')
+  await write(
+    'src/main/java/com/example/util/Helper.java',
+    [
+      'package com.example.util;',
+      '',
+      'public class Helper {',
+      '  private final String label;',
+      '',
+      '  public Helper(String label) {',
+      '    this.label = label;',
+      '  }',
+      '',
+      '  public static Helper of(String label) {',
+      '    return new Helper(label);',
+      '  }',
+      '',
+      '  public String getLabel() {',
+      '    return this.label;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/client/Helper.java',
+    [
+      'package com.example.client;',
+      '',
+      'public class Helper {',
+      '  public static String render() {',
+      '    return "client";',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/app/Main.java',
+    [
+      'package com.example.app;',
+      '',
+      'import com.example.util.Helper;',
+      '',
+      'public class Main {',
+      '  public void run() {',
+      '    Helper helper = Helper.of("main");',
+      '    System.out.println(helper.getLabel());',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/app/User.java',
+    [
+      'package com.example.app;',
+      '',
+      'import com.example.client.*;',
+      '',
+      'public class User {',
+      '  public String name() {',
+      '    return Helper.render();',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+
+  const index = await buildSymbolIndex(symbolsRoot)
+  const mainFile = 'src/main/java/com/example/app/Main.java'
+  const userFile = 'src/main/java/com/example/app/User.java'
+  const utilFile = 'src/main/java/com/example/util/Helper.java'
+
+  const imported = index.resolve(mainFile, 'Helper')
+  check('an explicit import decides what a simple name means', imported.fqn === 'com.example.util.Helper', JSON.stringify(imported))
+  const wildcard = index.resolve(userFile, 'Helper')
+  check(
+    'a wildcard import resolves to the one type it could bind',
+    wildcard.sort === 'wildcard' && wildcard.fqn === 'com.example.client.Helper',
+    JSON.stringify(wildcard),
+  )
+  const declared = index.resolve(utilFile, 'Helper')
+  check('a declaration resolves to itself', declared.sort === 'declare' && declared.fqn === 'com.example.util.Helper', JSON.stringify(declared))
+  const nowhere = index.resolve(mainFile, 'Nothing')
+  check('a name nobody declares resolves as unknown', nowhere.sort === 'unknown', JSON.stringify(nowhere))
+  check(
+    'the index lists both packages',
+    index.packages().includes('com.example.util') && index.packages().includes('com.example.app'),
+    index.packages().join(','),
+  )
+  const ofMembers = index.members('of')
+  check(
+    'members are indexed with the type that owns them',
+    ofMembers.length === 1 && ofMembers[0].owner.fqn === 'com.example.util.Helper' && ofMembers[0].member.sort === 'method',
+    JSON.stringify(ofMembers.map((entry) => entry.owner.fqn)),
+  )
+  const fieldMembers = index.members('label')
+  check(
+    'a field is indexed with its declared type',
+    fieldMembers.length === 1 && fieldMembers[0].member.sort === 'field' && fieldMembers[0].member.type === 'String',
+    JSON.stringify(fieldMembers.map((entry) => entry.member.name)),
+  )
+
+  const classRename = await renameInProject({
+    root: symbolsRoot,
+    kind: 'class',
+    from: 'com.example.util.Helper',
+    to: 'Tool',
+    dryRun: false,
+  })
+  const renamedMain = await read(mainFile)
+  const renamedUser = await read(userFile)
+  /* A class rename moves the file too, so the old path is gone from here on. */
+  const renamedUtilFile = 'src/main/java/com/example/util/Tool.java'
+  const renamedUtil = await read(renamedUtilFile)
+  check(
+    'a class rename follows the import that binds the name',
+    renamedMain.includes('import com.example.util.Tool;') && renamedMain.includes('Tool.of("main")'),
+    renamedMain,
+  )
+  check('a class rename rewrites its own declaration', renamedUtil.includes('public class Tool {'), renamedUtil)
+  check(
+    'a same-named class in another package is left alone',
+    renamedUser.includes('Helper.render()') &&
+      classRename.warnings.some((text) => text.includes('left alone') && text.includes('User.java')),
+    `${renamedUser}\n${classRename.warnings.join(' | ')}`,
+  )
+
+  const methodRename = await renameInProject({
+    root: symbolsRoot,
+    kind: 'method',
+    from: 'Tool.of',
+    to: 'create',
+    dryRun: false,
+  })
+  const methodText = await read(renamedUtilFile)
+  const methodCall = await read(mainFile)
+  check('a member rename rewrites the declaration', methodText.includes('public static Tool create(String label)'), methodText)
+  check('a member rename rewrites the qualified call', methodCall.includes('Tool.create("main")'), methodCall)
+  check('the rename reports the patches it wrote', methodRename.patches.length >= 2, String(methodRename.patches.length))
+
+  await renameInProject({ root: symbolsRoot, kind: 'field', from: 'Tool.label', to: 'title', dryRun: false })
+  const fieldText = await read(renamedUtilFile)
+  check(
+    'a field rename rewrites the declaration and `this.` accesses',
+    fieldText.includes('private final String title;') && fieldText.includes('this.title = label') && fieldText.includes('return this.title;'),
+    fieldText,
+  )
+  check(
+    'a constructor parameter that shares the old name keeps its name',
+    fieldText.includes('public Tool(String label)') && fieldText.includes('this.title = label'),
+    fieldText,
+  )
+
+  const unscoped = await renameInProject({ root: symbolsRoot, kind: 'class', from: 'Nobody', to: 'Someone', dryRun: true })
+  check(
+    'renaming a name no file declares warns instead of rewriting text blindly',
+    unscoped.warnings.some((text) => text.includes('nothing could be scoped')),
+    unscoped.warnings.join(' | '),
+  )
+
+  /* Two files, one registry constant per file: the item is built from the block. */
+  await write(
+    'src/main/java/com/example/reg/ModBlocks.java',
+    [
+      'package com.example.reg;',
+      '',
+      'import net.neoforged.neoforge.registries.DeferredRegister;',
+      'import net.minecraft.world.level.block.Block;',
+      '',
+      'public class ModBlocks {',
+      '  public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(Block.class, "demomod");',
+      '  public static final Object RUBY_BLOCK = BLOCKS.register("ruby_block", () -> null);',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  await write(
+    'src/main/java/com/example/reg/ModItems.java',
+    [
+      'package com.example.reg;',
+      '',
+      'import net.neoforged.neoforge.registries.DeferredRegister;',
+      'import net.minecraft.world.item.Item;',
+      '',
+      'public class ModItems {',
+      '  public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(Item.class, "demomod");',
+      '  public static final Object RUBY_BLOCK_ITEM = ITEMS.register("ruby_block_item", () -> make(ModBlocks.RUBY_BLOCK));',
+      '',
+      '  private static Item make(Object block) {',
+      '    return null;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+  )
+  const registryReport = await runRegistryGraph(parseForwardArgs({ mode: 'registry-graph', root: symbolsRoot }, { cwd: symbolsRoot, enabled: true }))
+  const registrations = registryReport.data.tables[0].rows
+  const edges = registryReport.data.tables[1].rows
+  check('both files contribute a registration', registryReport.data.registrations === 2, JSON.stringify(registrations))
+  check(
+    'kinds come from the registry constant, not the file name',
+    registrations.some((row) => row[0] === 'demomod:ruby_block' && row[1] === 'block') &&
+      registrations.some((row) => row[0] === 'demomod:ruby_block_item' && row[1] === 'item'),
+    JSON.stringify(registrations),
+  )
+  check(
+    'a registration made through a constant from another file keeps its kind',
+    !registryReport.findings.some((entry) => entry.code === 'REGISTRY_ISOLATED' && entry.message.includes('ruby_block_item')),
+    JSON.stringify(registryReport.findings.map((entry) => entry.code)),
+  )
+  check(
+    'the item is drawn as depending on the block across files',
+    edges.some((row) => row[0] === 'demomod:ruby_block_item' && row[1] === 'demomod:ruby_block'),
+    JSON.stringify(edges),
+  )
+  check('the graph reports its edge count', registryReport.data.edges === 1, String(registryReport.data.edges))
 
   process.stdout.write(`\nfeatures-v300: ${passed} passed, ${failed} failed\n`)
   if (failed > 0) process.exitCode = 1
