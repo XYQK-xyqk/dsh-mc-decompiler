@@ -18,9 +18,14 @@ function truncateList(items: string[], limit: number, label: string): string[] {
 export const authorReportSchema = {
   type: 'object',
   additionalProperties: true,
-  required: ['ok', 'mode', 'target', 'files', 'warnings', 'nextSteps'],
+  required: ['toolVersion', 'tool', 'ok', 'mode', 'summary', 'findings', 'data', 'nextSteps'],
   properties: {
+    toolVersion: { type: 'string' },
+    tool: { type: 'string' },
     ok: { type: 'boolean' },
+    summary: { type: 'string', description: 'One line: what this run did.' },
+    findings: { type: 'array', description: 'Normalised findings: severity, code, message, and where it applies.' },
+    data: { type: 'object' },
     mode: { type: 'string', enum: ['scaffold', 'snippet', 'check', 'docs'] },
     copyrightNotice: { type: 'string' },
     target: {

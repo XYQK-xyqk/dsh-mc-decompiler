@@ -7,6 +7,7 @@
  */
 
 import { normalizeConfig, type PluginConfig } from '../config.js'
+import { envelopAuthoringReport } from '../common/envelope.js'
 import { toLossless } from '../util/json.js'
 import { authorParameters, parseAuthorArgs } from './schema.js'
 import { runAuthoring } from './run.js'
@@ -44,8 +45,10 @@ export function makeAuthoringTool(config: PluginConfig): ToolDefinition {
     execute: async (rawArgs: unknown, exec: ToolExec) => {
       const cwd = resolveCwd(exec, config)
       const args = parseAuthorArgs(rawArgs, { cwd, enabled: config.enableAuthoring })
-      const report = await runAuthoring(args, { cwd, signal: exec?.signal })
-      return toLossless(report)
+      const native = await runAuthoring(args, { cwd, signal: exec?.signal })
+      // v3.0.0 envelope: the seven fields every tool reports, derived from the
+      // authoring report (its warnings become info findings, its checks become findings).
+      return toLossless(envelopAuthoringReport(native))
     },
   }
 }

@@ -3,7 +3,17 @@
  */
 
 import { DecompileError } from '../core/errors.js'
-import { asBoolean, asNumber, asString } from '../common/args.js'
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  COMMON_DESCRIPTIONS,
+  DEPRECATED_ALIAS_DESCRIPTION,
+  deprecationNotes,
+  resolveCompareTarget,
+  resolveTarget,
+  resolveWrite,
+} from '../common/coerce.js'
 import { BRIDGE_MODES, type BridgeMode } from './types.js'
 
 export const BRIDGE_TOOL_NAME = 'mc_mod_bridge'
@@ -37,6 +47,8 @@ export interface BridgeToolArgs {
   maxFiles: number
   /** extract-logic: explicit confirmation that deriving from this tree is permitted. */
   iOwnTheRights: boolean
+  /** v3.0.0: deprecation notes for arguments spelled the old way. */
+  notes: string[]
 }
 
 export interface ParseBridgeOptions {
@@ -57,12 +69,22 @@ export function parseBridgeArgs(raw: Record<string, unknown>, options: ParseBrid
     })
   }
 
+  const target = resolveTarget(raw, { aliases: ['root'], label: 'the project directory' })
+  const compareTarget = resolveCompareTarget(raw, { aliases: ['libraryDir'] })
+  const writeResolved = resolveWrite(raw, { defaultWhenOmitted: true })
+  const notes = [
+    ...(target === undefined ? [] : deprecationNotes(target, 'target')),
+    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
+    ...deprecationNotes(writeResolved, 'write'),
+  ]
+
   const args: BridgeToolArgs = {
     mode,
+    notes,
     cwd: options.cwd,
-    root: asString(raw.root) ?? options.cwd,
+    root: target?.value ?? options.cwd,
     sourceDir: asString(raw.sourceDir),
-    libraryDir: asString(raw.libraryDir),
+    libraryDir: compareTarget?.value,
     outputDir: asString(raw.outputDir),
     query: asString(raw.query),
     mappingsSource: asString(raw.mappingsSource) as BridgeMappingSource | undefined,
@@ -73,7 +95,7 @@ export function parseBridgeArgs(raw: Record<string, unknown>, options: ParseBrid
     writeRules: asBoolean(raw.writeRules, true),
     regex: asBoolean(raw.regex, false),
     caseSensitive: asBoolean(raw.caseSensitive, false),
-    dryRun: asBoolean(raw.dryRun, false),
+    dryRun: !writeResolved.value,
     overwrite: asBoolean(raw.overwrite, false),
     maxFiles: asNumber(raw.maxFiles, 20_000, 1, 200_000) ?? 20_000,
     iOwnTheRights: raw.iOwnTheRights === true,
@@ -119,9 +141,12 @@ export const bridgeParameters = {
   required: ['mode'],
   properties: {
     mode: { type: 'string', enum: [...BRIDGE_MODES], description: 'Which bridge operation to run.' },
-    root: { type: 'string', description: 'Mod project directory (search second tree / guard target). Defaults to the session cwd.' },
+    target: { type: 'string', description: COMMON_DESCRIPTIONS.target },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
+    write: { type: 'boolean', description: 'Write the result to disk (cleanup, extract-logic). Read-only modes ignore it. Deprecated spellings: apply (same meaning), dryRun (inverted).' },
+    root: { type: 'string', description: `Mod project directory (search second tree / guard target). Defaults to the session cwd. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     sourceDir: { type: 'string', description: 'cleanup: decompiled source tree to clean. search / version-diff / semantic-diff: the library side (version-diff and semantic-diff: the OLDER tree). extract-logic: the decompiled tree to lift classes out of.' },
-    libraryDir: { type: 'string', description: 'search: the working project tree to compare against sourceDir. version-diff: the NEWER tree (defaults to root).' },
+    libraryDir: { type: 'string', description: `search: the working project tree to compare against sourceDir. version-diff: the NEWER tree (defaults to root/target). ${DEPRECATED_ALIAS_DESCRIPTION}` },
     outputDir: { type: 'string', description: 'cleanup: where the cleaned template is written. Defaults to <sourceDir>-template.' },
     query: { type: 'string', description: 'search: text or regex to look for in both trees.' },
     mappingsSource: { type: 'string', enum: [...MAPPING_SOURCES], description: 'cleanup: mapping table to rename obfuscated identifiers with.' },
@@ -132,7 +157,7 @@ export const bridgeParameters = {
     writeRules: { type: 'boolean', description: 'guard: write the derived ruleset next to the project (default true).' },
     regex: { type: 'boolean', description: 'search: treat query as a regular expression.' },
     caseSensitive: { type: 'boolean', description: 'search: case-sensitive matching (default false).' },
-    dryRun: { type: 'boolean', description: 'Report what would change without writing.' },
+    dryRun: { type: 'boolean', description: `Report what would change without writing; same as write: false. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     overwrite: { type: 'boolean', description: 'Allow writing into an existing output directory.' },
     maxFiles: { type: 'number', description: 'Cap on scanned files (default 20000).' },
     iOwnTheRights: { type: 'boolean', description: 'extract-logic only: confirms you wrote the mod or hold a licence that permits deriving from it. Required for that mode; the output carries a copyright banner.' },

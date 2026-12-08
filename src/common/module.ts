@@ -9,6 +9,7 @@
 
 import { isDirectory } from '../toolkit/javasource.js'
 import { DecompileError } from '../core/errors.js'
+import { PLUGIN_VERSION } from './version.js'
 
 export type ModuleSeverity = 'error' | 'warning' | 'info'
 
@@ -30,6 +31,8 @@ export interface ModuleFile {
 }
 
 export interface ModuleReport {
+  /** `PLUGIN_VERSION` at the time the report was built (v3.0.0 envelope field). */
+  toolVersion: string
   ok: boolean
   mode: string
   copyrightNotice: string
@@ -49,6 +52,7 @@ const SEVERITY_ORDER: Record<ModuleSeverity, number> = { error: 0, warning: 1, i
 
 export function makeReport(mode: string, root: string, summary: string, notice: string): ModuleReport {
   return {
+    toolVersion: PLUGIN_VERSION,
     ok: true,
     mode,
     copyrightNotice: notice,
@@ -198,8 +202,9 @@ export function moduleReportSchema(modes: readonly string[]): Record<string, unk
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['ok', 'mode', 'summary', 'root', 'files', 'findings', 'errors', 'warnings', 'infos', 'notes', 'nextSteps'],
+    required: ['toolVersion', 'ok', 'mode', 'summary', 'root', 'files', 'findings', 'errors', 'warnings', 'infos', 'notes', 'nextSteps'],
     properties: {
+      toolVersion: { type: 'string' },
       ok: { type: 'boolean' },
       mode: { type: 'string', enum: [...modes] },
       copyrightNotice: { type: 'string' },

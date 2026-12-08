@@ -2,7 +2,15 @@
 
 import { COPYRIGHT_REMINDER } from '../copyright.js'
 import { DecompileError } from '../core/errors.js'
-import { asBoolean, asNumber, asString, oneOf } from '../common/args.js'
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  COMMON_DESCRIPTIONS,
+  deprecationNotes,
+  oneOf,
+  resolveWrite,
+} from '../common/coerce.js'
 import { WORKSPACE_ACTIONS, WORKSPACE_MODES, type WorkspaceAction, type WorkspaceMode } from './types.js'
 
 export const WORKSPACE_TOOL_NAME = 'mc_mod_workspace'
@@ -40,6 +48,8 @@ export interface WorkspaceToolArgs {
   /** pipeline audit-full: ownership confirmation, required by the audit stages. */
   iOwnTheRights?: boolean
   dryRun: boolean
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
   maxFiles: number
 }
 
@@ -57,9 +67,15 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   const mode = oneOf(raw, 'mode', WORKSPACE_MODES, 'context') as WorkspaceMode
   const action = oneOf(raw, 'action', WORKSPACE_ACTIONS, mode === 'workspace' ? 'show' : 'list') as WorkspaceAction
 
+  // v3.0.0 contracts. `root` and `jarPath` stay as they are: this tool is the one
+  // where `path` already means three different things depending on the action.
+  const write = resolveWrite(raw, { defaultWhenOmitted: true })
+  const notes = deprecationNotes(write, 'write')
+
   const args: WorkspaceToolArgs = {
     mode,
     action,
+    notes,
     cwd: options.cwd,
     name: asString(raw.name),
     root: asString(raw.root),
@@ -77,7 +93,7 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     preset: oneOf(raw, 'preset', ['audit-full', 'release-full', 'fix-loop'] as const, 'audit-full'),
     jarPath: asString(raw.jarPath),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
-    dryRun: asBoolean(raw.dryRun, false),
+    dryRun: !write.value,
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
 
@@ -188,7 +204,8 @@ export const workspaceParameters = {
     preset: { type: 'string', enum: ['audit-full', 'release-full', 'fix-loop'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. Default audit-full.' },
     jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
     iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
-    dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store.' },
+    write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
+    dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
   },
 } as const

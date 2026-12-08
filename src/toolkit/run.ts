@@ -30,9 +30,12 @@ import type { Finding, ToolkitMode, WrittenFile } from './types.js'
 import { mergeProjects, splitProject } from './splitmerge.js'
 import { auditTextures } from './textures.js'
 import { validateProjectToml } from './toml.js'
+import { PLUGIN_VERSION } from '../common/version.js'
 import type { ToolkitToolArgs } from './schema.js'
 
 export interface ToolkitReport {
+  /** v3.0.0: the same field every other tool reports, so one envelope reader fits all. */
+  toolVersion: string
   ok: boolean
   mode: ToolkitMode
   copyrightNotice: string
@@ -54,6 +57,7 @@ export interface RunToolkitContext {
 
 function emptyReport(mode: ToolkitMode, root: string, summary: string): ToolkitReport {
   return {
+    toolVersion: PLUGIN_VERSION,
     ok: true,
     mode,
     copyrightNotice: TOOLKIT_NOTICE,
@@ -88,7 +92,18 @@ async function requireDirectory(target: string, label: string): Promise<void> {
   }
 }
 
+/**
+ * The toolkit entry point.
+ *
+ * v3.0.0: deprecation notes from the argument parser ride along in the report.
+ */
 export async function runToolkit(args: ToolkitToolArgs, context: RunToolkitContext = {}): Promise<ToolkitReport> {
+  const report = await dispatchToolkit(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchToolkit(args: ToolkitToolArgs, context: RunToolkitContext = {}): Promise<ToolkitReport> {
   const signal = context.signal
   const { root } = args
 

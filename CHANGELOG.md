@@ -2,6 +2,45 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [3.0.0] — 2026-12-08
+
+主版本一轮：**七个工具说同一种话，两条路径各有一个名字**。
+
+v2 的每个工具都自己长大，报告形状随之分叉 —— `decompile_mc_mod_jar` 是一份近乎字典的 `DecompileReport`，四个扩展工具是 `ModuleReport`，authoring 又是第三种（`ok: true` 字面量、warnings 是字符串数组、没有 `summary` 也没有 `findings`）。同一个「要不要写盘」在三个工具里写成 `apply`、`dryRun`、`write`，同一个「另一侧」写成 `compareWith`、`compareJarPath`、`libraryDir`、`right`。这些差异不是缺陷，是各自演进留下的形状；v3.0.0 是唯一允许把它们收拢的窗口。
+
+### 契约层（本版第一批）
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 版本只有一个源：`PLUGIN_VERSION`，SARIF 的 `driver.version` 不再是自己那份字面量 | `src/common/version.ts`、`src/common/tiers.ts:191` |
+| `args.ts` 并入 `coerce.ts`，并新增 `resolveTarget` / `resolveCompareTarget` / `resolveWrite` / `deprecationNotes` / `notesForRawArgs` | `src/common/coerce.ts` |
+| 规范名与旧名：`target`（别名 `jarPath`）、`compareTarget`（别名 `compareWith`/`compareJarPath`/`libraryDir`/`right`）、`write`（同义 `apply`，取反 `dryRun`） | 七个 `schema.ts` |
+| 别名给了不同值、或 `write` 与 `dryRun` 相反 → `E_BAD_ARGUMENT`，不猜 | `src/common/coerce.ts:150-220` |
+| 旧名仍解析，迁移提示进报告的 `notes` | `notesForRawArgs()`、各 `run.ts` 的入口包装 |
+| 七个工具共用的信封：`toolVersion` / `tool` / `ok` / `mode` / `summary` / `findings` / `data` / `nextSteps` | `src/common/envelope.ts` |
+| `ModuleReport` 加必填 `toolVersion`；authoring 在边界上摊进信封，原生 `target`/`files` 留在顶层 | `src/common/module.ts:34`、`src/common/envelope.ts` |
+| `toSarifLog()` 两种报告都吃，判据是 `tool`；信封的驱动名是 `dsh-mc-decompiler/<tool>` | `src/common/tiers.ts:162-200` |
+| toolkit 里与 coerce 逐字节相同的四个私有 `asString`/`asBoolean`/… 删除 | `src/toolkit/schema.ts` |
+
+**行为变化**
+
+- `decompile_mc_mod_jar` 的报告顶层多了 `toolVersion`、`tool`、`summary`、`findings`、`data` 五个字段；原生段落一个都没挪。
+- `data` 是空对象。设计稿里的 `data.native` 没有采用：原生段落本来就在顶层，再嵌一层是把整份报告在 JSON 里复制一遍。
+- `mc_mod_forward` / `mc_mod_toolkit` 的 `target` **仍是** loader 与 MC 版本枚举，没有被当成路径参数 —— 同名两义比不统一更糟。它们的路径参数仍是 `root`。
+- 旧写法一律仍可用：`jarPath`、`compareWith`、`apply`、`dryRun` 全都解析，只在报告的 `notes` 里提示新写法。v3.x 全程保留。
+- 七个入参 schema 的 JSON 合计 31.6 KB → 34.6 KB（规范参数是新增字段，不是替换）；去重做在文案上：跨 schema 重复的描述只剩两条 `COMMON_DESCRIPTIONS`。
+- SARIF 的 `driver.name` 在信封输入时带工具名，`invocations.properties.tool` 记下是哪个工具产生的。
+
+**没有新增**：没有新工具、没有新模式、没有新依赖。仍然只有 Node 内置模块与 `@deepseek-ai/schemastery`。
+
+**边界**
+
+- 信封是套的，不是改的：`decompile_mc_mod_jar` 的 24 个模式分支仍返回原生 `DecompileReport`，包装只在 `src/index.ts` 的工具边界发生。历史记录存的也是原生报告。
+- `resolveTarget` 只认路径义；`target` 在 `mc_mod_forward` / `mc_mod_toolkit` 里是枚举，所以那两个工具不接这个规范名。
+- `notesForRawArgs()` 会在**反编译器没有解析成功**的情况下也算一遍（它只读原始参数），所以拼错的调用报的是解析错误，不是迁移提示。
+- schema 的 55 KB 守卫量的是入参 JSON 字节（`JSON.stringify` 的长度），不是文件字节；设计稿里那组 81 KB 是文件字节，已在 README 里更正。
+
+**测试**：新建 `test/features-v300.mjs`（42 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性。`npm test` 共 2077 项。
 ## [2.35.0] — 2026-12-08
 
 **三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**

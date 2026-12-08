@@ -124,7 +124,11 @@ export async function runAudit(args: AuditToolArgs, context: RunAuditContext = {
   // license-audit reads the payloads itself to build one matrix, so the generic
   // per-payload merge would audit the same jars twice.
   if (args.includeNestedJars === true && args.mode !== 'license-audit') report = await mergeNestedAudit(args, signal, report)
-  return await finishAudit(report, args)
+  const finished = await finishAudit(report, args)
+  // v3.0.0: a deprecated argument spelling leaves a line here, so an agent
+  // reading the report learns the canonical name instead of repeating the alias.
+  if (args.notes.length > 0) finished.notes.push(...args.notes)
+  return finished
 }
 
 /**

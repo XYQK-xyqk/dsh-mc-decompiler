@@ -24,6 +24,8 @@ import { Config, normalizeConfig, type PluginConfig } from './config.js'
 import { COPYRIGHT_REMINDER, setCopyrightNotice } from './copyright.js'
 import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
+import { notesForRawArgs } from './common/coerce.js'
+import { envelopDecompileReport } from './common/envelope.js'
 import { executeDecompileTool } from './tool/execute.js'
 import { renderReport, reportSchema } from './tool/render.js'
 import { parameters } from './tool/schema.js'
@@ -117,14 +119,18 @@ export function makeTool(config: PluginConfig, pluginRoot: string): ToolDefiniti
       const mode = typeof probe?.mode === 'string' ? probe.mode : 'decompile'
       const jarPath = typeof probe?.jarPath === 'string' ? probe.jarPath : undefined
       try {
-        const report = await executeDecompileTool(rawArgs, {
+        const native = await executeDecompileTool(rawArgs, {
           cwd,
           pluginRoot,
           config,
           signal: exec?.signal,
         })
+        // v3.0.0 envelope: the seven fields every tool reports, added at the edge
+        // so the native sections stay where renderers and callers already read
+        // them. History keeps the native report, which is what it summarizes.
+        const report = envelopDecompileReport(native, notesForRawArgs(rawArgs))
         if (mode !== 'history') {
-          await recordRun(historyFile, report, { mode, jarPath, startedAt, ok: true })
+          await recordRun(historyFile, native, { mode, jarPath, startedAt, ok: true })
         }
         return report
       } catch (error) {

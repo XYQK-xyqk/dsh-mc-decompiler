@@ -9,6 +9,7 @@
 import { homedir } from 'node:os'
 import path from 'node:path'
 
+import { deprecationNotes, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
 import { DecompileError } from '../core/errors.js'
 import { OWNERSHIP_DENIED_MESSAGE } from '../copyright.js'
 
@@ -79,6 +80,8 @@ export interface DecompileToolArgs {
   jarPath: string
   /** Explicit ownership confirmation; required by the copyright gate. */
   iOwnTheRights: true
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
   mode: ToolMode
   outputFormat: ToolOutputFormat
   /** Output directory (decompile) or archive path (`outputFormat: "jar"`). */
@@ -165,9 +168,14 @@ export const parameters: Record<string, unknown> = {
       description:
         'REQUIRED. Must be true. Confirms you are the author, or hold a licence that permits reverse engineering, of this jar. The call is refused otherwise.',
     },
+    target: {
+      type: 'string',
+      description:
+        'Path to the Minecraft Java Edition mod jar (Fabric / Quilt / Forge / NeoForge). Relative paths resolve against the session working directory. Required for every mode except batch / batch-status / batch-control.\n\nv3.0.0 spelling: `target`. The old `jarPath` still works and is reported back in notes.',
+    },
     jarPath: {
       type: 'string',
-      description: 'Path to the Minecraft Java Edition mod jar (Fabric / Quilt / Forge / NeoForge). Relative paths resolve against the session working directory. Required for every mode except batch / batch-status / batch-control.',
+      description: 'Path to the mod jar. Deprecated in v3.0.0 — use `target`.',
     },
     mode: {
       type: 'string',
@@ -307,9 +315,14 @@ export const parameters: Record<string, unknown> = {
       type: 'string',
       description: 'Jar for the explicitly requested backend, overriding config and vendor/. Ignored when decompiler="auto".',
     },
+    compareTarget: {
+      type: 'string',
+      description:
+        'mode="diff": the other decompiled source directory (the left side is outputDir). Both trees are compared file by file.\n\nv3.0.0 spelling: `compareTarget`. The old `compareWith` still works and is reported back in notes.',
+    },
     compareWith: {
       type: 'string',
-      description: 'mode="diff": the other decompiled source directory (the left side is outputDir). Both trees are compared file by file.',
+      description: 'mode="diff": the other tree. Deprecated in v3.0.0 — use `compareTarget`.',
     },
     diffMaxFiles: {
       type: 'integer',
@@ -513,7 +526,19 @@ export function parseToolArgs(
     })
   }
 
-  const jarPathRaw = readString(source, 'jarPath')
+  // v3.0.0 contracts. `target` and `compareTarget` are the canonical spelling of
+  // the two paths; `jarPath` and `compareWith` still parse, and the deprecation
+  // note rides in `notes` so the caller learns the new name from the report.
+  const jarTarget = resolveTarget(source, { aliases: ['jarPath', 'root', 'sourceDir'] })
+  const compareTargetResolved = resolveCompareTarget(source, {
+    aliases: ['compareWith', 'compareJarPath', 'libraryDir'],
+  })
+  const notes = [
+    ...(jarTarget === undefined ? [] : deprecationNotes(jarTarget, 'target')),
+    ...(compareTargetResolved === undefined ? [] : deprecationNotes(compareTargetResolved, 'compareTarget')),
+  ]
+
+  const jarPathRaw = jarTarget?.value
   const modeRaw = readString(source, 'mode') ?? 'decompile'
   if (!(TOOL_MODES as readonly string[]).includes(modeRaw)) {
     throw new DecompileError('E_BAD_ARGUMENT', `Argument "mode" must be one of ${TOOL_MODES.join(', ')}.`, {
@@ -559,7 +584,7 @@ export function parseToolArgs(
   } else if (mode === 'preview') {
     outputDir = path.join(root, 'preview', `${jarBase}.html`)
   } else if (mode === 'diff') {
-    const other = readString(source, 'compareWith')
+    const other = compareTargetResolved?.value
     const otherBase = other === undefined ? 'other' : (path.basename(expandPath(other, options.cwd)) || 'other')
     outputDir = path.join(root, 'diff', `${jarBase}-vs-${otherBase}.html`)
   } else if (mode === 'batch') {
@@ -614,7 +639,7 @@ export function parseToolArgs(
     })
   }
 
-  const compareWithRaw = readString(source, 'compareWith')
+  const compareWithRaw = compareTargetResolved?.value
   const compareWith = compareWithRaw === undefined ? undefined : expandPath(compareWithRaw, options.cwd)
   if (mode === 'diff' && compareWith === undefined) {
     throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" requires compareWith (the other decompiled source directory).', {
@@ -685,6 +710,7 @@ export function parseToolArgs(
   return {
     jarPath,
     iOwnTheRights: true,
+    notes,
     mode,
     outputFormat: outputFormatRaw,
     outputDir,

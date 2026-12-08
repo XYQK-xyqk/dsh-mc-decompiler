@@ -33,7 +33,20 @@ export interface RunForwardContext {
   signal?: AbortSignal
 }
 
+/**
+ * The forward tool's entry point.
+ *
+ * v3.0.0: the parsed arguments may carry deprecation notes (an old spelling that
+ * still worked). They are appended to the report so the caller learns the new
+ * name from the thing it already reads, instead of from a doc it will not open.
+ */
 export async function runForward(args: ForwardToolArgs, context: RunForwardContext = {}): Promise<ModuleReport> {
+  const report = await dispatchForward(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchForward(args: ForwardToolArgs, context: RunForwardContext = {}): Promise<ModuleReport> {
   const signal = context.signal
   switch (args.mode) {
     case 'translate':

@@ -5,6 +5,17 @@
  * gate produces one clear error instead of a half-written project.
  */
 
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  asStringArray,
+  COMMON_DESCRIPTIONS,
+  DEPRECATED_ALIAS_DESCRIPTION,
+  deprecationNotes,
+  resolveCompareTarget,
+  resolveWrite,
+} from '../common/coerce.js'
 import { DecompileError } from '../core/errors.js'
 import { expandPath } from '../tool/schema.js'
 import { TOOLKIT_NOTICE } from '../copyright.js'
@@ -55,6 +66,8 @@ export interface ToolkitToolArgs {
   renameKind?: RenameKind
   renameFrom?: string
   renameTo?: string
+  /** v3.0.0: deprecation notes for arguments spelled the old way; carried into the report. */
+  notes: string[]
   /* langcheck */
   defaultLocale?: string
   /* arch */
@@ -64,30 +77,6 @@ export interface ToolkitToolArgs {
 export interface ParseToolkitOptions {
   cwd: string
   enabled: boolean
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
-}
-
-function asBoolean(value: unknown, fallback = false): boolean {
-  return typeof value === 'boolean' ? value : fallback
-}
-
-function asNumber(value: unknown, fallback: number | undefined, min: number, max: number): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
-  return Math.min(max, Math.max(min, Math.trunc(value)))
-}
-
-function asStringArray(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map((entry) => entry.trim())
-  if (typeof value === 'string') {
-    return value
-      .split(/[,\n]/)
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== '')
-  }
-  return []
 }
 
 /** Expand `~` and resolve relative paths against the tool cwd. */
@@ -121,13 +110,20 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
     })
   }
   const root = expandPath(rootRaw, cwd)
+  const writeResolved = resolveWrite(raw, { defaultWhenOmitted: true })
+  const compareResolved = resolveCompareTarget(raw, { aliases: ['right', 'compareWith', 'rightPath'] })
+  const notes = [
+    ...deprecationNotes(writeResolved, 'write'),
+    ...(compareResolved === undefined ? [] : deprecationNotes(compareResolved, 'compareTarget')),
+  ]
 
   const args: ToolkitToolArgs = {
     mode,
     cwd,
     root,
+    notes,
     outputDir: resolvePath(asString(raw.outputDir), cwd),
-    dryRun: asBoolean(raw.dryRun),
+    dryRun: !writeResolved.value,
     overwrite: asBoolean(raw.overwrite),
     maxFiles: asNumber(raw.maxFiles, undefined, 1, 200_000),
     includeRecipes: asBoolean(raw.includeRecipes, true),
@@ -205,7 +201,7 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
 
   if (mode === 'changelog') {
     const left = resolvePath(asString(raw.left) ?? asString(raw.leftPath), cwd)
-    const right = resolvePath(asString(raw.right) ?? asString(raw.compareWith) ?? asString(raw.rightPath), cwd)
+    const right = compareResolved === undefined ? undefined : resolvePath(compareResolved.value, cwd)
     if (left === undefined || right === undefined) {
       throw new DecompileError('E_BAD_ARGUMENT', 'left and right are required for mode "changelog".', {
         hint: 'Both should be source directories (or use compareWith for the right side).',
@@ -251,9 +247,9 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
     args.renameKind = kind
     args.renameFrom = from
     args.renameTo = to
-    // A rename is destructive and easy to get wrong, so an omitted dryRun means
-    // "show me the plan"; the caller has to opt in explicitly to writing.
-    if (raw.dryRun === undefined) args.dryRun = true
+    // A rename is destructive and easy to get wrong, so an omitted write switch
+    // means "show me the plan"; the caller has to opt in explicitly to writing.
+    if (writeResolved.from === 'default') args.dryRun = true
   }
 
   if (mode === 'langcheck') {
@@ -271,7 +267,7 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
 export const toolkitParameters = {
   type: 'object',
   additionalProperties: false,
-  required: ['iUnderstandOriginality', 'mode', 'root'],
+  required: ['iUnderstandOriginality', 'mode'],
   properties: {
     iUnderstandOriginality: {
       type: 'boolean',
@@ -286,12 +282,14 @@ export const toolkitParameters = {
       enum: [...TOOLKIT_MODES],
       description: 'Which toolkit module to run.',
     },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
+    write: { type: 'boolean', description: 'Write the generated or modified files. Omitted keeps the tool default: rename and migrate describe their plan without writing. Deprecated spellings: apply (same meaning), dryRun (inverted).' },
     root: {
       type: 'string',
       description: 'Mod project directory (contains src/main/java). Relative paths resolve from the session cwd.',
     },
     outputDir: { type: 'string', description: 'Where generated files go. Defaults to the project directory.' },
-    dryRun: { type: 'boolean', description: 'Report what would change without writing anything.' },
+    dryRun: { type: 'boolean', description: `Report what would change without writing anything; same as write: false. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     overwrite: { type: 'boolean', description: 'Allow overwriting existing generated files.' },
     maxFiles: { type: 'integer', minimum: 1, maximum: 200000, description: 'Cap on files scanned.' },
     fromLoader: { type: 'string', enum: ['forge', 'neoforge'], description: 'migrate: source loader.' },
@@ -308,8 +306,8 @@ export const toolkitParameters = {
     includeTags: { type: 'boolean', description: 'assets: also emit block/item tags.' },
     reportUnused: { type: 'boolean', description: 'textures: also list unreferenced textures.' },
     left: { type: 'string', description: 'changelog: older source directory.' },
-    right: { type: 'string', description: 'changelog: newer source directory.' },
-    compareWith: { type: 'string', description: 'changelog: alias for right.' },
+    right: { type: 'string', description: `changelog: newer source directory. ${DEPRECATED_ALIAS_DESCRIPTION}` },
+    compareWith: { type: 'string', description: `changelog: alias for right. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     title: { type: 'string', description: 'changelog: document title.' },
     version: { type: 'string', description: 'changelog: version heading.' },
     organizeImports: { type: 'boolean', description: 'format: sort and dedupe imports.' },

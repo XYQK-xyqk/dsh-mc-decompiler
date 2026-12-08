@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.35.0
+# FULL SOURCE — dsh-mc-decompiler v3.0.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（243 files，共 82775 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（246 files，共 83737 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3181 |
+| CHANGELOG.md | 3220 |
 | LICENSE | 28 |
-| README.md | 2311 |
+| README.md | 2323 |
 | cordis.patch.yml | 60 |
-| package.json | 127 |
+| package.json | 128 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -34,14 +34,14 @@
 | src/audit/modes-flow.ts | 707 |
 | src/audit/nested.ts | 128 |
 | src/audit/pipeline.ts | 261 |
-| src/audit/run.ts | 275 |
+| src/audit/run.ts | 279 |
 | src/audit/scan.ts | 238 |
-| src/audit/schema.ts | 280 |
+| src/audit/schema.ts | 287 |
 | src/audit/semantic.ts | 354 |
 | src/audit/types.ts | 90 |
 | src/author/checker.ts | 457 |
-| src/author/index.ts | 61 |
-| src/author/render.ts | 108 |
+| src/author/index.ts | 64 |
+| src/author/render.ts | 113 |
 | src/author/run.ts | 361 |
 | src/author/scaffold.ts | 795 |
 | src/author/schema.ts | 184 |
@@ -52,15 +52,17 @@
 | src/bridge/extract-logic.ts | 281 |
 | src/bridge/guard.ts | 246 |
 | src/bridge/index.ts | 76 |
-| src/bridge/run.ts | 36 |
-| src/bridge/schema.ts | 141 |
+| src/bridge/run.ts | 46 |
+| src/bridge/schema.ts | 166 |
 | src/bridge/search.ts | 130 |
 | src/bridge/semanticdiff.ts | 280 |
 | src/bridge/types.ts | 15 |
 | src/bridge/versiondiff.ts | 342 |
-| src/common/args.ts | 62 |
-| src/common/module.ts | 244 |
-| src/common/tiers.ts | 310 |
+| src/common/coerce.ts | 293 |
+| src/common/envelope.ts | 269 |
+| src/common/module.ts | 249 |
+| src/common/tiers.ts | 382 |
+| src/common/version.ts | 10 |
 | src/config.ts | 362 |
 | src/copyright.ts | 72 |
 | src/core/audit.ts | 158 |
@@ -127,19 +129,19 @@
 | src/forward/platform.ts | 334 |
 | src/forward/recipes.ts | 745 |
 | src/forward/registry.ts | 492 |
-| src/forward/run.ts | 91 |
-| src/forward/schema.ts | 238 |
+| src/forward/run.ts | 104 |
+| src/forward/schema.ts | 264 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
 | src/forward/types.ts | 130 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
 | src/forward/vanilla-ids.ts | 330 |
-| src/index.ts | 313 |
+| src/index.ts | 319 |
 | src/shims.d.ts | 40 |
 | src/tool/execute.ts | 2119 |
-| src/tool/render.ts | 601 |
-| src/tool/schema.ts | 745 |
+| src/tool/render.ts | 606 |
+| src/tool/schema.ts | 771 |
 | src/toolkit/api.ts | 199 |
 | src/toolkit/arch.ts | 258 |
 | src/toolkit/assets.ts | 222 |
@@ -156,9 +158,9 @@
 | src/toolkit/packcheck.ts | 248 |
 | src/toolkit/rename.ts | 377 |
 | src/toolkit/render.ts | 183 |
-| src/toolkit/run.ts | 570 |
+| src/toolkit/run.ts | 585 |
 | src/toolkit/scan.ts | 250 |
-| src/toolkit/schema.ts | 331 |
+| src/toolkit/schema.ts | 329 |
 | src/toolkit/spans.ts | 157 |
 | src/toolkit/splitmerge.ts | 286 |
 | src/toolkit/textures.ts | 151 |
@@ -174,8 +176,8 @@
 | src/workspace/explain.ts | 186 |
 | src/workspace/index.ts | 81 |
 | src/workspace/pipeline.ts | 447 |
-| src/workspace/run.ts | 830 |
-| src/workspace/schema.ts | 194 |
+| src/workspace/run.ts | 841 |
+| src/workspace/schema.ts | 211 |
 | src/workspace/store.ts | 168 |
 | src/workspace/types.ts | 31 |
 | test/build-fixtures.mjs | 719 |
@@ -234,6 +236,7 @@
 | test/features-v270.mjs | 317 |
 | test/features-v280.mjs | 261 |
 | test/features-v290.mjs | 255 |
+| test/features-v300.mjs | 152 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -271,6 +274,45 @@ tsconfig.emit.json
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [3.0.0] — 2026-12-08
+
+主版本一轮：**七个工具说同一种话，两条路径各有一个名字**。
+
+v2 的每个工具都自己长大，报告形状随之分叉 —— `decompile_mc_mod_jar` 是一份近乎字典的 `DecompileReport`，四个扩展工具是 `ModuleReport`，authoring 又是第三种（`ok: true` 字面量、warnings 是字符串数组、没有 `summary` 也没有 `findings`）。同一个「要不要写盘」在三个工具里写成 `apply`、`dryRun`、`write`，同一个「另一侧」写成 `compareWith`、`compareJarPath`、`libraryDir`、`right`。这些差异不是缺陷，是各自演进留下的形状；v3.0.0 是唯一允许把它们收拢的窗口。
+
+### 契约层（本版第一批）
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 版本只有一个源：`PLUGIN_VERSION`，SARIF 的 `driver.version` 不再是自己那份字面量 | `src/common/version.ts`、`src/common/tiers.ts:191` |
+| `args.ts` 并入 `coerce.ts`，并新增 `resolveTarget` / `resolveCompareTarget` / `resolveWrite` / `deprecationNotes` / `notesForRawArgs` | `src/common/coerce.ts` |
+| 规范名与旧名：`target`（别名 `jarPath`）、`compareTarget`（别名 `compareWith`/`compareJarPath`/`libraryDir`/`right`）、`write`（同义 `apply`，取反 `dryRun`） | 七个 `schema.ts` |
+| 别名给了不同值、或 `write` 与 `dryRun` 相反 → `E_BAD_ARGUMENT`，不猜 | `src/common/coerce.ts:150-220` |
+| 旧名仍解析，迁移提示进报告的 `notes` | `notesForRawArgs()`、各 `run.ts` 的入口包装 |
+| 七个工具共用的信封：`toolVersion` / `tool` / `ok` / `mode` / `summary` / `findings` / `data` / `nextSteps` | `src/common/envelope.ts` |
+| `ModuleReport` 加必填 `toolVersion`；authoring 在边界上摊进信封，原生 `target`/`files` 留在顶层 | `src/common/module.ts:34`、`src/common/envelope.ts` |
+| `toSarifLog()` 两种报告都吃，判据是 `tool`；信封的驱动名是 `dsh-mc-decompiler/<tool>` | `src/common/tiers.ts:162-200` |
+| toolkit 里与 coerce 逐字节相同的四个私有 `asString`/`asBoolean`/… 删除 | `src/toolkit/schema.ts` |
+
+**行为变化**
+
+- `decompile_mc_mod_jar` 的报告顶层多了 `toolVersion`、`tool`、`summary`、`findings`、`data` 五个字段；原生段落一个都没挪。
+- `data` 是空对象。设计稿里的 `data.native` 没有采用：原生段落本来就在顶层，再嵌一层是把整份报告在 JSON 里复制一遍。
+- `mc_mod_forward` / `mc_mod_toolkit` 的 `target` **仍是** loader 与 MC 版本枚举，没有被当成路径参数 —— 同名两义比不统一更糟。它们的路径参数仍是 `root`。
+- 旧写法一律仍可用：`jarPath`、`compareWith`、`apply`、`dryRun` 全都解析，只在报告的 `notes` 里提示新写法。v3.x 全程保留。
+- 七个入参 schema 的 JSON 合计 31.6 KB → 34.6 KB（规范参数是新增字段，不是替换）；去重做在文案上：跨 schema 重复的描述只剩两条 `COMMON_DESCRIPTIONS`。
+- SARIF 的 `driver.name` 在信封输入时带工具名，`invocations.properties.tool` 记下是哪个工具产生的。
+
+**没有新增**：没有新工具、没有新模式、没有新依赖。仍然只有 Node 内置模块与 `@deepseek-ai/schemastery`。
+
+**边界**
+
+- 信封是套的，不是改的：`decompile_mc_mod_jar` 的 24 个模式分支仍返回原生 `DecompileReport`，包装只在 `src/index.ts` 的工具边界发生。历史记录存的也是原生报告。
+- `resolveTarget` 只认路径义；`target` 在 `mc_mod_forward` / `mc_mod_toolkit` 里是枚举，所以那两个工具不接这个规范名。
+- `notesForRawArgs()` 会在**反编译器没有解析成功**的情况下也算一遍（它只读原始参数），所以拼错的调用报的是解析错误，不是迁移提示。
+- schema 的 55 KB 守卫量的是入参 JSON 字节（`JSON.stringify` 的长度），不是文件字节；设计稿里那组 81 KB 是文件字节，已在 README 里更正。
+
+**测试**：新建 `test/features-v300.mjs`（42 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性。`npm test` 共 2077 项。
 ## [2.35.0] — 2026-12-08
 
 **三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**
@@ -3801,6 +3843,7 @@ dsh-mc-decompiler/
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
+│   ├── features-v300.mjs # 42 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性）
 │   ├── features-v2350.mjs # 34 项检查（v2.35.0：`type` 是依赖的权威字段——`type = "incompatible"` 的 Create 两条依赖曾读成 required，作者写的 `reason` 整条丢弃，GeckoLib 的 `geckoanimfix` 同样读反；现在 kind 由 `type` 决定（`discouraged` 与 `optional` 同归 optional），`reason` 进条目并按 80 字截断显示，格式未定义的 `type` 记一条 note 而不是静默当 required。mixin 配置曾按「文件名含 mixin」发现，Create 的两张数据包配方 `mud_by_mixing.json` 被当成配置解析并告警；现在要求 `mixin` / `mixins` 是 basename 的完整点分段，未声明的候选还要过内容形状闸门（有 `package` 或 `mixins`/`client`/`server` 字符串数组），Create 的配置数从 3 回到 1、警告从一串回到 0）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
@@ -3994,12 +4037,13 @@ node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型�
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
+node test/features-v300.mjs       # 42 项（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性）
 node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报成 required 且 `reason` 跟着回来、`discouraged` 归 optional、未知 `type` 有 note、`mud_by_mixing.json` 这类配方不再当 mixin 配置、真未声明的配置仍告警仍解析、名字判定十个形状（`mixins.json` / `mixins.dev.json` / `foo.mixins.client.json` / `mixing.json` / `MixinHelper.java` / `*.class`）各归其位、pipeline 把「没有活跃 workspace」与「`name` 指名的那个不在库里」分开说、活跃时概览真写进 `reports/`）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2035 项检查
-本机实测结果：**2035 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2077 项检查
+本机实测结果：**2077 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 42 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -5108,6 +5152,16 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
 
+### v3.0.0 追加限制：一次调用一份契约，载荷仍在顶上
+
+- **信封是套上去的，不是重写的。** `decompile_mc_mod_jar` 有 24 个模式分支，逐个改成返回信封会把「反编译能不能跑」和「报告长什么样」搅在一起。所以信封在**工具边界**加：`envelopDecompileReport(native)` 摊开原生报告，补上 `toolVersion` / `tool` / `summary` / `findings` / `data`。代价是**顶层字段变多了，没有变少** —— 模型读到的仍是原来那些段落，只是前面多了五行。
+- **`data` 是空的，这不是漏了。** 设计稿里写的是 `data.native` 装原生报告，实现时改了：原生段落本来就在顶层，再嵌一层等于把几百 KB 的报告在 JSON 里复制两遍，而渲染器与 26 处既有调用都读顶层。`data` 留给将来真有独立载荷的工具，空对象比重复一份更诚实。
+- **`target` 没有铺到全部七个工具。** `mc_mod_forward` 与 `mc_mod_toolkit` 的 `target` 早就是 loader + MC 版本枚举（`neoforge 1.21.1` 这类），再拿它当路径用，同一个名字会有两种含义 —— 比不做统一更糟。这两个工具保留 `root` 作路径参数，只接 `compareTarget` 与 `write`；`mc_mod_workspace` 同理（它的 `path` 按 action 已经是三义）。真正接 `target` 的是反编译器（别名 `jarPath`）、`mc_mod_audit`（别名 `jarPath`/`root`/`sourceDir`）、`mc_mod_bridge`（别名 `root`）。
+- **两个别名给了不同的值，报错，不猜。** `jarPath: "a.jar"` 与 `root: "b.jar"` 同时出现时抛 `E_BAD_ARGUMENT`；规范名压过**同义**的旧名（压制的那个进 `ignored`），但压不过**相反**的指令：`write: true` 配 `dryRun: true` 是两句话，只有调用方知道哪句是真心话，所以也报错。
+- **旧名字仍然解析，并把迁移提示写回报告。** 用 `jarPath` 调用会成功，报告的 `notes` 里多一行「v3.0.0 的写法是 `target`」。说是 deprecated，而不是弃用：v3.x 全程保留。
+- **schema 的指标是按 JSON 字节算的，不是文件字节。** 设计稿里「81 KB → 55 KB」量的是七个 `schema.ts` 的**文件**（含注释与缩进）；模型实际看到的入参 JSON 是 **31.6 KB**，v3.0.0 加入规范参数后是 **34.6 KB**。所以这个上限现在写成 `≤ 55000` 字节的守卫（`features-v300`），去重做的是**文案**：七个 schema 里剩下的重复描述只有两条，都是 `COMMON_DESCRIPTIONS` 有意共用的。
+- **`ModuleReport` 多了一个必填字段。** `toolVersion` 进了 `required`，每个用 `makeReport()` 造报告的工具自动带上；authoring 的报告结构与别人不同（`ok: true` 字面量、warnings 是字符串），没有改它的类型，而是在边界上摊进信封 —— 原生字段（`target`、`files`）留在顶层，因为 `renderAuthorReport` 与骨架测试读的就是它们。
+- **SARIF 两种报告都吃。** `toSarifLog()` 接受 `ModuleReport` 与信封，判据是 `tool` 字段（`ModuleReport` 也有 `toolVersion` 与 `findings`，用它们判会把每份模块报告都读成信封，这一版的实际教训）。信封进来的驱动名是 `dsh-mc-decompiler/<tool>`，版本取 `toolVersion`；`SARIF_DRIVER_VERSION` 不再是第二个字面量，直接取 `common/version.ts` 的 `PLUGIN_VERSION`。
 ### v2.34.0 追加限制：载荷停在反混淆，声明的尺寸先要过账
 
 - 缓存载荷只有「反编译 + 反混淆」这一层。`slim` 与 Gradle 脚手架在命中路径上也从头算一遍，所以它们的耗时不会因为命中而消失 —— 省的是反编译器，不是它们。
@@ -5865,7 +5919,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.35.0",
+  "version": "3.0.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5894,7 +5948,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5961,7 +6015,8 @@ livedemo/
     "features-v2320": "node test/features-v2320.mjs",
     "features-v2330": "node test/features-v2330.mjs",
     "features-v2340": "node test/features-v2340.mjs",
-    "features-v2350": "node test/features-v2350.mjs"
+    "features-v2350": "node test/features-v2350.mjs",
+    "features-v300": "node test/features-v300.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -15312,7 +15367,11 @@ export async function runAudit(args: AuditToolArgs, context: RunAuditContext = {
   // license-audit reads the payloads itself to build one matrix, so the generic
   // per-payload merge would audit the same jars twice.
   if (args.includeNestedJars === true && args.mode !== 'license-audit') report = await mergeNestedAudit(args, signal, report)
-  return await finishAudit(report, args)
+  const finished = await finishAudit(report, args)
+  // v3.0.0: a deprecated argument spelling leaves a line here, so an agent
+  // reading the report learns the canonical name instead of repeating the alias.
+  if (args.notes.length > 0) finished.notes.push(...args.notes)
+  return finished
 }
 
 /**
@@ -15720,7 +15779,8 @@ import { DecompileError } from '../core/errors.js'
 import { expandPath } from '../tool/schema.js'
 import { COPYRIGHT_REMINDER } from '../copyright.js'
 import { AUDIT_MODES, isDeepMode, type AuditMode } from './types.js'
-import { asBoolean, asNumber, asString } from '../common/args.js'
+import { asBoolean, asNumber, asString, deprecationNotes, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
+import { COMMON_DESCRIPTIONS, DEPRECATED_ALIAS_DESCRIPTION } from '../common/coerce.js'
 import { asReportTier, REPORT_TIERS, type ReportTier } from '../common/tiers.js'
 
 export const AUDIT_TOOL_NAME = 'mc_mod_audit'
@@ -15767,6 +15827,8 @@ export interface AuditToolArgs {
   includeNestedJars: boolean
   /** Jar-in-Jar: a glob limiting which payloads run, e.g. "fabric-api-*.jar". */
   nestedJarFilter?: string
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
 }
 
 export interface ParseAuditOptions {
@@ -15803,14 +15865,15 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     })
   }
 
-  const jarRaw = asString(raw.jarPath)
-  if (jarRaw === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'jarPath is required for this mode.', {
-      hint: 'Pass the mod jar to analyse, e.g. jarPath: "D:/mods/mymod-1.0.0.jar".',
-    })
-  }
+  const target = resolveTarget(raw, {
+    aliases: ['jarPath', 'root', 'sourceDir'],
+    required: true,
+    label: 'the mod jar to analyse, e.g. jarPath: "D:/mods/mymod-1.0.0.jar"',
+  }) as ReturnType<typeof resolveTarget> & { value: string }
+  const jarRaw = target.value
 
-  const compareRaw = asString(raw.compareJarPath)
+  const compareTarget = resolveCompareTarget(raw, { aliases: ['compareJarPath', 'compareWith', 'libraryDir'] })
+  const compareRaw = compareTarget === undefined ? undefined : compareTarget.value
   if (mode === 'bytecode-diff' && compareRaw === undefined) {
     throw new DecompileError('E_BAD_ARGUMENT', 'compareJarPath is required for bytecode-diff.', {
       hint: 'Pass the older jar as compareJarPath; `jarPath` is the newer side.',
@@ -15843,9 +15906,15 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     })
   }
 
+  const notes = [
+    ...deprecationNotes(target, 'target'),
+    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
+  ]
+
   const cwd = options.cwd
   return {
     mode,
+    notes,
     cwd,
     jarPath: expandPath(jarRaw, cwd),
     compareJarPath: resolvePath(compareRaw, cwd),
@@ -15877,21 +15946,18 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
 export const auditParameters = {
   type: 'object',
   additionalProperties: false,
-  required: ['mode', 'jarPath'],
+  required: ['mode'],
   properties: {
     mode: {
       type: 'string',
       enum: [...AUDIT_MODES],
       description: 'Which audit to run. Inspect the jar metadata first (decompile_mc_mod_jar mode="inspect") when unsure.',
     },
-    jarPath: {
-      type: 'string',
-      description: 'Mod jar to analyse. Relative paths resolve against the session cwd.',
-    },
-    compareJarPath: {
-      type: 'string',
-      description: 'A second jar. bytecode-diff: the older jar (`jarPath` is the newer side). mixin-conflict and mixin-trace: the partner mod, so clashes and call chains are checked across the pair (mixin-trace also reads and traces the hooks that partner jar declares itself).',
-    },
+    target: { type: 'string', description: COMMON_DESCRIPTIONS.target },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
+    jarPath: { type: 'string', description: `Mod jar to analyse. ${DEPRECATED_ALIAS_DESCRIPTION}` },
+    compareJarPath: { type: 'string', description: `A second jar: bytecode-diff's older side, or the partner mod for mixin-conflict / mixin-trace. ${DEPRECATED_ALIAS_DESCRIPTION}` },
+    compareWith: { type: 'string', description: DEPRECATED_ALIAS_DESCRIPTION },
     rulesPath: {
       type: 'string',
       description: 'rules mode: JSON rule file to load. Omit to scan with the built-in baseline; pass exportRules to write a template.',
@@ -16915,6 +16981,7 @@ export function describeChecks(report: CheckReport): string {
  */
 
 import { normalizeConfig, type PluginConfig } from '../config.js'
+import { envelopAuthoringReport } from '../common/envelope.js'
 import { toLossless } from '../util/json.js'
 import { authorParameters, parseAuthorArgs } from './schema.js'
 import { runAuthoring } from './run.js'
@@ -16952,8 +17019,10 @@ export function makeAuthoringTool(config: PluginConfig): ToolDefinition {
     execute: async (rawArgs: unknown, exec: ToolExec) => {
       const cwd = resolveCwd(exec, config)
       const args = parseAuthorArgs(rawArgs, { cwd, enabled: config.enableAuthoring })
-      const report = await runAuthoring(args, { cwd, signal: exec?.signal })
-      return toLossless(report)
+      const native = await runAuthoring(args, { cwd, signal: exec?.signal })
+      // v3.0.0 envelope: the seven fields every tool reports, derived from the
+      // authoring report (its warnings become info findings, its checks become findings).
+      return toLossless(envelopAuthoringReport(native))
     },
   }
 }
@@ -16991,9 +17060,14 @@ function truncateList(items: string[], limit: number, label: string): string[] {
 export const authorReportSchema = {
   type: 'object',
   additionalProperties: true,
-  required: ['ok', 'mode', 'target', 'files', 'warnings', 'nextSteps'],
+  required: ['toolVersion', 'tool', 'ok', 'mode', 'summary', 'findings', 'data', 'nextSteps'],
   properties: {
+    toolVersion: { type: 'string' },
+    tool: { type: 'string' },
     ok: { type: 'boolean' },
+    summary: { type: 'string', description: 'One line: what this run did.' },
+    findings: { type: 'array', description: 'Normalised findings: severity, code, message, and where it applies.' },
+    data: { type: 'object' },
     mode: { type: 'string', enum: ['scaffold', 'snippet', 'check', 'docs'] },
     copyrightNotice: { type: 'string' },
     target: {
@@ -20254,7 +20328,17 @@ export interface RunBridgeContext {
   signal?: AbortSignal
 }
 
+/**
+ * v3.0.0 envelope: the dispatch below returns a report from every branch, so the
+ * deprecated-spelling notes are appended once, here, instead of in each mode.
+ */
 export async function runBridge(args: BridgeToolArgs, context: RunBridgeContext = {}): Promise<ModuleReport> {
+  const report = await dispatchBridge(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchBridge(args: BridgeToolArgs, context: RunBridgeContext = {}): Promise<ModuleReport> {
   const signal = context.signal
   switch (args.mode) {
     case 'cleanup':
@@ -20283,7 +20367,17 @@ export async function runBridge(args: BridgeToolArgs, context: RunBridgeContext 
  */
 
 import { DecompileError } from '../core/errors.js'
-import { asBoolean, asNumber, asString } from '../common/args.js'
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  COMMON_DESCRIPTIONS,
+  DEPRECATED_ALIAS_DESCRIPTION,
+  deprecationNotes,
+  resolveCompareTarget,
+  resolveTarget,
+  resolveWrite,
+} from '../common/coerce.js'
 import { BRIDGE_MODES, type BridgeMode } from './types.js'
 
 export const BRIDGE_TOOL_NAME = 'mc_mod_bridge'
@@ -20317,6 +20411,8 @@ export interface BridgeToolArgs {
   maxFiles: number
   /** extract-logic: explicit confirmation that deriving from this tree is permitted. */
   iOwnTheRights: boolean
+  /** v3.0.0: deprecation notes for arguments spelled the old way. */
+  notes: string[]
 }
 
 export interface ParseBridgeOptions {
@@ -20337,12 +20433,22 @@ export function parseBridgeArgs(raw: Record<string, unknown>, options: ParseBrid
     })
   }
 
+  const target = resolveTarget(raw, { aliases: ['root'], label: 'the project directory' })
+  const compareTarget = resolveCompareTarget(raw, { aliases: ['libraryDir'] })
+  const writeResolved = resolveWrite(raw, { defaultWhenOmitted: true })
+  const notes = [
+    ...(target === undefined ? [] : deprecationNotes(target, 'target')),
+    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
+    ...deprecationNotes(writeResolved, 'write'),
+  ]
+
   const args: BridgeToolArgs = {
     mode,
+    notes,
     cwd: options.cwd,
-    root: asString(raw.root) ?? options.cwd,
+    root: target?.value ?? options.cwd,
     sourceDir: asString(raw.sourceDir),
-    libraryDir: asString(raw.libraryDir),
+    libraryDir: compareTarget?.value,
     outputDir: asString(raw.outputDir),
     query: asString(raw.query),
     mappingsSource: asString(raw.mappingsSource) as BridgeMappingSource | undefined,
@@ -20353,7 +20459,7 @@ export function parseBridgeArgs(raw: Record<string, unknown>, options: ParseBrid
     writeRules: asBoolean(raw.writeRules, true),
     regex: asBoolean(raw.regex, false),
     caseSensitive: asBoolean(raw.caseSensitive, false),
-    dryRun: asBoolean(raw.dryRun, false),
+    dryRun: !writeResolved.value,
     overwrite: asBoolean(raw.overwrite, false),
     maxFiles: asNumber(raw.maxFiles, 20_000, 1, 200_000) ?? 20_000,
     iOwnTheRights: raw.iOwnTheRights === true,
@@ -20399,9 +20505,12 @@ export const bridgeParameters = {
   required: ['mode'],
   properties: {
     mode: { type: 'string', enum: [...BRIDGE_MODES], description: 'Which bridge operation to run.' },
-    root: { type: 'string', description: 'Mod project directory (search second tree / guard target). Defaults to the session cwd.' },
+    target: { type: 'string', description: COMMON_DESCRIPTIONS.target },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
+    write: { type: 'boolean', description: 'Write the result to disk (cleanup, extract-logic). Read-only modes ignore it. Deprecated spellings: apply (same meaning), dryRun (inverted).' },
+    root: { type: 'string', description: `Mod project directory (search second tree / guard target). Defaults to the session cwd. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     sourceDir: { type: 'string', description: 'cleanup: decompiled source tree to clean. search / version-diff / semantic-diff: the library side (version-diff and semantic-diff: the OLDER tree). extract-logic: the decompiled tree to lift classes out of.' },
-    libraryDir: { type: 'string', description: 'search: the working project tree to compare against sourceDir. version-diff: the NEWER tree (defaults to root).' },
+    libraryDir: { type: 'string', description: `search: the working project tree to compare against sourceDir. version-diff: the NEWER tree (defaults to root/target). ${DEPRECATED_ALIAS_DESCRIPTION}` },
     outputDir: { type: 'string', description: 'cleanup: where the cleaned template is written. Defaults to <sourceDir>-template.' },
     query: { type: 'string', description: 'search: text or regex to look for in both trees.' },
     mappingsSource: { type: 'string', enum: [...MAPPING_SOURCES], description: 'cleanup: mapping table to rename obfuscated identifiers with.' },
@@ -20412,7 +20521,7 @@ export const bridgeParameters = {
     writeRules: { type: 'boolean', description: 'guard: write the derived ruleset next to the project (default true).' },
     regex: { type: 'boolean', description: 'search: treat query as a regular expression.' },
     caseSensitive: { type: 'boolean', description: 'search: case-sensitive matching (default false).' },
-    dryRun: { type: 'boolean', description: 'Report what would change without writing.' },
+    dryRun: { type: 'boolean', description: `Report what would change without writing; same as write: false. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     overwrite: { type: 'boolean', description: 'Allow writing into an existing output directory.' },
     maxFiles: { type: 'number', description: 'Cap on scanned files (default 20000).' },
     iOwnTheRights: { type: 'boolean', description: 'extract-logic only: confirms you wrote the mod or hold a licence that permits deriving from it. Required for that mode; the output carries a copyright banner.' },
@@ -21205,17 +21314,39 @@ export async function runVersionDiff(args: BridgeToolArgs, signal?: AbortSignal)
 }
 ```
 
-## src/common/args.ts
+## src/common/coerce.ts
 
 ```typescript
 /**
- * Argument coercion shared by the extension tools.
+ * Argument coercion and the canonical parameter names, for every tool.
  *
- * Kept tiny on purpose: the toolkit keeps its own copy because it also owns
- * its validation rules; the extension tools only need the same primitives.
+ * v3.0.0 gave the seven tools one vocabulary: `target` (what this run operates
+ * on), `compareTarget` (the other side of a comparison) and `write` (whether
+ * anything lands on disk). Each tool used to spell these three differently —
+ * `jarPath` / `root` / `sourceDir` for the first, `compareWith` /
+ * `compareJarPath` / `libraryDir` for the second, and a mix of `apply` with an
+ * inverted `dryRun` for the third — so an agent had to learn six spellings of
+ * three ideas.
+ *
+ * The old names still work: they are deprecated aliases, and using one leaves a
+ * line in the report's `notes` so the caller learns the new spelling. They are
+ * removed in v4.0.0.
+ *
+ * Two rules are worth stating because they are the reason this file exists:
+ *
+ *  - **A conflict is an error, not a preference.** When two aliases carry two
+ *    different values and the canonical name is absent, there is no defensible
+ *    pick: the caller meant one of them. Silently choosing is how a run analyses
+ *    the wrong jar while reporting success.
+ *  - **The canonical name wins over an alias**, and the ignored alias is
+ *    mentioned in `notes` rather than dropped in silence.
  */
 
 import { DecompileError } from '../core/errors.js'
+
+/* -------------------------------------------------------------------------- */
+/* primitives (moved here from args.ts)                                       */
+/* -------------------------------------------------------------------------- */
 
 export function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
@@ -21269,6 +21400,488 @@ export function oneOf<T extends string>(
   }
   return value as T
 }
+
+/* -------------------------------------------------------------------------- */
+/* canonical names                                                            */
+/* -------------------------------------------------------------------------- */
+
+export type CanonicalArg = 'target' | 'compareTarget' | 'write'
+
+/** Every spelling a tool may use for "the thing this run operates on". */
+export const TARGET_ALIASES = ['jarPath', 'root', 'sourceDir', 'path'] as const
+
+/** Every spelling a tool may use for "the other side of a comparison". */
+export const COMPARE_ALIASES = ['compareWith', 'compareJarPath', 'libraryDir'] as const
+
+/** `apply` is a positive synonym of `write`; `dryRun` is its inverse. */
+export const WRITE_ALIASES = ['apply'] as const
+export const WRITE_INVERSE_ALIASES = ['dryRun'] as const
+
+export interface ResolvedArg<T> {
+  value: T
+  /** The field the value actually came from. */
+  from: string
+  /** Deprecated names that were used, so the report can say so. */
+  deprecated: string[]
+  /** Deprecated names that were present but ignored because the canonical one won. */
+  ignored: string[]
+}
+
+export interface TargetSpec {
+  /** Old names this tool accepts, in the order they are documented. */
+  aliases?: readonly string[]
+  /** `true` when the mode cannot run without a target. */
+  required?: boolean
+  /** Human label for messages, e.g. `a project directory`. */
+  label?: string
+}
+
+function collectAliases(raw: Record<string, unknown>, aliases: readonly string[]): Array<[string, string]> {
+  const found: Array<[string, string]> = []
+  for (const name of aliases) {
+    const value = asString(raw[name])
+    if (value !== undefined) found.push([name, value])
+  }
+  return found
+}
+
+/**
+ * Resolve the canonical `target` argument.
+ *
+ * Precedence: `target` → the tool's deprecated aliases. Two aliases with two
+ * different values and no `target` is a conflict and throws.
+ */
+export function resolveTarget(raw: Record<string, unknown>, spec: TargetSpec = {}): ResolvedArg<string> | undefined {
+  const label = spec.label ?? 'a jar or a project directory'
+  return resolveOneOf(raw, 'target', spec.aliases ?? [], spec.required === true, label)
+}
+
+/** Resolve the canonical `compareTarget` argument; same rules as `target`. */
+export function resolveCompareTarget(raw: Record<string, unknown>, spec: TargetSpec = {}): ResolvedArg<string> | undefined {
+  const label = spec.label ?? 'the other side of the comparison'
+  return resolveOneOf(raw, 'compareTarget', spec.aliases ?? COMPARE_ALIASES, spec.required === true, label)
+}
+
+function resolveOneOf(
+  raw: Record<string, unknown>,
+  canonical: CanonicalArg,
+  aliases: readonly string[],
+  required: boolean,
+  label: string,
+): ResolvedArg<string> | undefined {
+  const direct = asString(raw[canonical])
+  const found = collectAliases(raw, aliases)
+
+  if (direct !== undefined) {
+    const ignored = found.filter(([, value]) => value !== direct).map(([name]) => name)
+    return { value: direct, from: canonical, deprecated: [], ignored }
+  }
+
+  if (found.length === 0) {
+    if (!required) return undefined
+    throw new DecompileError('E_BAD_ARGUMENT', `${canonical} is required for this mode.`, {
+      hint: `Pass ${canonical}: ${label}${aliases.length > 0 ? ` (the deprecated spellings ${aliases.map((name) => `\`${name}\``).join(', ')} are still accepted)` : ''}.`,
+    })
+  }
+
+  const values = new Set(found.map(([, value]) => value))
+  if (values.size > 1) {
+    const listed = found.map(([name, value]) => `\`${name}\` = ${JSON.stringify(value)}`).join(', ')
+    throw new DecompileError('E_BAD_ARGUMENT', `${canonical} was given twice with different values: ${listed}.`, {
+      hint: `Pass a single \`${canonical}\`; the deprecated aliases are not a way to express two targets in one call.`,
+    })
+  }
+
+  const [firstName] = found
+  const deprecated = found.map(([name]) => name)
+  return { value: firstName[1], from: firstName[0], deprecated, ignored: [] }
+}
+
+export interface WriteSpec {
+  /** What an omitted `write` means for this tool. */
+  defaultWhenOmitted: boolean
+}
+
+/**
+ * Resolve the canonical `write` argument.
+ *
+ * `apply` is a positive synonym; `dryRun` is its inverse, which is the whole
+ * reason this lives in one function instead of seven. Passing more than one of
+ * the three is a conflict unless they agree.
+ */
+export function resolveWrite(raw: Record<string, unknown>, spec: WriteSpec): ResolvedArg<boolean> {
+  const entries: Array<[string, boolean]> = []
+  if (typeof raw.write === 'boolean') entries.push(['write', raw.write])
+  for (const name of WRITE_ALIASES) {
+    if (typeof raw[name] === 'boolean') entries.push([name, raw[name] as boolean])
+  }
+  for (const name of WRITE_INVERSE_ALIASES) {
+    if (typeof raw[name] === 'boolean') entries.push([name, !(raw[name] as boolean)])
+  }
+
+  if (entries.length === 0) return { value: spec.defaultWhenOmitted, from: 'default', deprecated: [], ignored: [] }
+
+  const direct = entries.find(([name]) => name === 'write')
+  if (direct !== undefined) {
+    const disagree = entries.filter(([name, value]) => name !== 'write' && value !== direct[1]).map(([name]) => name)
+    if (disagree.length > 0) {
+      // `write: true` next to `dryRun: true` is two opposite instructions. The
+      // canonical name wins over a redundant alias, never over a contradiction:
+      // the caller sent both, so only the caller knows which one they meant.
+      const listed = entries.map(([name, value]) => `\`${name}\` = ${value}`).join(', ')
+      throw new DecompileError('E_BAD_ARGUMENT', `write was given twice with opposite meanings: ${listed}.`, {
+        hint: 'Pass `write`, or one deprecated field: `apply` means write, `dryRun: true` means do not.',
+      })
+    }
+    return { value: direct[1], from: 'write', deprecated: [], ignored: [] }
+  }
+
+  const values = new Set(entries.map(([, value]) => value))
+  if (values.size > 1) {
+    const listed = entries.map(([name, value]) => `\`${name}\` = ${value}`).join(', ')
+    throw new DecompileError('E_BAD_ARGUMENT', `write was given twice with opposite meanings: ${listed}.`, {
+      hint: 'Pass `write`, or one deprecated field: `apply` means write, `dryRun: true` means do not.',
+    })
+  }
+
+  const [firstName] = entries
+  return { value: firstName[1], from: firstName[0], deprecated: entries.map(([name]) => name), ignored: [] }
+}
+
+/**
+ * The `notes` lines that tell a caller it used an old spelling.
+ *
+ * One line per deprecated field, phrased the same way everywhere, because the
+ * report is how an agent learns the new vocabulary.
+ */
+export function deprecationNotes(resolved: ResolvedArg<unknown>, canonical: string): string[] {
+  const notes: string[] = []
+  for (const name of resolved.deprecated) {
+    notes.push(`\`${name}\` is deprecated since 3.0.0 — use \`${canonical}\`. The alias keeps working until 4.0.0.`)
+  }
+  for (const name of resolved.ignored) {
+    notes.push(`\`${name}\` was ignored because \`${canonical}\` was also given.`)
+  }
+  return notes
+}
+
+/* -------------------------------------------------------------------------- */
+/* descriptions, written once                                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Parameter descriptions shared by every tool.
+ *
+ * The seven schemas used to repeat these sentences verbatim — 81 KB of
+ * declarations whose redundancy is paid for on every agent turn that loads the
+ * tool list. One string per idea, referenced by the schemas.
+ */
+export const COMMON_DESCRIPTIONS = {
+  target:
+    'What this run operates on: a jar for the audit/decompile/bridge tools, a project directory for toolkit/forward/author/workspace. Deprecated spellings: jarPath, root, sourceDir, path.',
+  compareTarget: 'The other side of a comparison: another jar, or an older source tree. Deprecated spellings: compareWith, compareJarPath, libraryDir.',
+  write:
+    'Write the result to disk. Omitted keeps the tool default (generators do not write unless asked; the rest write). Deprecated spellings: apply (same meaning), dryRun (inverted).',
+  verifyBuild:
+    'After writing, compile the result with javac or ./gradlew --offline and report errors as BUILD_COMPILE_ERROR findings. A missing toolchain is reported as a note, never as success.',
+  targetEnum: (values: readonly string[]): string => `Loader and Minecraft version, e.g. ${values.slice(0, 3).map((value) => `"${value}"`).join(', ')}.`,
+} as const
+
+/** Appended to the description of every deprecated alias field. */
+export const DEPRECATED_ALIAS_DESCRIPTION = 'Deprecated since 3.0.0; still accepted, prefer the canonical name. Removed in 4.0.0.'
+/**
+ * The deprecation notes any tool owes its caller, derived from the raw arguments
+ * alone.
+ *
+ * Used at a tool edge where the parsed arguments are not in scope (the
+ * decompiler parses inside its executor), so the report can still say "you used
+ * `jarPath`, the v3.0.0 spelling is `target`" without threading the parsed
+ * object back out.
+ */
+export function notesForRawArgs(raw: unknown): string[] {
+  const source = (raw ?? {}) as Record<string, unknown>
+  const notes: string[] = []
+  const target = resolveTarget(source, { aliases: ['jarPath', 'root', 'sourceDir'] })
+  if (target !== undefined) notes.push(...deprecationNotes(target, 'target'))
+  const compare = resolveCompareTarget(source, { aliases: ['compareWith', 'compareJarPath', 'libraryDir'] })
+  if (compare !== undefined) notes.push(...deprecationNotes(compare, 'compareTarget'))
+  const write = resolveWrite(source, { defaultWhenOmitted: false })
+  notes.push(...deprecationNotes(write, 'write'))
+  return notes
+}
+```
+
+## src/common/envelope.ts
+
+```typescript
+/**
+ * One envelope for all seven tools' reports.
+ *
+ * Before v3.0.0 the audit/forward/toolkit/bridge/workspace/author tools returned
+ * a `ModuleReport` (`ok`, `mode`, `summary`, `findings`, `data`, `nextSteps`) and
+ * `decompile_mc_mod_jar` returned a `DecompileReport` (`ok`, `mode`, `jar`,
+ * `preflight`, `output`, `warnings`, `nextSteps`) — two shapes with the same
+ * intent, so an agent that learned one had to learn the other, and `toSarifLog`
+ * could only consume one of them.
+ *
+ * This file does **not** reshape the producers. `src/tool/execute.ts` has 24
+ * mode branches and 3685 lines; rewriting each branch's return value would be a
+ * large mechanical change with a small benefit. Instead the envelope is built at
+ * the edge: the native report is preserved whole under `data.native`, and the
+ * fields the envelope guarantees are derived from it.
+ *
+ * Derived, not invented: every finding this file produces for the decompiler is
+ * a restatement of something the native report already said (`warnings`,
+ * `preflight.risks`, `risks.findings`, `signature` mismatches, a failed
+ * `output`). Nothing is added that a reader could not find in `data.native`.
+ */
+
+import type { DecompileReport } from '../types.js'
+import type { ModuleFinding, ModuleReport, ModuleSeverity } from './module.js'
+import { PLUGIN_VERSION } from './version.js'
+
+export const TOOL_NAMES = [
+  'decompile_mc_mod_jar',
+  'mc_mod_audit',
+  'mc_mod_forward',
+  'mc_mod_toolkit',
+  'mc_mod_bridge',
+  'mc_mod_workspace',
+  'author_mc_mod_code',
+] as const
+
+export type ToolName = (typeof TOOL_NAMES)[number]
+
+export interface ReportEnvelope {
+  /** `PLUGIN_VERSION`; a test compares it with `package.json`. */
+  toolVersion: string
+  tool: ToolName
+  ok: boolean
+  mode: string
+  summary: string
+  findings: ModuleFinding[]
+  /** The tool's own report, whole, under `native`. */
+  data: Record<string, unknown>
+  nextSteps: string[]
+  copyrightNotice: string
+  notes: string[]
+}
+
+function isModuleReport(report: ModuleReport | DecompileReport): report is ModuleReport {
+  // `files` exists only on `ModuleReport`; a decompiler report has `warnings` as
+  // strings and never a file list.
+  return Array.isArray((report as ModuleReport).files)
+}
+
+/**
+ * A one-paragraph summary derived from whichever report came in.
+ *
+ * The decompiler already writes a `summary` only in some modes, so the envelope
+ * states the invariant part — what was read and what came out — rather than
+ * copying an absent field.
+ */
+function summaryOf(report: ModuleReport | DecompileReport): string {
+  if (isModuleReport(report)) return report.summary
+  const parts: string[] = [`${report.mode} on ${report.jar?.path ?? 'a jar'}`]
+  if (report.preflight !== undefined) {
+    parts.push(`${report.preflight.classCount} class(es), ${report.preflight.entryCount} entry(ies)`)
+  }
+  if (report.output !== undefined) {
+    parts.push(`${report.output.filesWritten} file(s) written in ${report.output.durationMs} ms`)
+  }
+  const counts = `${report.warnings.length} warning(s)`
+  parts.push(counts)
+  return parts.join('; ')
+}
+
+function preflightLevelToSeverity(level: 'low' | 'medium' | 'high'): ModuleSeverity {
+  if (level === 'high') return 'error'
+  if (level === 'medium') return 'warning'
+  return 'info'
+}
+
+/**
+ * Findings for a decompiler report.
+ *
+ * Ordered so the caller sees the reason a run failed first (a non-zero
+ * decompiler exit is the most actionable thing in the report), then the graded
+ * risks, then the plain warnings.
+ */
+function findingsOfDecompileReport(report: DecompileReport): ModuleFinding[] {
+  const findings: ModuleFinding[] = []
+
+  if (report.ok === false || (report.output !== undefined && (report.output.exitCode !== 0 || report.output.timedOut))) {
+    const timedOut = report.output?.timedOut === true
+    findings.push({
+      severity: 'error',
+      code: 'DECOMPILE_FAILED',
+      message: timedOut
+        ? `the decompiler timed out after ${report.output?.durationMs ?? 0} ms`
+        : `the decompiler exited with code ${report.output?.exitCode ?? 'unknown'}`,
+      suggestion: timedOut
+        ? 'Raise timeoutMs, or narrow the run with `only` so one huge class does not hold the whole job.'
+        : 'Read data.native.output.logTail for the decompiler\'s own message.',
+    })
+  }
+
+  for (const risk of report.preflight?.risks ?? []) {
+    findings.push({
+      severity: preflightLevelToSeverity(risk.level),
+      code: risk.code,
+      message: risk.message,
+    })
+  }
+
+  for (const risk of report.risks?.findings ?? []) {
+    findings.push({
+      severity: preflightLevelToSeverity(risk.severity),
+      code: `${risk.category.toUpperCase()}_RISK`,
+      message: `${risk.detail === '' ? risk.evidence : risk.detail}`,
+      file: risk.className,
+      suggestion: risk.method === '' ? undefined : `inspect ${risk.className}.${risk.method} (${risk.kind})`,
+    })
+  }
+
+  const signature = report.signature
+  if (signature !== undefined) {
+    const changed = [...signature.modifiedEntries, ...signature.missingEntries]
+    if (changed.length > 0) {
+      findings.push({
+        severity: 'warning',
+        code: 'SIGNATURE_ENTRY_CHANGED',
+        message: `${changed.length} entry(ies) do not match the jar signature: ${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}`,
+        suggestion: 'A repacked jar breaks its own signature; downstream signature checks will reject it.',
+      })
+    }
+  }
+
+  for (const warning of report.warnings) {
+    findings.push({ severity: 'info', code: 'DECOMPILE_WARNING', message: warning })
+  }
+
+  return findings
+}
+
+/**
+ * Build the envelope. `notes` is the caller's list (deprecation notes, mode
+ * caveats) and is copied, not merged, so the caller decides their order.
+ */
+export function toEnvelope(
+  report: ModuleReport | DecompileReport,
+  tool: ToolName,
+  notes: readonly string[] = [],
+): ReportEnvelope {
+  if (isModuleReport(report)) {
+    return {
+      toolVersion: PLUGIN_VERSION,
+      tool,
+      ok: report.ok,
+      mode: report.mode,
+      summary: summaryOf(report),
+      findings: report.findings,
+      data: {
+        native: report,
+        root: report.root,
+        files: report.files,
+        counts: { errors: report.errors, warnings: report.warnings, infos: report.infos },
+        ...(report.data ?? {}),
+      },
+      nextSteps: report.nextSteps,
+      copyrightNotice: report.copyrightNotice,
+      notes: [...report.notes, ...notes],
+    }
+  }
+
+  // A decompiler report keeps its sections at the top level (`preflight`,
+  // `structure`, `output`, …), so an envelope there is the report itself plus the
+  // seven guaranteed fields — not the report nested under `data`.
+  //
+  // Nesting was the first design: `data.native` would hold the whole report. It
+  // was dropped because the same multi-hundred-kilobyte object would then appear
+  // twice in the JSON (once inside, once where the renderer and every existing
+  // caller reads it), and because the fields an envelope promises were already
+  // there. `data` stays for genuinely new mode-specific extras.
+  return {
+    ...report,
+    toolVersion: PLUGIN_VERSION,
+    tool,
+    summary: summaryOf(report),
+    findings: findingsOfDecompileReport(report),
+    // `data` must not alias `report`; an envelope is a snapshot.
+    data: {},
+    notes: [...notes],
+  }
+}
+/**
+ * The decompiler's envelope, typed so callers keep the native sections.
+ *
+ * `toEnvelope` returns the seven guaranteed fields; this one says "and the jar,
+ * the preflight, the output, all still here", because for this tool they are at
+ * the top level rather than under `data`.
+ */
+export function envelopDecompileReport(
+  report: DecompileReport,
+  notes: readonly string[] = [],
+): ReportEnvelope & DecompileReport {
+  return toEnvelope(report, 'decompile_mc_mod_jar', notes) as ReportEnvelope & DecompileReport
+}
+
+/**
+ * The authoring tool's report, in the same envelope.
+ *
+ * `AuthoringReport` grew on its own (a `target`, an `outputDir`, a `style`, the
+ * scaffolded files, an optional `checks` block) and never had a `summary` or a
+ * `findings` list: its warnings were strings. v3.0.0 gives it the seven fields
+ * every tool reports, derived from what it already had — the check findings when
+ * the mode ran `check`, and one info finding per warning otherwise.
+ */
+export function envelopAuthoringReport(
+  report: {
+    ok: boolean
+    mode: string
+    copyrightNotice: string
+    outputDir: string
+    warnings: string[]
+    nextSteps: string[]
+    files: readonly unknown[]
+    checks?: { findings?: ReadonlyArray<{ severity?: string; code?: string; message?: string; file?: string; line?: number; suggestion?: string }> }
+  },
+  notes: readonly string[] = [],
+): ReportEnvelope {
+  const checkFindings: ModuleFinding[] = []
+  for (const finding of report.checks?.findings ?? []) {
+    const severity = finding.severity === 'error' || finding.severity === 'warning' ? finding.severity : 'info'
+    checkFindings.push({
+      severity,
+      code: finding.code ?? 'CHECK',
+      message: finding.message ?? '',
+      ...(finding.file === undefined ? {} : { file: finding.file }),
+      ...(finding.line === undefined ? {} : { line: finding.line }),
+      ...(finding.suggestion === undefined ? {} : { suggestion: finding.suggestion }),
+    })
+  }
+  const findings: ModuleFinding[] = [
+    ...checkFindings,
+    ...report.warnings.map((warning) => ({ severity: 'info' as const, code: 'AUTHORING_WARNING', message: warning })),
+  ]
+  const errors = findings.filter((finding) => finding.severity === 'error').length
+  // The native fields stay at the top level: the authoring report's own readers
+  // (`renderAuthorReport`, the scaffold tests) read `target` and `files`, and a
+  // v3.0.0 envelope adds fields rather than hiding the ones that were there.
+  return {
+    ...report,
+    toolVersion: PLUGIN_VERSION,
+    tool: 'author_mc_mod_code',
+    ok: report.ok && errors === 0,
+    mode: report.mode,
+    summary: `${report.mode} into ${report.outputDir}: ${report.files.length} file(s), ${findings.length} finding(s)`,
+    findings,
+    data: {},
+    nextSteps: report.nextSteps,
+    copyrightNotice: report.copyrightNotice,
+    notes: [...notes],
+  } as ReportEnvelope
+}
 ```
 
 ## src/common/module.ts
@@ -21285,6 +21898,7 @@ export function oneOf<T extends string>(
 
 import { isDirectory } from '../toolkit/javasource.js'
 import { DecompileError } from '../core/errors.js'
+import { PLUGIN_VERSION } from './version.js'
 
 export type ModuleSeverity = 'error' | 'warning' | 'info'
 
@@ -21306,6 +21920,8 @@ export interface ModuleFile {
 }
 
 export interface ModuleReport {
+  /** `PLUGIN_VERSION` at the time the report was built (v3.0.0 envelope field). */
+  toolVersion: string
   ok: boolean
   mode: string
   copyrightNotice: string
@@ -21325,6 +21941,7 @@ const SEVERITY_ORDER: Record<ModuleSeverity, number> = { error: 0, warning: 1, i
 
 export function makeReport(mode: string, root: string, summary: string, notice: string): ModuleReport {
   return {
+    toolVersion: PLUGIN_VERSION,
     ok: true,
     mode,
     copyrightNotice: notice,
@@ -21474,8 +22091,9 @@ export function moduleReportSchema(modes: readonly string[]): Record<string, unk
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['ok', 'mode', 'summary', 'root', 'files', 'findings', 'errors', 'warnings', 'infos', 'notes', 'nextSteps'],
+    required: ['toolVersion', 'ok', 'mode', 'summary', 'root', 'files', 'findings', 'errors', 'warnings', 'infos', 'notes', 'nextSteps'],
     properties: {
+      toolVersion: { type: 'string' },
       ok: { type: 'boolean' },
       mode: { type: 'string', enum: [...modes] },
       copyrightNotice: { type: 'string' },
@@ -21545,7 +22163,9 @@ import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 
+import type { ReportEnvelope } from './envelope.js'
 import { renderModuleReport, type ModuleFinding, type ModuleReport } from './module.js'
+import { PLUGIN_VERSION } from './version.js'
 
 export type ReportTier = 'summary' | 'detailed' | 'raw' | 'sarif'
 
@@ -21651,14 +22271,83 @@ function sarifFingerprint(parts: readonly string[]): string {
  * a tool offer to write something nobody authored.
  */
 /**
- * `tool.driver.version` for SARIF. It is a literal rather than a runtime read of
- * package.json (the plugin may be bundled, and a JSON import would have to
- * survive that); `test/regressions-v110.mjs` compares it with package.json so a
- * release cannot leave it behind.
+ * `tool.driver.version` for SARIF.
+ *
+ * Since 3.0.0 it is read from `common/version.ts` instead of being a second
+ * literal: the release that bumped `package.json` and forgot this line shipped a
+ * SARIF log claiming the old version, and the guard that caught it was a test
+ * comparing two literals. One constant, one guard.
  */
-export const SARIF_DRIVER_VERSION = '2.35.0'
+export const SARIF_DRIVER_VERSION = PLUGIN_VERSION
 
-export function toSarifLog(report: ModuleReport): SarifLog {
+/**
+ * The parts of a report SARIF consumes, from either report kind.
+ *
+ * A `ModuleReport` carries counters; an envelope carries findings and a tool
+ * name, and its counters are derivable. Normalising here keeps `toSarifLog` one
+ * function instead of two that drift.
+ */
+interface SarifSource {
+  findings: readonly ModuleFinding[]
+  ok: boolean
+  mode: string
+  summary: string
+  root: string
+  errors: number
+  warnings: number
+  infos: number
+  driverName: string
+  driverVersion: string
+  toolName?: string
+}
+
+function isEnvelope(report: ModuleReport | ReportEnvelope): report is ReportEnvelope {
+  // `tool` is the discriminator: a ModuleReport also has toolVersion and findings,
+  // so keying on those made every module report read as an envelope.
+  return typeof (report as ReportEnvelope).tool === 'string'
+}
+
+function sarifSource(report: ModuleReport | ReportEnvelope): SarifSource {
+  if (!isEnvelope(report)) {
+    return {
+      findings: report.findings,
+      ok: report.ok,
+      mode: report.mode,
+      summary: report.summary,
+      root: report.root,
+      errors: report.errors,
+      warnings: report.warnings,
+      infos: report.infos,
+      driverName: 'dsh-mc-decompiler',
+      driverVersion: SARIF_DRIVER_VERSION,
+    }
+  }
+  let errors = 0
+  let warnings = 0
+  let infos = 0
+  for (const finding of report.findings) {
+    if (finding.severity === 'error') errors += 1
+    else if (finding.severity === 'warning') warnings += 1
+    else infos += 1
+  }
+  const root = typeof report.data?.root === 'string' ? report.data.root : ''
+  return {
+    findings: report.findings,
+    ok: report.ok,
+    mode: report.mode,
+    summary: report.summary,
+    root,
+    errors,
+    warnings,
+    infos,
+    driverName: `dsh-mc-decompiler/${report.tool}`,
+    driverVersion: report.toolVersion,
+    toolName: report.tool,
+  }
+}
+
+export function toSarifLog(input: ModuleReport | ReportEnvelope): SarifLog {
+  const report = sarifSource(input)
   const rules: SarifRule[] = []
   const ruleIndex = new Map<string, number>()
   const results: SarifResult[] = []
@@ -21704,13 +22393,14 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: SARIF_DRIVER_VERSION, rules } },
+        tool: { driver: { name: report.driverName, version: report.driverVersion, rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
             properties: {
               mode: report.mode,
               root: report.root,
+              ...(report.toolName === undefined ? {} : { tool: report.toolName }),
               findings: report.findings.length,
               errors: report.errors,
               warnings: report.warnings,
@@ -21832,6 +22522,21 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
   const iso = stamp.toISOString().replace(/[:.]/g, '-').slice(0, 19)
   return join(outputDir, `${mode}-${iso}`)
 }
+```
+
+## src/common/version.ts
+
+```typescript
+/**
+ * The plugin version, in one place.
+ *
+ * It used to be written in three places — `package.json`, the SARIF driver
+ * version in `common/tiers.ts`, and the prose in README/CHANGELOG — and a
+ * release would occasionally leave one of them behind. `test/features-v300.mjs`
+ * asserts this constant equals `package.json`, so the only way to bump the
+ * version is to keep them together.
+ */
+export const PLUGIN_VERSION = '3.0.0'
 ```
 
 ## src/config.ts
@@ -46256,7 +46961,20 @@ export interface RunForwardContext {
   signal?: AbortSignal
 }
 
+/**
+ * The forward tool's entry point.
+ *
+ * v3.0.0: the parsed arguments may carry deprecation notes (an old spelling that
+ * still worked). They are appended to the report so the caller learns the new
+ * name from the thing it already reads, instead of from a doc it will not open.
+ */
 export async function runForward(args: ForwardToolArgs, context: RunForwardContext = {}): Promise<ModuleReport> {
+  const report = await dispatchForward(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchForward(args: ForwardToolArgs, context: RunForwardContext = {}): Promise<ModuleReport> {
   const signal = context.signal
   switch (args.mode) {
     case 'translate':
@@ -46324,7 +47042,17 @@ export async function runForward(args: ForwardToolArgs, context: RunForwardConte
  */
 
 import { DecompileError } from '../core/errors.js'
-import { asBoolean, asNumber, asString, asStringArray, oneOf } from '../common/args.js'
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  asStringArray,
+  deprecationNotes,
+  oneOf,
+  resolveCompareTarget,
+  resolveWrite,
+} from '../common/coerce.js'
+import { COMMON_DESCRIPTIONS, DEPRECATED_ALIAS_DESCRIPTION } from '../common/coerce.js'
 import { asReportTier, REPORT_TIERS, type ReportTier } from '../common/tiers.js'
 import {
   FORWARD_MODES,
@@ -46387,6 +47115,8 @@ export interface ForwardToolArgs {
   moduleName?: string
   /** api-compat / semver: an older source tree to compare against. */
   compareWith?: string
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
   /** refactor-patch: the audit report JSON to turn into suggestions. */
   reportPath?: string
   /**
@@ -46460,6 +47190,17 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     'loot-table',
   ) as ForwardToolArgs['datapackKind']
 
+  // v3.0.0 contracts. `root` stays the path argument here, because in this
+  // tool `target` already names a loader and Minecraft version.
+  const compareTarget = resolveCompareTarget(raw, { aliases: ['compareWith', 'right', 'rightPath'] })
+  // Generators default to not writing: this tool must not put Java into
+  // someone else's source tree by accident, so an omitted  means no.
+  const write = resolveWrite(raw, { defaultWhenOmitted: false })
+  const notes = [
+    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
+    ...deprecationNotes(write, 'write'),
+  ]
+
   const locales = asStringArray(raw.locales).map((value) => value.trim().toLowerCase()).filter((value) => /^[a-z]{2,3}(?:_[a-z0-9]{2,8})?$/.test(value))
 
   return {
@@ -46476,7 +47217,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     translationTablePath: asString(raw.translationTablePath),
     exportPath: asString(raw.exportPath),
     outputDir: asString(raw.outputDir),
-    dryRun: asBoolean(raw.dryRun, true),
+    dryRun: !write.value,
     overwrite: asBoolean(raw.overwrite, false),
     integration,
     updateSource,
@@ -46492,7 +47233,8 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     version: asString(raw.version),
     baseVersion: asString(raw.baseVersion),
     moduleName: asString(raw.moduleName),
-    compareWith: asString(raw.compareWith),
+    compareWith: compareTarget?.value,
+    notes,
     reportPath: asString(raw.reportPath),
     patchMode: oneOf(raw, 'patchMode', ['comment', 'autofix'] as const, 'comment') as ForwardToolArgs['patchMode'],
     vanillaIdsPath: asString(raw.vanillaIdsPath),
@@ -46520,7 +47262,8 @@ export const forwardParameters = {
     integration: { type: 'string', enum: ['jei', 'emi'], description: 'jei mode: which recipe-viewer API to target.' },
     updateSource: { type: 'string', enum: ['modrinth', 'github'], description: 'update-check mode: where releases live.' },
     datapackKind: { type: 'string', enum: ['loot-table', 'advancement', 'predicate', 'dimension'], description: 'datapack mode: which JSON to generate.' },
-    dryRun: { type: 'boolean', description: 'Report what would be written without writing (default true).' },
+    write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
+    dryRun: { type: 'boolean', description: 'Report what would be written without writing (default true).' + DEPRECATED_ALIAS_DESCRIPTION + ' `write: true` is the v3.0.0 spelling.' },
     overwrite: { type: 'boolean', description: 'Allow replacing existing generated files.' },
     maxFiles: { type: 'number', description: 'Cap on scanned project files (default 20000).' },
     configPath: { type: 'string', description: 'config-drift: the config source file to read, relative to root. Auto-discovered from *config*.java when omitted.' },
@@ -46537,6 +47280,7 @@ export const forwardParameters = {
     version: { type: 'string', description: 'semver: the version currently declared in gradle.properties / package.json. Auto-detected when omitted.' },
     baseVersion: { type: 'string', description: 'semver: the released version to base the recommendation on. Defaults to the declared version.' },
     moduleName: { type: 'string', description: 'split-modules: name of the module being planned, when the project does not already declare one.' },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
     compareWith: { type: 'string', description: 'api-compat / semver: an older source tree (or jar-free source checkout) to compare the current tree against.' },
     reportPath: { type: 'string', description: 'refactor-patch: the audit report JSON whose findings become refactor suggestions.' },
     patchMode: {
@@ -48023,6 +48767,8 @@ import { Config, normalizeConfig, type PluginConfig } from './config.js'
 import { COPYRIGHT_REMINDER, setCopyrightNotice } from './copyright.js'
 import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
+import { notesForRawArgs } from './common/coerce.js'
+import { envelopDecompileReport } from './common/envelope.js'
 import { executeDecompileTool } from './tool/execute.js'
 import { renderReport, reportSchema } from './tool/render.js'
 import { parameters } from './tool/schema.js'
@@ -48116,14 +48862,18 @@ export function makeTool(config: PluginConfig, pluginRoot: string): ToolDefiniti
       const mode = typeof probe?.mode === 'string' ? probe.mode : 'decompile'
       const jarPath = typeof probe?.jarPath === 'string' ? probe.jarPath : undefined
       try {
-        const report = await executeDecompileTool(rawArgs, {
+        const native = await executeDecompileTool(rawArgs, {
           cwd,
           pluginRoot,
           config,
           signal: exec?.signal,
         })
+        // v3.0.0 envelope: the seven fields every tool reports, added at the edge
+        // so the native sections stay where renderers and callers already read
+        // them. History keeps the native report, which is what it summarizes.
+        const report = envelopDecompileReport(native, notesForRawArgs(rawArgs))
         if (mode !== 'history') {
-          await recordRun(historyFile, report, { mode, jarPath, startedAt, ok: true })
+          await recordRun(historyFile, native, { mode, jarPath, startedAt, ok: true })
         }
         return report
       } catch (error) {
@@ -50503,6 +51253,11 @@ export const reportSchema: Record<string, unknown> = {
   type: 'object',
   additionalProperties: true,
   properties: {
+    toolVersion: { type: 'string', description: 'The plugin version that produced this report (v3.0.0 contract).' },
+    tool: { type: 'string', description: 'The tool that produced this report (v3.0.0 contract).' },
+    summary: { type: 'string', description: 'One line: what this run did (v3.0.0 contract).' },
+    findings: { type: 'array', description: 'Normalised findings: severity, code, message, and where it applies (v3.0.0 contract).' },
+    data: { type: 'object', description: 'Reserved room for a tool-specific payload; empty on the decompiler (its sections stay top-level).' },
     ok: { type: 'boolean', description: 'True when the requested work completed.' },
     mode: {
       type: 'string',
@@ -51097,6 +51852,7 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
 import { homedir } from 'node:os'
 import path from 'node:path'
 
+import { deprecationNotes, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
 import { DecompileError } from '../core/errors.js'
 import { OWNERSHIP_DENIED_MESSAGE } from '../copyright.js'
 
@@ -51167,6 +51923,8 @@ export interface DecompileToolArgs {
   jarPath: string
   /** Explicit ownership confirmation; required by the copyright gate. */
   iOwnTheRights: true
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
   mode: ToolMode
   outputFormat: ToolOutputFormat
   /** Output directory (decompile) or archive path (`outputFormat: "jar"`). */
@@ -51253,9 +52011,14 @@ export const parameters: Record<string, unknown> = {
       description:
         'REQUIRED. Must be true. Confirms you are the author, or hold a licence that permits reverse engineering, of this jar. The call is refused otherwise.',
     },
+    target: {
+      type: 'string',
+      description:
+        'Path to the Minecraft Java Edition mod jar (Fabric / Quilt / Forge / NeoForge). Relative paths resolve against the session working directory. Required for every mode except batch / batch-status / batch-control.\n\nv3.0.0 spelling: `target`. The old `jarPath` still works and is reported back in notes.',
+    },
     jarPath: {
       type: 'string',
-      description: 'Path to the Minecraft Java Edition mod jar (Fabric / Quilt / Forge / NeoForge). Relative paths resolve against the session working directory. Required for every mode except batch / batch-status / batch-control.',
+      description: 'Path to the mod jar. Deprecated in v3.0.0 — use `target`.',
     },
     mode: {
       type: 'string',
@@ -51395,9 +52158,14 @@ export const parameters: Record<string, unknown> = {
       type: 'string',
       description: 'Jar for the explicitly requested backend, overriding config and vendor/. Ignored when decompiler="auto".',
     },
+    compareTarget: {
+      type: 'string',
+      description:
+        'mode="diff": the other decompiled source directory (the left side is outputDir). Both trees are compared file by file.\n\nv3.0.0 spelling: `compareTarget`. The old `compareWith` still works and is reported back in notes.',
+    },
     compareWith: {
       type: 'string',
-      description: 'mode="diff": the other decompiled source directory (the left side is outputDir). Both trees are compared file by file.',
+      description: 'mode="diff": the other tree. Deprecated in v3.0.0 — use `compareTarget`.',
     },
     diffMaxFiles: {
       type: 'integer',
@@ -51601,7 +52369,19 @@ export function parseToolArgs(
     })
   }
 
-  const jarPathRaw = readString(source, 'jarPath')
+  // v3.0.0 contracts. `target` and `compareTarget` are the canonical spelling of
+  // the two paths; `jarPath` and `compareWith` still parse, and the deprecation
+  // note rides in `notes` so the caller learns the new name from the report.
+  const jarTarget = resolveTarget(source, { aliases: ['jarPath', 'root', 'sourceDir'] })
+  const compareTargetResolved = resolveCompareTarget(source, {
+    aliases: ['compareWith', 'compareJarPath', 'libraryDir'],
+  })
+  const notes = [
+    ...(jarTarget === undefined ? [] : deprecationNotes(jarTarget, 'target')),
+    ...(compareTargetResolved === undefined ? [] : deprecationNotes(compareTargetResolved, 'compareTarget')),
+  ]
+
+  const jarPathRaw = jarTarget?.value
   const modeRaw = readString(source, 'mode') ?? 'decompile'
   if (!(TOOL_MODES as readonly string[]).includes(modeRaw)) {
     throw new DecompileError('E_BAD_ARGUMENT', `Argument "mode" must be one of ${TOOL_MODES.join(', ')}.`, {
@@ -51647,7 +52427,7 @@ export function parseToolArgs(
   } else if (mode === 'preview') {
     outputDir = path.join(root, 'preview', `${jarBase}.html`)
   } else if (mode === 'diff') {
-    const other = readString(source, 'compareWith')
+    const other = compareTargetResolved?.value
     const otherBase = other === undefined ? 'other' : (path.basename(expandPath(other, options.cwd)) || 'other')
     outputDir = path.join(root, 'diff', `${jarBase}-vs-${otherBase}.html`)
   } else if (mode === 'batch') {
@@ -51702,7 +52482,7 @@ export function parseToolArgs(
     })
   }
 
-  const compareWithRaw = readString(source, 'compareWith')
+  const compareWithRaw = compareTargetResolved?.value
   const compareWith = compareWithRaw === undefined ? undefined : expandPath(compareWithRaw, options.cwd)
   if (mode === 'diff' && compareWith === undefined) {
     throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" requires compareWith (the other decompiled source directory).', {
@@ -51773,6 +52553,7 @@ export function parseToolArgs(
   return {
     jarPath,
     iOwnTheRights: true,
+    notes,
     mode,
     outputFormat: outputFormatRaw,
     outputDir,
@@ -55645,9 +56426,12 @@ import type { Finding, ToolkitMode, WrittenFile } from './types.js'
 import { mergeProjects, splitProject } from './splitmerge.js'
 import { auditTextures } from './textures.js'
 import { validateProjectToml } from './toml.js'
+import { PLUGIN_VERSION } from '../common/version.js'
 import type { ToolkitToolArgs } from './schema.js'
 
 export interface ToolkitReport {
+  /** v3.0.0: the same field every other tool reports, so one envelope reader fits all. */
+  toolVersion: string
   ok: boolean
   mode: ToolkitMode
   copyrightNotice: string
@@ -55669,6 +56453,7 @@ export interface RunToolkitContext {
 
 function emptyReport(mode: ToolkitMode, root: string, summary: string): ToolkitReport {
   return {
+    toolVersion: PLUGIN_VERSION,
     ok: true,
     mode,
     copyrightNotice: TOOLKIT_NOTICE,
@@ -55703,7 +56488,18 @@ async function requireDirectory(target: string, label: string): Promise<void> {
   }
 }
 
+/**
+ * The toolkit entry point.
+ *
+ * v3.0.0: deprecation notes from the argument parser ride along in the report.
+ */
 export async function runToolkit(args: ToolkitToolArgs, context: RunToolkitContext = {}): Promise<ToolkitReport> {
+  const report = await dispatchToolkit(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchToolkit(args: ToolkitToolArgs, context: RunToolkitContext = {}): Promise<ToolkitReport> {
   const signal = context.signal
   const { root } = args
 
@@ -56448,6 +57244,17 @@ export function splitAtTopLevelMatch(text: string, separator: RegExp, options: S
  * gate produces one clear error instead of a half-written project.
  */
 
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  asStringArray,
+  COMMON_DESCRIPTIONS,
+  DEPRECATED_ALIAS_DESCRIPTION,
+  deprecationNotes,
+  resolveCompareTarget,
+  resolveWrite,
+} from '../common/coerce.js'
 import { DecompileError } from '../core/errors.js'
 import { expandPath } from '../tool/schema.js'
 import { TOOLKIT_NOTICE } from '../copyright.js'
@@ -56498,6 +57305,8 @@ export interface ToolkitToolArgs {
   renameKind?: RenameKind
   renameFrom?: string
   renameTo?: string
+  /** v3.0.0: deprecation notes for arguments spelled the old way; carried into the report. */
+  notes: string[]
   /* langcheck */
   defaultLocale?: string
   /* arch */
@@ -56507,30 +57316,6 @@ export interface ToolkitToolArgs {
 export interface ParseToolkitOptions {
   cwd: string
   enabled: boolean
-}
-
-function asString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
-}
-
-function asBoolean(value: unknown, fallback = false): boolean {
-  return typeof value === 'boolean' ? value : fallback
-}
-
-function asNumber(value: unknown, fallback: number | undefined, min: number, max: number): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
-  return Math.min(max, Math.max(min, Math.trunc(value)))
-}
-
-function asStringArray(value: unknown): string[] {
-  if (Array.isArray(value)) return value.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '').map((entry) => entry.trim())
-  if (typeof value === 'string') {
-    return value
-      .split(/[,\n]/)
-      .map((entry) => entry.trim())
-      .filter((entry) => entry !== '')
-  }
-  return []
 }
 
 /** Expand `~` and resolve relative paths against the tool cwd. */
@@ -56564,13 +57349,20 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
     })
   }
   const root = expandPath(rootRaw, cwd)
+  const writeResolved = resolveWrite(raw, { defaultWhenOmitted: true })
+  const compareResolved = resolveCompareTarget(raw, { aliases: ['right', 'compareWith', 'rightPath'] })
+  const notes = [
+    ...deprecationNotes(writeResolved, 'write'),
+    ...(compareResolved === undefined ? [] : deprecationNotes(compareResolved, 'compareTarget')),
+  ]
 
   const args: ToolkitToolArgs = {
     mode,
     cwd,
     root,
+    notes,
     outputDir: resolvePath(asString(raw.outputDir), cwd),
-    dryRun: asBoolean(raw.dryRun),
+    dryRun: !writeResolved.value,
     overwrite: asBoolean(raw.overwrite),
     maxFiles: asNumber(raw.maxFiles, undefined, 1, 200_000),
     includeRecipes: asBoolean(raw.includeRecipes, true),
@@ -56648,7 +57440,7 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
 
   if (mode === 'changelog') {
     const left = resolvePath(asString(raw.left) ?? asString(raw.leftPath), cwd)
-    const right = resolvePath(asString(raw.right) ?? asString(raw.compareWith) ?? asString(raw.rightPath), cwd)
+    const right = compareResolved === undefined ? undefined : resolvePath(compareResolved.value, cwd)
     if (left === undefined || right === undefined) {
       throw new DecompileError('E_BAD_ARGUMENT', 'left and right are required for mode "changelog".', {
         hint: 'Both should be source directories (or use compareWith for the right side).',
@@ -56694,9 +57486,9 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
     args.renameKind = kind
     args.renameFrom = from
     args.renameTo = to
-    // A rename is destructive and easy to get wrong, so an omitted dryRun means
-    // "show me the plan"; the caller has to opt in explicitly to writing.
-    if (raw.dryRun === undefined) args.dryRun = true
+    // A rename is destructive and easy to get wrong, so an omitted write switch
+    // means "show me the plan"; the caller has to opt in explicitly to writing.
+    if (writeResolved.from === 'default') args.dryRun = true
   }
 
   if (mode === 'langcheck') {
@@ -56714,7 +57506,7 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
 export const toolkitParameters = {
   type: 'object',
   additionalProperties: false,
-  required: ['iUnderstandOriginality', 'mode', 'root'],
+  required: ['iUnderstandOriginality', 'mode'],
   properties: {
     iUnderstandOriginality: {
       type: 'boolean',
@@ -56729,12 +57521,14 @@ export const toolkitParameters = {
       enum: [...TOOLKIT_MODES],
       description: 'Which toolkit module to run.',
     },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
+    write: { type: 'boolean', description: 'Write the generated or modified files. Omitted keeps the tool default: rename and migrate describe their plan without writing. Deprecated spellings: apply (same meaning), dryRun (inverted).' },
     root: {
       type: 'string',
       description: 'Mod project directory (contains src/main/java). Relative paths resolve from the session cwd.',
     },
     outputDir: { type: 'string', description: 'Where generated files go. Defaults to the project directory.' },
-    dryRun: { type: 'boolean', description: 'Report what would change without writing anything.' },
+    dryRun: { type: 'boolean', description: `Report what would change without writing anything; same as write: false. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     overwrite: { type: 'boolean', description: 'Allow overwriting existing generated files.' },
     maxFiles: { type: 'integer', minimum: 1, maximum: 200000, description: 'Cap on files scanned.' },
     fromLoader: { type: 'string', enum: ['forge', 'neoforge'], description: 'migrate: source loader.' },
@@ -56751,8 +57545,8 @@ export const toolkitParameters = {
     includeTags: { type: 'boolean', description: 'assets: also emit block/item tags.' },
     reportUnused: { type: 'boolean', description: 'textures: also list unreferenced textures.' },
     left: { type: 'string', description: 'changelog: older source directory.' },
-    right: { type: 'string', description: 'changelog: newer source directory.' },
-    compareWith: { type: 'string', description: 'changelog: alias for right.' },
+    right: { type: 'string', description: `changelog: newer source directory. ${DEPRECATED_ALIAS_DESCRIPTION}` },
+    compareWith: { type: 'string', description: `changelog: alias for right. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     title: { type: 'string', description: 'changelog: document title.' },
     version: { type: 'string', description: 'changelog: version heading.' },
     organizeImports: { type: 'boolean', description: 'format: sort and dedupe imports.' },
@@ -61293,7 +62087,18 @@ async function runReportsMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
   return finishReport(report)
 }
 
+/**
+ * The workspace tool's entry point.
+ *
+ * v3.0.0: deprecation notes from the argument parser ride along in the report.
+ */
 export async function runWorkspace(args: WorkspaceToolArgs, context: Partial<PipelineContext> = {}): Promise<ModuleReport> {
+  const report = await dispatchWorkspace(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchWorkspace(args: WorkspaceToolArgs, context: Partial<PipelineContext> = {}): Promise<ModuleReport> {
   if (args.mode === 'pipeline') {
     return runPipeline(args, {
       signal: context.signal,
@@ -61321,7 +62126,15 @@ export async function listWorkspaceFiles(slug: string): Promise<{ reports: strin
 
 import { COPYRIGHT_REMINDER } from '../copyright.js'
 import { DecompileError } from '../core/errors.js'
-import { asBoolean, asNumber, asString, oneOf } from '../common/args.js'
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  COMMON_DESCRIPTIONS,
+  deprecationNotes,
+  oneOf,
+  resolveWrite,
+} from '../common/coerce.js'
 import { WORKSPACE_ACTIONS, WORKSPACE_MODES, type WorkspaceAction, type WorkspaceMode } from './types.js'
 
 export const WORKSPACE_TOOL_NAME = 'mc_mod_workspace'
@@ -61359,6 +62172,8 @@ export interface WorkspaceToolArgs {
   /** pipeline audit-full: ownership confirmation, required by the audit stages. */
   iOwnTheRights?: boolean
   dryRun: boolean
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
   maxFiles: number
 }
 
@@ -61376,9 +62191,15 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   const mode = oneOf(raw, 'mode', WORKSPACE_MODES, 'context') as WorkspaceMode
   const action = oneOf(raw, 'action', WORKSPACE_ACTIONS, mode === 'workspace' ? 'show' : 'list') as WorkspaceAction
 
+  // v3.0.0 contracts. `root` and `jarPath` stay as they are: this tool is the one
+  // where `path` already means three different things depending on the action.
+  const write = resolveWrite(raw, { defaultWhenOmitted: true })
+  const notes = deprecationNotes(write, 'write')
+
   const args: WorkspaceToolArgs = {
     mode,
     action,
+    notes,
     cwd: options.cwd,
     name: asString(raw.name),
     root: asString(raw.root),
@@ -61396,7 +62217,7 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     preset: oneOf(raw, 'preset', ['audit-full', 'release-full', 'fix-loop'] as const, 'audit-full'),
     jarPath: asString(raw.jarPath),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
-    dryRun: asBoolean(raw.dryRun, false),
+    dryRun: !write.value,
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
 
@@ -61507,7 +62328,8 @@ export const workspaceParameters = {
     preset: { type: 'string', enum: ['audit-full', 'release-full', 'fix-loop'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. Default audit-full.' },
     jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
     iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
-    dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store.' },
+    write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
+    dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
   },
 } as const
@@ -79920,6 +80742,163 @@ await check('an exception on a conjunction is still only a review', async () => 
 
 process.stdout.write('\n' + String(passed) + ' passed, ' + String(failed) + ' failed\n')
 if (failed > 0) process.exitCode = 1
+```
+
+## test/features-v300.mjs
+
+```javascript
+/**
+ * v3.0.0 — the contract layer.
+ *
+ * Every tool now answers with the same seven fields (`toolVersion`, `tool`, `ok`,
+ * `mode`, `summary`, `findings`, `data`), and the two paths every tool takes —
+ * the jar and the thing it is compared against — have one canonical spelling
+ * (`target`, `compareTarget`) with the v2 names still parsing and reporting
+ * themselves back as notes.
+ *
+ * This file grows with the release: group [3] is the contract layer (this
+ * commit); Kotlin metadata, the symbol index and the 26.1 target add groups [1],
+ * [2] and [4] as they land.
+ */
+
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { auditParameters } from '../lib/audit/schema.js'
+import { bridgeParameters } from '../lib/bridge/schema.js'
+import { forwardParameters } from '../lib/forward/schema.js'
+import {
+  notesForRawArgs,
+  resolveCompareTarget,
+  resolveTarget,
+  resolveWrite,
+} from '../lib/common/coerce.js'
+import { envelopAuthoringReport, toEnvelope } from '../lib/common/envelope.js'
+import { makeReport, moduleReportSchema } from '../lib/common/module.js'
+import { PLUGIN_VERSION } from '../lib/common/version.js'
+import { SARIF_DRIVER_VERSION, toSarifLog } from '../lib/common/tiers.js'
+import { toolkitParameters } from '../lib/toolkit/schema.js'
+import { parameters as decompileParameters } from '../lib/tool/schema.js'
+import { workspaceParameters } from '../lib/workspace/schema.js'
+import { authorParameters } from '../lib/author/schema.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+
+let passed = 0
+let failed = 0
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } else {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}${detail === undefined ? '' : ` — ${detail}`}\n`)
+  }
+}
+
+function throwsCode(fn, code) {
+  try {
+    fn()
+    return false
+  } catch (error) {
+    return error?.code === code
+  }
+}
+
+async function main() {
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[3] contract layer — one envelope, one spelling per path\n')
+
+  const schema = moduleReportSchema(["translate", "audit"])
+  check('the module schema requires the envelope', (schema.required ?? []).includes('toolVersion'))
+  for (const field of ['toolVersion', 'ok', 'mode', 'summary', 'findings', 'data', 'nextSteps']) {
+    check(`the module schema declares ${field}`, (schema.properties ?? {})[field] !== undefined)
+  }
+  check('the plugin version is the one this release declares', PLUGIN_VERSION === '3.0.0', PLUGIN_VERSION)
+  check('SARIF reads the same version as the plugin', SARIF_DRIVER_VERSION === PLUGIN_VERSION)
+
+  const report = makeReport('translate', '/tmp/example', 'one line', 'notice')
+  const envelope = toEnvelope(report, 'mc_mod_forward')
+  check('toEnvelope stamps the version', envelope.toolVersion === PLUGIN_VERSION)
+  check('toEnvelope keeps the tool name', envelope.tool === 'mc_mod_forward')
+  check('toEnvelope carries ok/mode/summary', envelope.ok === true && envelope.mode === 'translate' && envelope.summary === 'one line')
+  check('toEnvelope always has findings and data', Array.isArray(envelope.findings) && typeof envelope.data === 'object')
+  check('toEnvelope always has nextSteps', Array.isArray(envelope.nextSteps))
+  check('toEnvelope keeps notes', Array.isArray(envelope.notes))
+
+  const authoring = envelopAuthoringReport({
+    ok: true,
+    mode: 'check',
+    copyrightNotice: 'notice',
+    outputDir: '/tmp/out',
+    warnings: ['a warning'],
+    nextSteps: ['do the next thing'],
+    files: [{ path: 'A.java', bytes: 10 }],
+    checks: { findings: [{ severity: 'error', code: 'E_TARGET_UNSUPPORTED', message: 'bad target', file: 'A.java', line: 3 }] },
+  })
+  check('an authoring error makes the envelope not ok', authoring.ok === false)
+  check('check findings survive into findings', authoring.findings[0]?.code === 'E_TARGET_UNSUPPORTED' && authoring.findings[0]?.line === 3)
+  check('warnings become info findings', authoring.findings.some((f) => f.code === 'AUTHORING_WARNING' && f.severity === 'info'))
+  check('the authoring summary states files and findings', /1 file\(s\), 2 finding\(s\)/.test(authoring.summary), authoring.summary)
+
+  const sarifFromModule = toSarifLog(report)
+  const sarifFromEnvelope = toSarifLog(envelope)
+  check('SARIF consumes a ModuleReport', sarifFromModule?.runs?.length === 1)
+  check('SARIF consumes an envelope', sarifFromEnvelope?.runs?.length === 1)
+  check('SARIF names the tool that produced the report', sarifFromEnvelope.runs[0].tool.driver.name === 'dsh-mc-decompiler/mc_mod_forward', sarifFromEnvelope.runs[0].tool.driver.name)
+  check('SARIF stamps the plugin version', sarifFromEnvelope.runs[0].tool.driver.version === PLUGIN_VERSION)
+
+  // -- canonical spellings -------------------------------------------------
+  const canonical = resolveTarget({ target: 'D:/mods/a.jar' }, { aliases: ['jarPath', 'root'] })
+  check('target is read as itself', canonical.value === 'D:/mods/a.jar' && canonical.deprecated.length === 0)
+  const legacy = resolveTarget({ jarPath: 'D:/mods/a.jar' }, { aliases: ['jarPath', 'root'] })
+  check('jarPath still resolves', legacy.value === 'D:/mods/a.jar')
+  check('jarPath is reported as deprecated', legacy.deprecated.includes('jarPath'), JSON.stringify(legacy))
+  const both = resolveTarget({ target: 'D:/mods/a.jar', jarPath: 'D:/mods/b.jar' }, { aliases: ['jarPath'] })
+  check('an alias never overrides the canonical name', both.value === 'D:/mods/a.jar' && both.ignored.includes('jarPath'))
+  check(
+    'two aliases with different values is an error, not a guess',
+    throwsCode(() => resolveTarget({ jarPath: 'a', root: 'b' }, { aliases: ['jarPath', 'root'] }), 'E_BAD_ARGUMENT'),
+  )
+  check('compareTarget reads the old names', resolveCompareTarget({ compareWith: 'x' }, { aliases: ['compareWith'] }).value === 'x')
+  check('write is the positive form', resolveWrite({ write: true }, { defaultWhenOmitted: false }).value === true)
+  check('apply still means write', resolveWrite({ apply: true }, { defaultWhenOmitted: false }).value === true)
+  check('dryRun is the inverse', resolveWrite({ dryRun: false }, { defaultWhenOmitted: true }).value === true)
+  check('write and dryRun disagree is an error', throwsCode(() => resolveWrite({ write: true, dryRun: true }, { defaultWhenOmitted: false }), 'E_BAD_ARGUMENT'))
+  check('an omitted write falls back to the default', resolveWrite({}, { defaultWhenOmitted: true }).value === true)
+
+  const notes = notesForRawArgs({ jarPath: 'a.jar', compareWith: 'old' })
+  check('the decompiler edge learns both deprecations', notes.some((n) => n.includes('jarPath')) && notes.some((n) => n.includes('compareWith')), JSON.stringify(notes))
+  check('canonical arguments produce no notes', notesForRawArgs({ target: 'a.jar', compareTarget: 'old' }).length === 0)
+
+  // -- the schemas say the same thing --------------------------------------
+  const schemas = [
+    decompileParameters,
+    toolkitParameters,
+    forwardParameters,
+    auditParameters,
+    workspaceParameters,
+    authorParameters,
+    bridgeParameters,
+  ]
+  check('all seven tools publish an object schema', schemas.every((s) => s.type === 'object'))
+  const totalBytes = schemas.reduce((sum, s) => sum + JSON.stringify(s).length, 0)
+  check('the seven input schemas stay under the v3.0.0 ceiling', totalBytes <= 55_000, `${totalBytes} bytes`)
+  check('compareTarget is discoverable wherever a comparison happens', [
+    bridgeParameters,
+    toolkitParameters,
+    forwardParameters,
+    auditParameters,
+  ].every((s) => s.properties?.compareTarget !== undefined))
+  check('write is discoverable in the tools that write', [forwardParameters, toolkitParameters, bridgeParameters, workspaceParameters].every((s) => s.properties?.write !== undefined))
+  check('the decompiler names the canonical path', decompileParameters.properties?.target !== undefined && decompileParameters.properties?.compareTarget !== undefined)
+
+  process.stdout.write(`\nfeatures-v300: ${passed} passed, ${failed} failed\n`)
+  if (failed > 0) process.exitCode = 1
+}
+
+await main()
 ```
 
 ## test/features-v4.mjs

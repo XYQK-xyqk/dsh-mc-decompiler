@@ -10,7 +10,8 @@ import { DecompileError } from '../core/errors.js'
 import { expandPath } from '../tool/schema.js'
 import { COPYRIGHT_REMINDER } from '../copyright.js'
 import { AUDIT_MODES, isDeepMode, type AuditMode } from './types.js'
-import { asBoolean, asNumber, asString } from '../common/args.js'
+import { asBoolean, asNumber, asString, deprecationNotes, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
+import { COMMON_DESCRIPTIONS, DEPRECATED_ALIAS_DESCRIPTION } from '../common/coerce.js'
 import { asReportTier, REPORT_TIERS, type ReportTier } from '../common/tiers.js'
 
 export const AUDIT_TOOL_NAME = 'mc_mod_audit'
@@ -57,6 +58,8 @@ export interface AuditToolArgs {
   includeNestedJars: boolean
   /** Jar-in-Jar: a glob limiting which payloads run, e.g. "fabric-api-*.jar". */
   nestedJarFilter?: string
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
 }
 
 export interface ParseAuditOptions {
@@ -93,14 +96,15 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     })
   }
 
-  const jarRaw = asString(raw.jarPath)
-  if (jarRaw === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'jarPath is required for this mode.', {
-      hint: 'Pass the mod jar to analyse, e.g. jarPath: "D:/mods/mymod-1.0.0.jar".',
-    })
-  }
+  const target = resolveTarget(raw, {
+    aliases: ['jarPath', 'root', 'sourceDir'],
+    required: true,
+    label: 'the mod jar to analyse, e.g. jarPath: "D:/mods/mymod-1.0.0.jar"',
+  }) as ReturnType<typeof resolveTarget> & { value: string }
+  const jarRaw = target.value
 
-  const compareRaw = asString(raw.compareJarPath)
+  const compareTarget = resolveCompareTarget(raw, { aliases: ['compareJarPath', 'compareWith', 'libraryDir'] })
+  const compareRaw = compareTarget === undefined ? undefined : compareTarget.value
   if (mode === 'bytecode-diff' && compareRaw === undefined) {
     throw new DecompileError('E_BAD_ARGUMENT', 'compareJarPath is required for bytecode-diff.', {
       hint: 'Pass the older jar as compareJarPath; `jarPath` is the newer side.',
@@ -133,9 +137,15 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     })
   }
 
+  const notes = [
+    ...deprecationNotes(target, 'target'),
+    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
+  ]
+
   const cwd = options.cwd
   return {
     mode,
+    notes,
     cwd,
     jarPath: expandPath(jarRaw, cwd),
     compareJarPath: resolvePath(compareRaw, cwd),
@@ -167,21 +177,18 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
 export const auditParameters = {
   type: 'object',
   additionalProperties: false,
-  required: ['mode', 'jarPath'],
+  required: ['mode'],
   properties: {
     mode: {
       type: 'string',
       enum: [...AUDIT_MODES],
       description: 'Which audit to run. Inspect the jar metadata first (decompile_mc_mod_jar mode="inspect") when unsure.',
     },
-    jarPath: {
-      type: 'string',
-      description: 'Mod jar to analyse. Relative paths resolve against the session cwd.',
-    },
-    compareJarPath: {
-      type: 'string',
-      description: 'A second jar. bytecode-diff: the older jar (`jarPath` is the newer side). mixin-conflict and mixin-trace: the partner mod, so clashes and call chains are checked across the pair (mixin-trace also reads and traces the hooks that partner jar declares itself).',
-    },
+    target: { type: 'string', description: COMMON_DESCRIPTIONS.target },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
+    jarPath: { type: 'string', description: `Mod jar to analyse. ${DEPRECATED_ALIAS_DESCRIPTION}` },
+    compareJarPath: { type: 'string', description: `A second jar: bytecode-diff's older side, or the partner mod for mixin-conflict / mixin-trace. ${DEPRECATED_ALIAS_DESCRIPTION}` },
+    compareWith: { type: 'string', description: DEPRECATED_ALIAS_DESCRIPTION },
     rulesPath: {
       type: 'string',
       description: 'rules mode: JSON rule file to load. Omit to scan with the built-in baseline; pass exportRules to write a template.',

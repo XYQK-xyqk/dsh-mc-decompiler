@@ -21,7 +21,9 @@ import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 
+import type { ReportEnvelope } from './envelope.js'
 import { renderModuleReport, type ModuleFinding, type ModuleReport } from './module.js'
+import { PLUGIN_VERSION } from './version.js'
 
 export type ReportTier = 'summary' | 'detailed' | 'raw' | 'sarif'
 
@@ -127,14 +129,83 @@ function sarifFingerprint(parts: readonly string[]): string {
  * a tool offer to write something nobody authored.
  */
 /**
- * `tool.driver.version` for SARIF. It is a literal rather than a runtime read of
- * package.json (the plugin may be bundled, and a JSON import would have to
- * survive that); `test/regressions-v110.mjs` compares it with package.json so a
- * release cannot leave it behind.
+ * `tool.driver.version` for SARIF.
+ *
+ * Since 3.0.0 it is read from `common/version.ts` instead of being a second
+ * literal: the release that bumped `package.json` and forgot this line shipped a
+ * SARIF log claiming the old version, and the guard that caught it was a test
+ * comparing two literals. One constant, one guard.
  */
-export const SARIF_DRIVER_VERSION = '2.35.0'
+export const SARIF_DRIVER_VERSION = PLUGIN_VERSION
 
-export function toSarifLog(report: ModuleReport): SarifLog {
+/**
+ * The parts of a report SARIF consumes, from either report kind.
+ *
+ * A `ModuleReport` carries counters; an envelope carries findings and a tool
+ * name, and its counters are derivable. Normalising here keeps `toSarifLog` one
+ * function instead of two that drift.
+ */
+interface SarifSource {
+  findings: readonly ModuleFinding[]
+  ok: boolean
+  mode: string
+  summary: string
+  root: string
+  errors: number
+  warnings: number
+  infos: number
+  driverName: string
+  driverVersion: string
+  toolName?: string
+}
+
+function isEnvelope(report: ModuleReport | ReportEnvelope): report is ReportEnvelope {
+  // `tool` is the discriminator: a ModuleReport also has toolVersion and findings,
+  // so keying on those made every module report read as an envelope.
+  return typeof (report as ReportEnvelope).tool === 'string'
+}
+
+function sarifSource(report: ModuleReport | ReportEnvelope): SarifSource {
+  if (!isEnvelope(report)) {
+    return {
+      findings: report.findings,
+      ok: report.ok,
+      mode: report.mode,
+      summary: report.summary,
+      root: report.root,
+      errors: report.errors,
+      warnings: report.warnings,
+      infos: report.infos,
+      driverName: 'dsh-mc-decompiler',
+      driverVersion: SARIF_DRIVER_VERSION,
+    }
+  }
+  let errors = 0
+  let warnings = 0
+  let infos = 0
+  for (const finding of report.findings) {
+    if (finding.severity === 'error') errors += 1
+    else if (finding.severity === 'warning') warnings += 1
+    else infos += 1
+  }
+  const root = typeof report.data?.root === 'string' ? report.data.root : ''
+  return {
+    findings: report.findings,
+    ok: report.ok,
+    mode: report.mode,
+    summary: report.summary,
+    root,
+    errors,
+    warnings,
+    infos,
+    driverName: `dsh-mc-decompiler/${report.tool}`,
+    driverVersion: report.toolVersion,
+    toolName: report.tool,
+  }
+}
+
+export function toSarifLog(input: ModuleReport | ReportEnvelope): SarifLog {
+  const report = sarifSource(input)
   const rules: SarifRule[] = []
   const ruleIndex = new Map<string, number>()
   const results: SarifResult[] = []
@@ -180,13 +251,14 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: SARIF_DRIVER_VERSION, rules } },
+        tool: { driver: { name: report.driverName, version: report.driverVersion, rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
             properties: {
               mode: report.mode,
               root: report.root,
+              ...(report.toolName === undefined ? {} : { tool: report.toolName }),
               findings: report.findings.length,
               errors: report.errors,
               warnings: report.warnings,

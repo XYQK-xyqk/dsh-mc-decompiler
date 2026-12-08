@@ -6,7 +6,17 @@
  */
 
 import { DecompileError } from '../core/errors.js'
-import { asBoolean, asNumber, asString, asStringArray, oneOf } from '../common/args.js'
+import {
+  asBoolean,
+  asNumber,
+  asString,
+  asStringArray,
+  deprecationNotes,
+  oneOf,
+  resolveCompareTarget,
+  resolveWrite,
+} from '../common/coerce.js'
+import { COMMON_DESCRIPTIONS, DEPRECATED_ALIAS_DESCRIPTION } from '../common/coerce.js'
 import { asReportTier, REPORT_TIERS, type ReportTier } from '../common/tiers.js'
 import {
   FORWARD_MODES,
@@ -69,6 +79,8 @@ export interface ForwardToolArgs {
   moduleName?: string
   /** api-compat / semver: an older source tree to compare against. */
   compareWith?: string
+  /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
+  notes: string[]
   /** refactor-patch: the audit report JSON to turn into suggestions. */
   reportPath?: string
   /**
@@ -142,6 +154,17 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     'loot-table',
   ) as ForwardToolArgs['datapackKind']
 
+  // v3.0.0 contracts. `root` stays the path argument here, because in this
+  // tool `target` already names a loader and Minecraft version.
+  const compareTarget = resolveCompareTarget(raw, { aliases: ['compareWith', 'right', 'rightPath'] })
+  // Generators default to not writing: this tool must not put Java into
+  // someone else's source tree by accident, so an omitted  means no.
+  const write = resolveWrite(raw, { defaultWhenOmitted: false })
+  const notes = [
+    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
+    ...deprecationNotes(write, 'write'),
+  ]
+
   const locales = asStringArray(raw.locales).map((value) => value.trim().toLowerCase()).filter((value) => /^[a-z]{2,3}(?:_[a-z0-9]{2,8})?$/.test(value))
 
   return {
@@ -158,7 +181,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     translationTablePath: asString(raw.translationTablePath),
     exportPath: asString(raw.exportPath),
     outputDir: asString(raw.outputDir),
-    dryRun: asBoolean(raw.dryRun, true),
+    dryRun: !write.value,
     overwrite: asBoolean(raw.overwrite, false),
     integration,
     updateSource,
@@ -174,7 +197,8 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     version: asString(raw.version),
     baseVersion: asString(raw.baseVersion),
     moduleName: asString(raw.moduleName),
-    compareWith: asString(raw.compareWith),
+    compareWith: compareTarget?.value,
+    notes,
     reportPath: asString(raw.reportPath),
     patchMode: oneOf(raw, 'patchMode', ['comment', 'autofix'] as const, 'comment') as ForwardToolArgs['patchMode'],
     vanillaIdsPath: asString(raw.vanillaIdsPath),
@@ -202,7 +226,8 @@ export const forwardParameters = {
     integration: { type: 'string', enum: ['jei', 'emi'], description: 'jei mode: which recipe-viewer API to target.' },
     updateSource: { type: 'string', enum: ['modrinth', 'github'], description: 'update-check mode: where releases live.' },
     datapackKind: { type: 'string', enum: ['loot-table', 'advancement', 'predicate', 'dimension'], description: 'datapack mode: which JSON to generate.' },
-    dryRun: { type: 'boolean', description: 'Report what would be written without writing (default true).' },
+    write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
+    dryRun: { type: 'boolean', description: 'Report what would be written without writing (default true).' + DEPRECATED_ALIAS_DESCRIPTION + ' `write: true` is the v3.0.0 spelling.' },
     overwrite: { type: 'boolean', description: 'Allow replacing existing generated files.' },
     maxFiles: { type: 'number', description: 'Cap on scanned project files (default 20000).' },
     configPath: { type: 'string', description: 'config-drift: the config source file to read, relative to root. Auto-discovered from *config*.java when omitted.' },
@@ -219,6 +244,7 @@ export const forwardParameters = {
     version: { type: 'string', description: 'semver: the version currently declared in gradle.properties / package.json. Auto-detected when omitted.' },
     baseVersion: { type: 'string', description: 'semver: the released version to base the recommendation on. Defaults to the declared version.' },
     moduleName: { type: 'string', description: 'split-modules: name of the module being planned, when the project does not already declare one.' },
+    compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
     compareWith: { type: 'string', description: 'api-compat / semver: an older source tree (or jar-free source checkout) to compare the current tree against.' },
     reportPath: { type: 'string', description: 'refactor-patch: the audit report JSON whose findings become refactor suggestions.' },
     patchMode: {

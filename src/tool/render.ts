@@ -20,6 +20,11 @@ export const reportSchema: Record<string, unknown> = {
   type: 'object',
   additionalProperties: true,
   properties: {
+    toolVersion: { type: 'string', description: 'The plugin version that produced this report (v3.0.0 contract).' },
+    tool: { type: 'string', description: 'The tool that produced this report (v3.0.0 contract).' },
+    summary: { type: 'string', description: 'One line: what this run did (v3.0.0 contract).' },
+    findings: { type: 'array', description: 'Normalised findings: severity, code, message, and where it applies (v3.0.0 contract).' },
+    data: { type: 'object', description: 'Reserved room for a tool-specific payload; empty on the decompiler (its sections stay top-level).' },
     ok: { type: 'boolean', description: 'True when the requested work completed.' },
     mode: {
       type: 'string',

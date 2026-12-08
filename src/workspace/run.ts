@@ -809,7 +809,18 @@ async function runReportsMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
   return finishReport(report)
 }
 
+/**
+ * The workspace tool's entry point.
+ *
+ * v3.0.0: deprecation notes from the argument parser ride along in the report.
+ */
 export async function runWorkspace(args: WorkspaceToolArgs, context: Partial<PipelineContext> = {}): Promise<ModuleReport> {
+  const report = await dispatchWorkspace(args, context)
+  if (args.notes.length > 0) report.notes.push(...args.notes)
+  return report
+}
+
+async function dispatchWorkspace(args: WorkspaceToolArgs, context: Partial<PipelineContext> = {}): Promise<ModuleReport> {
   if (args.mode === 'pipeline') {
     return runPipeline(args, {
       signal: context.signal,
