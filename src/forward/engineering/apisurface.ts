@@ -260,6 +260,12 @@ import { matchingIndex, splitAtTopLevel, topLevelIndexOf } from '../../toolkit/s
 import { isCodeToken, tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
+import {
+  KOTLIN_METADATA_ANNOTATION,
+  decodeKotlinMetadata,
+  isInternalOnly,
+  type KotlinMetadata,
+} from '../../core/kotlin-metadata.js'
 import { ZipArchive } from '../../core/zip.js'
 
 export type ApiVisibility = 'public' | 'protected' | 'package' | 'private'
@@ -283,6 +289,16 @@ export interface ApiMember {
    */
   jvmStatic?: boolean
   /**
+   * Kotlin nullability, which a descriptor cannot show: `String?` and `String`
+   * compile to the same `Ljava/lang/String;`, so the mark is read from the
+   * declaration and kept beside the canonical type rather than inside it. Kept
+   * out of `type` and `params` on purpose — the JVM does not distinguish them,
+   * and every comparison in this reader is about what a compiled caller links
+   * against. `undefined` means the declaration did not say (a body-typed
+   * function, a Java member), and unknown is never read as "not nullable".
+   */
+  nullability?: { type?: boolean; params?: boolean[] }
+  /**
    * The constant a `const val` was initialised with, normalised, when the
    * initialiser is a plain literal. A `const val` is inlined into every compiled
    * call site, so its value — not just its type — is part of what a caller sees.
@@ -294,7 +310,7 @@ export interface ApiMember {
 export interface ApiType {
   fqn: string
   name: string
-  kind: 'class' | 'interface' | 'enum' | 'record' | 'annotation'
+  kind: 'class' | 'interface' | 'enum' | 'record' | 'annotation' | 'typealias'
   visibility: ApiVisibility
   modifiers: string[]
   supertypes: string[]
@@ -1534,6 +1550,25 @@ function splitKotlinSignatureHead(head: string): { name: string; receiver: strin
  * is the part after the colon. Parsing by name is what makes a Kotlin overload
  * set comparable with the Java one it replaces.
  */
+/**
+ * Which of a Kotlin parameter list's types carry a nullability mark.
+ *
+ * The type is read the same way `kotlinParamsOf` reads it — split on top-level
+ * commas, cut at `=`, take what follows the colon — but nothing is canonicalised,
+ * because the mark is exactly what canonicalising removes.
+ */
+function kotlinNullability(list: string): boolean[] {
+  const inner = list.trim()
+  if (inner === '') return []
+  return splitTopLevel(inner).map((part) => {
+    const withoutDefault = part.split('=')[0] ?? part
+    const withoutAnnotations = withoutDefault.replace(/@\w+(?:\([^)]*\))?/g, ' ').trim()
+    const colon = withoutAnnotations.indexOf(':')
+    const type = colon < 0 ? withoutAnnotations : withoutAnnotations.slice(colon + 1)
+    return type.trim().endsWith('?')
+  })
+}
+
 function kotlinParamsOf(list: string, resolve: (type: string) => string = simpleType): string[] {
   const inner = list.trim()
   if (inner === '') return []
@@ -1870,6 +1905,9 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // `@JvmName` renames the method itself in the class file, so the name a Java
     // caller links against is the annotated one.
     const name = jvmNameOf(annotations, '') ?? signature.name
+    // The mark is read from the declaration, never from the canonical type: the
+    // canonical form dropped it on purpose (the descriptor has no such bit).
+    const declaredNullability = kotlinNullability(text.slice(open + 1, close))
     const base: ApiMember = {
       kind: 'method',
       name,
@@ -1880,6 +1918,10 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       line: index + 1,
       text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
       jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
+      nullability: {
+        type: declaredReturn === undefined ? undefined : declaredReturn.trim().endsWith('?'),
+        params: receiver === '' ? declaredNullability : [signature.receiver.trim().endsWith('?'), ...declaredNullability],
+      },
     }
     // `@JvmOverloads` makes the compiler emit one extra entry point per trailing
     // parameter that has a default: `build(a: Int = 1, b: String = "x")` is also
@@ -1959,13 +2001,14 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
           jvmStatic: true,
           value: constant === '' ? undefined : constant,
+          nullability: declared === '' ? undefined : { type: declared.trim().endsWith('?') },
         },
       ]
     }
     // Every other property is the accessor pair, and a member property and an
     // extension property differ only in the receiver the extension puts in front
     // — a member property has none.
-    return accessorMembers({
+    const accessors = accessorMembers({
       name: signature.name,
       type,
       mutable: keyword === 'var',
@@ -1975,6 +2018,16 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       line: index + 1,
       prefix: receiver === '' ? [] : [receiver],
     })
+    // The mark lives on the property, so the getter's result and the setter's
+    // single parameter carry it. A property whose type was inferred says nothing
+    // and gets nothing: unknown is not "not nullable".
+    const nullable = declared === '' ? undefined : declared.trim().endsWith('?')
+    if (nullable !== undefined) {
+      for (const member of accessors) {
+        member.nullability = member.params.length > 0 ? { params: [nullable] } : { type: nullable }
+      }
+    }
+    return accessors
   }
   return []
 }
@@ -2806,6 +2859,23 @@ function extractKotlin(
   }
 
   readDeclarations(0, maskedText.length, undefined)
+  // An alias leaves no trace in the class file, so a jar can only report one by
+  // decoding `kotlin.Metadata`. Emitting the source side too is what lets the two
+  // be compared: without an entry here an alias renamed in the source is
+  // invisible, and one removed from the jar has nothing to be removed from.
+  for (const entry of kotlinAliasEntries(masked)) {
+    types.push({
+      fqn: packageName === '' ? entry.name : `${packageName}.${entry.name}`,
+      name: entry.name,
+      kind: 'typealias',
+      visibility: entry.visibility,
+      modifiers: [],
+      supertypes: [],
+      members: [],
+      line: entry.line,
+      relative: source.relative,
+    })
+  }
   return types
 }
 
@@ -3469,6 +3539,50 @@ function compiledModifiers(access: number, kind: 'field' | 'method', ownerIsInte
   return modifiers
 }
 
+/** One `typealias` as the surface records it. */
+interface AliasEntry {
+  name: string
+  line: number
+  visibility: ApiVisibility
+}
+
+/**
+ * The `typealias` declarations of one file, as surface entries.
+ *
+ * The compiler erases an alias: no descriptor mentions the name, and a caller
+ * links against the expanded type. So an alias cannot be *used* as a type — it is
+ * reported as itself, which is what makes a rename visible at all. The visibility
+ * comes from the modifier in front of the keyword, because `internal` and
+ * `public` compile to the same class file.
+ */
+function kotlinAliasEntries(masked: readonly string[]): AliasEntry[] {
+  const pattern = /^\s*(?:(internal|private|protected|public)\s+)?typealias\s+([A-Za-z_]\w*)/
+  const out: AliasEntry[] = []
+  for (let index = 0; index < masked.length; index += 1) {
+    const match = pattern.exec(masked[index] as string)
+    if (match?.[2] === undefined) continue
+    const modifier = match[1]
+    // A `private` alias publishes nothing; the other three become API at a
+    // visibility only the source records.
+    if (modifier === 'private') continue
+    const visibility: ApiVisibility =
+      modifier === 'internal' ? 'package' : modifier === 'protected' ? 'protected' : 'public'
+    out.push({ name: match[2], line: index + 1, visibility })
+  }
+  return out
+}
+
+/**
+ * The package a jar entry belongs to, from its path. Used when `kotlin.Metadata`
+ * carries no `packageName` of its own: a class in the default package, or a build
+ * that stripped it.
+ */
+function packageOfEntry(entryName: string): string {
+  const slash = entryName.lastIndexOf('/')
+  if (slash <= 0) return ''
+  return entryName.slice(0, slash).replace(/\//g, '.')
+}
+
 function compiledMember(
   member: ClassMember,
   kind: 'field' | 'method',
@@ -3548,12 +3662,25 @@ function compiledMember(
  * makes the class name unrelated to the file name, so a JvmName facade whose
  * declarations are all internal still reads as one empty type.
  */
+/** The `kotlin.Metadata` of one class, decoded, when it has one. */
+function kotlinMetadataOf(structure: ClassStructure): KotlinMetadata | undefined {
+  const annotation = structure.annotations.find((entry) => KOTLIN_METADATA_ANNOTATION.test(entry.type))
+  if (annotation === undefined) return undefined
+  return decodeKotlinMetadata(annotation.values)
+}
+
 function emptyKotlinFacade(
   structure: ClassStructure,
   kotlin: boolean,
   members: readonly ApiMember[],
+  metadata: KotlinMetadata | undefined,
 ): boolean {
   if (!kotlin || members.length > 0) return false
+  // The metadata says so outright when every declaration it names is internal.
+  // That is the only evidence a `@file:JvmName("Utils")` facade can offer: its
+  // class name has nothing to do with the file name, so the pairing below cannot
+  // find it, and without this it read as an empty public type.
+  if (metadata !== undefined && isInternalOnly(metadata)) return true
   const base = structure.sourceFile?.replace(/\.kt$/i, '')
   if (base === undefined || base === '') return false
   const simple = structure.name.slice(structure.name.lastIndexOf('.') + 1)
@@ -3620,7 +3747,7 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
     if (member !== undefined) members.push(member)
   }
 
-  if (emptyKotlinFacade(structure, kotlin, members)) return undefined
+  if (emptyKotlinFacade(structure, kotlin, members, kotlinMetadataOf(structure))) return undefined
 
   const modifiers: string[] = [visibility]
   if ((access & ACC_STATIC) !== 0) modifiers.push('static')
@@ -3677,6 +3804,25 @@ export async function extractJarSurface(jarPath: string): Promise<ApiType[]> {
       const structure = parseClassFile(buffer)
       const type = compiledType(structure, entry.name)
       if (type !== undefined) types.push(type)
+      // A `typealias` leaves no trace in the class file, but its name is in the
+      // metadata: this is the one place a jar can answer "was it renamed?".
+      const metadata = kotlinMetadataOf(structure)
+      if (metadata !== undefined) {
+        const pkg = metadata.packageName === '' ? packageOfEntry(entry.name) : metadata.packageName
+        for (const alias of metadata.typeAliases) {
+          types.push({
+            fqn: pkg === '' ? alias.name : `${pkg}.${alias.name}`,
+            name: alias.name,
+            kind: 'typealias',
+            visibility: alias.visibility === 'internal' ? 'package' : 'public',
+            modifiers: [],
+            supertypes: [],
+            members: [],
+            line: 0,
+            relative: entry.name,
+          })
+        }
+      }
     }
   } finally {
     await archive.close()

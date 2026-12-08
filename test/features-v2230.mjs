@@ -58,7 +58,11 @@ check('a file holding only a comment', fqns(kt('// nothing yet\n')), [])
 check('a file holding only a package line', fqns(kt('package demo\n')), [])
 check('only a private function', fqns(kt(wrap('private fun helper(): Int = 1'))), [])
 check('only an internal function — not published API', fqns(kt(wrap('internal fun sibling(): Int = 2'))), [])
-check('only a typealias — no class file carrier', fqns(kt(wrap('typealias Name = String'))), [])
+// The alias is now an entry of its own (v3.0.0), but it is still not a facade:
+// the file keeps having no class-file carrier, and nothing named `ExtKt` appears.
+check('only a typealias — a name, but still no class file carrier',
+  kt(wrap('typealias Name = String')).map((type) => `${type.kind}:${type.fqn}`),
+  ['typealias:demo.Name'])
 check('a file whose only type is a class still has no facade',
   fqns(kt('package demo\n\nclass Only {\n  fun run(): Int = 1\n}\n')), ['demo.Only'])
 

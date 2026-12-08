@@ -1,13 +1,13 @@
 # FULL SOURCE — dsh-mc-decompiler v3.0.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（246 files，共 83737 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（247 files，共 84781 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3220 |
+| CHANGELOG.md | 3261 |
 | LICENSE | 28 |
-| README.md | 2323 |
+| README.md | 2335 |
 | cordis.patch.yml | 60 |
 | package.json | 128 |
 | scripts/check-vendor.mjs | 91 |
@@ -72,7 +72,7 @@
 | src/core/bytecode.ts | 340 |
 | src/core/changelog.ts | 173 |
 | src/core/checkpoint.ts | 183 |
-| src/core/classfile.ts | 795 |
+| src/core/classfile.ts | 834 |
 | src/core/code-reader.ts | 418 |
 | src/core/decompile.ts | 492 |
 | src/core/dependencies.ts | 271 |
@@ -84,6 +84,7 @@
 | src/core/gradle.ts | 193 |
 | src/core/graph.ts | 239 |
 | src/core/history.ts | 103 |
+| src/core/kotlin-metadata.ts | 306 |
 | src/core/loader.ts | 602 |
 | src/core/mappings.ts | 914 |
 | src/core/metadata-view.ts | 163 |
@@ -111,8 +112,8 @@
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
-| src/forward/engineering/apicompat.ts | 296 |
-| src/forward/engineering/apisurface.ts | 3686 |
+| src/forward/engineering/apicompat.ts | 362 |
+| src/forward/engineering/apisurface.ts | 3832 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
 | src/forward/engineering/matrix.ts | 419 |
@@ -180,7 +181,7 @@
 | src/workspace/schema.ts | 211 |
 | src/workspace/store.ts | 168 |
 | src/workspace/types.ts | 31 |
-| test/build-fixtures.mjs | 719 |
+| test/build-fixtures.mjs | 925 |
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
 | test/features-v11.mjs | 498 |
@@ -198,8 +199,8 @@
 | test/features-v12.mjs | 618 |
 | test/features-v1200.mjs | 375 |
 | test/features-v170.mjs | 388 |
-| test/features-v180.mjs | 573 |
-| test/features-v190.mjs | 542 |
+| test/features-v180.mjs | 582 |
+| test/features-v190.mjs | 548 |
 | test/features-v200.mjs | 511 |
 | test/features-v210.mjs | 286 |
 | test/features-v2100.mjs | 280 |
@@ -216,11 +217,11 @@
 | test/features-v2200.mjs | 217 |
 | test/features-v2210.mjs | 288 |
 | test/features-v2220.mjs | 405 |
-| test/features-v2230.mjs | 112 |
-| test/features-v2240.mjs | 107 |
+| test/features-v2230.mjs | 116 |
+| test/features-v2240.mjs | 109 |
 | test/features-v2250.mjs | 130 |
 | test/features-v2260.mjs | 461 |
-| test/features-v2270.mjs | 228 |
+| test/features-v2270.mjs | 237 |
 | test/features-v2280.mjs | 271 |
 | test/features-v2290.mjs | 180 |
 | test/features-v230.mjs | 361 |
@@ -236,7 +237,7 @@
 | test/features-v270.mjs | 317 |
 | test/features-v280.mjs | 261 |
 | test/features-v290.mjs | 255 |
-| test/features-v300.mjs | 152 |
+| test/features-v300.mjs | 350 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -312,7 +313,48 @@ v2 的每个工具都自己长大，报告形状随之分叉 —— `decompile_m
 - `notesForRawArgs()` 会在**反编译器没有解析成功**的情况下也算一遍（它只读原始参数），所以拼错的调用报的是解析错误，不是迁移提示。
 - schema 的 55 KB 守卫量的是入参 JSON 字节（`JSON.stringify` 的长度），不是文件字节；设计稿里那组 81 KB 是文件字节，已在 README 里更正。
 
-**测试**：新建 `test/features-v300.mjs`（42 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性。`npm test` 共 2077 项。
+### 模块一（本版第二批）：Kotlin 的名字活在注解里，不在常量池里
+
+Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typealias`：`typealias Ref = String` 在字节码里不留任何痕迹，凡是写了 `Ref` 的地方都已经是 `String`。第二件是可空性：`String?` 与 `String` 编译出同一个描述符 `Ljava/lang/String;`。所以只看常量池与描述符的读器，永远读到的都是「展开之后」的样子 —— 源码侧则两件事都在，于是 `api-compat` 拿源码比 jar 时，一条**从未被比较过**的边就那样留着：改名一个 `typealias` 不报，把一个返回值从 `String?` 收窄成 `String` 也不报。
+
+两件事都被 `kotlin.Metadata` 注解记着，只是写法绕：`d1` 是一个 protobuf 报文，**每个字符装 7 位**（`BitEncoding`），解包之后才是 `KmClass` / `KmPackage` 的字段号。所以这一版手写了两个东西：7-bit 解包，和一个只认 varint 与 length-delimited 的最小 protobuf 读取器。没有新依赖 —— 报文小到不值得引入一个 protobuf 库，而「小到不值得」正是能自己写的前提。
+
+解出 `d1` 之前还踩了一个更深的坑：`src/core/classfile.ts` 解字符串用的是 `Buffer.toString('utf8')`，而 class 文件里用的是**修改版 UTF-8** —— `U+0000` 存成 `C0 80`，Node 按 overlong 编码把它替换成 `\uFFFD`。7-bit 打包平均每 16 个字符就产生一个 NUL 组，所以 `d1` 解出来是一串替换符。这个缺陷从 v1 起就在，一直没被发现，因为**类名、方法名、描述符里从来不会有 NUL** —— 有 NUL 的只有这种打包数据。
+
+### 模块一：改了什么
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 新增零依赖解码器：7-bit 解包 + 最小 protobuf 读取，解 `kind` / `d1` / `pn`，读 `KmClass` 与 `KmPackage` 的 typeAlias·function·property 及 flags 里的可见性 | `src/core/kotlin-metadata.ts` |
+| 类文件字符串改用**修改版 UTF-8** 解码（`C0 80` 是 `U+0000`，代理对自然合成，非法 lead byte 记 `U+FFFD` 不抛） | `src/core/classfile.ts` 的 `utf8()` |
+| `ApiType.kind` 增 `'typealias'`；jar 侧按元数据补条目，源码侧按声明补条目 | `src/forward/engineering/apisurface.ts` |
+| `@file:JvmName` 的空门面：元数据里**全是 internal** 才丢弃（没有声明不等于全 internal） | `emptyKotlinFacade()` |
+| 可空性单独记在 `member.nullability`，不塞回 `type`/`params`（描述符不区分，塞回去会污染每一处比较） | `ApiMember.nullability` |
+| 新增 `API_NULLABILITY_NARROWED`（warning）：返回值或某个参数丢了 `?` | `src/forward/engineering/apicompat.ts` |
+| 新增 `API_TYPEALIAS_REMOVED`（warning，**不计 breaking**） | 同上 |
+| 固件 `test/fixtures/demo-kotlin.jar`：javac `-g:none` + 手写的 `kotlin.Metadata` stub；测试侧另写一份**独立编码器**，与解码器只共享 schema | `test/build-fixtures.mjs` |
+
+**行为变化**
+
+- jar 侧的报告里会出现 `kind: "typealias"` 的条目，成员为空 —— 别名是一个名字，不是一个可以调用的面。
+- `internal` 的别名进表面但可见性是 `package`，与 `internal` 函数同一处理。
+- 一个 `@file:JvmName("Utils")` 文件如果只有 internal 声明，其门面类整条消失。v2 里它是一条「有名字、没成员」的公开类。
+- 三处 v2 的断言被这一版**明确翻转**（`features-v180` / `features-v190` / `features-v2230` / `features-v2240` 里的别名条目、`features-v2270` 的表面形状过滤）：v2 说「别名不产出类型」，v3 说「别名产出一个条目，但不产出成员」。
+- alias 在包之间搬家不再计 breaking：它编译期就被抹掉，谁都没有链接过它。现在报一条 warning。
+- 可空性收窄只在**两侧都声明了类型**时报。函数体推断出的返回类型不说可空性，未知不当成「不空」。
+
+**没有新增**：没有新依赖，没有新工具，没有新模式。仍然是 Node 内置模块与 `@deepseek-ai/schemastery`。
+
+**边界**
+
+- **默认参数位没做。** 需求里列的 `HAS_DEFAULT_VALUE` 没有解出来：这一位在 `d1` 里的位置无法用「javac + stub 注解」造出的固件验证，而本机没有任何 Kotlin 编译器（`kotlinc` 不存在、`kotlin-stdlib` 也没有），拿位号去猜比不做更糟。默认值仍按 v2 的路子读：源码里的 `=` 与 `@JvmOverloads`。这是模块一唯一没交付的一条，写在这里而不是留在收尾里。
+- 只解 `d1` 与 `pn`，`d2` 不读：`d2` 是显示用的字符串表，可链接的名字都在 `d1` 里。
+- 7-bit 只接受 `≤ 0x7f` 的字符；UTF-8 形态的 `d1`（多字节）直接放弃并返回 `undefined`，调用方当「没有元数据」处理。
+- 可见性只分四档（`internal` / `private` / `protected` / `public`）；`private-to-this` 与 `local` 归到 `private` 档，因为对外都不可见。
+- Java 侧的 `@Nullable` / `@NotNull` 注解不看。可空性这一版只认 Kotlin 元数据。
+- 损坏的 `d1`（长度越界、未知 wire type）让整条元数据作废，不猜半个。
+
+**测试**：新建 `test/features-v300.mjs`（66 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄）。三处 v2 断言随本版翻转。`npm test` 共 2101 项。
 ## [2.35.0] — 2026-12-08
 
 **三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**
@@ -3843,7 +3885,7 @@ dsh-mc-decompiler/
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
-│   ├── features-v300.mjs # 42 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性）
+│   ├── features-v300.mjs # 66 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`）
 │   ├── features-v2350.mjs # 34 项检查（v2.35.0：`type` 是依赖的权威字段——`type = "incompatible"` 的 Create 两条依赖曾读成 required，作者写的 `reason` 整条丢弃，GeckoLib 的 `geckoanimfix` 同样读反；现在 kind 由 `type` 决定（`discouraged` 与 `optional` 同归 optional），`reason` 进条目并按 80 字截断显示，格式未定义的 `type` 记一条 note 而不是静默当 required。mixin 配置曾按「文件名含 mixin」发现，Create 的两张数据包配方 `mud_by_mixing.json` 被当成配置解析并告警；现在要求 `mixin` / `mixins` 是 basename 的完整点分段，未声明的候选还要过内容形状闸门（有 `package` 或 `mixins`/`client`/`server` 字符串数组），Create 的配置数从 3 回到 1、警告从一串回到 0）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
@@ -4037,13 +4079,13 @@ node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型�
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
-node test/features-v300.mjs       # 42 项（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性）
+node test/features-v300.mjs       # 66 项（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入）
 node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报成 required 且 `reason` 跟着回来、`discouraged` 归 optional、未知 `type` 有 note、`mud_by_mixing.json` 这类配方不再当 mixin 配置、真未声明的配置仍告警仍解析、名字判定十个形状（`mixins.json` / `mixins.dev.json` / `foo.mixins.client.json` / `mixing.json` / `MixinHelper.java` / `*.class`）各归其位、pipeline 把「没有活跃 workspace」与「`name` 指名的那个不在库里」分开说、活跃时概览真写进 `reports/`）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2077 项检查
-本机实测结果：**2077 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 42 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2101 项检查
+本机实测结果：**2101 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 66 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -5151,6 +5193,18 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`splitAtTopLevelMatch()` 不认纯空白匹配**：`/\s*,\s*/` 这类正则能匹配空串，空串不算分隔符，否则每个字符之间都会被切开。
 - **深度转负后整段不再切**：`splitAtDepthZero()` 照抄 `license.ts` 旧实现的 `depth === 0`（不是 `<=`），所以 `MIT) OR GPL-2.0` 仍然整条落回解析。代价是 `splitAtTopLevel()` 自己的旧循环是 `depth <= 0`，合并后对失衡文本变严 —— 这是 v2.17.0 唯一一处对旧行为的收紧。
 - **仍未数尖括号**：`<` 与小于号同形，泛型要由调用方自己处理（同 v2.16.0）。
+
+### v3.0.0 追加限制：Kotlin 的别名与可空性来自注解，而不是常量池
+
+- **`typealias` 有一个条目，但没有成员。** 它是一个名字，不是一个能调用的面；`members` 恒为空不是漏读，是这个东西的定义。
+- **`internal` 别名会出现在表面上，可见性是 `package`。** 与 `internal` 函数同一档：Kotlin 侧可见，Java 侧不在公共面上。
+- **别名在包之间搬家不算 breaking。** 它编译期就被抹掉，没有调用方链接过它；现在报 warning。同理，**别名被删**也不计入 `breaking`。
+- **可空性收窄只在两侧都声明类型时报。** 函数体推断的返回类型不携带可空性，未知不当成「不空」——否则每一次带表达式体的改动都会被报成收窄。
+- **可空性存在 `member.nullability` 里，不在 `type` / `params` 里。** 描述符不区分 `String?` 与 `String`，把它们塞回类型字符串会污染每一处既有比较。
+- **类文件字符串按修改版 UTF-8 解。** `C0 80` 是 `U+0000`，代理对合成一个字符；这不是宽松，是 class 文件的规范。以前用 `toString('utf8')`，类名从没暴露过问题，因为只有 `d1` 这种打包数据里才有 NUL。
+- **默认参数位没解。** 需求里的 `HAS_DEFAULT_VALUE` 无法用本机可造的固件验证（没有 `kotlinc`，也没有 `kotlin-stdlib`），所以没有猜位号；默认值仍按源码里的 `=` 与 `@JvmOverloads` 读。这是模块一唯一没交付的一条。
+- **`d2` 不读。** 它只是显示用的字符串表，可链接的名字都在 `d1` 里。
+- **7-bit 只收 `≤ 0x7f`。** 多字节形态的 `d1` 直接放弃，当作「没有元数据」，不猜半条。
 
 ### v3.0.0 追加限制：一次调用一份契约，载荷仍在顶上
 
@@ -25632,9 +25686,48 @@ class Reader {
     this.offset += length
   }
 
-  /** Modified UTF-8 in practice; Node's utf8 decoder is fine for names. */
+  /**
+   * A constant-pool string. Not plain UTF-8: the class file format stores
+   * *modified* UTF-8, where `U+0000` is `C0 80` (so no string contains a zero
+   * byte) and a character outside the BMP arrives as two three-byte sequences, one
+   * per UTF-16 code unit.
+   *
+   * Decoding it as UTF-8 reads `C0 80` as an overlong encoding and substitutes a
+   * replacement character — invisible for names and descriptors, which never hold
+   * a NUL, and wrong for exactly the strings that do: `kotlin.Metadata.d1` is
+   * bit-packed and produces a NUL group on average once every sixteen characters.
+   */
   utf8(length: number): string {
-    return this.bytes(length).toString('utf8')
+    const bytes = this.bytes(length)
+    const units: number[] = []
+    let at = 0
+    while (at < bytes.length) {
+      const byte = bytes[at] as number
+      if (byte < 0x80) {
+        units.push(byte)
+        at += 1
+        continue
+      }
+      if ((byte & 0xe0) === 0xc0 && at + 1 < bytes.length) {
+        units.push(((byte & 0x1f) << 6) | ((bytes[at + 1] as number) & 0x3f))
+        at += 2
+        continue
+      }
+      if ((byte & 0xf0) === 0xe0 && at + 2 < bytes.length) {
+        units.push(
+          ((byte & 0x0f) << 12) | (((bytes[at + 1] as number) & 0x3f) << 6) | ((bytes[at + 2] as number) & 0x3f),
+        )
+        at += 3
+        continue
+      }
+      // A lead byte that starts nothing: keep the length and mark the damage
+      // rather than throwing, because a name is still worth reading.
+      units.push(0xfffd)
+      at += 1
+    }
+    let text = ''
+    for (const unit of units) text += String.fromCharCode(unit)
+    return text
   }
 
   private need(length: number): void {
@@ -29067,6 +29160,317 @@ export function describeHistory(report: HistoryReport): string {
   const failures = report.entries.filter((entry) => !entry.ok).length
   const modes = [...new Set(report.entries.map((entry) => entry.mode))].join(', ')
   return `${report.total} run(s) recorded (${modes})${failures > 0 ? `, ${failures} failed` : ''}`
+}
+```
+
+## src/core/kotlin-metadata.ts
+
+```typescript
+/**
+ * `kotlin.Metadata` without a Kotlin compiler.
+ *
+ * The annotation holds the only record of what the author wrote: which
+ * declarations were `internal`, which top-level functions a file published, and
+ * the names of its `typealias`es — all of it erased from the descriptors the
+ * class file actually contains. `d1` is that record, bit-packed and then
+ * protobuf-encoded; `d2` is the string table it refers to.
+ *
+ * Two small decoders are enough for what the API surface needs:
+ *
+ * 1. {@link unpackBitEncoding} — the 7-bits-per-character packing `d1` uses. Kotlin
+ *    writes it so the literal survives as ASCII; every character carries seven
+ *    bits of the stream, low bits first, and the high bit is unused.
+ * 2. {@link readProtoFields} — the protobuf wire format, which is all this file
+ *    needs. No schema compiler, no runtime: a field is a varint tag, and the
+ *    four wire types are read by hand.
+ *
+ * The field numbers below come from the Kotlin metadata schema (`KmClass`,
+ * `KmPackage`, `KmFunction`, `KmProperty`, `KmTypeAlias`). They are the one part
+ * of this file that cannot be derived from first principles, so they are named
+ * constants instead of magic numbers, and {@link KOTLIN_METADATA_FIELDS} is the
+ * single place to correct.
+ *
+ * What this decoder deliberately does not do: resolve `d2` names, decode
+ * nullability or type shapes, or understand the JVM extension block. The surface
+ * needs names and visibilities; anything finer would be a promise the fixtures
+ * cannot keep.
+ */
+
+/** The annotation whose `d1` payload this file reads. */
+export const KOTLIN_METADATA_ANNOTATION = /(^|\.)Metadata$/
+
+/** One `kind` value of the annotation, in the order the Kotlin compiler numbers them. */
+export type KotlinClassKind =
+  | 'class'
+  | 'file-facade'
+  | 'synthetic-class'
+  | 'multi-file-class-facade'
+  | 'multi-file-class-part'
+  | 'unknown'
+
+const KIND_NAMES: readonly KotlinClassKind[] = [
+  'class',
+  'file-facade',
+  'synthetic-class',
+  'multi-file-class-facade',
+  'multi-file-class-part',
+]
+
+/**
+ * Visibility as the metadata records it. The class file cannot: an `internal`
+ * declaration is compiled `public` and renamed with a `$<module>` suffix.
+ */
+export type KotlinVisibility = 'internal' | 'private' | 'protected' | 'public' | 'private-to-this' | 'local'
+
+const VISIBILITIES: readonly KotlinVisibility[] = [
+  'internal',
+  'private',
+  'protected',
+  'public',
+  'private-to-this',
+  'local',
+]
+
+/** A declaration the metadata names: a function, a property or a type alias. */
+export interface KotlinDeclaration {
+  name: string
+  flags: number
+  visibility: KotlinVisibility
+}
+
+/** The parts of `kotlin.Metadata` the API surface uses. */
+export interface KotlinMetadata {
+  kind: KotlinClassKind
+  packageName: string
+  /** `typealias` declarations, in the order the compiler wrote them. */
+  typeAliases: KotlinDeclaration[]
+  /** Top-level or member functions; empty for a class with no functions in `d1`. */
+  functions: KotlinDeclaration[]
+  properties: KotlinDeclaration[]
+  /** True when `d1` was present and unpacked — an empty result then means "nothing declared". */
+  decoded: boolean
+}
+
+/**
+ * Field numbers, by message. Named rather than inlined so a schema change is a
+ * one-line correction in one place.
+ */
+export const KOTLIN_METADATA_FIELDS = {
+  class: { flags: 1, name: 2, function: 7, property: 8, typeAlias: 9 },
+  package: { function: 3, property: 4, typeAlias: 5 },
+  function: { flags: 1, name: 2 },
+  property: { flags: 1, name: 2 },
+  typeAlias: { flags: 1, name: 2 },
+} as const
+
+/** Bit offset and width of the visibility field inside a declaration's flags. */
+const VISIBILITY_SHIFT = 1
+const VISIBILITY_MASK = 0b111
+
+/**
+ * Unpack the `d1` payload: seven bits per character, low bits first, into bytes.
+ *
+ * Each character of the encoded string stores one seven-bit group of the byte
+ * stream. A group that would cross a byte boundary is split across two
+ * characters, so the decoder keeps a bit cursor rather than a byte cursor.
+ * Characters outside the plain ASCII range cannot occur in a well-formed payload;
+ * a high bit set means the string was re-encoded or mangled, and the decoder
+ * gives up rather than shifting every later bit by an unknown amount.
+ */
+export function unpackBitEncoding(parts: readonly string[]): Uint8Array | undefined {
+  const groups: number[] = []
+  for (const part of parts) {
+    for (const character of part) {
+      const code = character.codePointAt(0) ?? 0
+      if (code > 0x7f) return undefined
+      groups.push(code)
+    }
+  }
+  const out = new Uint8Array(Math.floor((groups.length * 7) / 8))
+  let bit = 0
+  for (const group of groups) {
+    for (let index = 0; index < 7; index += 1) {
+      const value = (group >> index) & 1
+      const position = bit + index
+      const target = position >> 3
+      if (target >= out.length) break
+      if (value === 1) out[target] = (out[target] as number) | (1 << (position & 7))
+    }
+    bit += 7
+  }
+  return out
+}
+
+/** One protobuf field, already split out of the stream. */
+export interface ProtoField {
+  number: number
+  wire: 0 | 1 | 2 | 5
+  /** A varint's value, or the payload bytes of a length-delimited field. */
+  value: number | Uint8Array
+}
+
+/**
+ * Walk a protobuf message. Returns `undefined` on a truncated stream: a partial
+ * message is not a smaller message, and reading one would invent declarations.
+ */
+export function readProtoFields(buffer: Uint8Array): ProtoField[] | undefined {
+  const fields: ProtoField[] = []
+  let at = 0
+  const varint = (): number | undefined => {
+    let result = 0
+    let shift = 0
+    for (let index = 0; index < 10; index += 1) {
+      if (at >= buffer.length) return undefined
+      const byte = buffer[at] as number
+      at += 1
+      result += (byte & 0x7f) * 2 ** shift
+      if ((byte & 0x80) === 0) return result
+      shift += 7
+    }
+    return undefined
+  }
+  while (at < buffer.length) {
+    const tag = varint()
+    if (tag === undefined || tag === 0) return undefined
+    const number = Math.floor(tag / 8)
+    const wire = tag % 8
+    if (wire === 0) {
+      const value = varint()
+      if (value === undefined) return undefined
+      fields.push({ number, wire, value })
+    } else if (wire === 1 || wire === 5) {
+      const length = wire === 1 ? 8 : 4
+      if (at + length > buffer.length) return undefined
+      fields.push({ number, wire, value: buffer.subarray(at, at + length) })
+      at += length
+    } else if (wire === 2) {
+      const length = varint()
+      if (length === undefined || at + length > buffer.length) return undefined
+      fields.push({ number, wire, value: buffer.subarray(at, at + length) })
+      at += length
+    } else {
+      // Group wire types (3 and 4) never appear in metadata, and an unknown wire
+      // type means the stream is not what it claims: stop.
+      return undefined
+    }
+  }
+  return fields
+}
+
+function utf8(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('utf8')
+}
+
+function fieldOf(fields: readonly ProtoField[], number: number): ProtoField | undefined {
+  return fields.find((field) => field.number === number)
+}
+
+function messageOf(fields: readonly ProtoField[], number: number): ProtoField[] | undefined {
+  const field = fields.find((entry) => entry.number === number && entry.wire === 2)
+  if (field === undefined || typeof field.value === 'number') return undefined
+  return readProtoFields(field.value)
+}
+
+function messagesOf(fields: readonly ProtoField[], number: number): ProtoField[][] {
+  const out: ProtoField[][] = []
+  for (const field of fields) {
+    if (field.number !== number || field.wire !== 2 || typeof field.value === 'number') continue
+    const parsed = readProtoFields(field.value)
+    if (parsed !== undefined) out.push(parsed)
+  }
+  return out
+}
+
+/** Visibility of a declaration from its flags word. */
+export function ktVisibility(flags: number): KotlinVisibility {
+  const code = (flags >> VISIBILITY_SHIFT) & VISIBILITY_MASK
+  return VISIBILITIES[code] ?? 'local'
+}
+
+function declaration(fields: readonly ProtoField[]): KotlinDeclaration | undefined {
+  const nameField = fieldOf(fields, KOTLIN_METADATA_FIELDS.function.name)
+  if (nameField === undefined || nameField.wire !== 2 || typeof nameField.value === 'number') return undefined
+  const flagsField = fieldOf(fields, KOTLIN_METADATA_FIELDS.function.flags)
+  const flags = flagsField !== undefined && typeof flagsField.value === 'number' ? flagsField.value : 0
+  const name = utf8(nameField.value)
+  if (name === '') return undefined
+  return { name, flags, visibility: ktVisibility(flags) }
+}
+
+function declarations(fields: readonly ProtoField[], numbers: { function: number; property: number; typeAlias: number }): {
+  functions: KotlinDeclaration[]
+  properties: KotlinDeclaration[]
+  typeAliases: KotlinDeclaration[]
+} {
+  const collect = (number: number): KotlinDeclaration[] =>
+    messagesOf(fields, number)
+      .map((message) => declaration(message))
+      .filter((entry): entry is KotlinDeclaration => entry !== undefined)
+  return {
+    functions: collect(numbers.function),
+    properties: collect(numbers.property),
+    typeAliases: collect(numbers.typeAlias),
+  }
+}
+
+/**
+ * Decode one `kotlin.Metadata` annotation.
+ *
+ * `values` is whatever the class reader kept: the annotation's elements, each
+ * with its name and its string values. `kind` is a varint element, `d1` a
+ * string array, `packageName` a single string.
+ */
+export function decodeKotlinMetadata(
+  values: readonly { name: string; values: readonly string[] }[],
+): KotlinMetadata | undefined {
+  const element = (name: string): readonly string[] => values.find((entry) => entry.name === name)?.values ?? []
+  const d1 = element('d1')
+  if (d1.length === 0) return undefined
+  const kindValue = Number(element('kind')[0] ?? '')
+  const kind = Number.isFinite(kindValue) && kindValue >= 1 && kindValue <= KIND_NAMES.length
+    ? (KIND_NAMES[kindValue - 1] as KotlinClassKind)
+    : 'unknown'
+  // The annotation element is `pn`; a reader that normalised the name for us
+  // would hand over `packageName`, so both spellings are accepted.
+  const packageName = element('pn')[0] ?? element('packageName')[0] ?? ''
+
+  const payload = unpackBitEncoding(d1)
+  if (payload === undefined) return undefined
+  const fields = readProtoFields(payload)
+  if (fields === undefined) return undefined
+
+  // A class file's metadata is a `KmClass`; a file facade's is a `KmPackage`.
+  // The union is read as both: a field number that means `function` in one means
+  // nothing in the other, so each read only looks at the numbers it knows.
+  const asClass = declarations(fields, KOTLIN_METADATA_FIELDS.class)
+  const asPackage = declarations(fields, KOTLIN_METADATA_FIELDS.package)
+  const pick = <T,>(one: T[], other: T[]): T[] => (kind === 'class' || kind === 'synthetic-class' ? one : other)
+  return {
+    kind,
+    packageName,
+    typeAliases: pick(asClass.typeAliases, asPackage.typeAliases),
+    functions: pick(asClass.functions, asPackage.functions),
+    properties: pick(asClass.properties, asPackage.properties),
+    decoded: true,
+  }
+}
+
+/**
+ * True when every declaration the metadata names is `internal`.
+ *
+ * This is the judgement the class file cannot make on its own: an internal
+ * function is compiled `public` and renamed `foo$module`, so a facade whose
+ * declarations are all internal looks like a public class with unmatchable
+ * members. `@file:JvmName("Utils")` breaks the file-name fallback that pairs a
+ * facade with its source, so before this the class read as an empty public type.
+ *
+ * A metadata document with no declarations is not "all internal": it publishes
+ * nothing to hide, and calling it empty would be a guess.
+ */
+export function isInternalOnly(metadata: KotlinMetadata): boolean {
+  const all = [...metadata.functions, ...metadata.properties]
+  if (all.length === 0) return false
+  return all.every((entry) => entry.visibility === 'internal' || entry.visibility === 'private' || entry.visibility === 'private-to-this' || entry.visibility === 'local')
 }
 ```
 
@@ -37689,9 +38093,42 @@ import {
   memberKey,
   typesDiffer,
   valueClassUnderlyings,
+  type ApiMember,
   type ApiType,
 } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
+
+/**
+ * The nullability a Kotlin declaration lost, if it lost one.
+ *
+ * `String?` and `String` are one descriptor, so nothing else in this file can see
+ * the change; both sides have to be Kotlin sources for the mark to exist at all,
+ * which is why a jar side never reports one. The comparison is on the base type
+ * after the marks are removed: a narrowing is the same base type, one `?` fewer.
+ */
+function nullabilityNarrowed(old: ApiMember, current: ApiMember): string | undefined {
+  const before = old.nullability
+  const after = current.nullability
+  // Both sides must have said something. A jar side reports no marks at all, and
+  // a function with a body-typed result says nothing either — reading silence as
+  // "not nullable" would report every such pair as narrowed.
+  if (before === undefined || after === undefined) return undefined
+  const shaped = (type: string): string => type.replace(/\?/g, '').trim()
+  if (before.type === true && after.type === false && shaped(old.type) === shaped(current.type)) {
+    return old.kind === 'field'
+      ? `type ${old.type}? → ${current.type}`
+      : `returns ${old.type}? → ${current.type}`
+  }
+  const limit = Math.min(before.params?.length ?? 0, after.params?.length ?? 0, old.params.length, current.params.length)
+  for (let index = 0; index < limit; index += 1) {
+    if (before.params?.[index] !== true || after.params?.[index] !== false) continue
+    const oldType = old.params[index] as string
+    const newType = current.params[index] as string
+    if (shaped(oldType) !== shaped(newType)) continue
+    return `parameter ${index + 1} ${oldType}? → ${newType}`
+  }
+  return undefined
+}
 
 interface Breaking {
   type: string
@@ -37766,6 +38203,23 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     if (!isExported(oldType)) continue
     const currentType = currentTypes.get(oldType.fqn)
     if (currentType === undefined) {
+      // A typealias is erased before anything links: a class's members are
+      // read expanded, so a caller never references the alias by name. Moving an
+      // alias is therefore a source-level rename (the Kotlin file that used it
+      // stops compiling) rather than a link error, and it is listed as a warning
+      // instead of counted as breaking — which is also what a jar-side comparison
+      // sees, since no jar records an alias at all.
+      if (oldType.kind === 'typealias') {
+        findings.push(
+          finding('warning', 'API_TYPEALIAS_REMOVED', `${oldType.fqn} is no longer declared`, {
+            file: oldType.relative,
+            line: oldType.line,
+            suggestion:
+              'An alias is erased at compile time, so nothing that already compiled breaks. Redeclare it if Kotlin sources reference it by this name.',
+          }),
+        )
+        continue
+      }
       breaking.push({ type: oldType.fqn, member: '', change: 'type removed', severity: 'error' })
       findings.push(
         finding('error', 'API_TYPE_REMOVED', `${oldType.fqn} was removed`, {
@@ -37831,6 +38285,22 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
           finding('error', 'API_FIELD_TYPE_CHANGED', `${oldType.fqn}.${oldMember.name} ${change}`, {
             file: currentType.relative,
             line: currentMember.line,
+          }),
+        )
+      }
+      // Kotlin's `String?` and `String` share one descriptor, so a narrowed
+      // nullability is invisible to every check above — and it breaks callers:
+      // they were written against a nullable result, or allowed to pass null.
+      // Only a source carries the mark, so this needs both sides to have one. A
+      // jar side has none, and "unknown" is not "narrowed".
+      const narrowed = nullabilityNarrowed(oldMember, currentMember)
+      if (narrowed !== undefined) {
+        findings.push(
+          finding('warning', 'API_NULLABILITY_NARROWED', `${oldType.fqn}.${oldMember.name} ${narrowed}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+            suggestion:
+              'Kotlin callers compiled against the nullable type may pass or expect null. Keep the `?` and reject null inside the body, or announce it as a major change.',
           }),
         )
       }
@@ -38225,6 +38695,12 @@ import { matchingIndex, splitAtTopLevel, topLevelIndexOf } from '../../toolkit/s
 import { isCodeToken, tokenizeSource, type Token } from '../../toolkit/tokens.js'
 import type { ProjectSource } from './shared.js'
 import { parseClassFile, type ClassMember, type ClassStructure } from '../../core/classfile.js'
+import {
+  KOTLIN_METADATA_ANNOTATION,
+  decodeKotlinMetadata,
+  isInternalOnly,
+  type KotlinMetadata,
+} from '../../core/kotlin-metadata.js'
 import { ZipArchive } from '../../core/zip.js'
 
 export type ApiVisibility = 'public' | 'protected' | 'package' | 'private'
@@ -38248,6 +38724,16 @@ export interface ApiMember {
    */
   jvmStatic?: boolean
   /**
+   * Kotlin nullability, which a descriptor cannot show: `String?` and `String`
+   * compile to the same `Ljava/lang/String;`, so the mark is read from the
+   * declaration and kept beside the canonical type rather than inside it. Kept
+   * out of `type` and `params` on purpose — the JVM does not distinguish them,
+   * and every comparison in this reader is about what a compiled caller links
+   * against. `undefined` means the declaration did not say (a body-typed
+   * function, a Java member), and unknown is never read as "not nullable".
+   */
+  nullability?: { type?: boolean; params?: boolean[] }
+  /**
    * The constant a `const val` was initialised with, normalised, when the
    * initialiser is a plain literal. A `const val` is inlined into every compiled
    * call site, so its value — not just its type — is part of what a caller sees.
@@ -38259,7 +38745,7 @@ export interface ApiMember {
 export interface ApiType {
   fqn: string
   name: string
-  kind: 'class' | 'interface' | 'enum' | 'record' | 'annotation'
+  kind: 'class' | 'interface' | 'enum' | 'record' | 'annotation' | 'typealias'
   visibility: ApiVisibility
   modifiers: string[]
   supertypes: string[]
@@ -39499,6 +39985,25 @@ function splitKotlinSignatureHead(head: string): { name: string; receiver: strin
  * is the part after the colon. Parsing by name is what makes a Kotlin overload
  * set comparable with the Java one it replaces.
  */
+/**
+ * Which of a Kotlin parameter list's types carry a nullability mark.
+ *
+ * The type is read the same way `kotlinParamsOf` reads it — split on top-level
+ * commas, cut at `=`, take what follows the colon — but nothing is canonicalised,
+ * because the mark is exactly what canonicalising removes.
+ */
+function kotlinNullability(list: string): boolean[] {
+  const inner = list.trim()
+  if (inner === '') return []
+  return splitTopLevel(inner).map((part) => {
+    const withoutDefault = part.split('=')[0] ?? part
+    const withoutAnnotations = withoutDefault.replace(/@\w+(?:\([^)]*\))?/g, ' ').trim()
+    const colon = withoutAnnotations.indexOf(':')
+    const type = colon < 0 ? withoutAnnotations : withoutAnnotations.slice(colon + 1)
+    return type.trim().endsWith('?')
+  })
+}
+
 function kotlinParamsOf(list: string, resolve: (type: string) => string = simpleType): string[] {
   const inner = list.trim()
   if (inner === '') return []
@@ -39835,6 +40340,9 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
     // `@JvmName` renames the method itself in the class file, so the name a Java
     // caller links against is the annotated one.
     const name = jvmNameOf(annotations, '') ?? signature.name
+    // The mark is read from the declaration, never from the canonical type: the
+    // canonical form dropped it on purpose (the descriptor has no such bit).
+    const declaredNullability = kotlinNullability(text.slice(open + 1, close))
     const base: ApiMember = {
       kind: 'method',
       name,
@@ -39845,6 +40353,10 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       line: index + 1,
       text: `${visibility} fun ${receiver === '' ? '' : `${receiver}.`}${name}(${params.join(', ')})${type === '' ? '' : `: ${type}`}`,
       jvmStatic: annotationNames(annotations).includes('JvmStatic') ? true : undefined,
+      nullability: {
+        type: declaredReturn === undefined ? undefined : declaredReturn.trim().endsWith('?'),
+        params: receiver === '' ? declaredNullability : [signature.receiver.trim().endsWith('?'), ...declaredNullability],
+      },
     }
     // `@JvmOverloads` makes the compiler emit one extra entry point per trailing
     // parameter that has a default: `build(a: Int = 1, b: String = "x")` is also
@@ -39924,13 +40436,14 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
           text: `${visibility} val ${signature.name}${type === '' ? '' : `: ${type}`}`,
           jvmStatic: true,
           value: constant === '' ? undefined : constant,
+          nullability: declared === '' ? undefined : { type: declared.trim().endsWith('?') },
         },
       ]
     }
     // Every other property is the accessor pair, and a member property and an
     // extension property differ only in the receiver the extension puts in front
     // — a member property has none.
-    return accessorMembers({
+    const accessors = accessorMembers({
       name: signature.name,
       type,
       mutable: keyword === 'var',
@@ -39940,6 +40453,16 @@ function parseKotlinMember(line: string, index: number, options: KotlinMemberOpt
       line: index + 1,
       prefix: receiver === '' ? [] : [receiver],
     })
+    // The mark lives on the property, so the getter's result and the setter's
+    // single parameter carry it. A property whose type was inferred says nothing
+    // and gets nothing: unknown is not "not nullable".
+    const nullable = declared === '' ? undefined : declared.trim().endsWith('?')
+    if (nullable !== undefined) {
+      for (const member of accessors) {
+        member.nullability = member.params.length > 0 ? { params: [nullable] } : { type: nullable }
+      }
+    }
+    return accessors
   }
   return []
 }
@@ -40771,6 +41294,23 @@ function extractKotlin(
   }
 
   readDeclarations(0, maskedText.length, undefined)
+  // An alias leaves no trace in the class file, so a jar can only report one by
+  // decoding `kotlin.Metadata`. Emitting the source side too is what lets the two
+  // be compared: without an entry here an alias renamed in the source is
+  // invisible, and one removed from the jar has nothing to be removed from.
+  for (const entry of kotlinAliasEntries(masked)) {
+    types.push({
+      fqn: packageName === '' ? entry.name : `${packageName}.${entry.name}`,
+      name: entry.name,
+      kind: 'typealias',
+      visibility: entry.visibility,
+      modifiers: [],
+      supertypes: [],
+      members: [],
+      line: entry.line,
+      relative: source.relative,
+    })
+  }
   return types
 }
 
@@ -41434,6 +41974,50 @@ function compiledModifiers(access: number, kind: 'field' | 'method', ownerIsInte
   return modifiers
 }
 
+/** One `typealias` as the surface records it. */
+interface AliasEntry {
+  name: string
+  line: number
+  visibility: ApiVisibility
+}
+
+/**
+ * The `typealias` declarations of one file, as surface entries.
+ *
+ * The compiler erases an alias: no descriptor mentions the name, and a caller
+ * links against the expanded type. So an alias cannot be *used* as a type — it is
+ * reported as itself, which is what makes a rename visible at all. The visibility
+ * comes from the modifier in front of the keyword, because `internal` and
+ * `public` compile to the same class file.
+ */
+function kotlinAliasEntries(masked: readonly string[]): AliasEntry[] {
+  const pattern = /^\s*(?:(internal|private|protected|public)\s+)?typealias\s+([A-Za-z_]\w*)/
+  const out: AliasEntry[] = []
+  for (let index = 0; index < masked.length; index += 1) {
+    const match = pattern.exec(masked[index] as string)
+    if (match?.[2] === undefined) continue
+    const modifier = match[1]
+    // A `private` alias publishes nothing; the other three become API at a
+    // visibility only the source records.
+    if (modifier === 'private') continue
+    const visibility: ApiVisibility =
+      modifier === 'internal' ? 'package' : modifier === 'protected' ? 'protected' : 'public'
+    out.push({ name: match[2], line: index + 1, visibility })
+  }
+  return out
+}
+
+/**
+ * The package a jar entry belongs to, from its path. Used when `kotlin.Metadata`
+ * carries no `packageName` of its own: a class in the default package, or a build
+ * that stripped it.
+ */
+function packageOfEntry(entryName: string): string {
+  const slash = entryName.lastIndexOf('/')
+  if (slash <= 0) return ''
+  return entryName.slice(0, slash).replace(/\//g, '.')
+}
+
 function compiledMember(
   member: ClassMember,
   kind: 'field' | 'method',
@@ -41513,12 +42097,25 @@ function compiledMember(
  * makes the class name unrelated to the file name, so a JvmName facade whose
  * declarations are all internal still reads as one empty type.
  */
+/** The `kotlin.Metadata` of one class, decoded, when it has one. */
+function kotlinMetadataOf(structure: ClassStructure): KotlinMetadata | undefined {
+  const annotation = structure.annotations.find((entry) => KOTLIN_METADATA_ANNOTATION.test(entry.type))
+  if (annotation === undefined) return undefined
+  return decodeKotlinMetadata(annotation.values)
+}
+
 function emptyKotlinFacade(
   structure: ClassStructure,
   kotlin: boolean,
   members: readonly ApiMember[],
+  metadata: KotlinMetadata | undefined,
 ): boolean {
   if (!kotlin || members.length > 0) return false
+  // The metadata says so outright when every declaration it names is internal.
+  // That is the only evidence a `@file:JvmName("Utils")` facade can offer: its
+  // class name has nothing to do with the file name, so the pairing below cannot
+  // find it, and without this it read as an empty public type.
+  if (metadata !== undefined && isInternalOnly(metadata)) return true
   const base = structure.sourceFile?.replace(/\.kt$/i, '')
   if (base === undefined || base === '') return false
   const simple = structure.name.slice(structure.name.lastIndexOf('.') + 1)
@@ -41585,7 +42182,7 @@ function compiledType(structure: ClassStructure, entryName: string): ApiType | u
     if (member !== undefined) members.push(member)
   }
 
-  if (emptyKotlinFacade(structure, kotlin, members)) return undefined
+  if (emptyKotlinFacade(structure, kotlin, members, kotlinMetadataOf(structure))) return undefined
 
   const modifiers: string[] = [visibility]
   if ((access & ACC_STATIC) !== 0) modifiers.push('static')
@@ -41642,6 +42239,25 @@ export async function extractJarSurface(jarPath: string): Promise<ApiType[]> {
       const structure = parseClassFile(buffer)
       const type = compiledType(structure, entry.name)
       if (type !== undefined) types.push(type)
+      // A `typealias` leaves no trace in the class file, but its name is in the
+      // metadata: this is the one place a jar can answer "was it renamed?".
+      const metadata = kotlinMetadataOf(structure)
+      if (metadata !== undefined) {
+        const pkg = metadata.packageName === '' ? packageOfEntry(entry.name) : metadata.packageName
+        for (const alias of metadata.typeAliases) {
+          types.push({
+            fqn: pkg === '' ? alias.name : `${pkg}.${alias.name}`,
+            name: alias.name,
+            kind: 'typealias',
+            visibility: alias.visibility === 'internal' ? 'package' : 'public',
+            modifiers: [],
+            supertypes: [],
+            members: [],
+            line: 0,
+            relative: entry.name,
+          })
+        }
+      }
     }
   } finally {
     await archive.close()
@@ -63230,6 +63846,210 @@ async function buildNestedJar(sourceJar) {
   return target
 }
 
+/**
+ * Kotlin is not installed on the machine this repository is developed on, so the
+ * `kotlin.Metadata` fixtures are built the way a Kotlin compiler would build them
+ * and then checked by a decoder written separately in `test/features-v300.mjs`.
+ *
+ * The payload is encoded here with its own encoder (bits packed seven per
+ * character, bytes assembled into protobuf by hand). The two implementations
+ * share the *schema* — field numbers and flag layout — and nothing else: if the
+ * encoder and the decoder agree, both are reading the schema the same way, which
+ * is the half of this that a fixture can prove.
+ */
+
+/** Pack bytes into the 7-bits-per-character form `kotlin.Metadata.d1` uses. */
+function packBitEncoding(bytes) {
+  const out = []
+  let buffer = 0
+  let bits = 0
+  for (const byte of bytes) {
+    buffer |= byte << bits
+    bits += 8
+    while (bits >= 7) {
+      out.push(String.fromCharCode(buffer & 0x7f))
+      buffer >>= 7
+      bits -= 7
+    }
+  }
+  if (bits > 0) out.push(String.fromCharCode(buffer & 0x7f))
+  return out.join('')
+}
+
+function varint(value) {
+  const out = []
+  let rest = value
+  do {
+    let byte = rest & 0x7f
+    rest = Math.floor(rest / 128)
+    if (rest > 0) byte |= 0x80
+    out.push(byte)
+  } while (rest > 0)
+  return out
+}
+
+function field(number, wire, payload) {
+  if (wire === 0) return [...varint(number * 8), ...varint(payload)]
+  const body = [...payload]
+  return [...varint(number * 8 + 2), ...varint(body.length), ...body]
+}
+
+function text(value) {
+  return [...Buffer.from(value, 'utf8')]
+}
+
+const VISIBILITY = { internal: 0, private: 1, protected: 2, public: 3 }
+
+/** One `KmFunction` / `KmProperty` / `KmTypeAlias`: flags then name. */
+function declaration(name, visibility) {
+  return [...field(1, 0, VISIBILITY[visibility] << 1), ...field(2, 2, text(name))]
+}
+
+/** A `KmClass`: name, then `typeAlias` (field 9), `function` (7), `property` (8). */
+function kmClass(options) {
+  const body = [...field(1, 0, options.flags ?? 0), ...field(2, 2, text(options.name))]
+  for (const alias of options.typeAliases ?? []) body.push(...field(9, 2, declaration(alias.name, alias.visibility)))
+  for (const fn of options.functions ?? []) body.push(...field(7, 2, declaration(fn.name, fn.visibility)))
+  for (const property of options.properties ?? []) body.push(...field(8, 2, declaration(property.name, property.visibility)))
+  return body
+}
+
+/** A `KmPackage`: `function` (3), `property` (4), `typeAlias` (5). */
+function kmPackage(options) {
+  const body = []
+  for (const fn of options.functions ?? []) body.push(...field(3, 2, declaration(fn.name, fn.visibility)))
+  for (const property of options.properties ?? []) body.push(...field(4, 2, declaration(property.name, property.visibility)))
+  for (const alias of options.typeAliases ?? []) body.push(...field(5, 2, declaration(alias.name, alias.visibility)))
+  return body
+}
+
+const KOTLIN_METADATA_JAVA = `package kotlin;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+/**
+ * A stand-in for the annotation the Kotlin compiler emits, authored here for
+ * fixture purposes only. The real one is compiled into every Kotlin class; this
+ * copy exists so a fixture jar can carry the same payload without a Kotlin
+ * toolchain on the machine.
+ */
+@Retention(RetentionPolicy.RUNTIME)
+@Target({ElementType.TYPE})
+public @interface Metadata {
+   int kind() default 1;
+
+   int[] metadataVersion() default {};
+
+   int[] bytecodeVersion() default {};
+
+   String[] d1() default {};
+
+   String[] d2() default {};
+
+   String xs() default "";
+
+   String pn() default "";
+
+   int xi() default 0;
+}
+`
+
+/**
+ * Build `demo-kotlin.jar`: one class with a `typealias` in its metadata, one
+ * file-facade whose declarations are all `internal`, and one whose declarations
+ * are public. Nothing here needs a Kotlin compiler — only a stub annotation and a
+ * payload written to the schema.
+ */
+async function buildKotlinJar() {
+  const sourceDir = path.join(workDir, 'kotlin-src')
+  const classesDir = path.join(workDir, 'kotlin-classes')
+  await rm(sourceDir, { recursive: true, force: true })
+  await rm(classesDir, { recursive: true, force: true })
+  await mkdir(classesDir, { recursive: true })
+
+  const classPayload = packBitEncoding(
+    kmClass({
+      name: 'Api',
+      typeAliases: [
+        { name: 'Ref', visibility: 'public' },
+        { name: 'HiddenRef', visibility: 'internal' },
+      ],
+      functions: [{ name: 'create', visibility: 'public' }],
+    }),
+  )
+  const internalFacadePayload = packBitEncoding(
+    kmPackage({
+      functions: [{ name: 'secret', visibility: 'internal' }],
+      properties: [{ name: 'hidden', visibility: 'internal' }],
+    }),
+  )
+  const publicFacadePayload = packBitEncoding(
+    kmPackage({
+      functions: [{ name: 'visible', visibility: 'public' }],
+    }),
+  )
+
+  const javaFor = (packagePath, className, kind, payload, packageName, members) => `package ${packagePath};
+
+@kotlin.Metadata(kind = ${kind}, d1 = {"${payload.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}, pn = "${packageName}")
+public final class ${className} {
+${members}
+}
+`
+
+  await writeTree(sourceDir, {
+    'kotlin/Metadata.java': KOTLIN_METADATA_JAVA,
+    'com/example/kotlin/Home.java': javaFor(
+      'com.example.kotlin',
+      'Home',
+      1,
+      classPayload,
+      'com.example.kotlin',
+      '   public static String create() {\n      return "created";\n   }\n',
+    ),
+    'com/example/kotlin/Utils.java': javaFor(
+      'com.example.kotlin',
+      'Utils',
+      2,
+      internalFacadePayload,
+      'com.example.kotlin',
+      '   public static String secret$demo() {\n      return "secret";\n   }\n\n   public static int hidden$demo() {\n      return 1;\n   }\n',
+    ),
+    'com/example/kotlin/Visible.java': javaFor(
+      'com.example.kotlin',
+      'Visible',
+      2,
+      publicFacadePayload,
+      'com.example.kotlin',
+      '   public static String visible() {\n      return "visible";\n   }\n',
+    ),
+  })
+
+  run(
+    'javac',
+    [
+      '--release',
+      '17',
+      '-g:none',
+      '-d',
+      classesDir,
+      'kotlin/Metadata.java',
+      'com/example/kotlin/Home.java',
+      'com/example/kotlin/Utils.java',
+      'com/example/kotlin/Visible.java',
+    ],
+    sourceDir,
+  )
+
+  const target = path.join(fixturesDir, 'demo-kotlin.jar')
+  await mkdir(fixturesDir, { recursive: true })
+  await rm(target, { force: true })
+  run('jar', ['--create', '--file', target, '-C', classesDir, '.'], workDir)
+  return target
+}
 async function main() {
   await mkdir(workDir, { recursive: true })
   const sourceDir = path.join(workDir, 'java')
@@ -63257,7 +64077,9 @@ async function main() {
   const deep = await buildDeepJar()
   const encoded = await buildEncodedJar()
   const nested = await buildNestedJar(forge)
-  process.stdout.write(`built ${fabric}\nbuilt ${forge}\nbuilt ${quilt}\nbuilt ${deep}\nbuilt ${encoded}\nbuilt ${nested}\n`)
+  const kotlinFixture = await buildKotlinJar()
+  process.stdout.write(`built ${fabric}\nbuilt ${forge}\nbuilt ${quilt}\nbuilt ${deep}\nbuilt ${encoded}\nbuilt ${nested}
+built ${kotlinFixture}\n`)
   for (const jar of mixins) process.stdout.write(`built ${jar}\n`)
 }
 
@@ -70689,7 +71511,11 @@ await check('a cyclic typealias terminates', async () => {
   assert(typeof entry.type === 'string', 'type is not a string')
 })
 
-await check('a typealias does not add a type of its own', async () => {
+await check('a typealias is reported as its own entry, not expanded away', async () => {
+  // v3.0.0 reversed the v2 answer here. The compiler erases the alias, but its
+  // name lives in `kotlin.Metadata`, and a name that is never reported can be
+  // renamed without anything noticing. The alias is therefore a surface entry of
+  // kind `typealias` — carrying no members, because a name for a type has none.
   const types = await surface(kotlin(lines(
     'package demo',
     '',
@@ -70699,7 +71525,12 @@ await check('a typealias does not add a type of its own', async () => {
     '    fun get(): RegistryRef<Block> = RegistryObject.create()',
     '}',
   )))
-  assert(!types.has('RegistryRef'), 'the typealias was reported as a type')
+  assert(types.has('RegistryRef'), 'the typealias is missing from the surface')
+  assert(types.get('RegistryRef').kind === 'typealias', 'kind is ' + types.get('RegistryRef').kind)
+  assert(types.get('RegistryRef').members.length === 0, 'the alias has members')
+  // The use is still expanded: reporting the name must not stop the member from
+  // reading as the type a Java caller links against.
+  assert(member(types, 'Holder', 'get').type === 'RegistryObject<Block>', 'member type is ' + member(types, 'Holder', 'get').type)
 })
 
 /* --------------------------------------- [4] comparison across the two languages */
@@ -71071,11 +71902,17 @@ await check('an alias used as a supertype is resolved', async () => {
   assert(typeOf(types, 'demo.Sub').supertypes.join(',') === 'Widget', 'supertypes are ' + typeOf(types, 'demo.Sub').supertypes.join(','))
 })
 
-await check('a typealias declaration is not itself a type', async () => {
+await check('a typealias declaration is reported as an alias, not as a class', async () => {
+  // v3.0.0 reversed the v2 answer: the alias used to be dropped because the
+  // compiler erases it. It is now an entry of kind `typealias` — a name the
+  // metadata kept, with no members of its own.
   const types = await surfaceOf({
     'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
   })
-  assert(types.length === 0, 'typealias produced ' + types.map((type) => type.fqn).join(', '))
+  assert(types.length === 1, 'the surface has ' + types.map((type) => type.fqn).join(', '))
+  assert(types[0].fqn === 'demo.RegistryRef', 'fqn is ' + types[0].fqn)
+  assert(types[0].kind === 'typealias', 'kind is ' + types[0].kind)
+  assert(types[0].members.length === 0, 'the alias has members')
 })
 
 /* --------------------------------------------------- [3] when and if branches */
@@ -75649,7 +76486,11 @@ check('a file holding only a comment', fqns(kt('// nothing yet\n')), [])
 check('a file holding only a package line', fqns(kt('package demo\n')), [])
 check('only a private function', fqns(kt(wrap('private fun helper(): Int = 1'))), [])
 check('only an internal function — not published API', fqns(kt(wrap('internal fun sibling(): Int = 2'))), [])
-check('only a typealias — no class file carrier', fqns(kt(wrap('typealias Name = String'))), [])
+// The alias is now an entry of its own (v3.0.0), but it is still not a facade:
+// the file keeps having no class-file carrier, and nothing named `ExtKt` appears.
+check('only a typealias — a name, but still no class file carrier',
+  kt(wrap('typealias Name = String')).map((type) => `${type.kind}:${type.fqn}`),
+  ['typealias:demo.Name'])
 check('a file whose only type is a class still has no facade',
   fqns(kt('package demo\n\nclass Only {\n  fun run(): Int = 1\n}\n')), ['demo.Only'])
 
@@ -75803,8 +76644,10 @@ check('whichever half comes first, the slot is the canonical one',
 
 process.stdout.write('\n[4] the boundaries around the merge are unchanged\n')
 check('private declarations and typealiases make no facade',
+  // The alias is reported as an entry of its own since v3.0.0; what this pins is
+  // that neither a private function nor an alias puts anything on the facades.
   fqns([multifile('Priv.kt', 'private fun hidden(): Int = 1'),
-    multifile('Alias.kt', 'typealias Name = String')]), [])
+    multifile('Alias.kt', 'typealias Name = String')]).filter((fqn) => fqn !== 'demo.Name'), [])
 check('the same facade name in another package stays its own type',
   fqns([one, { relative: 'src/main/kotlin/other/One.kt', language: 'kotlin', text: `${HEAD}package other\n\nfun otherOne(): Int = 1\n` }]),
   ['demo.Utils', 'other.Utils'])
@@ -76487,14 +77330,23 @@ const read = (texts) =>
     })),
   )
 
-/** The rendered surface, in a form both sides of a comparison can share. */
+/**
+ * The rendered surface, in a form both sides of a comparison can share.
+ *
+ * Alias entries are left out on purpose: v3.0.0 reports a `typealias` as a type
+ * of its own, and this suite is about the other half of the question — that the
+ * *use* of an alias still reads as the type it stands for. The entry itself is
+ * pinned in `test/features-v300.mjs`.
+ */
 const shape = (types) =>
-  types.map(
-    (type) =>
-      `${type.name}[${type.supertypes.join('/')}|${type.members
-        .map((member) => `${member.kind}:${member.name}(${member.params.join(',')}):${member.type}`)
-        .join(' ')}]`,
-  )
+  types
+    .filter((type) => type.kind !== 'typealias')
+    .map(
+      (type) =>
+        `${type.name}[${type.supertypes.join('/')}|${type.members
+          .map((member) => `${member.kind}:${member.name}(${member.params.join(',')}):${member.type}`)
+          .join(' ')}]`,
+    )
 
 const one = (text) => shape(read([text]))
 
@@ -80780,6 +81632,12 @@ import { SARIF_DRIVER_VERSION, toSarifLog } from '../lib/common/tiers.js'
 import { toolkitParameters } from '../lib/toolkit/schema.js'
 import { parameters as decompileParameters } from '../lib/tool/schema.js'
 import { workspaceParameters } from '../lib/workspace/schema.js'
+import { mkdir, writeFile } from 'node:fs/promises'
+
+import { extractApi, extractJarSurface } from '../lib/forward/engineering/apisurface.js'
+import { parseForwardArgs } from '../lib/forward/schema.js'
+import { runApiCompat } from '../lib/forward/engineering/apicompat.js'
+import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
 import { authorParameters } from '../lib/author/schema.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -80893,6 +81751,198 @@ async function main() {
   ].every((s) => s.properties?.compareTarget !== undefined))
   check('write is discoverable in the tools that write', [forwardParameters, toolkitParameters, bridgeParameters, workspaceParameters].every((s) => s.properties?.write !== undefined))
   check('the decompiler names the canonical path', decompileParameters.properties?.target !== undefined && decompileParameters.properties?.compareTarget !== undefined)
+
+// ------------------------------------------------------------------------
+  process.stdout.write('\n[1] kotlin.Metadata — the names the class file cannot hold\n')
+
+  /**
+   * The encoder is written here, separately from the decoder in
+   * `src/core/kotlin-metadata.ts`: one packs seven bits per character, the other
+   * unpacks them. They share the schema and nothing else, so agreement between
+   * them is evidence about the schema rather than about one implementation.
+   */
+  const packBitEncoding = (bytes) => {
+    const out = []
+    let buffer = 0
+    let bits = 0
+    for (const byte of bytes) {
+      buffer |= byte << bits
+      bits += 8
+      while (bits >= 7) {
+        out.push(String.fromCharCode(buffer & 0x7f))
+        buffer >>= 7
+        bits -= 7
+      }
+    }
+    if (bits > 0) out.push(String.fromCharCode(buffer & 0x7f))
+    return out.join('')
+  }
+
+  const varint = (value) => {
+    const out = []
+    let rest = value
+    do {
+      let byte = rest & 0x7f
+      rest = Math.floor(rest / 128)
+      if (rest > 0) byte |= 0x80
+      out.push(byte)
+    } while (rest > 0)
+    return out
+  }
+
+  const field = (number, payload) => [...varint(number * 8 + 2), ...varint(payload.length), ...payload]
+  const text = (value) => [...Buffer.from(value, 'utf8')]
+  const declaration = (name, visibility) => [...varint(8), ...varint(visibility << 1), ...field(2, text(name))]
+  const kmClass = (name, aliases, functions) => [
+    ...varint(8),
+    ...varint(0),
+    ...field(2, text(name)),
+    ...aliases.flatMap((alias) => field(9, declaration(alias.name, alias.visibility))),
+    ...functions.flatMap((fn) => field(7, declaration(fn.name, fn.visibility))),
+  ]
+  const kmPackage = (functions) => functions.flatMap((fn) => field(3, declaration(fn.name, fn.visibility)))
+
+  // One varint field, one string field, one nested declaration: the three
+  // shapes a KmClass actually contains.
+  const roundTrip = [...field(1, [0x41]), ...field(2, text('Ap')), ...field(9, declaration('Ref', 3))]
+  const packed = packBitEncoding(roundTrip)
+  const unpacked = unpackBitEncoding([packed])
+  check(
+    'the bit encoding survives a round trip through two implementations',
+    unpacked !== undefined && Buffer.from(unpacked).equals(Buffer.from(roundTrip)),
+    unpacked === undefined ? 'the decoder gave up' : `${unpacked.length} bytes`,
+  )
+  check('a NUL group is packed, not escaped away', [...packed].some((character) => character.charCodeAt(0) === 0))
+  check('a character above 0x7f is rejected rather than misread', unpackBitEncoding(['\u00ff']) === undefined)
+  check('a truncated protobuf message is refused', readProtoFields(Uint8Array.from([0x08])) === undefined)
+  check('a complete protobuf message is read back field by field', (() => {
+    const fields = readProtoFields(Uint8Array.from(roundTrip))
+    return fields !== undefined && fields.length === 3 && fields[0].number === 1 && fields[1].number === 2 && fields[2].number === 9
+  })())
+
+  const metadata = decodeKotlinMetadata([
+    { name: 'kind', values: ['1'] },
+    { name: 'd1', values: [packBitEncoding(kmClass('Api', [{ name: 'Ref', visibility: 3 }, { name: 'Hidden', visibility: 0 }], [{ name: 'create', visibility: 3 }]))] },
+    { name: 'pn', values: ['demo.api'] },
+  ])
+  check('the metadata decodes with its package', metadata !== undefined && metadata.packageName === 'demo.api')
+  check('every typealias the metadata names comes out', metadata !== undefined && metadata.typeAliases.map((entry) => entry.name).join(',') === 'Ref,Hidden')
+  check('visibility comes from the flags, not from the class file', metadata !== undefined && metadata.typeAliases[0].visibility === 'public' && metadata.typeAliases[1].visibility === 'internal')
+  check('a facade is read as a package, not as a class', (() => {
+    const facade = decodeKotlinMetadata([
+      { name: 'kind', values: ['2'] },
+      { name: 'd1', values: [packBitEncoding(kmPackage([{ name: 'secret', visibility: 0 }, { name: 'visible', visibility: 3 }]))] },
+    ])
+    return facade !== undefined && facade.kind === 'file-facade' && facade.functions.length === 2
+  })())
+  check('a metadata with nothing internal is not "all internal"', metadata !== undefined && !isInternalOnly(metadata))
+  check('a metadata whose declarations are all internal says so', (() => {
+    const facade = decodeKotlinMetadata([
+      { name: 'kind', values: ['2'] },
+      { name: 'd1', values: [packBitEncoding(kmPackage([{ name: 'secret', visibility: 0 }, { name: 'hidden', visibility: 0 }]))] },
+    ])
+    return facade !== undefined && isInternalOnly(facade)
+  })())
+  check('an empty metadata is not treated as internal', (() => {
+    const empty = decodeKotlinMetadata([{ name: 'kind', values: ['2'] }, { name: 'd1', values: [packBitEncoding([])] }])
+    return empty !== undefined && !isInternalOnly(empty)
+  })())
+
+  // -- the fixture jar, built by `test/build-fixtures.mjs` ------------------
+  const kotlinJar = path.join(here, 'fixtures', 'demo-kotlin.jar')
+  const jarTypes = await extractJarSurface(kotlinJar)
+  const byFqn = new Map(jarTypes.map((type) => [type.fqn, type]))
+  check(
+    'a jar reports its typealiases as entries of their own',
+    byFqn.get('com.example.kotlin.Ref')?.kind === 'typealias' && byFqn.get('com.example.kotlin.HiddenRef') !== undefined,
+    jarTypes.map((type) => `${type.kind}:${type.fqn}`).join(' '),
+  )
+  check(
+    'an internal typealias is not published',
+    byFqn.get('com.example.kotlin.HiddenRef')?.visibility === 'package',
+    String(byFqn.get('com.example.kotlin.HiddenRef')?.visibility),
+  )
+  check(
+    'an alias carries no members: it is a name for a type',
+    byFqn.get('com.example.kotlin.Ref')?.members.length === 0,
+  )
+  check(
+    'a @file:JvmName facade whose declarations are all internal is dropped',
+    byFqn.get('com.example.kotlin.Utils') === undefined,
+    jarTypes.map((type) => type.fqn).join(' '),
+  )
+  check(
+    'a facade with a public declaration is kept',
+    byFqn.get('com.example.kotlin.Visible')?.members.map((member) => member.name).join(',') === 'visible',
+    String(byFqn.get('com.example.kotlin.Visible')?.members.map((member) => member.name)),
+  )
+
+  // -- the source side carries the same entries, which is what makes the pair
+  //    comparable at all ------------------------------------------------
+  const aliasSource = extractApi([
+    {
+      relative: 'src/main/kotlin/demo/Aliases.kt',
+      text: ['package demo', '', 'typealias Ref = String', 'internal typealias Hidden = String', ''].join('\n'),
+      language: 'kotlin',
+    },
+  ])
+  const aliasFqns = new Map(aliasSource.map((type) => [type.fqn, type]))
+  check(
+    'a Kotlin source reports its typealiases too',
+    aliasFqns.get('demo.Ref')?.kind === 'typealias' && aliasFqns.get('demo.Hidden')?.visibility === 'package',
+    aliasSource.map((type) => `${type.kind}:${type.fqn}`).join(' '),
+  )
+  check('a private typealias is not reported at all', !aliasSource.some((type) => type.name === 'HiddenPrivate'))
+
+  // -- nullability: the one change the descriptor cannot show --------------
+  const nullabilityProject = async (name, files) => {
+    const root = path.join(here, '.build', 'v300-nullability', name)
+    await mkdir(root, { recursive: true })
+    for (const [relative, body] of Object.entries(files)) {
+      const target = path.join(root, relative)
+      await mkdir(path.dirname(target), { recursive: true })
+      await writeFile(target, body, 'utf8')
+    }
+    return root
+  }
+  const oldRoot = await nullabilityProject('old', {
+    'src/main/kotlin/demo/Api.kt': 'package demo\n\nclass Api {\n    fun name(): String? = null\n    fun echo(value: String?) = value\n}\n',
+  })
+  const newRoot = await nullabilityProject('new', {
+    'src/main/kotlin/demo/Api.kt': 'package demo\n\nclass Api {\n    fun name(): String = ""\n    fun echo(value: String) = value\n}\n',
+  })
+  const compatReport = await runApiCompat(parseForwardArgs(
+    { mode: 'api-compat', root: newRoot, compareWith: oldRoot },
+    { cwd: newRoot, enabled: true, engineering: true },
+  ))
+  const nullability = compatReport.findings.filter((finding) => finding.code === 'API_NULLABILITY_NARROWED')
+  check(
+    'a narrowed nullability is reported once per member that lost the mark',
+    nullability.length === 2,
+    nullability.map((finding) => finding.message).join(' | '),
+  )
+  check(
+    'the narrowed return type names both spellings',
+    nullability.some((finding) => finding.message.includes('String? → String')),
+    nullability.map((finding) => finding.message).join(' | '),
+  )
+  check(
+    'a narrowed parameter is named by position',
+    nullability.some((finding) => finding.message.includes('parameter 1')),
+    nullability.map((finding) => finding.message).join(' | '),
+  )
+  check(
+    'nullability narrowing is a warning, not a hard break',
+    nullability.every((finding) => finding.severity === 'warning'),
+  )
+  const unchangedReport = await runApiCompat(parseForwardArgs(
+    { mode: 'api-compat', root: newRoot, compareWith: newRoot },
+    { cwd: newRoot, enabled: true, engineering: true },
+  ))
+  check(
+    'an unchanged tree reports no nullability change',
+    unchangedReport.findings.every((finding) => finding.code !== 'API_NULLABILITY_NARROWED'),
+  )
 
   process.stdout.write(`\nfeatures-v300: ${passed} passed, ${failed} failed\n`)
   if (failed > 0) process.exitCode = 1

@@ -255,11 +255,17 @@ await check('an alias used as a supertype is resolved', async () => {
   assert(typeOf(types, 'demo.Sub').supertypes.join(',') === 'Widget', 'supertypes are ' + typeOf(types, 'demo.Sub').supertypes.join(','))
 })
 
-await check('a typealias declaration is not itself a type', async () => {
+await check('a typealias declaration is reported as an alias, not as a class', async () => {
+  // v3.0.0 reversed the v2 answer: the alias used to be dropped because the
+  // compiler erases it. It is now an entry of kind `typealias` — a name the
+  // metadata kept, with no members of its own.
   const types = await surfaceOf({
     'src/main/kotlin/demo/Types.kt': lines('package demo', '', 'typealias RegistryRef<T> = RegistryObject<T>'),
   })
-  assert(types.length === 0, 'typealias produced ' + types.map((type) => type.fqn).join(', '))
+  assert(types.length === 1, 'the surface has ' + types.map((type) => type.fqn).join(', '))
+  assert(types[0].fqn === 'demo.RegistryRef', 'fqn is ' + types[0].fqn)
+  assert(types[0].kind === 'typealias', 'kind is ' + types[0].kind)
+  assert(types[0].members.length === 0, 'the alias has members')
 })
 
 /* --------------------------------------------------- [3] when and if branches */

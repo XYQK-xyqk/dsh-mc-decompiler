@@ -451,7 +451,11 @@ await check('a cyclic typealias terminates', async () => {
   assert(typeof entry.type === 'string', 'type is not a string')
 })
 
-await check('a typealias does not add a type of its own', async () => {
+await check('a typealias is reported as its own entry, not expanded away', async () => {
+  // v3.0.0 reversed the v2 answer here. The compiler erases the alias, but its
+  // name lives in `kotlin.Metadata`, and a name that is never reported can be
+  // renamed without anything noticing. The alias is therefore a surface entry of
+  // kind `typealias` — carrying no members, because a name for a type has none.
   const types = await surface(kotlin(lines(
     'package demo',
     '',
@@ -461,7 +465,12 @@ await check('a typealias does not add a type of its own', async () => {
     '    fun get(): RegistryRef<Block> = RegistryObject.create()',
     '}',
   )))
-  assert(!types.has('RegistryRef'), 'the typealias was reported as a type')
+  assert(types.has('RegistryRef'), 'the typealias is missing from the surface')
+  assert(types.get('RegistryRef').kind === 'typealias', 'kind is ' + types.get('RegistryRef').kind)
+  assert(types.get('RegistryRef').members.length === 0, 'the alias has members')
+  // The use is still expanded: reporting the name must not stop the member from
+  // reading as the type a Java caller links against.
+  assert(member(types, 'Holder', 'get').type === 'RegistryObject<Block>', 'member type is ' + member(types, 'Holder', 'get').type)
 })
 
 /* --------------------------------------- [4] comparison across the two languages */

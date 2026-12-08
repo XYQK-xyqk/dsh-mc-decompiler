@@ -40,7 +40,48 @@ v2 的每个工具都自己长大，报告形状随之分叉 —— `decompile_m
 - `notesForRawArgs()` 会在**反编译器没有解析成功**的情况下也算一遍（它只读原始参数），所以拼错的调用报的是解析错误，不是迁移提示。
 - schema 的 55 KB 守卫量的是入参 JSON 字节（`JSON.stringify` 的长度），不是文件字节；设计稿里那组 81 KB 是文件字节，已在 README 里更正。
 
-**测试**：新建 `test/features-v300.mjs`（42 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性。`npm test` 共 2077 项。
+### 模块一（本版第二批）：Kotlin 的名字活在注解里，不在常量池里
+
+Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typealias`：`typealias Ref = String` 在字节码里不留任何痕迹，凡是写了 `Ref` 的地方都已经是 `String`。第二件是可空性：`String?` 与 `String` 编译出同一个描述符 `Ljava/lang/String;`。所以只看常量池与描述符的读器，永远读到的都是「展开之后」的样子 —— 源码侧则两件事都在，于是 `api-compat` 拿源码比 jar 时，一条**从未被比较过**的边就那样留着：改名一个 `typealias` 不报，把一个返回值从 `String?` 收窄成 `String` 也不报。
+
+两件事都被 `kotlin.Metadata` 注解记着，只是写法绕：`d1` 是一个 protobuf 报文，**每个字符装 7 位**（`BitEncoding`），解包之后才是 `KmClass` / `KmPackage` 的字段号。所以这一版手写了两个东西：7-bit 解包，和一个只认 varint 与 length-delimited 的最小 protobuf 读取器。没有新依赖 —— 报文小到不值得引入一个 protobuf 库，而「小到不值得」正是能自己写的前提。
+
+解出 `d1` 之前还踩了一个更深的坑：`src/core/classfile.ts` 解字符串用的是 `Buffer.toString('utf8')`，而 class 文件里用的是**修改版 UTF-8** —— `U+0000` 存成 `C0 80`，Node 按 overlong 编码把它替换成 `\uFFFD`。7-bit 打包平均每 16 个字符就产生一个 NUL 组，所以 `d1` 解出来是一串替换符。这个缺陷从 v1 起就在，一直没被发现，因为**类名、方法名、描述符里从来不会有 NUL** —— 有 NUL 的只有这种打包数据。
+
+### 模块一：改了什么
+
+| 改了什么 | 位置 |
+| --- | --- |
+| 新增零依赖解码器：7-bit 解包 + 最小 protobuf 读取，解 `kind` / `d1` / `pn`，读 `KmClass` 与 `KmPackage` 的 typeAlias·function·property 及 flags 里的可见性 | `src/core/kotlin-metadata.ts` |
+| 类文件字符串改用**修改版 UTF-8** 解码（`C0 80` 是 `U+0000`，代理对自然合成，非法 lead byte 记 `U+FFFD` 不抛） | `src/core/classfile.ts` 的 `utf8()` |
+| `ApiType.kind` 增 `'typealias'`；jar 侧按元数据补条目，源码侧按声明补条目 | `src/forward/engineering/apisurface.ts` |
+| `@file:JvmName` 的空门面：元数据里**全是 internal** 才丢弃（没有声明不等于全 internal） | `emptyKotlinFacade()` |
+| 可空性单独记在 `member.nullability`，不塞回 `type`/`params`（描述符不区分，塞回去会污染每一处比较） | `ApiMember.nullability` |
+| 新增 `API_NULLABILITY_NARROWED`（warning）：返回值或某个参数丢了 `?` | `src/forward/engineering/apicompat.ts` |
+| 新增 `API_TYPEALIAS_REMOVED`（warning，**不计 breaking**） | 同上 |
+| 固件 `test/fixtures/demo-kotlin.jar`：javac `-g:none` + 手写的 `kotlin.Metadata` stub；测试侧另写一份**独立编码器**，与解码器只共享 schema | `test/build-fixtures.mjs` |
+
+**行为变化**
+
+- jar 侧的报告里会出现 `kind: "typealias"` 的条目，成员为空 —— 别名是一个名字，不是一个可以调用的面。
+- `internal` 的别名进表面但可见性是 `package`，与 `internal` 函数同一处理。
+- 一个 `@file:JvmName("Utils")` 文件如果只有 internal 声明，其门面类整条消失。v2 里它是一条「有名字、没成员」的公开类。
+- 三处 v2 的断言被这一版**明确翻转**（`features-v180` / `features-v190` / `features-v2230` / `features-v2240` 里的别名条目、`features-v2270` 的表面形状过滤）：v2 说「别名不产出类型」，v3 说「别名产出一个条目，但不产出成员」。
+- alias 在包之间搬家不再计 breaking：它编译期就被抹掉，谁都没有链接过它。现在报一条 warning。
+- 可空性收窄只在**两侧都声明了类型**时报。函数体推断出的返回类型不说可空性，未知不当成「不空」。
+
+**没有新增**：没有新依赖，没有新工具，没有新模式。仍然是 Node 内置模块与 `@deepseek-ai/schemastery`。
+
+**边界**
+
+- **默认参数位没做。** 需求里列的 `HAS_DEFAULT_VALUE` 没有解出来：这一位在 `d1` 里的位置无法用「javac + stub 注解」造出的固件验证，而本机没有任何 Kotlin 编译器（`kotlinc` 不存在、`kotlin-stdlib` 也没有），拿位号去猜比不做更糟。默认值仍按 v2 的路子读：源码里的 `=` 与 `@JvmOverloads`。这是模块一唯一没交付的一条，写在这里而不是留在收尾里。
+- 只解 `d1` 与 `pn`，`d2` 不读：`d2` 是显示用的字符串表，可链接的名字都在 `d1` 里。
+- 7-bit 只接受 `≤ 0x7f` 的字符；UTF-8 形态的 `d1`（多字节）直接放弃并返回 `undefined`，调用方当「没有元数据」处理。
+- 可见性只分四档（`internal` / `private` / `protected` / `public`）；`private-to-this` 与 `local` 归到 `private` 档，因为对外都不可见。
+- Java 侧的 `@Nullable` / `@NotNull` 注解不看。可空性这一版只认 Kotlin 元数据。
+- 损坏的 `d1`（长度越界、未知 wire type）让整条元数据作废，不猜半个。
+
+**测试**：新建 `test/features-v300.mjs`（66 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄）。三处 v2 断言随本版翻转。`npm test` 共 2101 项。
 ## [2.35.0] — 2026-12-08
 
 **三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**

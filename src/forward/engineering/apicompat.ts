@@ -25,9 +25,42 @@ import {
   memberKey,
   typesDiffer,
   valueClassUnderlyings,
+  type ApiMember,
   type ApiType,
 } from './apisurface.js'
 import { engineeringContext, finding, finishEngineering, projectSources } from './shared.js'
+
+/**
+ * The nullability a Kotlin declaration lost, if it lost one.
+ *
+ * `String?` and `String` are one descriptor, so nothing else in this file can see
+ * the change; both sides have to be Kotlin sources for the mark to exist at all,
+ * which is why a jar side never reports one. The comparison is on the base type
+ * after the marks are removed: a narrowing is the same base type, one `?` fewer.
+ */
+function nullabilityNarrowed(old: ApiMember, current: ApiMember): string | undefined {
+  const before = old.nullability
+  const after = current.nullability
+  // Both sides must have said something. A jar side reports no marks at all, and
+  // a function with a body-typed result says nothing either — reading silence as
+  // "not nullable" would report every such pair as narrowed.
+  if (before === undefined || after === undefined) return undefined
+  const shaped = (type: string): string => type.replace(/\?/g, '').trim()
+  if (before.type === true && after.type === false && shaped(old.type) === shaped(current.type)) {
+    return old.kind === 'field'
+      ? `type ${old.type}? → ${current.type}`
+      : `returns ${old.type}? → ${current.type}`
+  }
+  const limit = Math.min(before.params?.length ?? 0, after.params?.length ?? 0, old.params.length, current.params.length)
+  for (let index = 0; index < limit; index += 1) {
+    if (before.params?.[index] !== true || after.params?.[index] !== false) continue
+    const oldType = old.params[index] as string
+    const newType = current.params[index] as string
+    if (shaped(oldType) !== shaped(newType)) continue
+    return `parameter ${index + 1} ${oldType}? → ${newType}`
+  }
+  return undefined
+}
 
 interface Breaking {
   type: string
@@ -102,6 +135,23 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     if (!isExported(oldType)) continue
     const currentType = currentTypes.get(oldType.fqn)
     if (currentType === undefined) {
+      // A typealias is erased before anything links: a class's members are
+      // read expanded, so a caller never references the alias by name. Moving an
+      // alias is therefore a source-level rename (the Kotlin file that used it
+      // stops compiling) rather than a link error, and it is listed as a warning
+      // instead of counted as breaking — which is also what a jar-side comparison
+      // sees, since no jar records an alias at all.
+      if (oldType.kind === 'typealias') {
+        findings.push(
+          finding('warning', 'API_TYPEALIAS_REMOVED', `${oldType.fqn} is no longer declared`, {
+            file: oldType.relative,
+            line: oldType.line,
+            suggestion:
+              'An alias is erased at compile time, so nothing that already compiled breaks. Redeclare it if Kotlin sources reference it by this name.',
+          }),
+        )
+        continue
+      }
       breaking.push({ type: oldType.fqn, member: '', change: 'type removed', severity: 'error' })
       findings.push(
         finding('error', 'API_TYPE_REMOVED', `${oldType.fqn} was removed`, {
@@ -167,6 +217,22 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
           finding('error', 'API_FIELD_TYPE_CHANGED', `${oldType.fqn}.${oldMember.name} ${change}`, {
             file: currentType.relative,
             line: currentMember.line,
+          }),
+        )
+      }
+      // Kotlin's `String?` and `String` share one descriptor, so a narrowed
+      // nullability is invisible to every check above — and it breaks callers:
+      // they were written against a nullable result, or allowed to pass null.
+      // Only a source carries the mark, so this needs both sides to have one. A
+      // jar side has none, and "unknown" is not "narrowed".
+      const narrowed = nullabilityNarrowed(oldMember, currentMember)
+      if (narrowed !== undefined) {
+        findings.push(
+          finding('warning', 'API_NULLABILITY_NARROWED', `${oldType.fqn}.${oldMember.name} ${narrowed}`, {
+            file: currentType.relative,
+            line: currentMember.line,
+            suggestion:
+              'Kotlin callers compiled against the nullable type may pass or expect null. Keep the `?` and reject null inside the body, or announce it as a major change.',
           }),
         )
       }

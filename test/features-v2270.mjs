@@ -66,14 +66,23 @@ const read = (texts) =>
     })),
   )
 
-/** The rendered surface, in a form both sides of a comparison can share. */
+/**
+ * The rendered surface, in a form both sides of a comparison can share.
+ *
+ * Alias entries are left out on purpose: v3.0.0 reports a `typealias` as a type
+ * of its own, and this suite is about the other half of the question — that the
+ * *use* of an alias still reads as the type it stands for. The entry itself is
+ * pinned in `test/features-v300.mjs`.
+ */
 const shape = (types) =>
-  types.map(
-    (type) =>
-      `${type.name}[${type.supertypes.join('/')}|${type.members
-        .map((member) => `${member.kind}:${member.name}(${member.params.join(',')}):${member.type}`)
-        .join(' ')}]`,
-  )
+  types
+    .filter((type) => type.kind !== 'typealias')
+    .map(
+      (type) =>
+        `${type.name}[${type.supertypes.join('/')}|${type.members
+          .map((member) => `${member.kind}:${member.name}(${member.params.join(',')}):${member.type}`)
+          .join(' ')}]`,
+    )
 
 const one = (text) => shape(read([text]))
 

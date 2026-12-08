@@ -95,8 +95,10 @@ check('whichever half comes first, the slot is the canonical one',
 
 process.stdout.write('\n[4] the boundaries around the merge are unchanged\n')
 check('private declarations and typealiases make no facade',
+  // The alias is reported as an entry of its own since v3.0.0; what this pins is
+  // that neither a private function nor an alias puts anything on the facades.
   fqns([multifile('Priv.kt', 'private fun hidden(): Int = 1'),
-    multifile('Alias.kt', 'typealias Name = String')]), [])
+    multifile('Alias.kt', 'typealias Name = String')]).filter((fqn) => fqn !== 'demo.Name'), [])
 check('the same facade name in another package stays its own type',
   fqns([one, { relative: 'src/main/kotlin/other/One.kt', language: 'kotlin', text: `${HEAD}package other\n\nfun otherOne(): Int = 1\n` }]),
   ['demo.Utils', 'other.Utils'])

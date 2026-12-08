@@ -176,9 +176,48 @@ class Reader {
     this.offset += length
   }
 
-  /** Modified UTF-8 in practice; Node's utf8 decoder is fine for names. */
+  /**
+   * A constant-pool string. Not plain UTF-8: the class file format stores
+   * *modified* UTF-8, where `U+0000` is `C0 80` (so no string contains a zero
+   * byte) and a character outside the BMP arrives as two three-byte sequences, one
+   * per UTF-16 code unit.
+   *
+   * Decoding it as UTF-8 reads `C0 80` as an overlong encoding and substitutes a
+   * replacement character — invisible for names and descriptors, which never hold
+   * a NUL, and wrong for exactly the strings that do: `kotlin.Metadata.d1` is
+   * bit-packed and produces a NUL group on average once every sixteen characters.
+   */
   utf8(length: number): string {
-    return this.bytes(length).toString('utf8')
+    const bytes = this.bytes(length)
+    const units: number[] = []
+    let at = 0
+    while (at < bytes.length) {
+      const byte = bytes[at] as number
+      if (byte < 0x80) {
+        units.push(byte)
+        at += 1
+        continue
+      }
+      if ((byte & 0xe0) === 0xc0 && at + 1 < bytes.length) {
+        units.push(((byte & 0x1f) << 6) | ((bytes[at + 1] as number) & 0x3f))
+        at += 2
+        continue
+      }
+      if ((byte & 0xf0) === 0xe0 && at + 2 < bytes.length) {
+        units.push(
+          ((byte & 0x0f) << 12) | (((bytes[at + 1] as number) & 0x3f) << 6) | ((bytes[at + 2] as number) & 0x3f),
+        )
+        at += 3
+        continue
+      }
+      // A lead byte that starts nothing: keep the length and mark the damage
+      // rather than throwing, because a name is still worth reading.
+      units.push(0xfffd)
+      at += 1
+    }
+    let text = ''
+    for (const unit of units) text += String.fromCharCode(unit)
+    return text
   }
 
   private need(length: number): void {

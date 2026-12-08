@@ -681,6 +681,210 @@ async function buildNestedJar(sourceJar) {
   return target
 }
 
+/**
+ * Kotlin is not installed on the machine this repository is developed on, so the
+ * `kotlin.Metadata` fixtures are built the way a Kotlin compiler would build them
+ * and then checked by a decoder written separately in `test/features-v300.mjs`.
+ *
+ * The payload is encoded here with its own encoder (bits packed seven per
+ * character, bytes assembled into protobuf by hand). The two implementations
+ * share the *schema* — field numbers and flag layout — and nothing else: if the
+ * encoder and the decoder agree, both are reading the schema the same way, which
+ * is the half of this that a fixture can prove.
+ */
+
+/** Pack bytes into the 7-bits-per-character form `kotlin.Metadata.d1` uses. */
+function packBitEncoding(bytes) {
+  const out = []
+  let buffer = 0
+  let bits = 0
+  for (const byte of bytes) {
+    buffer |= byte << bits
+    bits += 8
+    while (bits >= 7) {
+      out.push(String.fromCharCode(buffer & 0x7f))
+      buffer >>= 7
+      bits -= 7
+    }
+  }
+  if (bits > 0) out.push(String.fromCharCode(buffer & 0x7f))
+  return out.join('')
+}
+
+function varint(value) {
+  const out = []
+  let rest = value
+  do {
+    let byte = rest & 0x7f
+    rest = Math.floor(rest / 128)
+    if (rest > 0) byte |= 0x80
+    out.push(byte)
+  } while (rest > 0)
+  return out
+}
+
+function field(number, wire, payload) {
+  if (wire === 0) return [...varint(number * 8), ...varint(payload)]
+  const body = [...payload]
+  return [...varint(number * 8 + 2), ...varint(body.length), ...body]
+}
+
+function text(value) {
+  return [...Buffer.from(value, 'utf8')]
+}
+
+const VISIBILITY = { internal: 0, private: 1, protected: 2, public: 3 }
+
+/** One `KmFunction` / `KmProperty` / `KmTypeAlias`: flags then name. */
+function declaration(name, visibility) {
+  return [...field(1, 0, VISIBILITY[visibility] << 1), ...field(2, 2, text(name))]
+}
+
+/** A `KmClass`: name, then `typeAlias` (field 9), `function` (7), `property` (8). */
+function kmClass(options) {
+  const body = [...field(1, 0, options.flags ?? 0), ...field(2, 2, text(options.name))]
+  for (const alias of options.typeAliases ?? []) body.push(...field(9, 2, declaration(alias.name, alias.visibility)))
+  for (const fn of options.functions ?? []) body.push(...field(7, 2, declaration(fn.name, fn.visibility)))
+  for (const property of options.properties ?? []) body.push(...field(8, 2, declaration(property.name, property.visibility)))
+  return body
+}
+
+/** A `KmPackage`: `function` (3), `property` (4), `typeAlias` (5). */
+function kmPackage(options) {
+  const body = []
+  for (const fn of options.functions ?? []) body.push(...field(3, 2, declaration(fn.name, fn.visibility)))
+  for (const property of options.properties ?? []) body.push(...field(4, 2, declaration(property.name, property.visibility)))
+  for (const alias of options.typeAliases ?? []) body.push(...field(5, 2, declaration(alias.name, alias.visibility)))
+  return body
+}
+
+const KOTLIN_METADATA_JAVA = `package kotlin;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+/**
+ * A stand-in for the annotation the Kotlin compiler emits, authored here for
+ * fixture purposes only. The real one is compiled into every Kotlin class; this
+ * copy exists so a fixture jar can carry the same payload without a Kotlin
+ * toolchain on the machine.
+ */
+@Retention(RetentionPolicy.RUNTIME)
+@Target({ElementType.TYPE})
+public @interface Metadata {
+   int kind() default 1;
+
+   int[] metadataVersion() default {};
+
+   int[] bytecodeVersion() default {};
+
+   String[] d1() default {};
+
+   String[] d2() default {};
+
+   String xs() default "";
+
+   String pn() default "";
+
+   int xi() default 0;
+}
+`
+
+/**
+ * Build `demo-kotlin.jar`: one class with a `typealias` in its metadata, one
+ * file-facade whose declarations are all `internal`, and one whose declarations
+ * are public. Nothing here needs a Kotlin compiler — only a stub annotation and a
+ * payload written to the schema.
+ */
+async function buildKotlinJar() {
+  const sourceDir = path.join(workDir, 'kotlin-src')
+  const classesDir = path.join(workDir, 'kotlin-classes')
+  await rm(sourceDir, { recursive: true, force: true })
+  await rm(classesDir, { recursive: true, force: true })
+  await mkdir(classesDir, { recursive: true })
+
+  const classPayload = packBitEncoding(
+    kmClass({
+      name: 'Api',
+      typeAliases: [
+        { name: 'Ref', visibility: 'public' },
+        { name: 'HiddenRef', visibility: 'internal' },
+      ],
+      functions: [{ name: 'create', visibility: 'public' }],
+    }),
+  )
+  const internalFacadePayload = packBitEncoding(
+    kmPackage({
+      functions: [{ name: 'secret', visibility: 'internal' }],
+      properties: [{ name: 'hidden', visibility: 'internal' }],
+    }),
+  )
+  const publicFacadePayload = packBitEncoding(
+    kmPackage({
+      functions: [{ name: 'visible', visibility: 'public' }],
+    }),
+  )
+
+  const javaFor = (packagePath, className, kind, payload, packageName, members) => `package ${packagePath};
+
+@kotlin.Metadata(kind = ${kind}, d1 = {"${payload.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"}, pn = "${packageName}")
+public final class ${className} {
+${members}
+}
+`
+
+  await writeTree(sourceDir, {
+    'kotlin/Metadata.java': KOTLIN_METADATA_JAVA,
+    'com/example/kotlin/Home.java': javaFor(
+      'com.example.kotlin',
+      'Home',
+      1,
+      classPayload,
+      'com.example.kotlin',
+      '   public static String create() {\n      return "created";\n   }\n',
+    ),
+    'com/example/kotlin/Utils.java': javaFor(
+      'com.example.kotlin',
+      'Utils',
+      2,
+      internalFacadePayload,
+      'com.example.kotlin',
+      '   public static String secret$demo() {\n      return "secret";\n   }\n\n   public static int hidden$demo() {\n      return 1;\n   }\n',
+    ),
+    'com/example/kotlin/Visible.java': javaFor(
+      'com.example.kotlin',
+      'Visible',
+      2,
+      publicFacadePayload,
+      'com.example.kotlin',
+      '   public static String visible() {\n      return "visible";\n   }\n',
+    ),
+  })
+
+  run(
+    'javac',
+    [
+      '--release',
+      '17',
+      '-g:none',
+      '-d',
+      classesDir,
+      'kotlin/Metadata.java',
+      'com/example/kotlin/Home.java',
+      'com/example/kotlin/Utils.java',
+      'com/example/kotlin/Visible.java',
+    ],
+    sourceDir,
+  )
+
+  const target = path.join(fixturesDir, 'demo-kotlin.jar')
+  await mkdir(fixturesDir, { recursive: true })
+  await rm(target, { force: true })
+  run('jar', ['--create', '--file', target, '-C', classesDir, '.'], workDir)
+  return target
+}
 async function main() {
   await mkdir(workDir, { recursive: true })
   const sourceDir = path.join(workDir, 'java')
@@ -708,7 +912,9 @@ async function main() {
   const deep = await buildDeepJar()
   const encoded = await buildEncodedJar()
   const nested = await buildNestedJar(forge)
-  process.stdout.write(`built ${fabric}\nbuilt ${forge}\nbuilt ${quilt}\nbuilt ${deep}\nbuilt ${encoded}\nbuilt ${nested}\n`)
+  const kotlinFixture = await buildKotlinJar()
+  process.stdout.write(`built ${fabric}\nbuilt ${forge}\nbuilt ${quilt}\nbuilt ${deep}\nbuilt ${encoded}\nbuilt ${nested}
+built ${kotlinFixture}\n`)
   for (const jar of mixins) process.stdout.write(`built ${jar}\n`)
 }
 
