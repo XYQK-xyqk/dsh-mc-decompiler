@@ -1,13 +1,13 @@
 # FULL SOURCE — dsh-mc-decompiler v3.0.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（248 files，共 85862 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（249 files，共 86486 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3291 |
+| CHANGELOG.md | 3334 |
 | LICENSE | 28 |
-| README.md | 2346 |
+| README.md | 2359 |
 | cordis.patch.yml | 60 |
 | package.json | 128 |
 | scripts/check-vendor.mjs | 91 |
@@ -33,7 +33,7 @@
 | src/audit/modes-extra.ts | 512 |
 | src/audit/modes-flow.ts | 707 |
 | src/audit/nested.ts | 128 |
-| src/audit/pipeline.ts | 261 |
+| src/audit/pipeline.ts | 295 |
 | src/audit/run.ts | 279 |
 | src/audit/scan.ts | 238 |
 | src/audit/schema.ts | 287 |
@@ -42,12 +42,12 @@
 | src/author/checker.ts | 457 |
 | src/author/index.ts | 64 |
 | src/author/render.ts | 113 |
-| src/author/run.ts | 361 |
+| src/author/run.ts | 413 |
 | src/author/scaffold.ts | 795 |
-| src/author/schema.ts | 184 |
+| src/author/schema.ts | 192 |
 | src/author/snippets.ts | 506 |
 | src/author/style.ts | 126 |
-| src/author/targets.ts | 328 |
+| src/author/targets.ts | 393 |
 | src/bridge/cleanup.ts | 211 |
 | src/bridge/extract-logic.ts | 281 |
 | src/bridge/guard.ts | 246 |
@@ -58,6 +58,7 @@
 | src/bridge/semanticdiff.ts | 280 |
 | src/bridge/types.ts | 15 |
 | src/bridge/versiondiff.ts | 342 |
+| src/common/buildcheck.ts | 221 |
 | src/common/coerce.ts | 293 |
 | src/common/envelope.ts | 269 |
 | src/common/module.ts | 249 |
@@ -92,7 +93,7 @@
 | src/core/mixin.ts | 381 |
 | src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
-| src/core/preflight.ts | 245 |
+| src/core/preflight.ts | 269 |
 | src/core/preview.ts | 219 |
 | src/core/refmap.ts | 295 |
 | src/core/rename.ts | 829 |
@@ -130,11 +131,11 @@
 | src/forward/platform.ts | 334 |
 | src/forward/recipes.ts | 745 |
 | src/forward/registry.ts | 559 |
-| src/forward/run.ts | 104 |
-| src/forward/schema.ts | 264 |
+| src/forward/run.ts | 135 |
+| src/forward/schema.ts | 275 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
-| src/forward/types.ts | 130 |
+| src/forward/types.ts | 138 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
 | src/forward/vanilla-ids.ts | 330 |
@@ -169,7 +170,7 @@
 | src/toolkit/tokens.ts | 206 |
 | src/toolkit/toml.ts | 362 |
 | src/toolkit/types.ts | 71 |
-| src/types.ts | 599 |
+| src/types.ts | 605 |
 | src/util/fsx.ts | 145 |
 | src/util/json.ts | 69 |
 | src/util/limit.ts | 76 |
@@ -238,7 +239,7 @@
 | test/features-v270.mjs | 317 |
 | test/features-v280.mjs | 261 |
 | test/features-v290.mjs | 255 |
-| test/features-v300.mjs | 584 |
+| test/features-v300.mjs | 692 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
@@ -278,7 +279,7 @@ tsconfig.emit.json
 
 ## [3.0.0] — 2026-12-08
 
-主版本一轮：**七个工具说同一种话，两条路径各有一个名字**。
+主版本一轮，四件事：**七个工具说同一种话，两条路径各有一个名字**（契约层）；**Kotlin 的名字活在注解里，不在常量池里**（模块一）；**改名看作用域，注册看常量**（模块二）；**26.1 无混淆，编译校验只听解析器**（模块四）。
 
 v2 的每个工具都自己长大，报告形状随之分叉 —— `decompile_mc_mod_jar` 是一份近乎字典的 `DecompileReport`，四个扩展工具是 `ModuleReport`，authoring 又是第三种（`ok: true` 字面量、warnings 是字符串数组、没有 `summary` 也没有 `findings`）。同一个「要不要写盘」在三个工具里写成 `apply`、`dryRun`、`write`，同一个「另一侧」写成 `compareWith`、`compareJarPath`、`libraryDir`、`right`。这些差异不是缺陷，是各自演进留下的形状；v3.0.0 是唯一允许把它们收拢的窗口。
 
@@ -355,7 +356,7 @@ Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typeali
 - Java 侧的 `@Nullable` / `@NotNull` 注解不看。可空性这一版只认 Kotlin 元数据。
 - 损坏的 `d1`（长度越界、未知 wire type）让整条元数据作废，不猜半个。
 
-**测试**：新建 `test/features-v300.mjs`（87 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄），以及模块二的符号索引、作用域化改名与跨文件注册边（两文件两注册、kind 取自常量、`ModBlocks.RUBY_BLOCK` 引用连出跨文件边）。三处 v2 断言随本版翻转。`npm test` 共 2122 项。
+**测试**：新建 `test/features-v300.mjs`（87 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄），模块二的符号索引、作用域化改名与跨文件注册边（两文件两注册、kind 取自常量、`ModBlocks.RUBY_BLOCK` 引用连出跨文件边），以及模块四的 26.1 目标与 `obfuscated` 标记、无混淆 era 的 preflight 与 pipeline 判定、`verifySources` 的干净·语法错·跳过三条路径与 `gradlew` 探测。三处 v2 断言随本版翻转。`npm test` 共 2145 项。
 
 ### 模块二（本版第三批）：改名看作用域，注册看常量
 
@@ -385,6 +386,49 @@ Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typeali
 - 成员改名不碰反射与字符串里的名字，也不改 `@JvmName` 之外的名字。
 - 注册边只看字段初始化器里的**名字**，方法内部拼出来的引用不画（报告 notes 里写明）。
 - 文件上限沿用 `maxFiles`（默认 20000），超过就只索引前 20000 个。
+
+### 模块四（本版第四批）：26.1 无混淆，编译校验只听解析器
+
+3.0.0 之前，`neoforge 1.21.11` 是矩阵的最后一项，而 26.1 起 Minecraft 的产物**不再混淆**：名字就是 `net.minecraft.items.Items`，没有 `a.class`，也没有 client mappings 可下载。旧代码不知道这件事，于是面对一个 26.1 的 jar 会照旧去要映射表 —— 对一个无混淆的 jar 这是纯粹的噪音，对一条流水线则是一次无谓的失败。
+
+同一批里补的 `verifyBuild` 是另一面：生成的代码从来没有被任何编译器看过。它不能假装自己编得过（Minecraft 的类不在 classpath 上），能做的是把「我们自己写的这段文本有没有语法错」问清楚。
+
+#### 改了什么
+
+| 改了什么 | 位置 |
+| --- | --- |
+| `ModTarget` / `TargetProfile` 加 `obfuscated`；26.1 是 `false`，前九个目标都是 `true` | `src/author/targets.ts`、`src/forward/types.ts` |
+| 新增 `neoforge 26.1`（moddev `2.0.107`、`[26.1,)`、`ModConfigSpec`）与 `fabric 26.1`（loom `1.11.0`、`[0.17,)`、`configType none`），都标 Java 21 与 unobfuscated | `src/author/targets.ts:150-210`、`src/forward/types.ts:100-125` |
+| `usesSingularDataFolders()` / `usesSingularFolders()` 先看年份：`>= 26` 直接 true（26.1 是 `year.minor` 命名，旧的 `minor >= 21` 会把它读成「没到 1.21」） | `src/author/targets.ts:352`、`src/forward/types.ts:146` |
+| `ObfuscationAssessment` 加 `native`；`assessObfuscation()` 用「无短名类 + 无 `class_12345` + `net/minecraft` 下至少三个可读类」三条同时成立来判 era | `src/types.ts`、`src/core/preflight.ts:37-120` |
+| preflight 在该条件下推 `NATIVE_UNOBFUSCATED`（low）并改写 recommendation：不要带 `mappingsSource` | `src/core/preflight.ts:230-250` |
+| `obfuscation-pipeline` 新增 `nativeEraEvidence()` 与 `PIPELINE_NATIVE_UNOBFUSCATED`，`data.nativeEra` / `data.nativeEvidence`，`nextSteps` 改成「没有要剥的层」 | `src/audit/pipeline.ts:150-200` |
+| 新增 `src/common/buildcheck.ts`：`detectJavac` / `detectGradleWrapper` / `verifySources` | `src/common/buildcheck.ts` |
+| `verifyBuild` 参数：`author_mc_mod_code`（scaffold·check）与 `mc_mod_forward`（refactor-patch·semantic-migrate），默认 false | `src/author/schema.ts`、`src/forward/schema.ts` |
+| authoring 跑完生成/检查后编译一次，`BUILD_COMPILE_ERROR` 并入 `checks.findings` 并抬 `checks.errors`（信封 `ok` 随之为 false） | `src/author/run.ts:345-395` |
+| forward 在 `dryRun: false` 的改写后编译一次，findings 直接进报告；`dryRun: true` 只留一条「没有改过文件，没什么可编」的 note | `src/forward/run.ts:60-110` |
+
+#### 行为变化
+
+- 26.1 的 jar 在 `preflight` 里得到 `NATIVE_UNOBFUSCATED`（low），不再被告知去拿 client mappings；`obfuscation-pipeline` 给出 `PIPELINE_NATIVE_UNOBFUSCATED` 而不是空手而归。
+- 26.1 目标生成的项目不写 reobf、不索取映射表；`build.gradle` 走 moddev / loom 各自的 DSL。
+- `verifyBuild: true` 时，语法错误变成 `ok: false` 加一条带 `file:line` 的 `BUILD_COMPILE_ERROR`，这是这两个工具第一次可能因为「我写的代码编不过」而失败。
+- 没有 JDK 的机器上 `verifyBuild` 是 `BUILD_CHECK_SKIPPED`（info），报告仍然 `ok: true` —— 缺一把尺子不等于量出来的结果是零。
+
+#### 没有新增
+
+- 没有新增任何运行时依赖：`buildcheck.ts` 只用 `node:child_process` / `node:fs` / `node:os`，javac 是本机已有的进程。
+- 没有新增模式；`verifyBuild` 是新参数，旧调用一个都不受影响（默认 false）。
+
+#### 边界
+
+- **26.1 的版本号未联网核实**：`moddev 2.0.107`、`loom 1.11.0`、fabric loader `0.17.2` 是按记忆钉的，targets 的 notes 里写明了这一点。生成的项目第一次 `./gradlew build` 时若版本被拒，改 `gradle.properties` 即可，模板本身不依赖具体补丁号。
+- **`obfuscated: false` 只影响模板与提示**，不影响任何以 `jarPath` 为输入的读取路径 —— 反编译器读什么 jar 都照旧。
+- **无混淆判定宁严不宽**：三条证据缺一条就退回旧判断。误判成「无混淆」会让用户跳过映射表而看不懂名字，代价比多问一次大。
+- **`verifyBuild` 只报解析器诊断**：`cannot find symbol` 与 `package does not exist` 只计数进 `notes`。所以「clean」的含义是「没有语法错」，不是「能编译通过」。
+- **javac 强制英文诊断**：`-J-Duser.language=en -J-Duser.country=US`。中文 locale 的 JDK 打印「错误: 需要 `;`」，只认 `error:` 的正则会把坏文件读成干净的；退出码非零又解析不出诊断时，报一条「输出无法解析」的 error，不冒充成功。
+- **`./gradlew` 只探测不执行**：Gradle 会下载工具链与 Minecraft 产物，那是用户的决定。
+- **`buildcheck` 不建 classpath**：即使项目里有 `gradle` 缓存也不去拼，拼错的一半 classpath 会产出比不拼更多的假错误。
 
 ## [2.35.0] — 2026-12-08
 
@@ -3630,6 +3674,8 @@ v1.1.0 起共注册 **7 个工具、105 个模式**（各自独立开关，可�
 
 ## 1. 功能
 
+> **从 v2 升级到 v3？** 参数名、报告形状与四处读取行为变了，大多数旧调用仍能跑（旧名会解析并在报告的 `notes` 里提示新写法）。一页看完：[docs/migration-v3.md](docs/migration-v3.md)。
+
 | 能力 | 说明 |
 | --- | --- |
 | 反编译 | 调用 Vineflower 把 jar 内 class 反编译成可读 `.java`，可输出目录或 jar |
@@ -3916,7 +3962,7 @@ dsh-mc-decompiler/
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
-│   ├── features-v300.mjs # 87 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`；模块二：符号索引、`rename` 的 class/method/field 只在解析到这个声明的地方改写、`registry-graph` 跨文件认常量与跨类引用边）
+│   ├── features-v300.mjs # 110 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`；模块二：符号索引、`rename` 的 class/method/field 只在解析到这个声明的地方改写、`registry-graph` 跨文件认常量与跨类引用边；模块四：`neoforge 26.1` / `fabric 26.1` 目标与 `obfuscated` 标记、无混淆 era 的 preflight 判定与 `PIPELINE_NATIVE_UNOBFUSCATED`、`verifyBuild` 用本机 javac 只报解析器诊断）
 │   ├── features-v2350.mjs # 34 项检查（v2.35.0：`type` 是依赖的权威字段——`type = "incompatible"` 的 Create 两条依赖曾读成 required，作者写的 `reason` 整条丢弃，GeckoLib 的 `geckoanimfix` 同样读反；现在 kind 由 `type` 决定（`discouraged` 与 `optional` 同归 optional），`reason` 进条目并按 80 字截断显示，格式未定义的 `type` 记一条 note 而不是静默当 required。mixin 配置曾按「文件名含 mixin」发现，Create 的两张数据包配方 `mud_by_mixing.json` 被当成配置解析并告警；现在要求 `mixin` / `mixins` 是 basename 的完整点分段，未声明的候选还要过内容形状闸门（有 `package` 或 `mixins`/`client`/`server` 字符串数组），Create 的配置数从 3 回到 1、警告从一串回到 0）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
@@ -4110,13 +4156,13 @@ node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型�
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
-node test/features-v300.mjs       # 87 项（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入、符号索引与作用域化改名、跨文件注册边）
+node test/features-v300.mjs       # 110 项（v3.0.0 四批：契约层、`kotlin.Metadata`、符号索引、26.1 与 `verifyBuild`；v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入、符号索引与作用域化改名、跨文件注册边、26.1 目标与无混淆判定、`verifyBuild` 的语法诊断）
 node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报成 required 且 `reason` 跟着回来、`discouraged` 归 optional、未知 `type` 有 note、`mud_by_mixing.json` 这类配方不再当 mixin 配置、真未声明的配置仍告警仍解析、名字判定十个形状（`mixins.json` / `mixins.dev.json` / `foo.mixins.client.json` / `mixing.json` / `MixinHelper.java` / `*.class`）各归其位、pipeline 把「没有活跃 workspace」与「`name` 指名的那个不在库里」分开说、活跃时概览真写进 `reports/`）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2122 项检查
-本机实测结果：**2122 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 87 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2145 项检查
+本机实测结果：**2145 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 110 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -5235,6 +5281,17 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **注册边跨文件的条件**：字段名在项目内唯一时认裸名，写成 `Owner.NAME` 时总认。两个文件各有一个 `BLOCKS` 且都用裸名引用时，宁可不连边也不猜。
 - **文件只读一次。** 节点扫描与边扫描共用同一份文本，所以一边看到的字节就是另一边看到的字节。
 - **改名不碰资源**：`class` 改名不会跟着改 `assets/` 里的模型或 lang 键；那些要用 `renameKind: "registryId"` / `"langKey"`。
+
+### v3.0.0 追加限制：26.1 无混淆，编译校验只听解析器
+
+- **26.1 是 `year.minor` 命名**：`usesSingularDataFolders()` / `usesSingularFolders()` 先看第一位数字，`>= 26` 直接返回 true；旧的 `minor >= 21` 规则会把 `26.0` 读成「还没到 1.21」。
+- **26.1 起产物无混淆**：`ModTarget` / `TargetProfile` 加了 `obfuscated`，26.1 是 `false`，所以模板不再写 reobf、不再索取映射表。其余九个目标仍是 `true`。
+- **无混淆判定是证据不是声明**：必须同时满足「没有短名类」「没有 `class_12345`」「`net/minecraft` 下有至少三个可读类」才算 era 成立；少一条就退回旧判断，宁可多说一句也不误判成「干净所以没问题」。
+- **`verifyBuild` 默认关**：开它意味着本机跑一个子进程，不该是生成代码的默认代价。
+- **只报解析器诊断**：编译没有 classpath，`cannot find symbol` 是模板之外的噪声，只计数进 notes；进入 findings 的 `BUILD_COMPILE_ERROR` 一定是语法级的。
+- **javac 强制英文诊断**：`-J-Duser.language=en -J-Duser.country=US`。中文 JDK 打印「错误: 需要 `;`」，只认 `error:` 的正则会把它读成「干净」。退出码非零又解析不出诊断时，报一条说「输出无法解析」的 error，不冒充成功。
+- **`./gradlew` 只探测不执行**：Gradle 会下载工具链与 Minecraft 产物，这是用户的决定，不是工具调用的副作用。
+- **无 JDK 是 skip 不是 fail**：`BUILD_CHECK_SKIPPED`（info）并说明原因 —— 机器没有 JDK，对代码什么都没说。
 
 ### v3.0.0 追加限制：Kotlin 的别名与可空性来自注解，而不是常量池
 
@@ -15150,6 +15207,25 @@ function encryptedClassEvidence(scan: AuditScan): string[] {
   return evidence
 }
 
+/**
+ * Minecraft 26.1+ ships unobfuscated, so "no layers" is the correct answer and not a
+ * failed scan. Recognising it matters because the advice differs: nothing to peel, and
+ * no mapping table to obtain — as opposed to an obfuscated jar whose layers went unseen.
+ */
+function nativeEraEvidence(scan: AuditScan): string[] {
+  const minecraft = scan.classes.filter((entry) => /(^|\.)net\.minecraft\./.test(entry.name))
+  if (minecraft.length < 3) return []
+  const readable = minecraft.filter((entry) => {
+    const simple = entry.name.slice(entry.name.lastIndexOf('.') + 1)
+    return !/^(?:[a-z]{1,2}|[A-Za-z]{1,2}\d{0,2}|\d+)$/.test(simple) && !/^class_\d+$/.test(simple)
+  })
+  if (readable.length !== minecraft.length) return []
+  return [
+    `${minecraft.length} class(es) under net.minecraft keep readable names`,
+    'no intermediary (class_12345) names and no rename pass in evidence',
+  ]
+}
+
 export function analyzePipeline(scan: AuditScan): PipelineAnalysis {
   const metrics = computeObfuscationMetrics(scan)
   const strings = analyzeStrings(scan, 6)
@@ -15290,6 +15366,15 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
     COPYRIGHT_NOTICE,
   )
 
+  const native = nativeEraEvidence(scan)
+  if (native.length > 0) {
+    report.findings.push(
+      finding('info', 'PIPELINE_NATIVE_UNOBFUSCATED', 'this jar is unobfuscated (Minecraft 26.1+ era): there is no mapping layer to peel', {
+        suggestion: 'Read names as written. A mapping table would add nothing, and none is published for this era.',
+        file: scan.jarPath,
+      }),
+    )
+  }
   if (analysis.layers.length === 0) {
     report.findings.push(finding('info', 'PIPELINE_NONE', 'no layered obfuscation detected', {
       suggestion: 'Names, metadata, literals and control flow all look unmodified.',
@@ -15307,6 +15392,8 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
   }
 
   report.data = {
+    nativeEra: native.length > 0,
+    nativeEvidence: native,
     layers: analysis.layers.length,
     difficulty: analysis.difficulty,
     band: analysis.band,
@@ -15327,7 +15414,11 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
       },
     ],
   }
-  report.nextSteps.push('Use interpret mode on the string layer before touching control flow: recovered literals make the rest readable.')
+  report.nextSteps.push(
+    native.length > 0
+      ? 'Nothing to undo: decompile or read the class files directly; a mapping table is not part of this era.'
+      : 'Use interpret mode on the string layer before touching control flow: recovered literals make the rest readable.',
+  )
   report.nextSteps.push('The layer order cannot be proven from a static jar; it is inferred from which signals co-occur.')
   for (const point of analysis.hardPoints.slice(0, 4)) report.notes.push(point)
   return finishReport(report)
@@ -17264,6 +17355,7 @@ export function renderAuthorReport(_args: Record<string, any>, value: AuthoringR
 import path from 'node:path'
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 
+import { verifySources } from '../common/buildcheck.js'
 import { DecompileError } from '../core/errors.js'
 import { checkProject, describeChecks, type CheckReport } from './checker.js'
 import { AUTHORING_NOTICE } from '../copyright.js'
@@ -17598,6 +17690,57 @@ async function runDocs(args: AuthorToolArgs): Promise<AuthoringReport> {
 }
 
 export async function runAuthoring(args: AuthorToolArgs, context: AuthorContext): Promise<AuthoringReport> {
+  const report = await dispatchAuthoring(args, context)
+  if (args.verifyBuild !== true) return report
+  return appendBuildCheck(report, args, context)
+}
+
+/**
+ * `verifyBuild`: compile what was just written and fold the parser diagnostics
+ * into the existing check report.
+ *
+ * Errors land in `checks.findings` so the envelope turns `ok` false and the
+ * failure is impossible to miss; the compiler line goes into `checks.notes` so
+ * the reader can tell a clean build from a skipped one.
+ */
+async function appendBuildCheck(report: AuthoringReport, args: AuthorToolArgs, context: AuthorContext): Promise<AuthoringReport> {
+  if (args.mode !== 'scaffold' && args.mode !== 'check') {
+    report.warnings.push(`verifyBuild only compiles scaffold and check output; ${args.mode} was not compiled.`)
+    return report
+  }
+  const root = args.mode === 'scaffold' ? report.outputDir : args.outputDir
+  const build = await verifySources({
+    root,
+    javaVersion: args.target.javaVersion,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  const checks: CheckReport =
+    report.checks ?? { filesChecked: 0, errors: 0, warnings: 0, infos: 0, findings: [], skipped: [], notes: [] }
+  for (const item of build.findings) {
+    checks.findings.push({
+      file: item.file ?? '',
+      line: item.line ?? 0,
+      severity: item.severity,
+      code: item.code,
+      message: item.message,
+      suggestion: item.suggestion ?? '',
+    })
+    if (item.severity === 'error') checks.errors += 1
+    else if (item.severity === 'warning') checks.warnings += 1
+    else checks.infos += 1
+  }
+  checks.notes.push(...build.notes)
+  if (build.status === 'skipped') checks.skipped.push('verifyBuild')
+  report.checks = checks
+  if (build.status === 'clean') {
+    report.nextSteps.push(`verifyBuild: ${build.checked} file(s) parsed with no syntax error.`)
+  } else if (build.status === 'syntax-errors') {
+    report.nextSteps.push('verifyBuild found syntax errors: fix the BUILD_COMPILE_ERROR findings, then compile in your IDE.')
+  }
+  return report
+}
+
+async function dispatchAuthoring(args: AuthorToolArgs, context: AuthorContext): Promise<AuthoringReport> {
   switch (args.mode) {
     case 'scaffold':
       return runScaffold(args, context)
@@ -18461,6 +18604,11 @@ export const authorParameters = {
     component: { type: 'string', enum: [...COMPONENT_KINDS], description: 'snippet mode: which component to generate.' },
     referenceDir: { type: 'string', description: 'Optional directory with existing .java files; indentation and header comment are copied from it.' },
     includeDocs: { type: 'boolean', description: 'scaffold mode: also write docs/DEVELOPMENT.md and docs/REGISTRY.md. Default true.' },
+    verifyBuild: {
+      type: 'boolean',
+      description:
+        'Compile the generated sources after writing them (scaffold and check) and report syntax errors as BUILD_COMPILE_ERROR. Default false. Uses the local javac; a machine without a JDK reports the check as skipped, not as a failure. The build is a syntax pass with no classpath, so unresolved Minecraft and loader symbols are counted, not reported.',
+    },
   },
 } as const
 
@@ -18484,6 +18632,8 @@ export interface AuthorToolArgs {
   component?: ComponentKind
   referenceDir?: string
   includeDocs: boolean
+  /** Compile the generated sources with the local javac and report parser diagnostics. */
+  verifyBuild: boolean
 }
 
 export interface ParseAuthorOptions {
@@ -18598,6 +18748,7 @@ export function parseAuthorArgs(raw: unknown, options: ParseAuthorOptions): Auth
     ...(mode === 'snippet' ? { component: componentRaw as ComponentKind } : {}),
     ...(referenceDir === undefined ? {} : { referenceDir }),
     includeDocs: input.includeDocs !== false,
+    verifyBuild: input.verifyBuild === true,
   }
 }
 ```
@@ -19291,6 +19442,11 @@ export interface ModTarget {
   registryPackage: string
   eventPackage: string
   configType: 'ForgeConfigSpec' | 'ModConfigSpec' | 'none'
+  /**
+   * Whether the shipped jar is obfuscated and therefore needs a mapping table.
+   * Minecraft 26.x-era artifacts ship unobfuscated, so the answer is no.
+   */
+  obfuscated: boolean
   /** Short human sentence, also embedded in generated files. */
   label: string
   notes: string[]
@@ -19313,6 +19469,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraftforge.registries',
     eventPackage: 'net.minecraftforge.eventbus.api',
     configType: 'ForgeConfigSpec',
+    obfuscated: true,
     label: 'Forge 1.20.1 (Java 17)',
     notes: [
       'Uses ForgeGradle 6 and the Forge 47.4.x line (47.4.28).',
@@ -19336,6 +19493,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.20.4 (Java 17)',
     notes: [
       'NeoGradle userdev 7.x, NeoForge 20.4.x line.',
@@ -19359,6 +19517,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.20.6 (Java 21)',
     notes: [
       'Java 21 toolchain is required starting with 1.20.5.',
@@ -19381,6 +19540,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.21.1 (Java 21)',
     notes: [
       'Java 21 toolchain, ModDevGradle (net.neoforged.moddev) since 1.21.1.',
@@ -19404,6 +19564,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.21.11 (Java 21)',
     notes: [
       'NeoForge 21.11.x line (21.11.48); Java 21 toolchain.',
@@ -19427,6 +19588,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.21.4 (Java 21)',
     notes: [
       'ModDevGradle (net.neoforged.moddev) 2.x; Java 21 toolchain.',
@@ -19450,6 +19612,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
+    obfuscated: true,
     label: 'Fabric 1.20.1 (Java 17)',
     notes: [
       'Fabric Loom with the `fabric-loom` plugin and `fabric.mod.json` metadata.',
@@ -19474,6 +19637,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
+    obfuscated: true,
     label: 'Fabric 1.21.1 (Java 21)',
     notes: [
       'Java 21 toolchain; `ResourceLocation.fromNamespaceAndPath(...)` replaces the constructor.',
@@ -19497,10 +19661,59 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
+    obfuscated: true,
     label: 'Fabric 1.21.4 (Java 21)',
     notes: [
       'Java 21 toolchain; item components replace the old NBT item tags in this era.',
       'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
+    ],
+  },
+  {
+    loader: 'neoforge',
+    mcVersion: '26.1',
+    javaVersion: 21,
+    loaderVersion: '26.1.0',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.107',
+    gradleDsl: 'moddev',
+    tomlFile: 'META-INF/neoforge.mods.toml',
+    modLoader: 'javafml',
+    loaderVersionRange: '[26.1,)',
+    usesDeferredHolder: true,
+    resourceLocationFactory: true,
+    registryPackage: 'net.neoforged.neoforge.registries',
+    eventPackage: 'net.neoforged.bus.api',
+    configType: 'ModConfigSpec',
+    obfuscated: false,
+    label: 'NeoForge 26.1 (Java 21, unobfuscated)',
+    notes: [
+      'Minecraft 26.1 is the first era whose artifacts ship unobfuscated: class names are already readable and no mapping table exists or is needed.',
+      'ModDevGradle is the only supported plugin on this line; `mods.toml` is `neoforge.mods.toml` and Java 21 remains the floor.',
+      'Loader and plugin versions were not verified online — pin them to the numbers your launcher profile uses.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '26.1',
+    javaVersion: 21,
+    loaderVersion: '0.17.2',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.11.0',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.17,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: true,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    obfuscated: false,
+    label: 'Fabric 26.1 (Java 21, unobfuscated)',
+    notes: [
+      'Minecraft 26.1 ships unobfuscated, so Loom needs no intermediary/yarn remap step and the decompiler needs no mapping table for it.',
+      'Registration stays eager (`Registry.register`); the Fabric API supplies the event and datagen hooks.',
+      'Loader, Loom and API versions were not verified online — pin them before the first build.',
     ],
   },
 ]
@@ -19536,8 +19749,11 @@ export function supportedTargetsText(): string {
  */
 export function usesSingularDataFolders(target: ModTarget): boolean {
   const parts = target.mcVersion.split('.')
-  const major = Number.parseInt(parts[1] ?? '0', 10)
-  return major >= 21
+  const year = Number.parseInt(parts[0] ?? '0', 10)
+  /* From 26.1 on the version string is `year.minor`, so the first number is the era. */
+  if (year >= 26) return true
+  const minor = Number.parseInt(parts[1] ?? '0', 10)
+  return minor >= 21
 }
 
 /** Plural → singular data pack directory names, gated on 1.21. */
@@ -21407,6 +21623,231 @@ export async function runVersionDiff(args: BridgeToolArgs, signal?: AbortSignal)
   report.notes.push('Signature level only: method bodies, comments and local variable names are ignored by design, so a re-decompiled tree compares clean.')
   report.nextSteps.push('For a method that changed, decompile the new version and read its body; this mode tells you which one, not how.')
   return finishReport(report)
+}
+```
+
+## src/common/buildcheck.ts
+
+```typescript
+/**
+ * `verifyBuild`: a syntax pass over generated or edited Java sources.
+ *
+ * The generators emit code that references Minecraft and loader classes, and those
+ * are not on any classpath this process can see — a full `javac` run therefore
+ * reports hundreds of "cannot find symbol" errors that say nothing about the
+ * template. What a template *can* be held to is its own syntax: unbalanced
+ * braces, a stray token, a broken declaration. This module compiles the sources
+ * with no classpath and keeps only the diagnostics that come from the parser,
+ * so the finding a user sees is always about the text we wrote.
+ *
+ * `./gradlew` is detected but never run: a Gradle build downloads a toolchain and
+ * a Minecraft artifact set, which is the user's call, not a tool call's.
+ */
+
+import { spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import type { ModuleFinding } from './module.js'
+
+export interface BuildCheckResult {
+  status: 'clean' | 'syntax-errors' | 'skipped'
+  /** Which compiler answered; `undefined` when nothing could be found. */
+  compiler?: string
+  /** Java files handed to the compiler. */
+  checked: number
+  findings: ModuleFinding[]
+  notes: string[]
+}
+
+export interface BuildCheckOptions {
+  root: string
+  /** Explicit files; when omitted every `.java` under `root` is used (capped). */
+  files?: string[]
+  javaVersion?: number
+  maxFiles?: number
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+/** `JAVA_HOME` first, because PATH often holds a different JDK than the project's. */
+export function detectJavac(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const home = env.JAVA_HOME?.trim()
+  if (home !== undefined && home !== '') {
+    for (const name of ['javac.exe', 'javac']) {
+      const candidate = path.join(home, 'bin', name)
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  for (const name of ['javac.exe', 'javac']) {
+    const probe = spawnSync(name, ['-version'], { encoding: 'utf8' })
+    if (probe.error === undefined && probe.status === 0) return name
+  }
+  return undefined
+}
+
+/** The wrapper a project would build with; reported, never executed. */
+export function detectGradleWrapper(root: string): string | undefined {
+  for (const name of ['gradlew.bat', 'gradlew']) {
+    const candidate = path.join(root, name)
+    if (existsSync(candidate)) return candidate
+  }
+  return undefined
+}
+
+/**
+ * Diagnostics that come from the parser rather than from a missing classpath.
+ * Everything else is a resolution failure and is counted, not reported.
+ */
+const SYNTAX_DIAGNOSTIC =
+  /expected|illegal start|illegal character|not a statement|reached end of file|unclosed|invalid method declaration|class, interface, enum, or record expected/i
+
+const DIAGNOSTIC_LINE = /^(.+?):(\d+): (?:error|warning): (.*)$/
+
+async function javaFilesUnder(root: string, maxFiles: number): Promise<string[]> {
+  const found: string[] = []
+  const walk = async (dir: string): Promise<void> => {
+    if (found.length >= maxFiles) return
+    let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (found.length >= maxFiles) return
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (entry.name === 'build' || entry.name === '.git' || entry.name === 'node_modules') continue
+        await walk(full)
+        continue
+      }
+      if (entry.isFile() && entry.name.endsWith('.java')) found.push(full)
+    }
+  }
+  await walk(root)
+  return found
+}
+
+/**
+ * Compile the given sources with no classpath and keep only parser diagnostics.
+ *
+ * A missing `javac` is not an error: the report says the check was skipped and
+ * why, because a machine without a JDK has said nothing about the code.
+ */
+export async function verifySources(options: BuildCheckOptions): Promise<BuildCheckResult> {
+  const findings: ModuleFinding[] = []
+  const notes: string[] = []
+  const javac = detectJavac()
+  if (javac === undefined) {
+    findings.push({
+      severity: 'info',
+      code: 'BUILD_CHECK_SKIPPED',
+      message: 'no javac was found (JAVA_HOME is unset and javac is not on PATH), so the sources were not compiled',
+      suggestion: 'Install a JDK 21 or point JAVA_HOME at one, then run the tool again.',
+    })
+    return { status: 'skipped', checked: 0, findings, notes }
+  }
+
+  const maxFiles = options.maxFiles ?? 200
+  let files = options.files
+  if (files === undefined) {
+    try {
+      const info = await stat(options.root)
+      if (!info.isDirectory()) {
+        findings.push({
+          severity: 'info',
+          code: 'BUILD_CHECK_SKIPPED',
+          message: `${options.root} is not a directory, so there was nothing to compile`,
+        })
+        return { status: 'skipped', checked: 0, findings, notes }
+      }
+    } catch {
+      findings.push({
+        severity: 'info',
+        code: 'BUILD_CHECK_SKIPPED',
+        message: `${options.root} does not exist, so there was nothing to compile`,
+      })
+      return { status: 'skipped', checked: 0, findings, notes }
+    }
+    files = await javaFilesUnder(options.root, maxFiles)
+  }
+  if (files.length === 0) {
+    findings.push({
+      severity: 'info',
+      code: 'BUILD_CHECK_SKIPPED',
+      message: `no .java file was found under ${options.root}`,
+    })
+    return { status: 'skipped', checked: 0, findings, notes }
+  }
+  if (files.length > maxFiles) {
+    notes.push(`only the first ${maxFiles} of the Java files were compiled`)
+    files = files.slice(0, maxFiles)
+  }
+
+  const out = await mkdtemp(path.join(tmpdir(), 'v300-javac-'))
+  try {
+    // Diagnostics are matched in English: a JDK running under a Chinese or German
+    // locale prints 错误 / Fehler instead of error, and a regex tuned to one locale
+    // silently reports a broken file as clean.
+    const args = ['-J-Duser.language=en', '-J-Duser.country=US', '-proc:none', '-nowarn', '-d', out]
+    if (options.javaVersion !== undefined) args.push('--release', String(options.javaVersion))
+    args.push(...files)
+    const run = spawnSync(javac, args, { encoding: 'utf8', timeout: options.timeoutMs ?? 120_000, maxBuffer: 8 * 1024 * 1024 })
+    if (run.error !== undefined) {
+      findings.push({
+        severity: 'info',
+        code: 'BUILD_CHECK_SKIPPED',
+        message: `javac could not be run: ${run.error.message}`,
+      })
+      return { status: 'skipped', compiler: javac, checked: files.length, findings, notes }
+    }
+    const text = `${run.stdout ?? ''}\n${run.stderr ?? ''}`
+    let syntax = 0
+    let unresolved = 0
+    for (const line of text.split(/\r?\n/)) {
+      const match = DIAGNOSTIC_LINE.exec(line)
+      if (match === null) continue
+      const [, file, lineNumber, message] = match
+      if (!SYNTAX_DIAGNOSTIC.test(message)) {
+        unresolved += 1
+        continue
+      }
+      syntax += 1
+      findings.push({
+        severity: 'error',
+        code: 'BUILD_COMPILE_ERROR',
+        message: `${message.trim()}`,
+        file: path.relative(options.root, file ?? '').split(path.sep).join('/'),
+        line: Number.parseInt(lineNumber ?? '0', 10),
+        suggestion: 'Fix the syntax: this diagnostic comes from the parser, not from a missing classpath.',
+      })
+    }
+    if (syntax === 0 && run.status !== 0 && unresolved === 0) {
+      // A non-zero exit with nothing parseable means the compiler did complain about
+      // something this reader could not read. Saying so beats reporting a clean build.
+      const tail = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '').slice(0, 3).join(' | ')
+      findings.push({
+        severity: 'error',
+        code: 'BUILD_COMPILE_ERROR',
+        message: `javac exited with code ${run.status ?? 0} and its output could not be parsed: ${tail === '' ? '(no output)' : tail}`,
+        suggestion: 'Read the compiler output directly; the diagnostic format was not recognised.',
+      })
+    }
+    if (unresolved > 0) {
+      notes.push(
+        `${unresolved} diagnostic(s) were resolution failures (Minecraft and loader classes are not on the classpath) and were not reported as errors`,
+      )
+    }
+    notes.push(
+      `${files.length} Java file(s) parsed by ${path.basename(javac)}${options.javaVersion === undefined ? '' : ` --release ${options.javaVersion}`}; ${syntax} syntax error(s)`,
+    )
+    return { status: syntax === 0 ? 'clean' : 'syntax-errors', compiler: javac, checked: files.length, findings, notes }
+  } finally {
+    await rm(out, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 ```
 
@@ -32413,7 +32854,21 @@ function assessObfuscation(classNames: string[], sampledMajors: number[], source
   else if (score >= 0.6) verdict = 'heavily-obfuscated'
   else if (score >= 0.25) verdict = 'lightly-obfuscated'
 
-  return { verdict, score: Number(score.toFixed(2)), sampledClasses: sample.length, signals, samples }
+  /*
+   * Minecraft 26.x-era artifacts ship unobfuscated: `net/minecraft/…` is already a
+   * real package of readable names. That is a different state from "clean", where
+   * the names happen to survive a mod build — here no mapping table exists at all.
+   */
+  const minecraftEntries = sample.filter((entry) => /(^|\/)net\/minecraft\//.test(entry))
+  const native =
+    obfuscated === 0 &&
+    intermediary === 0 &&
+    sample.length >= 4 &&
+    minecraftEntries.length >= 3 &&
+    minecraftEntries.every((entry) => !OBFUSCATED_NAME.test(simpleName(entry)))
+  if (native) signals.push("class names are already readable under net/minecraft (unobfuscated era: 26.1+); no mapping table is involved")
+
+  return { verdict, native, score: Number(score.toFixed(2)), sampledClasses: sample.length, signals, samples }
 }
 
 function versionCandidates(metadata: ModMetadata | undefined): string[] {
@@ -32531,6 +32986,14 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   if (loader.type === 'unknown') {
     risks.push({ level: 'medium', code: 'UNKNOWN_LOADER', message: 'No Fabric/Quilt/Forge/NeoForge metadata: it may be a library or a launcher wrapper.' })
   }
+  if (obfuscation.native) {
+    risks.push({
+      level: 'low',
+      code: 'NATIVE_UNOBFUSCATED',
+      message:
+        'This jar ships unobfuscated: class names are already readable, so no mapping table (client_mappings, yarn, srg) is involved or needed.',
+    })
+  }
   if (candidates.length === 0) {
     risks.push({ level: 'low', code: 'MC_VERSION_UNKNOWN', message: 'No Minecraft version could be read from the metadata; pass mcVersion explicitly for mappings.' })
   }
@@ -32542,7 +33005,9 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
 
   const recommendation: string[] = []
   recommendation.push(
-    `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
+    obfuscation.native
+      ? 'Run mode="decompile" without mappingsSource: this artifact is already unobfuscated, so a mapping table would add nothing.'
+      : `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
   )
   if (obfuscation.verdict === 'protected') {
     recommendation.push('Commercial protector: only inspect what is visible; the plugin will not remove protection. Treat the licence before any use.')
@@ -47655,6 +48120,7 @@ export async function runRegistryGraph(args: ForwardToolArgs, signal?: AbortSign
  * `mc_mod_forward` dispatcher — one function per generator, no shared state.
  */
 
+import { verifySources } from '../common/buildcheck.js'
 import { DecompileError } from '../core/errors.js'
 import type { ModuleReport } from '../common/module.js'
 import type { ForwardToolArgs } from './schema.js'
@@ -47696,6 +48162,7 @@ export interface RunForwardContext {
 export async function runForward(args: ForwardToolArgs, context: RunForwardContext = {}): Promise<ModuleReport> {
   const report = await dispatchForward(args, context)
   if (args.notes.length > 0) report.notes.push(...args.notes)
+  if (args.verifyBuild === true) await appendBuildCheck(report, args, context)
   return report
 }
 
@@ -47752,6 +48219,35 @@ async function dispatchForward(args: ForwardToolArgs, context: RunForwardContext
       return runRecipeAudit(args, signal)
     default:
       throw new DecompileError('E_BAD_ARGUMENT', `unsupported forward mode: ${String(args.mode)}`)
+  }
+}
+
+/**
+ * `verifyBuild` for the two rewriting modes.
+ *
+ * `refactor-patch` writes a patch file rather than the sources, so "the project
+ * compiles" would be a claim about files the mode did not touch — the check is
+ * skipped with a note instead of inventing a verdict.
+ */
+async function appendBuildCheck(report: ModuleReport, args: ForwardToolArgs, context: RunForwardContext): Promise<void> {
+  if (args.mode !== 'refactor-patch' && args.mode !== 'semantic-migrate') {
+    report.notes.push(`verifyBuild only applies to refactor-patch and semantic-migrate; ${args.mode} was not compiled.`)
+    return
+  }
+  if (args.dryRun) {
+    report.notes.push('verifyBuild skipped: the run wrote nothing (dryRun), so there is no changed source to compile.')
+    return
+  }
+  const build = await verifySources({
+    root: args.root,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  report.findings.push(...build.findings)
+  report.notes.push(...build.notes)
+  if (build.status === 'clean') {
+    report.nextSteps.push(`verifyBuild: ${build.checked} file(s) parsed with no syntax error.`)
+  } else if (build.status === 'syntax-errors') {
+    report.nextSteps.push('verifyBuild found syntax errors: fix the BUILD_COMPILE_ERROR findings, then compile in your IDE.')
   }
 }
 ```
@@ -47853,6 +48349,11 @@ export interface ForwardToolArgs {
   vanillaIdsPath?: string
   /** How much of every report to return. */
   reportTier: ReportTier
+  /**
+   * v3.0.0: compile the project after a rewriting mode (refactor-patch,
+   * semantic-migrate) and report parser diagnostics as BUILD_COMPILE_ERROR.
+   */
+  verifyBuild: boolean
 }
 
 export interface ParseForwardOptions {
@@ -47964,6 +48465,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     patchMode: oneOf(raw, 'patchMode', ['comment', 'autofix'] as const, 'comment') as ForwardToolArgs['patchMode'],
     vanillaIdsPath: asString(raw.vanillaIdsPath),
     reportTier: asReportTier(raw.reportTier),
+    verifyBuild: raw.verifyBuild === true,
   }
 }
 
@@ -48020,6 +48522,11 @@ export const forwardParameters = {
       'recipe-audit: path to a vanilla id snapshot written by scripts/gen-vanilla-ids.mjs. Without it, minecraft: ids are reported as not checked rather than passed silently.',
   },
     reportTier: { type: 'string', enum: [...REPORT_TIERS], description: 'How much of the report to return: summary, detailed (default) or raw.' },
+    verifyBuild: {
+      type: 'boolean',
+      description:
+        'refactor-patch and semantic-migrate: compile the project after the rewrite and report parser diagnostics as BUILD_COMPILE_ERROR. Default false. Needs write: true to be meaningful, since an unwritten patch changes no file. Uses the local javac; a machine without a JDK reports the check as skipped, not as a failure.',
+    },
   },
 } as const
 ```
@@ -48644,6 +49151,8 @@ export const FORWARD_TARGETS = [
   'fabric 1.20.1',
   'fabric 1.21.1',
   'fabric 1.21.4',
+  'neoforge 26.1',
+  'fabric 26.1',
 ] as const
 
 export type ForwardTarget = (typeof FORWARD_TARGETS)[number]
@@ -48665,18 +49174,22 @@ export interface TargetProfile {
   /** `Mod` for Forge / NeoForge, `ModInitializer` for Fabric. */
   entrypoint: 'Mod' | 'ModInitializer'
   gradleDsl: ForwardGradleDsl
+  /** Minecraft 26.x-era artifacts ship unobfuscated: no mapping table is involved. */
+  obfuscated: boolean
 }
 
 const PROFILES: Record<ForwardTarget, TargetProfile> = {
-  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'forgegradle' },
-  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev' },
-  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev' },
-  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
-  'neoforge 1.21.4': { target: 'neoforge 1.21.4', loader: 'neoforge', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
-  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev' },
-  'fabric 1.20.1': { target: 'fabric 1.20.1', loader: 'fabric', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
-  'fabric 1.21.1': { target: 'fabric 1.21.1', loader: 'fabric', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
-  'fabric 1.21.4': { target: 'fabric 1.21.4', loader: 'fabric', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom' },
+  'forge 1.20.1': { target: 'forge 1.20.1', loader: 'forge', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'forgegradle', obfuscated: true },
+  'neoforge 1.20.4': { target: 'neoforge 1.20.4', loader: 'neoforge', mcVersion: '1.20.4', javaVersion: 17, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev', obfuscated: true },
+  'neoforge 1.20.6': { target: 'neoforge 1.20.6', loader: 'neoforge', mcVersion: '1.20.6', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'userdev', obfuscated: true },
+  'neoforge 1.21.1': { target: 'neoforge 1.21.1', loader: 'neoforge', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: true },
+  'neoforge 1.21.4': { target: 'neoforge 1.21.4', loader: 'neoforge', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: true },
+  'neoforge 1.21.11': { target: 'neoforge 1.21.11', loader: 'neoforge', mcVersion: '1.21.11', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: true },
+  'fabric 1.20.1': { target: 'fabric 1.20.1', loader: 'fabric', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
+  'fabric 1.21.1': { target: 'fabric 1.21.1', loader: 'fabric', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
+  'fabric 1.21.4': { target: 'fabric 1.21.4', loader: 'fabric', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
+  'neoforge 26.1': { target: 'neoforge 26.1', loader: 'neoforge', mcVersion: '26.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: false },
+  'fabric 26.1': { target: 'fabric 26.1', loader: 'fabric', mcVersion: '26.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: false },
 }
 
 export function profileFor(target: ForwardTarget): TargetProfile {
@@ -48685,8 +49198,10 @@ export function profileFor(target: ForwardTarget): TargetProfile {
 
 /** `1.21` and later moved to singular datapack folders (`recipe`, `tags/block`). */
 export function usesSingularFolders(mcVersion: string): boolean {
-  const minor = Number.parseInt(mcVersion.split('.')[1] ?? '0', 10)
-  return minor >= 21
+  const parts = mcVersion.split('.')
+  /* 26.1 and later are named `year.minor`, so the first number is the era. */
+  if (Number.parseInt(parts[0] ?? '0', 10) >= 26) return true
+  return Number.parseInt(parts[1] ?? '0', 10) >= 21
 }
 ```
 
@@ -60573,6 +61088,12 @@ export interface PreflightRisk {
 /** Obfuscation / protection assessment. */
 export interface ObfuscationAssessment {
   verdict: 'clean' | 'lightly-obfuscated' | 'heavily-obfuscated' | 'protected'
+  /**
+   * True when the jar looks like an unobfuscated Minecraft 26.x-era artifact:
+   * readable names under `net/minecraft/` and no mapping layer in between.
+   * A mapping table is not involved, so none should be requested.
+   */
+  native: boolean
   /** 0..1 share of sampled classes whose names look machine-generated. */
   score: number
   sampledClasses: number
@@ -82484,7 +83005,7 @@ import { SARIF_DRIVER_VERSION, toSarifLog } from '../lib/common/tiers.js'
 import { toolkitParameters } from '../lib/toolkit/schema.js'
 import { parameters as decompileParameters } from '../lib/tool/schema.js'
 import { workspaceParameters } from '../lib/workspace/schema.js'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 
 import { extractApi, extractJarSurface } from '../lib/forward/engineering/apisurface.js'
 import { parseForwardArgs } from '../lib/forward/schema.js'
@@ -82494,6 +83015,18 @@ import { renameInProject } from '../lib/toolkit/rename.js'
 import { buildSymbolIndex } from '../lib/toolkit/symbols.js'
 import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
 import { authorParameters } from '../lib/author/schema.js'
+import { resolveTarget as resolveAuthorTarget, usesSingularDataFolders } from '../lib/author/targets.js'
+import { FORWARD_TARGETS, profileFor } from '../lib/forward/types.js'
+import { closeScan, openJar, scanJar } from '../lib/audit/scan.js'
+import { detectLoader, summarizeJar } from '../lib/core/loader.js'
+import { scanPreflight } from '../lib/core/preflight.js'
+import { parseAuditArgs } from '../lib/audit/schema.js'
+import { runObfuscationPipeline } from '../lib/audit/pipeline.js'
+import { detectGradleWrapper, verifySources } from '../lib/common/buildcheck.js'
+import { writeZip } from '../lib/core/zipper.js'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -83029,6 +83562,102 @@ async function main() {
     JSON.stringify(edges),
   )
   check('the graph reports its edge count', registryReport.data.edges === 1, String(registryReport.data.edges))
+
+
+  process.stdout.write('\n[4] 26.1 targets, an unobfuscated era, and a build that can answer\n')
+
+  const neoforge26 = resolveAuthorTarget('neoforge', '26.1')
+  const fabric26 = resolveAuthorTarget('fabric', '26.1')
+  check('neoforge 26.1 is a target', neoforge26 !== undefined)
+  check('fabric 26.1 is a target', fabric26 !== undefined)
+  check('a 26.1 target is marked unobfuscated', neoforge26?.obfuscated === false && fabric26?.obfuscated === false)
+  check('a 26.1 target asks for Java 21', neoforge26?.javaVersion === 21 && fabric26?.javaVersion === 21)
+  check(
+    'a pre-26 target is still obfuscated',
+    resolveAuthorTarget('neoforge', '1.20.4')?.obfuscated === true && resolveAuthorTarget('neoforge', '1.21.1')?.obfuscated === true,
+  )
+  check(
+    'the singular-folder rule reads 26.1 as an era, not a minor version',
+    usesSingularDataFolders(neoforge26) && !usesSingularDataFolders(resolveAuthorTarget('neoforge', '1.20.4')) && usesSingularDataFolders(resolveAuthorTarget('neoforge', '1.21.1')),
+  )
+  check('forward knows both 26.1 targets', FORWARD_TARGETS.includes('neoforge 26.1') && FORWARD_TARGETS.includes('fabric 26.1'))
+  check('the forward profile marks 26.1 unobfuscated', profileFor('neoforge 26.1').obfuscated === false && profileFor('fabric 26.1').obfuscated === false)
+  check('a 26.1 forward run parses with the same target vocabulary', parseForwardArgs({ mode: 'release-check', target: 'neoforge 26.1', root: here }, { cwd: here, enabled: true, engineering: true }).target === 'neoforge 26.1')
+  check('verifyBuild is off unless asked for', parseForwardArgs({ mode: 'release-check', root: here }, { cwd: here, enabled: true, engineering: true }).verifyBuild === false)
+  check('verifyBuild is a documented parameter of both tools', 'verifyBuild' in forwardParameters.properties && 'verifyBuild' in authorParameters.properties)
+
+  const nativeWork = await mkdtemp(path.join(tmpdir(), 'v300-native-'))
+  try {
+    const sourceRoot = path.join(nativeWork, 'src')
+    const classRoot = path.join(nativeWork, 'classes')
+    await mkdir(path.join(sourceRoot, 'net/minecraft/items'), { recursive: true })
+    await mkdir(path.join(sourceRoot, 'com/example'), { recursive: true })
+    await mkdir(classRoot, { recursive: true })
+    const javaFiles = []
+    for (const name of ['Items', 'Blocks', 'Tags']) {
+      const file = path.join(sourceRoot, `net/minecraft/items/${name}.java`)
+      await writeFile(file, `package net.minecraft.items;\npublic class ${name} { public static void register() {} }\n`)
+      javaFiles.push(file)
+    }
+    const modFile = path.join(sourceRoot, 'com/example/Mod.java')
+    await writeFile(modFile, 'package com.example;\npublic class Mod { public static void main(String[] a) {} }\n')
+    javaFiles.push(modFile)
+    const compiled = spawnSync('javac', ['-d', classRoot, ...javaFiles], { encoding: 'utf8' })
+    check('the native fixture compiles', compiled.status === 0, compiled.stderr?.slice(0, 200))
+    const collected = []
+    const walk = async (dir, base = '') => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const rel = base === '' ? entry.name : `${base}/${entry.name}`
+        if (entry.isDirectory()) await walk(path.join(dir, entry.name), rel)
+        else collected.push([rel, path.join(dir, entry.name)])
+      }
+    }
+    await walk(classRoot)
+    const jarPath = path.join(nativeWork, 'native.jar')
+    const entries = []
+    for (const [name, file] of collected) entries.push({ name, data: await readFile(file) })
+    await writeZip(jarPath, entries)
+
+    const archive = await openJar(jarPath)
+    const summary = await summarizeJar(archive, jarPath, (await readFile(jarPath)).length, 'x'.repeat(64))
+    const loader = await detectLoader(archive)
+    const preflightReport = await scanPreflight({ summary, loader, archive })
+    await archive.close()
+    const codes = preflightReport.risks.map((risk) => risk.code)
+    check('preflight recognises an unobfuscated era', preflightReport.obfuscation?.native === true, JSON.stringify(preflightReport.obfuscation))
+    check('preflight says so by name', codes.includes('NATIVE_UNOBFUSCATED'), JSON.stringify(codes))
+    check('preflight no longer asks for a mapping table', !codes.includes('MAPPINGS_MISSING') && codes.filter((code) => code.includes('MAPPING')).length === 0, JSON.stringify(codes))
+
+    const scan = await scanJar(jarPath)
+    const pipelineReport = runObfuscationPipeline(scan, parseAuditArgs({ mode: 'obfuscation-pipeline', target: jarPath, iOwnTheRights: true }, { cwd: nativeWork, enabled: true }))
+    await closeScan(scan)
+    check(
+      'the pipeline reports the era instead of an empty result',
+      pipelineReport.findings.some((finding) => finding.code === 'PIPELINE_NATIVE_UNOBFUSCATED'),
+      JSON.stringify(pipelineReport.findings.map((f) => f.code)),
+    )
+    check('the pipeline flags the era in its data', pipelineReport.data.nativeEra === true && Array.isArray(pipelineReport.data.nativeEvidence))
+
+    const cleanRoot = path.join(nativeWork, 'clean')
+    await mkdir(cleanRoot)
+    await writeFile(path.join(cleanRoot, 'Ok.java'), 'public class Ok { void run() { int a = 1; } }\n')
+    const clean = await verifySources({ root: cleanRoot, javaVersion: 21 })
+    check('a clean source compiles clean', clean.status === 'clean' && clean.checked === 1, JSON.stringify(clean))
+    const brokenRoot = path.join(nativeWork, 'broken')
+    await mkdir(brokenRoot)
+    await writeFile(path.join(brokenRoot, 'Bad.java'), 'public class Bad { void run() { int a = 1 } }\n')
+    const broken = await verifySources({ root: brokenRoot, javaVersion: 21 })
+    const brokenFinding = broken.findings.find((finding) => finding.code === 'BUILD_COMPILE_ERROR')
+    check('a syntax error comes back as BUILD_COMPILE_ERROR', broken.status === 'syntax-errors' && brokenFinding !== undefined, JSON.stringify(broken.findings))
+    check('the finding names the file and the line', brokenFinding?.file === 'Bad.java' && brokenFinding?.line === 1, JSON.stringify(brokenFinding))
+    check('the build note counts files and syntax errors', broken.notes.some((note) => note.includes('1 syntax error(s)')), JSON.stringify(broken.notes))
+    const missing = await verifySources({ root: path.join(nativeWork, 'nope') })
+    check('a missing root is skipped, not failed', missing.status === 'skipped' && missing.findings.some((finding) => finding.code === 'BUILD_CHECK_SKIPPED'))
+    await writeFile(path.join(cleanRoot, 'gradlew.bat'), '')
+    check('the Gradle wrapper is detected without being run', detectGradleWrapper(cleanRoot) !== undefined)
+  } finally {
+    await rm(nativeWork, { recursive: true, force: true })
+  }
 
   process.stdout.write(`\nfeatures-v300: ${passed} passed, ${failed} failed\n`)
   if (failed > 0) process.exitCode = 1

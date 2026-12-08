@@ -9,6 +9,7 @@
 import path from 'node:path'
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 
+import { verifySources } from '../common/buildcheck.js'
 import { DecompileError } from '../core/errors.js'
 import { checkProject, describeChecks, type CheckReport } from './checker.js'
 import { AUTHORING_NOTICE } from '../copyright.js'
@@ -343,6 +344,57 @@ async function runDocs(args: AuthorToolArgs): Promise<AuthoringReport> {
 }
 
 export async function runAuthoring(args: AuthorToolArgs, context: AuthorContext): Promise<AuthoringReport> {
+  const report = await dispatchAuthoring(args, context)
+  if (args.verifyBuild !== true) return report
+  return appendBuildCheck(report, args, context)
+}
+
+/**
+ * `verifyBuild`: compile what was just written and fold the parser diagnostics
+ * into the existing check report.
+ *
+ * Errors land in `checks.findings` so the envelope turns `ok` false and the
+ * failure is impossible to miss; the compiler line goes into `checks.notes` so
+ * the reader can tell a clean build from a skipped one.
+ */
+async function appendBuildCheck(report: AuthoringReport, args: AuthorToolArgs, context: AuthorContext): Promise<AuthoringReport> {
+  if (args.mode !== 'scaffold' && args.mode !== 'check') {
+    report.warnings.push(`verifyBuild only compiles scaffold and check output; ${args.mode} was not compiled.`)
+    return report
+  }
+  const root = args.mode === 'scaffold' ? report.outputDir : args.outputDir
+  const build = await verifySources({
+    root,
+    javaVersion: args.target.javaVersion,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  const checks: CheckReport =
+    report.checks ?? { filesChecked: 0, errors: 0, warnings: 0, infos: 0, findings: [], skipped: [], notes: [] }
+  for (const item of build.findings) {
+    checks.findings.push({
+      file: item.file ?? '',
+      line: item.line ?? 0,
+      severity: item.severity,
+      code: item.code,
+      message: item.message,
+      suggestion: item.suggestion ?? '',
+    })
+    if (item.severity === 'error') checks.errors += 1
+    else if (item.severity === 'warning') checks.warnings += 1
+    else checks.infos += 1
+  }
+  checks.notes.push(...build.notes)
+  if (build.status === 'skipped') checks.skipped.push('verifyBuild')
+  report.checks = checks
+  if (build.status === 'clean') {
+    report.nextSteps.push(`verifyBuild: ${build.checked} file(s) parsed with no syntax error.`)
+  } else if (build.status === 'syntax-errors') {
+    report.nextSteps.push('verifyBuild found syntax errors: fix the BUILD_COMPILE_ERROR findings, then compile in your IDE.')
+  }
+  return report
+}
+
+async function dispatchAuthoring(args: AuthorToolArgs, context: AuthorContext): Promise<AuthoringReport> {
   switch (args.mode) {
     case 'scaffold':
       return runScaffold(args, context)

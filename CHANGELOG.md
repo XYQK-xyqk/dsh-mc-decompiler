@@ -4,7 +4,7 @@
 
 ## [3.0.0] — 2026-12-08
 
-主版本一轮：**七个工具说同一种话，两条路径各有一个名字**。
+主版本一轮，四件事：**七个工具说同一种话，两条路径各有一个名字**（契约层）；**Kotlin 的名字活在注解里，不在常量池里**（模块一）；**改名看作用域，注册看常量**（模块二）；**26.1 无混淆，编译校验只听解析器**（模块四）。
 
 v2 的每个工具都自己长大，报告形状随之分叉 —— `decompile_mc_mod_jar` 是一份近乎字典的 `DecompileReport`，四个扩展工具是 `ModuleReport`，authoring 又是第三种（`ok: true` 字面量、warnings 是字符串数组、没有 `summary` 也没有 `findings`）。同一个「要不要写盘」在三个工具里写成 `apply`、`dryRun`、`write`，同一个「另一侧」写成 `compareWith`、`compareJarPath`、`libraryDir`、`right`。这些差异不是缺陷，是各自演进留下的形状；v3.0.0 是唯一允许把它们收拢的窗口。
 
@@ -81,7 +81,7 @@ Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typeali
 - Java 侧的 `@Nullable` / `@NotNull` 注解不看。可空性这一版只认 Kotlin 元数据。
 - 损坏的 `d1`（长度越界、未知 wire type）让整条元数据作废，不猜半个。
 
-**测试**：新建 `test/features-v300.mjs`（87 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄），以及模块二的符号索引、作用域化改名与跨文件注册边（两文件两注册、kind 取自常量、`ModBlocks.RUBY_BLOCK` 引用连出跨文件边）。三处 v2 断言随本版翻转。`npm test` 共 2122 项。
+**测试**：新建 `test/features-v300.mjs`（87 项）覆盖信封形状、SARIF 互通、规范名与别名冲突、schema 字节与可发现性，以及模块一的 Kotlin 元数据解码（两份独立实现的 bit 编码往返、逐字段读回、固件 jar 的 alias 条目与空门面过滤、可空性收窄），模块二的符号索引、作用域化改名与跨文件注册边（两文件两注册、kind 取自常量、`ModBlocks.RUBY_BLOCK` 引用连出跨文件边），以及模块四的 26.1 目标与 `obfuscated` 标记、无混淆 era 的 preflight 与 pipeline 判定、`verifySources` 的干净·语法错·跳过三条路径与 `gradlew` 探测。三处 v2 断言随本版翻转。`npm test` 共 2145 项。
 
 ### 模块二（本版第三批）：改名看作用域，注册看常量
 
@@ -111,6 +111,49 @@ Kotlin 编译器把两件事从 class 文件里抹掉了。第一件是 `typeali
 - 成员改名不碰反射与字符串里的名字，也不改 `@JvmName` 之外的名字。
 - 注册边只看字段初始化器里的**名字**，方法内部拼出来的引用不画（报告 notes 里写明）。
 - 文件上限沿用 `maxFiles`（默认 20000），超过就只索引前 20000 个。
+
+### 模块四（本版第四批）：26.1 无混淆，编译校验只听解析器
+
+3.0.0 之前，`neoforge 1.21.11` 是矩阵的最后一项，而 26.1 起 Minecraft 的产物**不再混淆**：名字就是 `net.minecraft.items.Items`，没有 `a.class`，也没有 client mappings 可下载。旧代码不知道这件事，于是面对一个 26.1 的 jar 会照旧去要映射表 —— 对一个无混淆的 jar 这是纯粹的噪音，对一条流水线则是一次无谓的失败。
+
+同一批里补的 `verifyBuild` 是另一面：生成的代码从来没有被任何编译器看过。它不能假装自己编得过（Minecraft 的类不在 classpath 上），能做的是把「我们自己写的这段文本有没有语法错」问清楚。
+
+#### 改了什么
+
+| 改了什么 | 位置 |
+| --- | --- |
+| `ModTarget` / `TargetProfile` 加 `obfuscated`；26.1 是 `false`，前九个目标都是 `true` | `src/author/targets.ts`、`src/forward/types.ts` |
+| 新增 `neoforge 26.1`（moddev `2.0.107`、`[26.1,)`、`ModConfigSpec`）与 `fabric 26.1`（loom `1.11.0`、`[0.17,)`、`configType none`），都标 Java 21 与 unobfuscated | `src/author/targets.ts:150-210`、`src/forward/types.ts:100-125` |
+| `usesSingularDataFolders()` / `usesSingularFolders()` 先看年份：`>= 26` 直接 true（26.1 是 `year.minor` 命名，旧的 `minor >= 21` 会把它读成「没到 1.21」） | `src/author/targets.ts:352`、`src/forward/types.ts:146` |
+| `ObfuscationAssessment` 加 `native`；`assessObfuscation()` 用「无短名类 + 无 `class_12345` + `net/minecraft` 下至少三个可读类」三条同时成立来判 era | `src/types.ts`、`src/core/preflight.ts:37-120` |
+| preflight 在该条件下推 `NATIVE_UNOBFUSCATED`（low）并改写 recommendation：不要带 `mappingsSource` | `src/core/preflight.ts:230-250` |
+| `obfuscation-pipeline` 新增 `nativeEraEvidence()` 与 `PIPELINE_NATIVE_UNOBFUSCATED`，`data.nativeEra` / `data.nativeEvidence`，`nextSteps` 改成「没有要剥的层」 | `src/audit/pipeline.ts:150-200` |
+| 新增 `src/common/buildcheck.ts`：`detectJavac` / `detectGradleWrapper` / `verifySources` | `src/common/buildcheck.ts` |
+| `verifyBuild` 参数：`author_mc_mod_code`（scaffold·check）与 `mc_mod_forward`（refactor-patch·semantic-migrate），默认 false | `src/author/schema.ts`、`src/forward/schema.ts` |
+| authoring 跑完生成/检查后编译一次，`BUILD_COMPILE_ERROR` 并入 `checks.findings` 并抬 `checks.errors`（信封 `ok` 随之为 false） | `src/author/run.ts:345-395` |
+| forward 在 `dryRun: false` 的改写后编译一次，findings 直接进报告；`dryRun: true` 只留一条「没有改过文件，没什么可编」的 note | `src/forward/run.ts:60-110` |
+
+#### 行为变化
+
+- 26.1 的 jar 在 `preflight` 里得到 `NATIVE_UNOBFUSCATED`（low），不再被告知去拿 client mappings；`obfuscation-pipeline` 给出 `PIPELINE_NATIVE_UNOBFUSCATED` 而不是空手而归。
+- 26.1 目标生成的项目不写 reobf、不索取映射表；`build.gradle` 走 moddev / loom 各自的 DSL。
+- `verifyBuild: true` 时，语法错误变成 `ok: false` 加一条带 `file:line` 的 `BUILD_COMPILE_ERROR`，这是这两个工具第一次可能因为「我写的代码编不过」而失败。
+- 没有 JDK 的机器上 `verifyBuild` 是 `BUILD_CHECK_SKIPPED`（info），报告仍然 `ok: true` —— 缺一把尺子不等于量出来的结果是零。
+
+#### 没有新增
+
+- 没有新增任何运行时依赖：`buildcheck.ts` 只用 `node:child_process` / `node:fs` / `node:os`，javac 是本机已有的进程。
+- 没有新增模式；`verifyBuild` 是新参数，旧调用一个都不受影响（默认 false）。
+
+#### 边界
+
+- **26.1 的版本号未联网核实**：`moddev 2.0.107`、`loom 1.11.0`、fabric loader `0.17.2` 是按记忆钉的，targets 的 notes 里写明了这一点。生成的项目第一次 `./gradlew build` 时若版本被拒，改 `gradle.properties` 即可，模板本身不依赖具体补丁号。
+- **`obfuscated: false` 只影响模板与提示**，不影响任何以 `jarPath` 为输入的读取路径 —— 反编译器读什么 jar 都照旧。
+- **无混淆判定宁严不宽**：三条证据缺一条就退回旧判断。误判成「无混淆」会让用户跳过映射表而看不懂名字，代价比多问一次大。
+- **`verifyBuild` 只报解析器诊断**：`cannot find symbol` 与 `package does not exist` 只计数进 `notes`。所以「clean」的含义是「没有语法错」，不是「能编译通过」。
+- **javac 强制英文诊断**：`-J-Duser.language=en -J-Duser.country=US`。中文 locale 的 JDK 打印「错误: 需要 `;`」，只认 `error:` 的正则会把坏文件读成干净的；退出码非零又解析不出诊断时，报一条「输出无法解析」的 error，不冒充成功。
+- **`./gradlew` 只探测不执行**：Gradle 会下载工具链与 Minecraft 产物，那是用户的决定。
+- **`buildcheck` 不建 classpath**：即使项目里有 `gradle` 缓存也不去拼，拼错的一半 classpath 会产出比不拼更多的假错误。
 
 ## [2.35.0] — 2026-12-08
 

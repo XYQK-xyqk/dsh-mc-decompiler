@@ -274,6 +274,12 @@ export interface PreflightRisk {
 /** Obfuscation / protection assessment. */
 export interface ObfuscationAssessment {
   verdict: 'clean' | 'lightly-obfuscated' | 'heavily-obfuscated' | 'protected'
+  /**
+   * True when the jar looks like an unobfuscated Minecraft 26.x-era artifact:
+   * readable names under `net/minecraft/` and no mapping layer in between.
+   * A mapping table is not involved, so none should be requested.
+   */
+  native: boolean
   /** 0..1 share of sampled classes whose names look machine-generated. */
   score: number
   sampledClasses: number

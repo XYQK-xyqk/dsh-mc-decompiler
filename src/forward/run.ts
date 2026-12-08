@@ -2,6 +2,7 @@
  * `mc_mod_forward` dispatcher — one function per generator, no shared state.
  */
 
+import { verifySources } from '../common/buildcheck.js'
 import { DecompileError } from '../core/errors.js'
 import type { ModuleReport } from '../common/module.js'
 import type { ForwardToolArgs } from './schema.js'
@@ -43,6 +44,7 @@ export interface RunForwardContext {
 export async function runForward(args: ForwardToolArgs, context: RunForwardContext = {}): Promise<ModuleReport> {
   const report = await dispatchForward(args, context)
   if (args.notes.length > 0) report.notes.push(...args.notes)
+  if (args.verifyBuild === true) await appendBuildCheck(report, args, context)
   return report
 }
 
@@ -99,5 +101,34 @@ async function dispatchForward(args: ForwardToolArgs, context: RunForwardContext
       return runRecipeAudit(args, signal)
     default:
       throw new DecompileError('E_BAD_ARGUMENT', `unsupported forward mode: ${String(args.mode)}`)
+  }
+}
+
+/**
+ * `verifyBuild` for the two rewriting modes.
+ *
+ * `refactor-patch` writes a patch file rather than the sources, so "the project
+ * compiles" would be a claim about files the mode did not touch — the check is
+ * skipped with a note instead of inventing a verdict.
+ */
+async function appendBuildCheck(report: ModuleReport, args: ForwardToolArgs, context: RunForwardContext): Promise<void> {
+  if (args.mode !== 'refactor-patch' && args.mode !== 'semantic-migrate') {
+    report.notes.push(`verifyBuild only applies to refactor-patch and semantic-migrate; ${args.mode} was not compiled.`)
+    return
+  }
+  if (args.dryRun) {
+    report.notes.push('verifyBuild skipped: the run wrote nothing (dryRun), so there is no changed source to compile.')
+    return
+  }
+  const build = await verifySources({
+    root: args.root,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  report.findings.push(...build.findings)
+  report.notes.push(...build.notes)
+  if (build.status === 'clean') {
+    report.nextSteps.push(`verifyBuild: ${build.checked} file(s) parsed with no syntax error.`)
+  } else if (build.status === 'syntax-errors') {
+    report.nextSteps.push('verifyBuild found syntax errors: fix the BUILD_COMPILE_ERROR findings, then compile in your IDE.')
   }
 }

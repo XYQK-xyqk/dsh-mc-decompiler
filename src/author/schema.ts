@@ -42,6 +42,11 @@ export const authorParameters = {
     component: { type: 'string', enum: [...COMPONENT_KINDS], description: 'snippet mode: which component to generate.' },
     referenceDir: { type: 'string', description: 'Optional directory with existing .java files; indentation and header comment are copied from it.' },
     includeDocs: { type: 'boolean', description: 'scaffold mode: also write docs/DEVELOPMENT.md and docs/REGISTRY.md. Default true.' },
+    verifyBuild: {
+      type: 'boolean',
+      description:
+        'Compile the generated sources after writing them (scaffold and check) and report syntax errors as BUILD_COMPILE_ERROR. Default false. Uses the local javac; a machine without a JDK reports the check as skipped, not as a failure. The build is a syntax pass with no classpath, so unresolved Minecraft and loader symbols are counted, not reported.',
+    },
   },
 } as const
 
@@ -65,6 +70,8 @@ export interface AuthorToolArgs {
   component?: ComponentKind
   referenceDir?: string
   includeDocs: boolean
+  /** Compile the generated sources with the local javac and report parser diagnostics. */
+  verifyBuild: boolean
 }
 
 export interface ParseAuthorOptions {
@@ -179,5 +186,6 @@ export function parseAuthorArgs(raw: unknown, options: ParseAuthorOptions): Auth
     ...(mode === 'snippet' ? { component: componentRaw as ComponentKind } : {}),
     ...(referenceDir === undefined ? {} : { referenceDir }),
     includeDocs: input.includeDocs !== false,
+    verifyBuild: input.verifyBuild === true,
   }
 }

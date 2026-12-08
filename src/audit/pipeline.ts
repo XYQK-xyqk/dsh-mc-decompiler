@@ -77,6 +77,25 @@ function encryptedClassEvidence(scan: AuditScan): string[] {
   return evidence
 }
 
+/**
+ * Minecraft 26.1+ ships unobfuscated, so "no layers" is the correct answer and not a
+ * failed scan. Recognising it matters because the advice differs: nothing to peel, and
+ * no mapping table to obtain — as opposed to an obfuscated jar whose layers went unseen.
+ */
+function nativeEraEvidence(scan: AuditScan): string[] {
+  const minecraft = scan.classes.filter((entry) => /(^|\.)net\.minecraft\./.test(entry.name))
+  if (minecraft.length < 3) return []
+  const readable = minecraft.filter((entry) => {
+    const simple = entry.name.slice(entry.name.lastIndexOf('.') + 1)
+    return !/^(?:[a-z]{1,2}|[A-Za-z]{1,2}\d{0,2}|\d+)$/.test(simple) && !/^class_\d+$/.test(simple)
+  })
+  if (readable.length !== minecraft.length) return []
+  return [
+    `${minecraft.length} class(es) under net.minecraft keep readable names`,
+    'no intermediary (class_12345) names and no rename pass in evidence',
+  ]
+}
+
 export function analyzePipeline(scan: AuditScan): PipelineAnalysis {
   const metrics = computeObfuscationMetrics(scan)
   const strings = analyzeStrings(scan, 6)
@@ -217,6 +236,15 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
     COPYRIGHT_NOTICE,
   )
 
+  const native = nativeEraEvidence(scan)
+  if (native.length > 0) {
+    report.findings.push(
+      finding('info', 'PIPELINE_NATIVE_UNOBFUSCATED', 'this jar is unobfuscated (Minecraft 26.1+ era): there is no mapping layer to peel', {
+        suggestion: 'Read names as written. A mapping table would add nothing, and none is published for this era.',
+        file: scan.jarPath,
+      }),
+    )
+  }
   if (analysis.layers.length === 0) {
     report.findings.push(finding('info', 'PIPELINE_NONE', 'no layered obfuscation detected', {
       suggestion: 'Names, metadata, literals and control flow all look unmodified.',
@@ -234,6 +262,8 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
   }
 
   report.data = {
+    nativeEra: native.length > 0,
+    nativeEvidence: native,
     layers: analysis.layers.length,
     difficulty: analysis.difficulty,
     band: analysis.band,
@@ -254,7 +284,11 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
       },
     ],
   }
-  report.nextSteps.push('Use interpret mode on the string layer before touching control flow: recovered literals make the rest readable.')
+  report.nextSteps.push(
+    native.length > 0
+      ? 'Nothing to undo: decompile or read the class files directly; a mapping table is not part of this era.'
+      : 'Use interpret mode on the string layer before touching control flow: recovered literals make the rest readable.',
+  )
   report.nextSteps.push('The layer order cannot be proven from a static jar; it is inferred from which signals co-occur.')
   for (const point of analysis.hardPoints.slice(0, 4)) report.notes.push(point)
   return finishReport(report)

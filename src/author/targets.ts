@@ -44,6 +44,11 @@ export interface ModTarget {
   registryPackage: string
   eventPackage: string
   configType: 'ForgeConfigSpec' | 'ModConfigSpec' | 'none'
+  /**
+   * Whether the shipped jar is obfuscated and therefore needs a mapping table.
+   * Minecraft 26.x-era artifacts ship unobfuscated, so the answer is no.
+   */
+  obfuscated: boolean
   /** Short human sentence, also embedded in generated files. */
   label: string
   notes: string[]
@@ -66,6 +71,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraftforge.registries',
     eventPackage: 'net.minecraftforge.eventbus.api',
     configType: 'ForgeConfigSpec',
+    obfuscated: true,
     label: 'Forge 1.20.1 (Java 17)',
     notes: [
       'Uses ForgeGradle 6 and the Forge 47.4.x line (47.4.28).',
@@ -89,6 +95,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.20.4 (Java 17)',
     notes: [
       'NeoGradle userdev 7.x, NeoForge 20.4.x line.',
@@ -112,6 +119,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.20.6 (Java 21)',
     notes: [
       'Java 21 toolchain is required starting with 1.20.5.',
@@ -134,6 +142,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.21.1 (Java 21)',
     notes: [
       'Java 21 toolchain, ModDevGradle (net.neoforged.moddev) since 1.21.1.',
@@ -157,6 +166,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.21.11 (Java 21)',
     notes: [
       'NeoForge 21.11.x line (21.11.48); Java 21 toolchain.',
@@ -180,6 +190,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.neoforged.neoforge.registries',
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
+    obfuscated: true,
     label: 'NeoForge 1.21.4 (Java 21)',
     notes: [
       'ModDevGradle (net.neoforged.moddev) 2.x; Java 21 toolchain.',
@@ -203,6 +214,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
+    obfuscated: true,
     label: 'Fabric 1.20.1 (Java 17)',
     notes: [
       'Fabric Loom with the `fabric-loom` plugin and `fabric.mod.json` metadata.',
@@ -227,6 +239,7 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
+    obfuscated: true,
     label: 'Fabric 1.21.1 (Java 21)',
     notes: [
       'Java 21 toolchain; `ResourceLocation.fromNamespaceAndPath(...)` replaces the constructor.',
@@ -250,10 +263,59 @@ const TARGETS: ModTarget[] = [
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
+    obfuscated: true,
     label: 'Fabric 1.21.4 (Java 21)',
     notes: [
       'Java 21 toolchain; item components replace the old NBT item tags in this era.',
       'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
+    ],
+  },
+  {
+    loader: 'neoforge',
+    mcVersion: '26.1',
+    javaVersion: 21,
+    loaderVersion: '26.1.0',
+    gradlePluginId: 'net.neoforged.moddev',
+    gradlePluginVersion: '2.0.107',
+    gradleDsl: 'moddev',
+    tomlFile: 'META-INF/neoforge.mods.toml',
+    modLoader: 'javafml',
+    loaderVersionRange: '[26.1,)',
+    usesDeferredHolder: true,
+    resourceLocationFactory: true,
+    registryPackage: 'net.neoforged.neoforge.registries',
+    eventPackage: 'net.neoforged.bus.api',
+    configType: 'ModConfigSpec',
+    obfuscated: false,
+    label: 'NeoForge 26.1 (Java 21, unobfuscated)',
+    notes: [
+      'Minecraft 26.1 is the first era whose artifacts ship unobfuscated: class names are already readable and no mapping table exists or is needed.',
+      'ModDevGradle is the only supported plugin on this line; `mods.toml` is `neoforge.mods.toml` and Java 21 remains the floor.',
+      'Loader and plugin versions were not verified online — pin them to the numbers your launcher profile uses.',
+    ],
+  },
+  {
+    loader: 'fabric',
+    mcVersion: '26.1',
+    javaVersion: 21,
+    loaderVersion: '0.17.2',
+    gradlePluginId: 'fabric-loom',
+    gradlePluginVersion: '1.11.0',
+    gradleDsl: 'loom',
+    tomlFile: 'fabric.mod.json',
+    modLoader: 'fabric',
+    loaderVersionRange: '[0.17,)',
+    usesDeferredHolder: false,
+    resourceLocationFactory: true,
+    registryPackage: 'net.minecraft.core.registries.Registries',
+    eventPackage: 'net.fabricmc.fabric.api.event',
+    configType: 'none',
+    obfuscated: false,
+    label: 'Fabric 26.1 (Java 21, unobfuscated)',
+    notes: [
+      'Minecraft 26.1 ships unobfuscated, so Loom needs no intermediary/yarn remap step and the decompiler needs no mapping table for it.',
+      'Registration stays eager (`Registry.register`); the Fabric API supplies the event and datagen hooks.',
+      'Loader, Loom and API versions were not verified online — pin them before the first build.',
     ],
   },
 ]
@@ -289,8 +351,11 @@ export function supportedTargetsText(): string {
  */
 export function usesSingularDataFolders(target: ModTarget): boolean {
   const parts = target.mcVersion.split('.')
-  const major = Number.parseInt(parts[1] ?? '0', 10)
-  return major >= 21
+  const year = Number.parseInt(parts[0] ?? '0', 10)
+  /* From 26.1 on the version string is `year.minor`, so the first number is the era. */
+  if (year >= 26) return true
+  const minor = Number.parseInt(parts[1] ?? '0', 10)
+  return minor >= 21
 }
 
 /** Plural → singular data pack directory names, gated on 1.21. */

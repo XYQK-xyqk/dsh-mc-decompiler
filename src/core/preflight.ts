@@ -65,7 +65,21 @@ function assessObfuscation(classNames: string[], sampledMajors: number[], source
   else if (score >= 0.6) verdict = 'heavily-obfuscated'
   else if (score >= 0.25) verdict = 'lightly-obfuscated'
 
-  return { verdict, score: Number(score.toFixed(2)), sampledClasses: sample.length, signals, samples }
+  /*
+   * Minecraft 26.x-era artifacts ship unobfuscated: `net/minecraft/…` is already a
+   * real package of readable names. That is a different state from "clean", where
+   * the names happen to survive a mod build — here no mapping table exists at all.
+   */
+  const minecraftEntries = sample.filter((entry) => /(^|\/)net\/minecraft\//.test(entry))
+  const native =
+    obfuscated === 0 &&
+    intermediary === 0 &&
+    sample.length >= 4 &&
+    minecraftEntries.length >= 3 &&
+    minecraftEntries.every((entry) => !OBFUSCATED_NAME.test(simpleName(entry)))
+  if (native) signals.push("class names are already readable under net/minecraft (unobfuscated era: 26.1+); no mapping table is involved")
+
+  return { verdict, native, score: Number(score.toFixed(2)), sampledClasses: sample.length, signals, samples }
 }
 
 function versionCandidates(metadata: ModMetadata | undefined): string[] {
@@ -183,6 +197,14 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   if (loader.type === 'unknown') {
     risks.push({ level: 'medium', code: 'UNKNOWN_LOADER', message: 'No Fabric/Quilt/Forge/NeoForge metadata: it may be a library or a launcher wrapper.' })
   }
+  if (obfuscation.native) {
+    risks.push({
+      level: 'low',
+      code: 'NATIVE_UNOBFUSCATED',
+      message:
+        'This jar ships unobfuscated: class names are already readable, so no mapping table (client_mappings, yarn, srg) is involved or needed.',
+    })
+  }
   if (candidates.length === 0) {
     risks.push({ level: 'low', code: 'MC_VERSION_UNKNOWN', message: 'No Minecraft version could be read from the metadata; pass mcVersion explicitly for mappings.' })
   }
@@ -194,7 +216,9 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
 
   const recommendation: string[] = []
   recommendation.push(
-    `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
+    obfuscation.native
+      ? 'Run mode="decompile" without mappingsSource: this artifact is already unobfuscated, so a mapping table would add nothing.'
+      : `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
   )
   if (obfuscation.verdict === 'protected') {
     recommendation.push('Commercial protector: only inspect what is visible; the plugin will not remove protection. Treat the licence before any use.')

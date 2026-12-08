@@ -92,6 +92,11 @@ export interface ForwardToolArgs {
   vanillaIdsPath?: string
   /** How much of every report to return. */
   reportTier: ReportTier
+  /**
+   * v3.0.0: compile the project after a rewriting mode (refactor-patch,
+   * semantic-migrate) and report parser diagnostics as BUILD_COMPILE_ERROR.
+   */
+  verifyBuild: boolean
 }
 
 export interface ParseForwardOptions {
@@ -203,6 +208,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     patchMode: oneOf(raw, 'patchMode', ['comment', 'autofix'] as const, 'comment') as ForwardToolArgs['patchMode'],
     vanillaIdsPath: asString(raw.vanillaIdsPath),
     reportTier: asReportTier(raw.reportTier),
+    verifyBuild: raw.verifyBuild === true,
   }
 }
 
@@ -259,5 +265,10 @@ export const forwardParameters = {
       'recipe-audit: path to a vanilla id snapshot written by scripts/gen-vanilla-ids.mjs. Without it, minecraft: ids are reported as not checked rather than passed silently.',
   },
     reportTier: { type: 'string', enum: [...REPORT_TIERS], description: 'How much of the report to return: summary, detailed (default) or raw.' },
+    verifyBuild: {
+      type: 'boolean',
+      description:
+        'refactor-patch and semantic-migrate: compile the project after the rewrite and report parser diagnostics as BUILD_COMPILE_ERROR. Default false. Needs write: true to be meaningful, since an unwritten patch changes no file. Uses the local javac; a machine without a JDK reports the check as skipped, not as a failure.',
+    },
   },
 } as const

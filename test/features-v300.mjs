@@ -31,7 +31,7 @@ import { SARIF_DRIVER_VERSION, toSarifLog } from '../lib/common/tiers.js'
 import { toolkitParameters } from '../lib/toolkit/schema.js'
 import { parameters as decompileParameters } from '../lib/tool/schema.js'
 import { workspaceParameters } from '../lib/workspace/schema.js'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 
 import { extractApi, extractJarSurface } from '../lib/forward/engineering/apisurface.js'
 import { parseForwardArgs } from '../lib/forward/schema.js'
@@ -41,6 +41,18 @@ import { renameInProject } from '../lib/toolkit/rename.js'
 import { buildSymbolIndex } from '../lib/toolkit/symbols.js'
 import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
 import { authorParameters } from '../lib/author/schema.js'
+import { resolveTarget as resolveAuthorTarget, usesSingularDataFolders } from '../lib/author/targets.js'
+import { FORWARD_TARGETS, profileFor } from '../lib/forward/types.js'
+import { closeScan, openJar, scanJar } from '../lib/audit/scan.js'
+import { detectLoader, summarizeJar } from '../lib/core/loader.js'
+import { scanPreflight } from '../lib/core/preflight.js'
+import { parseAuditArgs } from '../lib/audit/schema.js'
+import { runObfuscationPipeline } from '../lib/audit/pipeline.js'
+import { detectGradleWrapper, verifySources } from '../lib/common/buildcheck.js'
+import { writeZip } from '../lib/core/zipper.js'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { spawnSync } from 'node:child_process'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -576,6 +588,102 @@ async function main() {
     JSON.stringify(edges),
   )
   check('the graph reports its edge count', registryReport.data.edges === 1, String(registryReport.data.edges))
+
+
+  process.stdout.write('\n[4] 26.1 targets, an unobfuscated era, and a build that can answer\n')
+
+  const neoforge26 = resolveAuthorTarget('neoforge', '26.1')
+  const fabric26 = resolveAuthorTarget('fabric', '26.1')
+  check('neoforge 26.1 is a target', neoforge26 !== undefined)
+  check('fabric 26.1 is a target', fabric26 !== undefined)
+  check('a 26.1 target is marked unobfuscated', neoforge26?.obfuscated === false && fabric26?.obfuscated === false)
+  check('a 26.1 target asks for Java 21', neoforge26?.javaVersion === 21 && fabric26?.javaVersion === 21)
+  check(
+    'a pre-26 target is still obfuscated',
+    resolveAuthorTarget('neoforge', '1.20.4')?.obfuscated === true && resolveAuthorTarget('neoforge', '1.21.1')?.obfuscated === true,
+  )
+  check(
+    'the singular-folder rule reads 26.1 as an era, not a minor version',
+    usesSingularDataFolders(neoforge26) && !usesSingularDataFolders(resolveAuthorTarget('neoforge', '1.20.4')) && usesSingularDataFolders(resolveAuthorTarget('neoforge', '1.21.1')),
+  )
+  check('forward knows both 26.1 targets', FORWARD_TARGETS.includes('neoforge 26.1') && FORWARD_TARGETS.includes('fabric 26.1'))
+  check('the forward profile marks 26.1 unobfuscated', profileFor('neoforge 26.1').obfuscated === false && profileFor('fabric 26.1').obfuscated === false)
+  check('a 26.1 forward run parses with the same target vocabulary', parseForwardArgs({ mode: 'release-check', target: 'neoforge 26.1', root: here }, { cwd: here, enabled: true, engineering: true }).target === 'neoforge 26.1')
+  check('verifyBuild is off unless asked for', parseForwardArgs({ mode: 'release-check', root: here }, { cwd: here, enabled: true, engineering: true }).verifyBuild === false)
+  check('verifyBuild is a documented parameter of both tools', 'verifyBuild' in forwardParameters.properties && 'verifyBuild' in authorParameters.properties)
+
+  const nativeWork = await mkdtemp(path.join(tmpdir(), 'v300-native-'))
+  try {
+    const sourceRoot = path.join(nativeWork, 'src')
+    const classRoot = path.join(nativeWork, 'classes')
+    await mkdir(path.join(sourceRoot, 'net/minecraft/items'), { recursive: true })
+    await mkdir(path.join(sourceRoot, 'com/example'), { recursive: true })
+    await mkdir(classRoot, { recursive: true })
+    const javaFiles = []
+    for (const name of ['Items', 'Blocks', 'Tags']) {
+      const file = path.join(sourceRoot, `net/minecraft/items/${name}.java`)
+      await writeFile(file, `package net.minecraft.items;\npublic class ${name} { public static void register() {} }\n`)
+      javaFiles.push(file)
+    }
+    const modFile = path.join(sourceRoot, 'com/example/Mod.java')
+    await writeFile(modFile, 'package com.example;\npublic class Mod { public static void main(String[] a) {} }\n')
+    javaFiles.push(modFile)
+    const compiled = spawnSync('javac', ['-d', classRoot, ...javaFiles], { encoding: 'utf8' })
+    check('the native fixture compiles', compiled.status === 0, compiled.stderr?.slice(0, 200))
+    const collected = []
+    const walk = async (dir, base = '') => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const rel = base === '' ? entry.name : `${base}/${entry.name}`
+        if (entry.isDirectory()) await walk(path.join(dir, entry.name), rel)
+        else collected.push([rel, path.join(dir, entry.name)])
+      }
+    }
+    await walk(classRoot)
+    const jarPath = path.join(nativeWork, 'native.jar')
+    const entries = []
+    for (const [name, file] of collected) entries.push({ name, data: await readFile(file) })
+    await writeZip(jarPath, entries)
+
+    const archive = await openJar(jarPath)
+    const summary = await summarizeJar(archive, jarPath, (await readFile(jarPath)).length, 'x'.repeat(64))
+    const loader = await detectLoader(archive)
+    const preflightReport = await scanPreflight({ summary, loader, archive })
+    await archive.close()
+    const codes = preflightReport.risks.map((risk) => risk.code)
+    check('preflight recognises an unobfuscated era', preflightReport.obfuscation?.native === true, JSON.stringify(preflightReport.obfuscation))
+    check('preflight says so by name', codes.includes('NATIVE_UNOBFUSCATED'), JSON.stringify(codes))
+    check('preflight no longer asks for a mapping table', !codes.includes('MAPPINGS_MISSING') && codes.filter((code) => code.includes('MAPPING')).length === 0, JSON.stringify(codes))
+
+    const scan = await scanJar(jarPath)
+    const pipelineReport = runObfuscationPipeline(scan, parseAuditArgs({ mode: 'obfuscation-pipeline', target: jarPath, iOwnTheRights: true }, { cwd: nativeWork, enabled: true }))
+    await closeScan(scan)
+    check(
+      'the pipeline reports the era instead of an empty result',
+      pipelineReport.findings.some((finding) => finding.code === 'PIPELINE_NATIVE_UNOBFUSCATED'),
+      JSON.stringify(pipelineReport.findings.map((f) => f.code)),
+    )
+    check('the pipeline flags the era in its data', pipelineReport.data.nativeEra === true && Array.isArray(pipelineReport.data.nativeEvidence))
+
+    const cleanRoot = path.join(nativeWork, 'clean')
+    await mkdir(cleanRoot)
+    await writeFile(path.join(cleanRoot, 'Ok.java'), 'public class Ok { void run() { int a = 1; } }\n')
+    const clean = await verifySources({ root: cleanRoot, javaVersion: 21 })
+    check('a clean source compiles clean', clean.status === 'clean' && clean.checked === 1, JSON.stringify(clean))
+    const brokenRoot = path.join(nativeWork, 'broken')
+    await mkdir(brokenRoot)
+    await writeFile(path.join(brokenRoot, 'Bad.java'), 'public class Bad { void run() { int a = 1 } }\n')
+    const broken = await verifySources({ root: brokenRoot, javaVersion: 21 })
+    const brokenFinding = broken.findings.find((finding) => finding.code === 'BUILD_COMPILE_ERROR')
+    check('a syntax error comes back as BUILD_COMPILE_ERROR', broken.status === 'syntax-errors' && brokenFinding !== undefined, JSON.stringify(broken.findings))
+    check('the finding names the file and the line', brokenFinding?.file === 'Bad.java' && brokenFinding?.line === 1, JSON.stringify(brokenFinding))
+    check('the build note counts files and syntax errors', broken.notes.some((note) => note.includes('1 syntax error(s)')), JSON.stringify(broken.notes))
+    const missing = await verifySources({ root: path.join(nativeWork, 'nope') })
+    check('a missing root is skipped, not failed', missing.status === 'skipped' && missing.findings.some((finding) => finding.code === 'BUILD_CHECK_SKIPPED'))
+    await writeFile(path.join(cleanRoot, 'gradlew.bat'), '')
+    check('the Gradle wrapper is detected without being run', detectGradleWrapper(cleanRoot) !== undefined)
+  } finally {
+    await rm(nativeWork, { recursive: true, force: true })
+  }
 
   process.stdout.write(`\nfeatures-v300: ${passed} passed, ${failed} failed\n`)
   if (failed > 0) process.exitCode = 1
