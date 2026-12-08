@@ -126,6 +126,14 @@ function sarifFingerprint(parts: readonly string[]): string {
  * replaces, and a finding only carries prose — inventing a replacement would make
  * a tool offer to write something nobody authored.
  */
+/**
+ * `tool.driver.version` for SARIF. It is a literal rather than a runtime read of
+ * package.json (the plugin may be bundled, and a JSON import would have to
+ * survive that); `test/regressions-v110.mjs` compares it with package.json so a
+ * release cannot leave it behind.
+ */
+export const SARIF_DRIVER_VERSION = '2.35.0'
+
 export function toSarifLog(report: ModuleReport): SarifLog {
   const rules: SarifRule[] = []
   const ruleIndex = new Map<string, number>()
@@ -172,7 +180,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.34.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: SARIF_DRIVER_VERSION, rules } },
         invocations: [
           {
             executionSuccessful: report.ok,

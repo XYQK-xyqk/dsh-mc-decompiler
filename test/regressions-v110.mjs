@@ -47,6 +47,7 @@ const toolkitTypes = await load('toolkit/types.js')
 const authorTypes = await load('author/schema.js')
 const bridgeTypes = await load('bridge/types.js')
 const { TOOL_MODES } = await load('tool/schema.js')
+const tiersModule = await load('common/tiers.js')
 
 let passed = 0
 let failed = 0
@@ -237,6 +238,14 @@ await check('README, CHANGELOG and checklist agree with the code', async () => {
   const top = /^## \[(\d+\.\d+\.\d+)\]/m.exec(changelog)
   assert(top !== null, 'CHANGELOG has no version heading')
   assert(top[1] === pkg.version, `CHANGELOG says ${top[1]}, package.json says ${pkg.version}`)
+
+  // The SARIF driver version has to be a literal (no JSON import survives
+  // bundling), which means every release has to remember to bump it. Compare
+  // it with package.json so a release cannot quietly leave it behind.
+  assert(
+    tiersModule.SARIF_DRIVER_VERSION === pkg.version,
+    `SARIF driver version is ${tiersModule.SARIF_DRIVER_VERSION}, package.json says ${pkg.version}`,
+  )
 
   // The checks chain in docs/reports/README.md is a ledger: one number per
   // version, in release order. Nothing compared the two lines for three

@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v2.34.0
+# FULL SOURCE — dsh-mc-decompiler v2.35.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（242 files，共 82359 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（243 files，共 82775 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3124 |
+| CHANGELOG.md | 3181 |
 | LICENSE | 28 |
-| README.md | 2308 |
+| README.md | 2311 |
 | cordis.patch.yml | 60 |
-| package.json | 126 |
+| package.json | 127 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
 | scripts/gen-vanilla-ids.mjs | 75 |
@@ -60,7 +60,7 @@
 | src/bridge/versiondiff.ts | 342 |
 | src/common/args.ts | 62 |
 | src/common/module.ts | 244 |
-| src/common/tiers.ts | 302 |
+| src/common/tiers.ts | 310 |
 | src/config.ts | 362 |
 | src/copyright.ts | 72 |
 | src/core/audit.ts | 158 |
@@ -73,7 +73,7 @@
 | src/core/classfile.ts | 795 |
 | src/core/code-reader.ts | 418 |
 | src/core/decompile.ts | 492 |
-| src/core/dependencies.ts | 255 |
+| src/core/dependencies.ts | 271 |
 | src/core/diff.ts | 307 |
 | src/core/encryption.ts | 190 |
 | src/core/env.ts | 358 |
@@ -86,7 +86,7 @@
 | src/core/mappings.ts | 914 |
 | src/core/metadata-view.ts | 163 |
 | src/core/mixin-analysis.ts | 301 |
-| src/core/mixin.ts | 353 |
+| src/core/mixin.ts | 381 |
 | src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
 | src/core/preflight.ts | 245 |
@@ -138,7 +138,7 @@
 | src/index.ts | 313 |
 | src/shims.d.ts | 40 |
 | src/tool/execute.ts | 2119 |
-| src/tool/render.ts | 595 |
+| src/tool/render.ts | 601 |
 | src/tool/schema.ts | 745 |
 | src/toolkit/api.ts | 199 |
 | src/toolkit/arch.ts | 258 |
@@ -173,7 +173,7 @@
 | src/util/text.ts | 610 |
 | src/workspace/explain.ts | 186 |
 | src/workspace/index.ts | 81 |
-| src/workspace/pipeline.ts | 424 |
+| src/workspace/pipeline.ts | 447 |
 | src/workspace/run.ts | 830 |
 | src/workspace/schema.ts | 194 |
 | src/workspace/store.ts | 168 |
@@ -227,6 +227,7 @@
 | test/features-v2320.mjs | 135 |
 | test/features-v2330.mjs | 234 |
 | test/features-v2340.mjs | 213 |
+| test/features-v2350.mjs | 265 |
 | test/features-v240.mjs | 373 |
 | test/features-v250.mjs | 386 |
 | test/features-v260.mjs | 282 |
@@ -243,7 +244,7 @@
 | test/load.mjs | 127 |
 | test/maintenance.mjs | 280 |
 | test/regressions-v100.mjs | 252 |
-| test/regressions-v110.mjs | 396 |
+| test/regressions-v110.mjs | 405 |
 | test/smoke.mjs | 149 |
 | tsconfig.json | 28 |
 
@@ -269,6 +270,63 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [2.35.0] — 2026-12-08
+
+**三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**
+
+这一版没有新功能，三处都是**报告说了与事实不符的话**。前两处的起因是从 Modrinth 拉了 11 个真实开源模组（fabric / quilt / forge / neoforge 各覆盖，含 Create、JEI、GeckoLib、Fabric API、Sodium、Jade、ModMenu 等）跑了一遍全部只读模式，报告里有两条读数和 jar 里写明的字对不上；第三处是照维护清单 §20 抽检 pipeline 串联时发现的，报告把两件不同的事说成了同一句。
+
+第一处是**依赖的方向记反了**。Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段，可取 `required` / `optional` / `incompatible` / `discouraged`。读取器只认 `type = "optional"`，其余一律落进 `required`：Create 声明 10 条依赖，其中 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段长 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」；GeckoLib 的 `geckoanimfix` 同样从 `incompatible` 变成 `required`。`reason` 字段整条丢弃，用户看不到作者为什么禁它。现在 `type` 决定 kind（`incompatible` 优先，`discouraged` 与 `optional` 同归 optional），`mandatory` 只作后备；`reason` 进 `DependencyEntry` 并在渲染时截到 80 字跟在条目后面；出现格式未定义的 `type` 值会记一条 note，而不是静默当 required 读。
+
+第二处是**文件名被当成了内容**。mixin 配置的发现用 `/(^|\/)[^/]*mixins?[^/]*\.json$/i` —— 只要文件名里**含有** `mixin` 就算。Create 的 jar 里有 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 两张数据包配方，`mixing` 以 `mixin` 开头，于是两张配方被当成 mixin 配置解析，各刷一条「is not declared by the mod metadata but was parsed as a mixin config」，还带出「declares no package」「lists no mixin classes」的连带噪声。现在 `looksLikeMixinConfigName()` 要求 `mixin` / `mixins` 是 basename 里**完整的点分段**（`jade.mixins.json`、`mixins.json`、`mixins.dev.json`、`foo.mixins.client.json` 通过，`mud_by_mixing.json`、`MixinHelper.java`、`ItemStackMixin.class` 不过），并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的，静默跳过；「未声明」那条警告移到闸门之后。Create 的配置数从 3 回到 1，警告从一串回到 0。
+
+第三处是**把「没写进去」的两个原因合成了一句**。`pipeline` 跑完会把整份概览收进当前 workspace，收不进去时报告写「No workspace is active, so this run was not attached」。但这条路径上有两种互不相同的情况：一种是确实没有活跃 workspace；另一种是调用方自己传了 `name`，而库里没有这个 workspace —— 此时活跃 workspace 明明存在，报告却断言它不存在。抽检时就是这么撞上的：先 `workspace create` 再 `switch`，然后带 `name` 跑 pipeline，得到的仍是那句「没有活跃 workspace」。现在 `attachReport()` 返回三种结果（写成了 / 没有活跃的 / 指名的不在库里），指名的那个不存在时报告说「Workspace "X" is not in the store」，并告诉你怎么走：传了活跃 workspace 就点名它、没有活跃的就让你先建一个。`data.attached` 的形状没变，失败时它仍然缺席；原因只落在 note 里。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| `DependencyEntry` 新增可选 `reason` | `src/core/dependencies.ts:29` |
+| 新增 `FORGE_DEPENDENCY_TYPES`（格式定义的四类） | `src/core/dependencies.ts:35` |
+| `type` 先归一到小写，未知值收进 `unknownTypes` | `src/core/dependencies.ts:120-127` |
+| kind 由 `type` 决定，`incompatible` 优先 | `src/core/dependencies.ts:137` |
+| 未定义的 `type` 记一条 note | `src/core/dependencies.ts:146-148` |
+| 渲染时把 `reason` 压成一行、截 80 字 | `src/tool/render.ts:159-162`、`:363` |
+| 新增 `looksLikeMixinConfigName()`（点分段判定） | `src/core/mixin.ts:23-33` |
+| 新增 `looksLikeMixinShape()`（内容形状闸门） | `src/core/mixin.ts:38-45` |
+| 发现阶段只按名字收候选，警告延后 | `src/core/mixin.ts:85-93` |
+| 未声明候选过闸门，不过就静默跳过 | `src/core/mixin.ts:121-125` |
+| forward 的 `target` 枚举改为从 `FORWARD_TARGETS` 生成（原来手写漏了 4 个） | `src/forward/index.ts:16`、`:57` |
+| README / 清单模式计数校准（forward 23→24、非深度 19→20、非工程化 15→16） | `README.md:601`、`:609`、`:1145`、`:1146`、`docs/maintenance/checklist.md:163` |
+| `attachReport()` 改为三态返回（`ok` / `no-active` / `not-found` + 活跃 workspace 名） | `src/workspace/pipeline.ts:239-262` |
+| 收不进去时的 note 按原因分开说，「不在库里」点名 workspace 并给出下一步 | `src/workspace/pipeline.ts:425-436` |
+| 新建 `test/features-v2350.mjs` | 34 项 |
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| Create 的 `radium` / `palladium`（`type = "incompatible"`） | `required`，`versionRange *` | `incompatible`，附带作者的 `reason` |
+| Create 依赖汇总 | `10 total / 6 required / 4 optional / 0 incompatible` | `10 total / 4 required / 4 optional / 2 incompatible` |
+| GeckoLib 的 `geckoanimfix` | `3 / 3 required / 0 / 0` | `3 / 2 required / 0 / 1 incompatible` |
+| `type = "discouraged"` | 当作 required | 当作 optional |
+| `type = "sometimes"`（格式里没有的值） | 静默当 required | required + 一条 note |
+| Create 的 mixin 配置数 | 3（含两张数据包配方） | 1 |
+| Create 的 inspect 警告 | 一串「未声明 / 无 package / 无 mixin 类」 | 0 |
+| `data/x/recipe/mixing/mud_by_mixing.json` | 当 mixin 配置解析并告警 | 不参与发现 |
+| 真未声明的 `demo.mixins.json` | 告警并解析 | 仍然告警并解析（行为不变） |
+| `pipeline` 带 `name` 指向不存在的 workspace | 「No workspace is active」 | 「Workspace "X" is not in the store … 活跃的是 "Y"」 |
+| 真的没有活跃 workspace | 「No workspace is active」 | 同一句（行为不变） |
+
+**没有新增**：没有新模式、新参数、新错误码；`DependencyEntry.reason` 是可选字段，SARIF 和 `assertDependencyReport` 的形状不变；同一份已声明的 jar（JEI、Appleskin、Jade、ModMenu 等）读出来的配置列表与警告数量一个没变。
+
+**边界**
+
+- `type` 只认格式定义的四类；写别的值不会被猜成某一类，而是 required + note —— 宁可多说一句，不替作者猜。
+- `discouraged` 归到 optional 是本工具的取舍：它在加载器的语义里是「能装但作者劝你别装」，与「可选」共享「不是硬性前提」这一条。
+- 形状闸门只对**未被元数据声明**的候选生效。已声明的配置照旧严格解析（缺 `package` 仍告警），因为那是作者自己写进 toml 的承诺。
+- 名字判定只认 `mixin` / `mixins` 整段，所以 `mixinhook.json`、`data/x/mixing.json` 这类名字不会被发现 —— 这类命名本来也不是任何加载器的约定。
+- 依赖的 `side` / `ordering` 语义没有跟进 `incompatible` 做额外推断：一条 incompatible 依赖照样带上它声明的 side，报告只是把 kind 说对。
+- `name` 在不存在的 workspace 上仍然不让整单失败：概览照常产出，只是没写进库里 —— 一次巡检不该因为归档失败就丢掉四段读数。`data.attached` 仍只在真的写进去时出现。
+
+**测试**：新建 `test/features-v2350.mjs` 34 项；`npm test` 共 2035 项。
 
 ## [2.34.0] — 2026-12-02
 
@@ -3743,6 +3801,7 @@ dsh-mc-decompiler/
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
+│   ├── features-v2350.mjs # 34 项检查（v2.35.0：`type` 是依赖的权威字段——`type = "incompatible"` 的 Create 两条依赖曾读成 required，作者写的 `reason` 整条丢弃，GeckoLib 的 `geckoanimfix` 同样读反；现在 kind 由 `type` 决定（`discouraged` 与 `optional` 同归 optional），`reason` 进条目并按 80 字截断显示，格式未定义的 `type` 记一条 note 而不是静默当 required。mixin 配置曾按「文件名含 mixin」发现，Create 的两张数据包配方 `mud_by_mixing.json` 被当成配置解析并告警；现在要求 `mixin` / `mixins` 是 basename 的完整点分段，未声明的候选还要过内容形状闸门（有 `package` 或 `mixins`/`client`/`server` 字符串数组），Create 的配置数从 3 回到 1、警告从一串回到 0）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 24 项边界与诊断检查
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
@@ -3935,12 +3994,14 @@ node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型�
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
+node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报成 required 且 `reason` 跟着回来、`discouraged` 归 optional、未知 `type` 有 note、`mud_by_mixing.json` 这类配方不再当 mixin 配置、真未声明的配置仍告警仍解析、名字判定十个形状（`mixins.json` / `mixins.dev.json` / `foo.mixins.client.json` / `mixing.json` / `MixinHelper.java` / `*.class`）各归其位、pipeline 把「没有活跃 workspace」与「`name` 指名的那个不在库里」分开说、活跃时概览真写进 `reports/`）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 24 项边界与诊断检查
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2001 项检查
-本机实测结果：**2001 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2035 项检查
+本机实测结果：**2035 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
+`features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
 `features-v2320` 是 v2.32.0 新增的 22 项（v2.24.0 起合并前先按 `relative` 排序、v2.25.0 起整份返回列表也按 `relative` 排序，两处都默认「`relative` 相同」只有一个来源 —— 同一个文件被列了两次。同一条路径上其实可以有两份不同内容的文件（不同目录映射到同一相对路径、同名不同扩展名），那时成员顺序、`line` 与同签名冲突的存活者仍跟着调用方走。现在 `extractApi()` 把每个类型产自哪份文本记进 `WeakMap`，比较器在 `relative` 相同时按来源文本定先后：九个形状的全排列各自收敛成一种答案，而同文件内的类型共享同一份文本、比较返回 0，书写顺序原样保住），
 `features-v2310` 是 v2.31.0 新增的 20 项（v2.11.0 给掩码加了一层词法、v2.12.0 又给 token 加了一层，两层各写了一份同样五个形状的循环——行注释、块注释（Kotlin 允许嵌套）、三引号字面量、引号字面量、字符字面量——各 85 行，只靠一条测试保证「掩码抹掉的正好是 token 说不是代码的」。重复在两次分家时就注定了会分道扬镳。这一版把读法收进 `toolkit/spans.ts`：`scanSpans()` 一遍读完五种形状，只回答「代码从哪继续」，掩码与 token 都由它驱动，code run 的细分边界逐字保留（换行与制表符仍是两个 space token）。570 个文本（554 语料 + 16 对抗）token 差异 0、掩码差异 0；吞吐 0.95–0.98×。「让掩码改走 token 层」那个更省事的方向仍关着：小文件 2.68× 慢、415KB 文件 4.08× 慢。`scan.ts` 一行未改——它消费掩码，问的是「括号在哪闭合」，与词法不是一层），
@@ -4026,7 +4087,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         enableAuthoring: true   # author_mc_mod_code（v0.6.0 起）
         enableToolkit: true     # mc_mod_toolkit（v0.7.0 起）
         enableAudit: true       # mc_mod_audit   —— 逆向审计 26 模式（含 v0.10/v0.11 深挖 + v0.12 深度分析 + v1.7.0 许可证审计）
-        enableForward: true     # mc_mod_forward —— 正向开发 23 模式（含 v0.12 工程化）
+        enableForward: true     # mc_mod_forward —— 正向开发 24 模式（含 v0.12 工程化）
         enableBridge: true      # mc_mod_bridge  —— 双向联动 6 模式
         enableWorkspace: true   # mc_mod_workspace —— 工作区 / 上下文 / 失败推理链 / 断点 / 三层导出（v0.11.0+）
         # ---- v0.12.0 新增：两个分组开关 ----
@@ -4034,7 +4095,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         enableEngineering: true   # forward 的 8 个工程化模式（build-matrix … cross-platform-precheck）
 ```
 
-> 工具注册次序与 system prompt 段 order 一致：`decompile_mc_mod_jar`(115) → `author_mc_mod_code`(116) → `mc_mod_toolkit`(117) → `mc_mod_audit`(118) → `mc_mod_forward`(119) → `mc_mod_bridge`(120) → `mc_mod_workspace`(121)。任一开关为 `false` 只少注册那一个工具，其余照常。两个分组开关是**二级闸门**：`enableAudit` 关掉时深度模式一并不可用；`enableAudit: true` 而 `enableDeepAnalysis: false` 时只有那 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`，其余 19 个模式照常（`enableEngineering` 与 forward 同理）。
+> 工具注册次序与 system prompt 段 order 一致：`decompile_mc_mod_jar`(115) → `author_mc_mod_code`(116) → `mc_mod_toolkit`(117) → `mc_mod_audit`(118) → `mc_mod_forward`(119) → `mc_mod_bridge`(120) → `mc_mod_workspace`(121)。任一开关为 `false` 只少注册那一个工具，其余照常。两个分组开关是**二级闸门**：`enableAudit` 关掉时深度模式一并不可用；`enableAudit: true` 而 `enableDeepAnalysis: false` 时只有那 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`，其余 20 个模式照常（`enableEngineering` 与 forward 同理）。
 
 #### 映射与缓存的版本注意事项（2026-11 实测）
 
@@ -4570,8 +4631,8 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 | `E_FORWARD_DISABLED` | `enableForward: false` 时调用了 `mc_mod_forward` | 打开 `enableForward` |
 | `E_BRIDGE_DISABLED` | `enableBridge: false` 时调用了 `mc_mod_bridge` | 打开 `enableBridge` |
 | `E_WORKSPACE_DISABLED` | `enableWorkspace: false` 时调用了 `mc_mod_workspace` | 打开 `enableWorkspace` |
-| `E_DEEP_ANALYSIS_DISABLED` | `enableDeepAnalysis: false` 时调用了 audit 的 6 个深度模式（`taint-flow` / `flatten-recover` / `reachability` / `impl-graph` / `bytecode-rules` / `encrypted-constants`） | 打开 `enableDeepAnalysis`；或改用非深度模式（其余 19 个不受影响） |
-| `E_ENGINEERING_DISABLED` | `enableEngineering: false` 时调用了 forward 的 8 个工程化模式（`build-matrix` … `cross-platform-precheck`） | 打开 `enableEngineering`；或改用非工程化模式（其余 15 个不受影响） |
+| `E_DEEP_ANALYSIS_DISABLED` | `enableDeepAnalysis: false` 时调用了 audit 的 6 个深度模式（`taint-flow` / `flatten-recover` / `reachability` / `impl-graph` / `bytecode-rules` / `encrypted-constants`） | 打开 `enableDeepAnalysis`；或改用非深度模式（其余 20 个不受影响） |
+| `E_ENGINEERING_DISABLED` | `enableEngineering: false` 时调用了 forward 的 8 个工程化模式（`build-matrix` … `cross-platform-precheck`） | 打开 `enableEngineering`；或改用非工程化模式（其余 16 个不受影响） |
 
 ### 9.2 常见现象 → 处理
 
@@ -5804,7 +5865,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "2.34.0",
+  "version": "2.35.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -5833,7 +5894,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -5899,7 +5960,8 @@ livedemo/
     "features-v2310": "node test/features-v2310.mjs",
     "features-v2320": "node test/features-v2320.mjs",
     "features-v2330": "node test/features-v2330.mjs",
-    "features-v2340": "node test/features-v2340.mjs"
+    "features-v2340": "node test/features-v2340.mjs",
+    "features-v2350": "node test/features-v2350.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -21588,6 +21650,14 @@ function sarifFingerprint(parts: readonly string[]): string {
  * replaces, and a finding only carries prose — inventing a replacement would make
  * a tool offer to write something nobody authored.
  */
+/**
+ * `tool.driver.version` for SARIF. It is a literal rather than a runtime read of
+ * package.json (the plugin may be bundled, and a JSON import would have to
+ * survive that); `test/regressions-v110.mjs` compares it with package.json so a
+ * release cannot leave it behind.
+ */
+export const SARIF_DRIVER_VERSION = '2.35.0'
+
 export function toSarifLog(report: ModuleReport): SarifLog {
   const rules: SarifRule[] = []
   const ruleIndex = new Map<string, number>()
@@ -21634,7 +21704,7 @@ export function toSarifLog(report: ModuleReport): SarifLog {
     version: '2.1.0',
     runs: [
       {
-        tool: { driver: { name: 'dsh-mc-decompiler', version: '2.34.0', rules } },
+        tool: { driver: { name: 'dsh-mc-decompiler', version: SARIF_DRIVER_VERSION, rules } },
         invocations: [
           {
             executionSuccessful: report.ok,
@@ -26423,9 +26493,14 @@ export interface DependencyEntry {
   versionRange?: string
   side?: 'client' | 'server' | 'both'
   ordering?: string
+  /** Free-text rationale some loaders attach to a non-required dependency. */
+  reason?: string
   /** Loader metadata file that declared it. */
   source: string
 }
+
+/** `type` values the Forge / NeoForge metadata format defines. */
+const FORGE_DEPENDENCY_TYPES = new Set(['required', 'optional', 'incompatible', 'discouraged'])
 
 export interface DependencyReport {
   loader: ModLoader
@@ -26510,23 +26585,34 @@ function forgeDependencies(toml: TomlTable, source: string, notes: string[]): De
   const entries: DependencyEntry[] = []
   const raw = toml.dependencies
   if (!isTable(raw)) return entries
+  const unknownTypes = new Set<string>()
   for (const tables of Object.values(raw)) {
     for (const table of asTables(tables)) {
       const id = asString(table.modId)
       if (id === undefined) continue
       const mandatory = table.mandatory
-      const optional = mandatory === false || mandatory === 'false' || asString(table.type) === 'optional'
+      const type = asString(table.type)?.toLowerCase()
+      if (type !== undefined && !FORGE_DEPENDENCY_TYPES.has(type)) unknownTypes.add(type)
+      // type is the authoritative field: a block marked incompatible (or
+      // discouraged) is not a requirement even when `mandatory` is absent.
+      const incompatible = type === 'incompatible'
+      const optional =
+        !incompatible && (type === 'optional' || type === 'discouraged' || mandatory === false || mandatory === 'false')
       const sideRaw = asString(table.side)?.toLowerCase()
       const side = sideRaw === 'client' || sideRaw === 'server' ? sideRaw : sideRaw === 'both' || sideRaw === 'universal' ? 'both' : undefined
       pushUnique(entries, {
         id,
-        kind: optional ? 'optional' : 'required',
+        kind: incompatible ? 'incompatible' : optional ? 'optional' : 'required',
         versionRange: asString(table.versionRange) ?? asString(table.version) ?? '*',
         side,
         ordering: asString(table.ordering),
+        reason: asString(table.reason),
         source,
       })
     }
+  }
+  for (const type of [...unknownTypes].sort()) {
+    notes.push(`${source} declares dependency type "${type}", which this format does not define; the entry is reported as required`)
   }
   if (Object.keys(raw).length === 0 || entries.length === 0) notes.push(`${source} has a [[dependencies]] block without readable modId entries`)
   return entries
@@ -30299,7 +30385,30 @@ import { parseClassFile, readMixinTargets } from './classfile.js'
 import { asString, asStringArray, isTable, parseJsonLoose } from '../util/text.js'
 import type { MixinClassRef, MixinConfiguration, MixinReport, MixinSide, MixinTarget } from '../types.js'
 
-const MIXIN_CONFIG_PATTERN = /(^|\/)[^/]*mixins?[^/]*\.json$/i
+/**
+ * Mixin configs are named `<mod>.mixins.json`, `mixins.json`, `mixins.dev.json`
+ * or `foo.mixins.client.json`. Matching any filename that merely *contains*
+ * `mixin` is wrong: Create ships datapack recipes named `mud_by_mixing.json`,
+ * and `mixing` starts with `mixin`. So the token has to be a whole dot-separated
+ * segment of the basename.
+ */
+export function looksLikeMixinConfigName(name: string): boolean {
+  if (!/\.json$/i.test(name)) return false
+  const basename = name.slice(name.lastIndexOf('/') + 1).replace(/\.json$/i, '')
+  return basename
+    .split('.')
+    .some((segment) => segment.toLowerCase() === 'mixin' || segment.toLowerCase() === 'mixins')
+}
+
+/**
+ * An undeclared JSON file whose name looked mixin-ish only counts as a config
+ * when its content has the shape of one, so a datapack file cannot produce a
+ * spurious "not declared" warning.
+ */
+function looksLikeMixinShape(json: Record<string, unknown>): boolean {
+  if ((asString(json.package) ?? '') !== '') return true
+  return ['mixins', 'client', 'server'].some((key) => (asStringArray(json[key]) ?? []).length > 0)
+}
 
 interface RefmapEdge {
   mixinClass: string
@@ -30340,13 +30449,13 @@ export async function extractMixins(archive: ZipArchive, declared: string[]): Pr
 
   for (const name of declared) addConfig(name)
 
+  const declaredSet = new Set(declared.map((name) => normalizeConfigName(name)))
+  const undeclared = new Set<string>()
   for (const entry of archive.entries) {
-    if (entry.isDirectory || !MIXIN_CONFIG_PATTERN.test(entry.name)) continue
+    if (entry.isDirectory || !looksLikeMixinConfigName(entry.name)) continue
     if (seen.has(entry.name)) continue
     addConfig(entry.name)
-    if (!declared.some((name) => normalizeConfigName(name) === entry.name)) {
-      warnings.push(`${entry.name} is not declared by the mod metadata but was parsed as a mixin config`)
-    }
+    if (!declaredSet.has(entry.name)) undeclared.add(entry.name)
   }
 
   const refmapEdges: RefmapEdge[] = []
@@ -30373,6 +30482,11 @@ export async function extractMixins(archive: ZipArchive, declared: string[]): Pr
     if (!isTable(json)) {
       warnings.push(`${configPath} does not contain a JSON object`)
       continue
+    }
+
+    if (undeclared.has(configPath)) {
+      if (!looksLikeMixinShape(json)) continue
+      warnings.push(`${configPath} is not declared by the mod metadata but was parsed as a mixin config`)
     }
 
     const pkg = asString(json.package) ?? ''
@@ -43349,7 +43463,7 @@ import { toLossless } from '../util/json.js'
 import { moduleReportSchema, renderModuleReport } from '../common/module.js'
 import { FORWARD_TOOL_NAME, forwardParameters, parseForwardArgs } from './schema.js'
 import { runForward } from './run.js'
-import { FORWARD_MODES, FORWARD_MODE_SUMMARY } from './types.js'
+import { FORWARD_MODES, FORWARD_MODE_SUMMARY, FORWARD_TARGETS } from './types.js'
 
 export { FORWARD_TOOL_NAME }
 
@@ -43391,7 +43505,7 @@ export const FORWARD_DESCRIPTION = [
   '',
   'BOUNDARIES: generated Java is a compiling starting point, not finished code — TODOs mark the decisions only you can make. Loader plugin versions in the multiloader skeleton are placeholders. Nothing here runs Gradle, resolves dependencies, or contacts a network host: version conflicts are read from build files, and the update checker is a template that only the mod can call. registry-graph draws references found in field initialisers only, and config-drift reads the sample as the contract rather than inferring intent. platform-wrapper writes a seam, not registries or network channels — those stay loader-specific. semantic-migrate reports known behaviour changes with the plan, it does not rewrite your code. branch-tests asserts only that a boundary input does not throw: the expected value is a TODO. perf-scan is line-based, so a method named tick on a POJO is reported too. pack-optimize re-deflates PNG data losslessly; resizing and palette quantisation are reported as decisions, never applied. The engineering modes are gated by enableEngineering. build-matrix pins nothing: every loader and plugin version is a placeholder marked TODO, because a wrong pin silently resolves to something else. ci-pipeline reads your existing wrapper and warns when it is missing — it does not create one, and it cannot know your secrets or your artifact layout. semver reads declarations and the API surface only: it cannot see behaviour changes, and it never edits a version file. split-modules proposes a package partition from the imports it can see; reflection, service files and string-built class names are invisible to it, so treat the move order as a plan to review. api-compat compares signatures from a line-based parser: annotations, generics and multi-line signatures are flattened, and a same-signature behaviour change is invisible. On Kotlin sources a typealias (in the file, a sibling file of the same package, a package the file imports by name or by .*, or written out with its own package qualifier), an expression-body return type, a when/if body whose branches all settle the same type and @JvmStatic are resolved, a top-level declaration is read on the file facade class (Utils.kt is UtilsKt, @file:JvmName renames it), the receiver of an extension function is read as its first parameter, a generic argument is kept (`List<String>` is not `List`) while a boxed argument, a raw type and a wildcard are compared as the same type, and an array is compared by its shape (ByteArray is byte[], Array<String> is String[], IntArray is int[] while Array<Int> is Integer[], and a vararg is an array); a nullable mark is dropped — a Kotlin `String?`, a Kotlin `String` and a Java platform type are one type here — and redundant parentheses around a type are ignored; a star projection and a wildcard both read as `?`, which accepts any argument, so a star projection is never the reason a change is reported; a Kotlin value class stands for the type it wraps where the compiler passes it by value (take(Meter) is take(int) for @JvmInline value class Meter(val value: Int)) while inside a generic argument, an array or a function type it keeps the class name because the compiler boxes it there; an extension property is read as the accessor it compiles to (val Block.id is getId(Block), a var also gives setLabel, and the receiver is the first parameter, on the file facade as a static method); a @JvmName (or a @get: / @set: use-site target on an extension property) decides the name a Java caller links against, so a rename is not a removal; a @JvmOverloads function also emits one entry point per trailing parameter that has a default, while the synthetic $default bridges are never part of the surface and adding a default alone is not a change; a const val initialised with a plain literal keeps its value, and a changed value is listed as a changed constant rather than a breaking one; a branch that disagrees, a body the reader cannot settle or a type written as a declared type parameter stays unknown, and an unknown type is never reported as a change. `compareWith` may point at a release jar instead of a source checkout: the older side is then read from bytecode — public and protected types and members, without synthetic or bridge scaffolding, with generic `Signature` information kept — so what is compared is what a compiled consumer actually linked against. mkdocs writes a documentation skeleton — a page without Javadoc is generated empty and flagged, not invented. refactor-patch is annotation-only by default: an audit finding names a class and a bytecode offset, not a line of your source, so the patch is a checklist you apply, not a fix — patchMode autofix adds real rewrites only for the few lines whose replacement a rule decides by itself, and never applies anything in place. recipe-audit reads the files on disk and never writes a recipe: it validates ids your own namespace registers against the register(\"...\") calls it can read, and it has no built-in vanilla database — `minecraft:` ids are compared only with the snapshot you pass as vanillaIdsPath, and without one they are reported as unchecked rather than as valid. A tag file is read for the ids it lists only in the four folders whose values are registry ids (item, block, entity_type, enchantment); `#other:tag` entries are tag references and are skipped. Potion files are read for effect ids only — the keys `id`, `effect` and `hidden_effect` — so the shape of the file is never validated and a mod-owned effect id is not compared with vanilla.',
   '',
-  `Args: mode (required), root, modId, namespace, target (${['forge 1.20.1', 'neoforge 1.20.4', 'neoforge 1.20.6', 'neoforge 1.21.1', 'neoforge 1.21.11'].join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
+  `Args: mode (required), root, modId, namespace, target (${FORWARD_TARGETS.join(' | ')}), loader, name, locale, locales, translationTablePath, exportPath, outputDir, integration (jei|emi), updateSource (modrinth|github), datapackKind, configPath / samplePath (config-drift), loaders (platform-wrapper: forge|neoforge|fabric, default all three), className (branch-tests / semantic-migrate filter), apply (pack-optimize: write the optimized PNGs), targets (build-matrix / ci-pipeline / cross-platform-precheck: several targets at once), ci (github | gitlab), version / baseVersion (semver), moduleName (split-modules), compareWith (api-compat / semver: the older source tree), reportPath (refactor-patch: the audit report JSON), patchMode (refactor-patch: comment | autofix), vanillaIdsPath (recipe-audit: vanilla id snapshot from scripts/gen-vanilla-ids.mjs), reportTier (summary | detailed | raw), dryRun (default true), overwrite, maxFiles. Allowed modes: ${FORWARD_MODES.join(', ')}.`,
 ].join('\n')
 
 function resolveCwd(exec: ToolExec | undefined, config: PluginConfig): string {
@@ -50525,6 +50639,11 @@ function truncateList(items: string[], limit: number, label: string): string {
   return `${items.slice(0, limit).join(', ')} … (+${items.length - limit} more ${label})`
 }
 
+function truncateText(value: string, limit: number): string {
+  const flat = value.replace(/\s+/g, ' ').trim()
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`
+}
+
 export function renderReport(_args: unknown, value: unknown): Array<{ type: string; text: string }> {
   const report = value as DecompileReport
   const lines: string[] = []
@@ -50724,7 +50843,8 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
     )
     for (const entry of dependencies.entries.slice(0, 10)) {
       const bits = [entry.kind, entry.versionRange, entry.side, entry.ordering].filter(Boolean).join(' · ')
-      lines.push(`- \`${entry.id}\` — ${bits} (${entry.source})`)
+      const reason = entry.reason !== undefined && entry.reason !== '' ? ` — ${truncateText(entry.reason, 80)}` : ''
+      lines.push(`- \`${entry.id}\` — ${bits} (${entry.source})${reason}`)
     }
     if (dependencies.entries.length > 10) lines.push(`- … (+${dependencies.entries.length - 10} more)`)
     if (dependencies.notes.length > 0) lines.push(`- notes: ${truncateList(dependencies.notes, 3, 'notes')}`)
@@ -60149,24 +60269,35 @@ async function guardStage(
   }
 }
 
+/**
+ * Outcome of trying to file the overview in a workspace. "Nothing attached" has two
+ * different causes and the report must not merge them: no workspace is active at all,
+ * or `name` pointed at one that is not in the store. The old single `undefined` made
+ * the second case claim "No workspace is active" while a workspace plainly was.
+ */
+type AttachAttempt =
+  | { ok: true; slug: string; file: string; bytes: number; dryRun?: boolean }
+  | { ok: false; reason: 'no-active' }
+  | { ok: false; reason: 'not-found'; name: string; active?: string }
+
 async function attachReport(
   args: WorkspaceToolArgs,
   payload: Record<string, unknown>,
-): Promise<Record<string, unknown> | undefined> {
+): Promise<AttachAttempt> {
   const index = await readIndex()
   const key = args.name ?? index.active
-  if (key === undefined) return undefined
+  if (key === undefined) return { ok: false, reason: 'no-active' }
   const target = findWorkspace(index, key)
-  if (target === undefined) return undefined
+  if (target === undefined) return { ok: false, reason: 'not-found', name: key, active: index.active }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const name = 'pipeline-' + String(payload.preset ?? 'run') + '-' + stamp + '.json'
   const text = JSON.stringify(payload, null, 2)
-  if (args.dryRun) return { slug: target.slug, file: name, bytes: Buffer.byteLength(text), dryRun: true }
+  if (args.dryRun) return { ok: true, slug: target.slug, file: name, bytes: Buffer.byteLength(text), dryRun: true }
   const stored = await storeText(target.slug, 'reports', name, text)
   target.reports.push(stored)
   touch(target)
   await writeIndex(index)
-  return { slug: target.slug, file: stored.name, bytes: stored.bytes }
+  return { ok: true, slug: target.slug, file: stored.name, bytes: stored.bytes }
 }
 
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
@@ -60245,7 +60376,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
 
   const ran = stages.filter((stage) => stage.skipped !== true)
   const failed = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
-  const attached = await attachReport(args, {
+  const attach = await attachReport(args, {
     preset,
     target,
     generatedAt: new Date().toISOString(),
@@ -60260,6 +60391,9 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     })),
     findings: report.findings,
   })
+  // `attached` stays a plain record (or undefined) in the report so the shape of
+  // `data.attached` does not grow a discriminator; the failure reason travels separately.
+  const attached = attach.ok ? { slug: attach.slug, file: attach.file, bytes: attach.bytes, ...(attach.dryRun === true ? { dryRun: true as const } : {}) } : undefined
 
   const refactorStage = preset === 'fix-loop' ? stages.find((stage) => stage.stage === 'refactor-patch') : undefined
   const fixLoop = refactorStage === undefined
@@ -60327,7 +60461,16 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   }
   if (attached === undefined) {
-    report.notes.push('No workspace is active, so this run was not attached. Create or switch a workspace to keep it.')
+    if (attach.ok === false && attach.reason === 'not-found') {
+      report.notes.push(
+        'Workspace "' + attach.name + '" is not in the store, so this run was not attached.' +
+        (attach.active === undefined
+          ? ' Drop name to use the active workspace, or create one first.'
+          : ' Drop name to attach to the active workspace "' + attach.active + '".'),
+      )
+    } else {
+      report.notes.push('No workspace is active, so this run was not attached. Create or switch a workspace to keep it.')
+    }
   } else if (attached.dryRun === true) {
     report.notes.push('dryRun: the overview was not written to the workspace store.')
   }
@@ -77606,6 +77749,276 @@ async function main() {
 await main()
 ```
 
+## test/features-v2350.mjs
+
+```javascript
+/**
+ * v2.35.0 — two things a real jar was allowed to lie to us about:
+ * a dependency's `type` was ignored, and a mixin config was guessed from the
+ * filename alone.
+ *
+ * 1. Forge / NeoForge metadata declares `type = "incompatible"` (and
+ *    `discouraged`) next to `mandatory`. The reader only understood
+ *    `type = "optional"`, so a block that says "this mod must not be installed
+ *    next to mine" was reported as `required` — the exact opposite claim. The
+ *    author's `reason` was dropped as well. Type now decides the kind, and an
+ *    unknown type is called out instead of being silently read as required.
+ *
+ * 2. Mixin configs were discovered with `/[^/]*mixins?[^/]*\.json$/`, which
+ *    matches any filename *containing* `mixin` — and Create ships datapack
+ *    recipes named `mud_by_mixing.json`, because `mixing` starts with `mixin`.
+ *    Each was parsed as a mixin config and produced a "not declared by the mod
+ *    metadata" warning plus follow-up noise. The token must now be a whole
+ *    dot-separated segment, and an undeclared file only counts when its JSON
+ *    actually looks like a config.
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { normalizeConfig } from '../lib/config.js'
+import { writeZip } from '../lib/core/zipper.js'
+import { looksLikeMixinConfigName } from '../lib/core/mixin.js'
+import { executeDecompileTool } from '../lib/tool/execute.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(here, '..')
+
+let passed = 0
+let failed = 0
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } else {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}${detail === undefined ? '' : ` — ${detail}`}\n`)
+  }
+}
+
+const NEOFORGE_TOML = `modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="demo_neo"
+version="1.0.0"
+displayName="NeoForge Fixture"
+description='''Self-authored fixture jar for the v2.35.0 dependency-type test.'''
+authors="DSH"
+
+[[dependencies.demo_neo]]
+    modId="neoforge"
+    mandatory=true
+    versionRange="[4,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.demo_neo]]
+    modId="optional_neighbour"
+    type="optional"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.demo_neo]]
+    modId="discouraged_neighbour"
+    type="discouraged"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.demo_neo]]
+    modId="radium"
+    type="incompatible"
+    ordering="NONE"
+    side="BOTH"
+    reason='''Radium rewrites the same render paths; running both crashes on startup.'''
+
+[[dependencies.demo_neo]]
+    modId="broken_neighbour"
+    type="sometimes"
+    ordering="NONE"
+    side="BOTH"
+
+[[mixins]]
+config="demo.mixins.json"
+`
+
+const MIXIN_CONFIG = {
+  required: true,
+  minVersion: '0.8',
+  package: 'com.example.demo.mixin',
+  compatibilityLevel: 'JAVA_17',
+  mixins: ['ServerPlayerMixin'],
+  injectors: { defaultRequire: 1 },
+}
+
+/** A datapack recipe: a JSON object that happens to live under a `mixing` folder. */
+const DECOY_RECIPE = {
+  type: 'demo:mixing',
+  ingredients: [{ item: 'minecraft:dirt' }],
+  results: [{ item: 'minecraft:mud' }],
+}
+
+/** Named like a mixin config, but its content is a recipe — the shape gate must drop it. */
+const DECOY_SHAPED = {
+  type: 'demo:mixing',
+  results: [{ item: 'minecraft:dough' }],
+}
+
+async function main() {
+  const workDir = await mkdtemp(path.join(tmpdir(), 'dsh-v2350-'))
+  const config = {
+    ...normalizeConfig({}),
+    outputRoot: path.join(workDir, 'out'),
+    auditLogPath: path.join(workDir, 'audit.jsonl'),
+    taskCacheDir: path.join(workDir, 'cache'),
+    mappingsCacheDir: path.join(workDir, 'maps'),
+    historyPath: path.join(workDir, 'history.jsonl'),
+  }
+  const run = (args) =>
+    executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd: workDir, pluginRoot, config })
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[1] A — the filename decides nothing on its own\n')
+
+  check('a conventional config name is accepted', looksLikeMixinConfigName('demo.mixins.json'))
+  check('a bare mixins.json is accepted', looksLikeMixinConfigName('mixins.json'))
+  check('a dotted variant is accepted', looksLikeMixinConfigName('mixins.dev.json'))
+  check('a side-qualified name is accepted', looksLikeMixinConfigName('foo.mixins.client.json'))
+  check('a nested path is accepted', looksLikeMixinConfigName('assets/foo/mixins.json'))
+  check('Create\'s datapack recipe is rejected', !looksLikeMixinConfigName('data/create/recipe/mixing/mud_by_mixing.json'))
+  check('a bare mixing folder is rejected', !looksLikeMixinConfigName('data/demo/recipe/mixing.json'))
+  check('a mixin-named java source is rejected', !looksLikeMixinConfigName('com/example/MixinHelper.java'))
+  check('a class file is rejected', !looksLikeMixinConfigName('com/example/mixin/ItemStackMixin.class'))
+  check('a prefixed word is rejected', !looksLikeMixinConfigName('data/demo/recipe/mixinsanity.json'))
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[2] B — a jar with an incompatible dependency and two decoys\n')
+
+  const jarPath = path.join(workDir, 'demo-neo.jar')
+  await writeZip(jarPath, [
+    { name: 'META-INF/neoforge.mods.toml', data: NEOFORGE_TOML },
+    { name: 'demo.mixins.json', data: JSON.stringify(MIXIN_CONFIG, null, 2) },
+    { name: 'data/demo/recipe/mixing/mud_by_mixing.json', data: JSON.stringify(DECOY_RECIPE, null, 2) },
+    { name: 'data/demo/recipe/mixing/dough_by_mixing.json', data: JSON.stringify(DECOY_RECIPE, null, 2) },
+    // Right name, wrong payload: parsed, found not to be a mixin config, dropped quietly.
+    { name: 'data/demo/recipe/fake.mixins.json', data: JSON.stringify(DECOY_SHAPED, null, 2) },
+  ])
+
+  const deps = await run({ mode: 'dependencies', jarPath })
+  const report = deps.dependencies
+  check('the jar is read as neoforge', deps.loader?.type === 'neoforge', JSON.stringify(deps.loader))
+  check('every declared block is counted', report.total === 5, JSON.stringify(report.entries.map((e) => e.id)))
+  check('the incompatible block is not a requirement', report.required === 2, JSON.stringify({ required: report.required }))
+  check('the incompatible block is counted as incompatible', report.incompatible === 1, JSON.stringify(report))
+  check('optional is still optional', report.optional === 2, JSON.stringify({ optional: report.optional }))
+
+  const radium = report.entries.find((entry) => entry.id === 'radium')
+  check('the incompatible entry keeps its kind', radium?.kind === 'incompatible', JSON.stringify(radium ?? null))
+  check('the author\'s reason survives', (radium?.reason ?? '').includes('crashes on startup'), JSON.stringify(radium?.reason ?? null))
+
+  const discouraged = report.entries.find((entry) => entry.id === 'discouraged_neighbour')
+  check('a discouraged dependency is not a requirement', discouraged?.kind === 'optional', JSON.stringify(discouraged ?? null))
+
+  const unknown = report.notes.filter((note) => note.includes('"sometimes"'))
+  check('an unknown type is called out', unknown.length === 1, JSON.stringify(report.notes))
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[3] C — the decoys are not mixin configs\n')
+
+  const inspect = await run({ mode: 'inspect', jarPath })
+  const files = (inspect.mixins?.configurations ?? []).map((entry) => entry.file)
+  check('exactly one config is found', files.length === 1, JSON.stringify(files))
+  check('the real config is the one found', files[0] === 'demo.mixins.json', JSON.stringify(files))
+  check('the mixin class is read from it', inspect.mixins?.totalMixinClasses === 1, JSON.stringify(inspect.mixins?.totalMixinClasses))
+
+  const mixinWarnings = (inspect.warnings ?? []).filter((warning) => /mixing|fake\.mixins|not declared/.test(warning))
+  check('no decoy produces a warning', mixinWarnings.length === 0, JSON.stringify(mixinWarnings))
+  check(
+    'the real config is not flagged as undeclared',
+    !(inspect.warnings ?? []).some((warning) => warning.includes('not declared by the mod metadata')),
+    JSON.stringify(inspect.warnings),
+  )
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[4] D — a genuinely undeclared config is still reported\n')
+
+  const strictJar = path.join(workDir, 'undeclared.jar')
+  await writeZip(strictJar, [
+    // The toml declares no [[mixins]] block at all.
+    { name: 'META-INF/neoforge.mods.toml', data: NEOFORGE_TOML.replace(/\[\[mixins\]\][\s\S]*$/, '') },
+    { name: 'demo.mixins.json', data: JSON.stringify(MIXIN_CONFIG, null, 2) },
+  ])
+  const undeclared = await run({ mode: 'inspect', jarPath: strictJar })
+  const flagged = (undeclared.warnings ?? []).filter((warning) => warning.includes('not declared by the mod metadata'))
+  check('an undeclared but real config is still flagged', flagged.length === 1, JSON.stringify(undeclared.warnings))
+  check('the undeclared config is still parsed', (undeclared.mixins?.configurations ?? []).length === 1, JSON.stringify(undeclared.mixins?.configurations))
+
+  // A JSON object with no package and no class arrays is not a config, even
+  // when it is named like one and nothing declared it.
+  const emptyJar = path.join(workDir, 'not-a-config.jar')
+  await writeZip(emptyJar, [
+    { name: 'META-INF/neoforge.mods.toml', data: NEOFORGE_TOML.replace(/\[\[mixins\]\][\s\S]*$/, '') },
+    { name: 'demo.mixins.json', data: JSON.stringify({ type: 'demo:crafting', results: [] }, null, 2) },
+  ])
+  const empty = await run({ mode: 'inspect', jarPath: emptyJar })
+  check('a mixin-named recipe is not flagged', !(empty.warnings ?? []).some((warning) => warning.includes('not declared')), JSON.stringify(empty.warnings))
+  check('a mixin-named recipe is not a configuration', (empty.mixins?.configurations ?? []).length === 0, JSON.stringify(empty.mixins?.configurations))
+
+  // ------------------------------------------------------------------------
+  process.stdout.write('\n[5] E — "nothing attached" says which one it means\n')
+
+  // The pipeline files its overview in a workspace. Two different things can stop
+  // that: no workspace is active, or `name` points at one the store does not have.
+  // Both used to come back as the same sentence — "No workspace is active" — which
+  // was simply false in the second case.
+  const storeHome = path.join(workDir, 'ws-store')
+  const previousHome = process.env.MC_WORKSPACE_HOME
+  process.env.MC_WORKSPACE_HOME = storeHome
+  try {
+    const { makeWorkspaceTool } = await import('../lib/workspace/index.js')
+    const workspaceTool = makeWorkspaceTool(config, workDir)
+    const ws = (args) => workspaceTool.execute(args, {})
+    const pipelineJar = path.join(workDir, 'attach.jar')
+    await writeZip(pipelineJar, [
+      { name: 'META-INF/neoforge.mods.toml', data: NEOFORGE_TOML },
+      { name: 'demo.mixins.json', data: JSON.stringify(MIXIN_CONFIG, null, 2) },
+    ])
+
+    const created = await ws({ mode: 'workspace', action: 'create', name: 'probe-lib', root: workDir, kind: 'library' })
+    check('a library workspace is created', created?.data?.workspace?.slug === 'probe-lib', JSON.stringify(created?.data))
+    await ws({ mode: 'workspace', action: 'switch', name: 'probe-lib' })
+
+    const attachedRun = await ws({ mode: 'pipeline', preset: 'audit-full', jarPath: pipelineJar, iOwnTheRights: true })
+    const attached = attachedRun?.data?.attached
+    check('an active workspace receives the overview', attached?.slug === 'probe-lib' && typeof attached?.file === 'string', JSON.stringify(attached))
+    const reportDir = path.join(storeHome, 'probe-lib', 'reports')
+    const written = attached?.file !== undefined && existsSync(path.join(reportDir, attached.file))
+    check('the attached report really exists on disk', written, reportDir)
+
+    const bogus = await ws({ mode: 'pipeline', preset: 'audit-full', jarPath: pipelineJar, iOwnTheRights: true, name: 'no-such-workspace' })
+    const notes = bogus?.notes ?? []
+    check('a missing named workspace is not called "no active workspace"', !notes.some((note) => note.startsWith('No workspace is active')), JSON.stringify(notes))
+    check('the note names the workspace that was not found', notes.some((note) => note.includes('"no-such-workspace"') && note.includes('not in the store')), JSON.stringify(notes))
+    check('the note points at the workspace that is active', notes.some((note) => note.includes('"probe-lib"')), JSON.stringify(notes))
+  } finally {
+    if (previousHome === undefined) delete process.env.MC_WORKSPACE_HOME
+    else process.env.MC_WORKSPACE_HOME = previousHome
+  }
+
+  // ------------------------------------------------------------------------
+  process.stdout.write(`\nfeatures-v2350: ${passed} passed, ${failed} failed\n`)
+  await rm(workDir, { recursive: true, force: true })
+  if (failed > 0) process.exitCode = 1
+}
+
+await main()
+```
+
 ## test/features-v240.mjs
 
 ```javascript
@@ -83139,6 +83552,7 @@ const toolkitTypes = await load('toolkit/types.js')
 const authorTypes = await load('author/schema.js')
 const bridgeTypes = await load('bridge/types.js')
 const { TOOL_MODES } = await load('tool/schema.js')
+const tiersModule = await load('common/tiers.js')
 
 let passed = 0
 let failed = 0
@@ -83329,6 +83743,14 @@ await check('README, CHANGELOG and checklist agree with the code', async () => {
   const top = /^## \[(\d+\.\d+\.\d+)\]/m.exec(changelog)
   assert(top !== null, 'CHANGELOG has no version heading')
   assert(top[1] === pkg.version, `CHANGELOG says ${top[1]}, package.json says ${pkg.version}`)
+
+  // The SARIF driver version has to be a literal (no JSON import survives
+  // bundling), which means every release has to remember to bump it. Compare
+  // it with package.json so a release cannot quietly leave it behind.
+  assert(
+    tiersModule.SARIF_DRIVER_VERSION === pkg.version,
+    `SARIF driver version is ${tiersModule.SARIF_DRIVER_VERSION}, package.json says ${pkg.version}`,
+  )
 
   // The checks chain in docs/reports/README.md is a ledger: one number per
   // version, in release order. Nothing compared the two lines for three

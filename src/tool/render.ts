@@ -156,6 +156,11 @@ function truncateList(items: string[], limit: number, label: string): string {
   return `${items.slice(0, limit).join(', ')} … (+${items.length - limit} more ${label})`
 }
 
+function truncateText(value: string, limit: number): string {
+  const flat = value.replace(/\s+/g, ' ').trim()
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`
+}
+
 export function renderReport(_args: unknown, value: unknown): Array<{ type: string; text: string }> {
   const report = value as DecompileReport
   const lines: string[] = []
@@ -355,7 +360,8 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
     )
     for (const entry of dependencies.entries.slice(0, 10)) {
       const bits = [entry.kind, entry.versionRange, entry.side, entry.ordering].filter(Boolean).join(' · ')
-      lines.push(`- \`${entry.id}\` — ${bits} (${entry.source})`)
+      const reason = entry.reason !== undefined && entry.reason !== '' ? ` — ${truncateText(entry.reason, 80)}` : ''
+      lines.push(`- \`${entry.id}\` — ${bits} (${entry.source})${reason}`)
     }
     if (dependencies.entries.length > 10) lines.push(`- … (+${dependencies.entries.length - 10} more)`)
     if (dependencies.notes.length > 0) lines.push(`- notes: ${truncateList(dependencies.notes, 3, 'notes')}`)

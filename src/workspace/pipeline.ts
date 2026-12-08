@@ -236,24 +236,35 @@ async function guardStage(
   }
 }
 
+/**
+ * Outcome of trying to file the overview in a workspace. "Nothing attached" has two
+ * different causes and the report must not merge them: no workspace is active at all,
+ * or `name` pointed at one that is not in the store. The old single `undefined` made
+ * the second case claim "No workspace is active" while a workspace plainly was.
+ */
+type AttachAttempt =
+  | { ok: true; slug: string; file: string; bytes: number; dryRun?: boolean }
+  | { ok: false; reason: 'no-active' }
+  | { ok: false; reason: 'not-found'; name: string; active?: string }
+
 async function attachReport(
   args: WorkspaceToolArgs,
   payload: Record<string, unknown>,
-): Promise<Record<string, unknown> | undefined> {
+): Promise<AttachAttempt> {
   const index = await readIndex()
   const key = args.name ?? index.active
-  if (key === undefined) return undefined
+  if (key === undefined) return { ok: false, reason: 'no-active' }
   const target = findWorkspace(index, key)
-  if (target === undefined) return undefined
+  if (target === undefined) return { ok: false, reason: 'not-found', name: key, active: index.active }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const name = 'pipeline-' + String(payload.preset ?? 'run') + '-' + stamp + '.json'
   const text = JSON.stringify(payload, null, 2)
-  if (args.dryRun) return { slug: target.slug, file: name, bytes: Buffer.byteLength(text), dryRun: true }
+  if (args.dryRun) return { ok: true, slug: target.slug, file: name, bytes: Buffer.byteLength(text), dryRun: true }
   const stored = await storeText(target.slug, 'reports', name, text)
   target.reports.push(stored)
   touch(target)
   await writeIndex(index)
-  return { slug: target.slug, file: stored.name, bytes: stored.bytes }
+  return { ok: true, slug: target.slug, file: stored.name, bytes: stored.bytes }
 }
 
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
@@ -332,7 +343,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
 
   const ran = stages.filter((stage) => stage.skipped !== true)
   const failed = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
-  const attached = await attachReport(args, {
+  const attach = await attachReport(args, {
     preset,
     target,
     generatedAt: new Date().toISOString(),
@@ -347,6 +358,9 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     })),
     findings: report.findings,
   })
+  // `attached` stays a plain record (or undefined) in the report so the shape of
+  // `data.attached` does not grow a discriminator; the failure reason travels separately.
+  const attached = attach.ok ? { slug: attach.slug, file: attach.file, bytes: attach.bytes, ...(attach.dryRun === true ? { dryRun: true as const } : {}) } : undefined
 
   const refactorStage = preset === 'fix-loop' ? stages.find((stage) => stage.stage === 'refactor-patch') : undefined
   const fixLoop = refactorStage === undefined
@@ -414,7 +428,16 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   }
   if (attached === undefined) {
-    report.notes.push('No workspace is active, so this run was not attached. Create or switch a workspace to keep it.')
+    if (attach.ok === false && attach.reason === 'not-found') {
+      report.notes.push(
+        'Workspace "' + attach.name + '" is not in the store, so this run was not attached.' +
+        (attach.active === undefined
+          ? ' Drop name to use the active workspace, or create one first.'
+          : ' Drop name to attach to the active workspace "' + attach.active + '".'),
+      )
+    } else {
+      report.notes.push('No workspace is active, so this run was not attached. Create or switch a workspace to keep it.')
+    }
   } else if (attached.dryRun === true) {
     report.notes.push('dryRun: the overview was not written to the workspace store.')
   }

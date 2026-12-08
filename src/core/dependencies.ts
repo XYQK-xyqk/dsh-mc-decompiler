@@ -25,9 +25,14 @@ export interface DependencyEntry {
   versionRange?: string
   side?: 'client' | 'server' | 'both'
   ordering?: string
+  /** Free-text rationale some loaders attach to a non-required dependency. */
+  reason?: string
   /** Loader metadata file that declared it. */
   source: string
 }
+
+/** `type` values the Forge / NeoForge metadata format defines. */
+const FORGE_DEPENDENCY_TYPES = new Set(['required', 'optional', 'incompatible', 'discouraged'])
 
 export interface DependencyReport {
   loader: ModLoader
@@ -112,23 +117,34 @@ function forgeDependencies(toml: TomlTable, source: string, notes: string[]): De
   const entries: DependencyEntry[] = []
   const raw = toml.dependencies
   if (!isTable(raw)) return entries
+  const unknownTypes = new Set<string>()
   for (const tables of Object.values(raw)) {
     for (const table of asTables(tables)) {
       const id = asString(table.modId)
       if (id === undefined) continue
       const mandatory = table.mandatory
-      const optional = mandatory === false || mandatory === 'false' || asString(table.type) === 'optional'
+      const type = asString(table.type)?.toLowerCase()
+      if (type !== undefined && !FORGE_DEPENDENCY_TYPES.has(type)) unknownTypes.add(type)
+      // type is the authoritative field: a block marked incompatible (or
+      // discouraged) is not a requirement even when `mandatory` is absent.
+      const incompatible = type === 'incompatible'
+      const optional =
+        !incompatible && (type === 'optional' || type === 'discouraged' || mandatory === false || mandatory === 'false')
       const sideRaw = asString(table.side)?.toLowerCase()
       const side = sideRaw === 'client' || sideRaw === 'server' ? sideRaw : sideRaw === 'both' || sideRaw === 'universal' ? 'both' : undefined
       pushUnique(entries, {
         id,
-        kind: optional ? 'optional' : 'required',
+        kind: incompatible ? 'incompatible' : optional ? 'optional' : 'required',
         versionRange: asString(table.versionRange) ?? asString(table.version) ?? '*',
         side,
         ordering: asString(table.ordering),
+        reason: asString(table.reason),
         source,
       })
     }
+  }
+  for (const type of [...unknownTypes].sort()) {
+    notes.push(`${source} declares dependency type "${type}", which this format does not define; the entry is reported as required`)
   }
   if (Object.keys(raw).length === 0 || entries.length === 0) notes.push(`${source} has a [[dependencies]] block without readable modId entries`)
   return entries

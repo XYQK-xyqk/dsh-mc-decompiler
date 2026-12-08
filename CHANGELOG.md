@@ -2,6 +2,63 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [2.35.0] — 2026-12-08
+
+**三处读数与事实不符：`type = "incompatible"` 的依赖被报成 required、mixin 配置按文件名猜、`name` 指向不存在的 workspace 时报告说「没有活跃 workspace」**
+
+这一版没有新功能，三处都是**报告说了与事实不符的话**。前两处的起因是从 Modrinth 拉了 11 个真实开源模组（fabric / quilt / forge / neoforge 各覆盖，含 Create、JEI、GeckoLib、Fabric API、Sodium、Jade、ModMenu 等）跑了一遍全部只读模式，报告里有两条读数和 jar 里写明的字对不上；第三处是照维护清单 §20 抽检 pipeline 串联时发现的，报告把两件不同的事说成了同一句。
+
+第一处是**依赖的方向记反了**。Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段，可取 `required` / `optional` / `incompatible` / `discouraged`。读取器只认 `type = "optional"`，其余一律落进 `required`：Create 声明 10 条依赖，其中 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段长 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」；GeckoLib 的 `geckoanimfix` 同样从 `incompatible` 变成 `required`。`reason` 字段整条丢弃，用户看不到作者为什么禁它。现在 `type` 决定 kind（`incompatible` 优先，`discouraged` 与 `optional` 同归 optional），`mandatory` 只作后备；`reason` 进 `DependencyEntry` 并在渲染时截到 80 字跟在条目后面；出现格式未定义的 `type` 值会记一条 note，而不是静默当 required 读。
+
+第二处是**文件名被当成了内容**。mixin 配置的发现用 `/(^|\/)[^/]*mixins?[^/]*\.json$/i` —— 只要文件名里**含有** `mixin` 就算。Create 的 jar 里有 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 两张数据包配方，`mixing` 以 `mixin` 开头，于是两张配方被当成 mixin 配置解析，各刷一条「is not declared by the mod metadata but was parsed as a mixin config」，还带出「declares no package」「lists no mixin classes」的连带噪声。现在 `looksLikeMixinConfigName()` 要求 `mixin` / `mixins` 是 basename 里**完整的点分段**（`jade.mixins.json`、`mixins.json`、`mixins.dev.json`、`foo.mixins.client.json` 通过，`mud_by_mixing.json`、`MixinHelper.java`、`ItemStackMixin.class` 不过），并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的，静默跳过；「未声明」那条警告移到闸门之后。Create 的配置数从 3 回到 1，警告从一串回到 0。
+
+第三处是**把「没写进去」的两个原因合成了一句**。`pipeline` 跑完会把整份概览收进当前 workspace，收不进去时报告写「No workspace is active, so this run was not attached」。但这条路径上有两种互不相同的情况：一种是确实没有活跃 workspace；另一种是调用方自己传了 `name`，而库里没有这个 workspace —— 此时活跃 workspace 明明存在，报告却断言它不存在。抽检时就是这么撞上的：先 `workspace create` 再 `switch`，然后带 `name` 跑 pipeline，得到的仍是那句「没有活跃 workspace」。现在 `attachReport()` 返回三种结果（写成了 / 没有活跃的 / 指名的不在库里），指名的那个不存在时报告说「Workspace "X" is not in the store」，并告诉你怎么走：传了活跃 workspace 就点名它、没有活跃的就让你先建一个。`data.attached` 的形状没变，失败时它仍然缺席；原因只落在 note 里。
+
+| 改了什么 | 位置 |
+| --- | --- |
+| `DependencyEntry` 新增可选 `reason` | `src/core/dependencies.ts:29` |
+| 新增 `FORGE_DEPENDENCY_TYPES`（格式定义的四类） | `src/core/dependencies.ts:35` |
+| `type` 先归一到小写，未知值收进 `unknownTypes` | `src/core/dependencies.ts:120-127` |
+| kind 由 `type` 决定，`incompatible` 优先 | `src/core/dependencies.ts:137` |
+| 未定义的 `type` 记一条 note | `src/core/dependencies.ts:146-148` |
+| 渲染时把 `reason` 压成一行、截 80 字 | `src/tool/render.ts:159-162`、`:363` |
+| 新增 `looksLikeMixinConfigName()`（点分段判定） | `src/core/mixin.ts:23-33` |
+| 新增 `looksLikeMixinShape()`（内容形状闸门） | `src/core/mixin.ts:38-45` |
+| 发现阶段只按名字收候选，警告延后 | `src/core/mixin.ts:85-93` |
+| 未声明候选过闸门，不过就静默跳过 | `src/core/mixin.ts:121-125` |
+| forward 的 `target` 枚举改为从 `FORWARD_TARGETS` 生成（原来手写漏了 4 个） | `src/forward/index.ts:16`、`:57` |
+| README / 清单模式计数校准（forward 23→24、非深度 19→20、非工程化 15→16） | `README.md:601`、`:609`、`:1145`、`:1146`、`docs/maintenance/checklist.md:163` |
+| `attachReport()` 改为三态返回（`ok` / `no-active` / `not-found` + 活跃 workspace 名） | `src/workspace/pipeline.ts:239-262` |
+| 收不进去时的 note 按原因分开说，「不在库里」点名 workspace 并给出下一步 | `src/workspace/pipeline.ts:425-436` |
+| 新建 `test/features-v2350.mjs` | 34 项 |
+
+| 形状 | 改前 | 改后 |
+| --- | --- | --- |
+| Create 的 `radium` / `palladium`（`type = "incompatible"`） | `required`，`versionRange *` | `incompatible`，附带作者的 `reason` |
+| Create 依赖汇总 | `10 total / 6 required / 4 optional / 0 incompatible` | `10 total / 4 required / 4 optional / 2 incompatible` |
+| GeckoLib 的 `geckoanimfix` | `3 / 3 required / 0 / 0` | `3 / 2 required / 0 / 1 incompatible` |
+| `type = "discouraged"` | 当作 required | 当作 optional |
+| `type = "sometimes"`（格式里没有的值） | 静默当 required | required + 一条 note |
+| Create 的 mixin 配置数 | 3（含两张数据包配方） | 1 |
+| Create 的 inspect 警告 | 一串「未声明 / 无 package / 无 mixin 类」 | 0 |
+| `data/x/recipe/mixing/mud_by_mixing.json` | 当 mixin 配置解析并告警 | 不参与发现 |
+| 真未声明的 `demo.mixins.json` | 告警并解析 | 仍然告警并解析（行为不变） |
+| `pipeline` 带 `name` 指向不存在的 workspace | 「No workspace is active」 | 「Workspace "X" is not in the store … 活跃的是 "Y"」 |
+| 真的没有活跃 workspace | 「No workspace is active」 | 同一句（行为不变） |
+
+**没有新增**：没有新模式、新参数、新错误码；`DependencyEntry.reason` 是可选字段，SARIF 和 `assertDependencyReport` 的形状不变；同一份已声明的 jar（JEI、Appleskin、Jade、ModMenu 等）读出来的配置列表与警告数量一个没变。
+
+**边界**
+
+- `type` 只认格式定义的四类；写别的值不会被猜成某一类，而是 required + note —— 宁可多说一句，不替作者猜。
+- `discouraged` 归到 optional 是本工具的取舍：它在加载器的语义里是「能装但作者劝你别装」，与「可选」共享「不是硬性前提」这一条。
+- 形状闸门只对**未被元数据声明**的候选生效。已声明的配置照旧严格解析（缺 `package` 仍告警），因为那是作者自己写进 toml 的承诺。
+- 名字判定只认 `mixin` / `mixins` 整段，所以 `mixinhook.json`、`data/x/mixing.json` 这类名字不会被发现 —— 这类命名本来也不是任何加载器的约定。
+- 依赖的 `side` / `ordering` 语义没有跟进 `incompatible` 做额外推断：一条 incompatible 依赖照样带上它声明的 side，报告只是把 kind 说对。
+- `name` 在不存在的 workspace 上仍然不让整单失败：概览照常产出，只是没写进库里 —— 一次巡检不该因为归档失败就丢掉四段读数。`data.attached` 仍只在真的写进去时出现。
+
+**测试**：新建 `test/features-v2350.mjs` 34 项；`npm test` 共 2035 项。
+
 ## [2.34.0] — 2026-12-02
 
 **缓存与读取器各信了一个不该信的数：载荷里装了 slim 和 Gradle 的产物、`compressedSize` 没有上界、反编译器的版本没进键**

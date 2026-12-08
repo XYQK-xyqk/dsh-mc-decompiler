@@ -19,7 +19,30 @@ import { parseClassFile, readMixinTargets } from './classfile.js'
 import { asString, asStringArray, isTable, parseJsonLoose } from '../util/text.js'
 import type { MixinClassRef, MixinConfiguration, MixinReport, MixinSide, MixinTarget } from '../types.js'
 
-const MIXIN_CONFIG_PATTERN = /(^|\/)[^/]*mixins?[^/]*\.json$/i
+/**
+ * Mixin configs are named `<mod>.mixins.json`, `mixins.json`, `mixins.dev.json`
+ * or `foo.mixins.client.json`. Matching any filename that merely *contains*
+ * `mixin` is wrong: Create ships datapack recipes named `mud_by_mixing.json`,
+ * and `mixing` starts with `mixin`. So the token has to be a whole dot-separated
+ * segment of the basename.
+ */
+export function looksLikeMixinConfigName(name: string): boolean {
+  if (!/\.json$/i.test(name)) return false
+  const basename = name.slice(name.lastIndexOf('/') + 1).replace(/\.json$/i, '')
+  return basename
+    .split('.')
+    .some((segment) => segment.toLowerCase() === 'mixin' || segment.toLowerCase() === 'mixins')
+}
+
+/**
+ * An undeclared JSON file whose name looked mixin-ish only counts as a config
+ * when its content has the shape of one, so a datapack file cannot produce a
+ * spurious "not declared" warning.
+ */
+function looksLikeMixinShape(json: Record<string, unknown>): boolean {
+  if ((asString(json.package) ?? '') !== '') return true
+  return ['mixins', 'client', 'server'].some((key) => (asStringArray(json[key]) ?? []).length > 0)
+}
 
 interface RefmapEdge {
   mixinClass: string
@@ -60,13 +83,13 @@ export async function extractMixins(archive: ZipArchive, declared: string[]): Pr
 
   for (const name of declared) addConfig(name)
 
+  const declaredSet = new Set(declared.map((name) => normalizeConfigName(name)))
+  const undeclared = new Set<string>()
   for (const entry of archive.entries) {
-    if (entry.isDirectory || !MIXIN_CONFIG_PATTERN.test(entry.name)) continue
+    if (entry.isDirectory || !looksLikeMixinConfigName(entry.name)) continue
     if (seen.has(entry.name)) continue
     addConfig(entry.name)
-    if (!declared.some((name) => normalizeConfigName(name) === entry.name)) {
-      warnings.push(`${entry.name} is not declared by the mod metadata but was parsed as a mixin config`)
-    }
+    if (!declaredSet.has(entry.name)) undeclared.add(entry.name)
   }
 
   const refmapEdges: RefmapEdge[] = []
@@ -93,6 +116,11 @@ export async function extractMixins(archive: ZipArchive, declared: string[]): Pr
     if (!isTable(json)) {
       warnings.push(`${configPath} does not contain a JSON object`)
       continue
+    }
+
+    if (undeclared.has(configPath)) {
+      if (!looksLikeMixinShape(json)) continue
+      warnings.push(`${configPath} is not declared by the mod metadata but was parsed as a mixin config`)
     }
 
     const pkg = asString(json.package) ?? ''

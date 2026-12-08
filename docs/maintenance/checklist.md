@@ -141,7 +141,7 @@
 ```bash
 cd dsh-mc-decompiler
 mv ../.tools/mc-decompiler-node_modules ./node_modules   # 仅构建时需要（工程内已就位时跳过）
-npm test                                                 # 2001 checks 目前应全绿
+npm test                                                 # 2035 checks 目前应全绿
 ./node_modules/.bin/tsc -p tsconfig.json
 mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依赖
 ```
@@ -160,7 +160,7 @@ mv ./node_modules ../.tools/mc-decompiler-node_modules   # 交付包内不留依
 - [ ] `bridge mode="cleanup"` 输入树 mtime 不变，输出在 `<sourceDir>-template`。
 - [ ] `bridge mode="search"` 在「只在库」与「只在工程」两种情形下给不同 finding 码。
 - [ ] 六个开关（`enableAuthoring`/`enableToolkit`/`enableAudit`/`enableForward`/`enableBridge`/`enableWorkspace`）逐个关掉：工具数 7→6，其余工具与既有检查不受影响。
-- [ ] 两个**分组**开关（v0.12.0 起）：`enableDeepAnalysis:false` 只让 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`（其余 19 个 audit 模式照常）；`enableEngineering:false` 只让 8 个工程化模式抛 `E_ENGINEERING_DISABLED`（其余 15 个 forward 模式照常）。
+- [ ] 两个**分组**开关（v0.12.0 起）：`enableDeepAnalysis:false` 只让 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`（其余 20 个 audit 模式照常）；`enableEngineering:false` 只让 8 个工程化模式抛 `E_ENGINEERING_DISABLED`（其余 16 个 forward 模式照常）。
 - [ ] `load.mjs` 的七工具/七 section/十四 effect 断言与 `src/index.ts` 的 order 115–121 一致。
 
 ## 14. v0.10.0 新增能力（每轮抽检 2–3 项）
