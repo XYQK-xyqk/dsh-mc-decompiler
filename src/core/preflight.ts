@@ -187,11 +187,11 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   if (signed) {
     risks.push({ level: 'low', code: 'SIGNED_JAR', message: 'The jar carries signature files; any modified output no longer matches them (informational only).' })
   }
-  if (summary.nestedJars.length > 0) {
+  if (summary.nestedJarCount > 0) {
     risks.push({
       level: 'low',
       code: 'NESTED_JARS',
-      message: `${summary.nestedJars.length} nested jar(s) (JiJ). Decompile them separately for their sources.`,
+      message: `${summary.nestedJarCount} nested jar(s) (JiJ). Decompile them separately for their sources.`,
     })
   }
   if (loader.type === 'unknown') {
@@ -224,7 +224,7 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
     recommendation.push('Commercial protector: only inspect what is visible; the plugin will not remove protection. Treat the licence before any use.')
   }
   if (metadata?.accessWidener !== undefined) recommendation.push(`accessWidener declared (${metadata.accessWidener}); widened members appear in the sources.`)
-  if (summary.nestedJars.length > 0) recommendation.push(`Extract ${summary.nestedJars[0]} and run the tool on it for the JiJ payload.`)
+  if (summary.nestedJarCount > 0) recommendation.push(`Extract ${summary.nestedJars[0]} and run the tool on it for the JiJ payload.`)
   if (signed) recommendation.push('Signed jar: keep the original for verification; do not redistribute modified output.')
 
   return {
@@ -248,7 +248,7 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
     integrity: {
       zeroByteEntries,
       signed,
-      nestedJars: summary.nestedJars.length,
+      nestedJars: summary.nestedJarCount,
       duplicateEntries,
       unsafeEntries: unsafe.slice(0, 10),
     },

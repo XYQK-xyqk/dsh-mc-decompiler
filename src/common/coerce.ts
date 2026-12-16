@@ -11,7 +11,7 @@
  *
  * The old names still work: they are deprecated aliases, and using one leaves a
  * line in the report's `notes` so the caller learns the new spelling. They are
- * removed in v4.0.0.
+ * extended through v4.x and are only scheduled for removal in v5.0.0.
  *
  * Two rules are worth stating because they are the reason this file exists:
  *
@@ -238,7 +238,7 @@ export function resolveWrite(raw: Record<string, unknown>, spec: WriteSpec): Res
 export function deprecationNotes(resolved: ResolvedArg<unknown>, canonical: string): string[] {
   const notes: string[] = []
   for (const name of resolved.deprecated) {
-    notes.push(`\`${name}\` is deprecated since 3.0.0 — use \`${canonical}\`. The alias keeps working until 4.0.0.`)
+    notes.push(`\`${name}\` is deprecated since 3.0.0 — use \`${canonical}\`. The alias keeps working through 4.x and is scheduled for removal in 5.0.0.`)
   }
   for (const name of resolved.ignored) {
     notes.push(`\`${name}\` was ignored because \`${canonical}\` was also given.`)
@@ -269,7 +269,7 @@ export const COMMON_DESCRIPTIONS = {
 } as const
 
 /** Appended to the description of every deprecated alias field. */
-export const DEPRECATED_ALIAS_DESCRIPTION = 'Deprecated since 3.0.0; still accepted, prefer the canonical name. Removed in 4.0.0.'
+export const DEPRECATED_ALIAS_DESCRIPTION = 'Deprecated since 3.0.0; still accepted through 4.x, prefer the canonical name. Scheduled for removal in 5.0.0.'
 /**
  * The deprecation notes any tool owes its caller, derived from the raw arguments
  * alone.

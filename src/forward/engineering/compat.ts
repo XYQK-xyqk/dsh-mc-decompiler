@@ -26,7 +26,7 @@ interface CompatRule {
   fix: string
   severity: 'error' | 'warning'
   /** Targets on which this is a problem. */
-  applies: (mcVersion: string, javaVersion: 17 | 21) => boolean
+  applies: (mcVersion: string, javaVersion: 17 | 21 | 25) => boolean
 }
 
 function versionAtLeast(version: string, floor: string): boolean {

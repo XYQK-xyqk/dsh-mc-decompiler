@@ -26,6 +26,8 @@ import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
 import { notesForRawArgs } from './common/coerce.js'
 import { envelopDecompileReport } from './common/envelope.js'
+import { createRoutedTools } from './registry/middleware.js'
+import { INTENT_ROUTING_PROMPT } from './registry/intent.js'
 import { executeDecompileTool } from './tool/execute.js'
 import { renderReport, reportSchema } from './tool/render.js'
 import { parameters } from './tool/schema.js'
@@ -190,8 +192,12 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
     )
   }
 
+  // Tools are registered after every definition exists so the routing middleware
+  // (v4.0.0) can see the whole profile: a route to a disabled module must be a
+  // clear error, not an invocation of an unregistered tool.
+  const registrations: Array<{ definition: ToolDefinition; label: string }> = []
   const tool = makeTool(config, pluginRoot)
-  ctx.effect(() => ctx.tools.register(tool), 'decompile-mc-mod-jar: tool')
+  registrations.push({ definition: tool, label: 'decompile-mc-mod-jar: tool' })
 
   if (config.enableAuthoring) {
     if (systemPrompt !== undefined && typeof systemPrompt.section === 'function') {
@@ -206,7 +212,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const authoring = makeAuthoringTool(config)
-    ctx.effect(() => ctx.tools.register(authoring), 'author-mc-mod-code: tool')
+    registrations.push({ definition: authoring, label: 'author-mc-mod-code: tool' })
   }
 
   if (config.enableToolkit) {
@@ -222,7 +228,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const toolkit = makeToolkitTool(config)
-    ctx.effect(() => ctx.tools.register(toolkit), 'mc-mod-toolkit: tool')
+    registrations.push({ definition: toolkit, label: 'mc-mod-toolkit: tool' })
   }
 
   if (config.enableAudit) {
@@ -238,7 +244,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const audit = makeAuditTool(config)
-    ctx.effect(() => ctx.tools.register(audit), 'mc-mod-audit: tool')
+    registrations.push({ definition: audit, label: 'mc-mod-audit: tool' })
   }
 
   if (config.enableForward) {
@@ -254,7 +260,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const forward = makeForwardTool(config)
-    ctx.effect(() => ctx.tools.register(forward), 'mc-mod-forward: tool')
+    registrations.push({ definition: forward, label: 'mc-mod-forward: tool' })
   }
 
   if (config.enableBridge) {
@@ -270,7 +276,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const bridge = makeBridgeTool(config)
-    ctx.effect(() => ctx.tools.register(bridge), 'mc-mod-bridge: tool')
+    registrations.push({ definition: bridge, label: 'mc-mod-bridge: tool' })
   }
 
   if (config.enableWorkspace) {
@@ -285,9 +291,30 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
         'mc-mod-workspace: context reminder',
       )
     }
-    const workspace = makeWorkspaceTool(config)
-    ctx.effect(() => ctx.tools.register(workspace), 'mc-mod-workspace: tool')
+    const workspace = makeWorkspaceTool(config, process.cwd(), pluginRoot)
+    registrations.push({ definition: workspace, label: 'mc-mod-workspace: tool' })
   }
+
+  // v4.0.0: the routing / workflow guide is injected only when the operator
+  // keeps intent routing enabled; turning it off removes both the guide and
+  // the workspace action="route" entry point.
+  if (config.enableIntentRouting && systemPrompt !== undefined && typeof systemPrompt.section === 'function') {
+    ctx.effect(
+      () =>
+        systemPrompt.section?.({
+          name: 'tool:v4-intent-routing',
+          order: 122,
+          text: INTENT_ROUTING_PROMPT,
+        }),
+      'v4-intent-routing: routing guide',
+    )
+  }
+
+  const routed = createRoutedTools(registrations.map((registration) => registration.definition))
+  registrations.forEach((registration, index) => {
+    const wrapped = routed[index] ?? registration.definition
+    ctx.effect(() => ctx.tools.register(wrapped), registration.label)
+  })
 }
 
 /** Append one history record; a failure here must never break the tool call. */

@@ -247,6 +247,110 @@ try {
     failures.length > 0 ? `${failures.length} failed, first ${failures[0].code}: ${failures[0].message}` : undefined,
   )
 
+  /* ----------------------------------------------------------- JiJ-only host -- */
+  process.stdout.write('\n[11] a jar whose classes all live in nested payloads\n')
+  // Fabric API shape: no top-level .class entries, everything inside
+  // META-INF/jars/*.jar. The payload count used to stop at the 25-name sample,
+  // so a 45-payload host was reported as 25.
+  const jijDir = path.join(work, 'jij-host')
+  await mkdir(path.join(jijDir, 'META-INF', 'jars'), { recursive: true })
+  await writeFile(
+    path.join(jijDir, 'fabric.mod.json'),
+    JSON.stringify({ schemaVersion: 1, id: 'jij_host', version: '1.0.0', depends: {} }),
+  )
+  for (let index = 1; index <= 27; index += 1) {
+    await writeFile(path.join(jijDir, 'META-INF', 'jars', `payload-${index}.jar`), `payload ${index}`)
+  }
+  const jijJar = jarFrom(jijDir, path.join(work, 'jij-host.jar'))
+  const jijTool = makeTool(normalizeConfig({}), pluginRoot)
+  const jijReport = await jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'inspect' }, { cwd: pluginRoot })
+  check('every payload is counted, not just the sample', jijReport.jar?.nestedJarCount === 27, String(jijReport.jar?.nestedJarCount))
+  check('the name sample stays bounded at 25', (jijReport.jar?.nestedJars ?? []).length === 25)
+  check(
+    'the no-classes warning quotes the true count',
+    jijReport.warnings.some((warning) => /27 nested jar\(s\) were found/.test(warning)),
+    JSON.stringify(jijReport.warnings),
+  )
+  check('the no-classes warning names includeNestedJars', jijReport.warnings.some((warning) => /includeNestedJars: true/.test(warning)))
+  check(
+    'next steps quote the true count',
+    (jijReport.nextSteps ?? []).some((step) => /27 nested jar\(s\) hold them/.test(step)),
+    JSON.stringify(jijReport.nextSteps),
+  )
+
+  const jijStructure = await jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'structure' }, { cwd: pluginRoot })
+  check(
+    'structure on a class-free host stays ok and outlines zero classes',
+    jijStructure.ok === true && jijStructure.mode === 'structure' && (jijStructure.structure?.classes ?? []).length === 0,
+    JSON.stringify({ ok: jijStructure.ok, mode: jijStructure.mode, classes: jijStructure.structure?.classes?.length }),
+  )
+  check(
+    'structure notes explain the JiJ-only shape and name includeNestedJars',
+    (jijStructure.notes ?? []).some((note) => /27 Jar-in-Jar payload\(s\)/.test(note) && /includeNestedJars: true/.test(note)),
+    JSON.stringify(jijStructure.notes),
+  )
+  check(
+    'structure nextSteps name includeNestedJars and quote the payload count',
+    (jijStructure.nextSteps ?? []).some((step) => /27 nested jar\(s\)/.test(step) && /includeNestedJars: true/.test(step)),
+    JSON.stringify(jijStructure.nextSteps),
+  )
+
+  const jijBytecode = await captureError(() =>
+    jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'bytecode' }, { cwd: pluginRoot }),
+  )
+  check('bytecode on a class-free host stays E_BAD_ARGUMENT', jijBytecode?.code === 'E_BAD_ARGUMENT', String(jijBytecode?.code))
+  check(
+    'bytecode hint names includeNestedJars instead of className',
+    /includeNestedJars/.test(jijBytecode?.message ?? '') && !/Pass className/.test(jijBytecode?.message ?? ''),
+    jijBytecode?.message,
+  )
+
+  const jijUml = await captureError(() =>
+    jijTool.execute(
+      { iOwnTheRights: true, jarPath: jijJar, mode: 'uml', outputDir: path.join(work, 'jij-uml') },
+      { cwd: pluginRoot },
+    ),
+  )
+  check('uml on a class-free host stays E_JAR_INVALID', jijUml?.code === 'E_JAR_INVALID', String(jijUml?.code))
+  check('uml hint names includeNestedJars', /includeNestedJars/.test(jijUml?.message ?? ''), jijUml?.message)
+
+  const jijDecompile = await captureError(() =>
+    jijTool.execute(
+      {
+        iOwnTheRights: true,
+        jarPath: jijJar,
+        mode: 'decompile',
+        outputDir: path.join(work, 'jij-decompile'),
+        overwrite: true,
+        useCache: false,
+      },
+      { cwd: pluginRoot },
+    ),
+  )
+  check(
+    'decompile on a class-free host still fails',
+    jijDecompile?.code === 'E_DECOMPILE_FAILED',
+    String(jijDecompile?.code ?? 'no error'),
+  )
+  check(
+    'decompile hint names includeNestedJars and keeps the backend hint',
+    /includeNestedJars/.test(jijDecompile?.message ?? '') && /`only`/.test(jijDecompile?.message ?? ''),
+    jijDecompile?.message,
+  )
+
+  // `outputDir` used to be ignored here, so the zip landed in <cwd>/packages
+  // even though the schema promises <outputRoot>/packages.
+  const jijPackageDir = path.join(work, 'jij-package')
+  await jijTool.execute(
+    { iOwnTheRights: true, jarPath: jijJar, mode: 'package', outputDir: jijPackageDir },
+    { cwd: pluginRoot },
+  )
+  check(
+    'package honours outputDir',
+    await exists(path.join(jijPackageDir, 'packages', 'jij-host.zip')),
+    jijPackageDir,
+  )
+
   const litter = (await readdir(queueDir)).filter((name) => name.endsWith('.tmp'))
   check(
     'no temp file is left behind by a concurrent writer',

@@ -2,12 +2,25 @@
  * `kotlin.Metadata` without a Kotlin compiler.
  *
  * The annotation holds the only record of what the author wrote: which
- * declarations were `internal`, which top-level functions a file published, and
- * the names of its `typealias`es — all of it erased from the descriptors the
- * class file actually contains. `d1` is that record, bit-packed and then
- * protobuf-encoded; `d2` is the string table it refers to.
+ * declarations were `internal`, which top-level functions a file published, the
+ * names of its `typealias`es, and which value parameters declare a default — all
+ * of it erased from the descriptors the class file actually contains. `d1` is
+ * that record, protobuf-encoded; `d2` is the string table it refers to.
  *
- * Two small decoders are enough for what the API surface needs:
+ * Two payload layouts exist in the wild and both are decoded here:
+ *
+ * - **Modern Kotlin (2.x)**: `d1` is one string holding raw bytes (one byte per
+ *   UTF-16 code unit) — a `0` marker, a varint header length and the JVM string
+ *   table types, then a `Class` or `Package` protobuf message. Names inside the
+ *   message are integer indices into `d2`. The annotation elements are `k`
+ *   (kind), `mv`, `xi`, `d1` and `d2`.
+ * - **Older packed form** (also what the synthetic fixtures in this repo write):
+ *   `d1` is 7-bits-per-character packed, names are UTF-8 strings inside the
+ *   message, and the annotation uses `kind`/`pn`. {@link unpackBitEncoding} reads
+ *   that packing; it is kept as the fallback when the modern layout does not
+ *   match.
+ *
+ * Two small decoders do most of the work:
  *
  * 1. {@link unpackBitEncoding} — the 7-bits-per-character packing `d1` uses. Kotlin
  *    writes it so the literal survives as ASCII; every character carries seven
@@ -16,16 +29,18 @@
  *    needs. No schema compiler, no runtime: a field is a varint tag, and the
  *    four wire types are read by hand.
  *
- * The field numbers below come from the Kotlin metadata schema (`KmClass`,
- * `KmPackage`, `KmFunction`, `KmProperty`, `KmTypeAlias`). They are the one part
- * of this file that cannot be derived from first principles, so they are named
- * constants instead of magic numbers, and {@link KOTLIN_METADATA_FIELDS} is the
- * single place to correct.
+ * The field numbers below come from the Kotlin metadata schema (`ProtoBuf.Class`,
+ * `ProtoBuf.Package`, `ProtoBuf.Function`, `ProtoBuf.Property`,
+ * `ProtoBuf.TypeAlias`, `ProtoBuf.ValueParameter`), read out of
+ * `kotlin-compiler.jar`. They are the one part of this file that cannot be
+ * derived from first principles, so they are named constants instead of magic
+ * numbers: {@link KOTLIN_METADATA_FIELDS} is the synthetic/legacy layout and
+ * {@link KOTLIN_PROTO_FIELDS} the real compiler protobuf layout.
  *
- * What this decoder deliberately does not do: resolve `d2` names, decode
- * nullability or type shapes, or understand the JVM extension block. The surface
- * needs names and visibilities; anything finer would be a promise the fixtures
- * cannot keep.
+ * What this decoder deliberately does not do: decode nullability or type shapes,
+ * or understand the JVM extension block. The surface needs names, visibilities
+ * and default-value flags; anything finer would be a promise the fixtures cannot
+ * keep.
  */
 
 /** The annotation whose `d1` payload this file reads. */
@@ -63,11 +78,31 @@ const VISIBILITIES: readonly KotlinVisibility[] = [
   'local',
 ]
 
+/**
+ * One value parameter of a function, as `ProtoBuf.ValueParameter` records it.
+ *
+ * `flags` bit 1 is the synthetic `HAS_DEFAULT_VALUE` flag (named
+ * `DECLARES_DEFAULT_VALUE` in the Kotlin compiler's `Flags` table):
+ * `flags = 2` declares a default, `flags = 0` does not. Verified against
+ * kotlinc 2.4.10 output — see {@link ktDeclaresDefaultValue}.
+ */
+export interface KotlinValueParameter {
+  name: string
+  flags: number
+  declaresDefaultValue: boolean
+}
+
 /** A declaration the metadata names: a function, a property or a type alias. */
 export interface KotlinDeclaration {
   name: string
   flags: number
   visibility: KotlinVisibility
+  /**
+   * Present on functions whose message carries value-parameter records. Absent
+   * when the payload does not record parameters (legacy synthetic fixtures), so
+   * "no parameters recorded" is not confused with "zero parameters".
+   */
+  valueParameters?: KotlinValueParameter[]
 }
 
 /** The parts of `kotlin.Metadata` the API surface uses. */
@@ -95,9 +130,42 @@ export const KOTLIN_METADATA_FIELDS = {
   typeAlias: { flags: 1, name: 2 },
 } as const
 
+/**
+ * Field numbers of the real compiler protobuf messages (`kotlin-compiler.jar`,
+ * `org.jetbrains.kotlin.metadata.ProtoBuf`). Names are varint indices into `d2`.
+ *
+ * - `Function.flags` (9) is optional: when it is absent, `old_flags` (1) carries
+ *   the same flags word. The same fallback applies to `Property.flags` (11 → 1).
+ * - `ValueParameter.flags` (1) bit 1 → `declaresDefaultValue`.
+ */
+export const KOTLIN_PROTO_FIELDS = {
+  class: { flags: 1, fqName: 3, constructor: 8, function: 9, property: 10, typeAlias: 11 },
+  package: { function: 3, property: 4, typeAlias: 5 },
+  function: { oldFlags: 1, name: 2, valueParameter: 6, flags: 9 },
+  property: { oldFlags: 1, name: 2, flags: 11 },
+  typeAlias: { flags: 1, name: 2 },
+  valueParameter: { flags: 1, name: 2 },
+} as const
+
 /** Bit offset and width of the visibility field inside a declaration's flags. */
 const VISIBILITY_SHIFT = 1
 const VISIBILITY_MASK = 0b111
+
+/**
+ * Bit position of `HAS_DEFAULT_VALUE` inside a `ValueParameter.flags` word.
+ *
+ * The Kotlin compiler defines this as `Flags.DECLARES_DEFAULT_VALUE` with
+ * `offset = 1`, `bitWidth = 1`. A real 2.4.10 compile confirmed it: the default
+ * parameter of `fun greet(name: String = "world", times: Int = 1)` carries
+ * `flags = 2`, a parameter without a default carries `flags = 0`.
+ */
+export const HAS_DEFAULT_VALUE_SHIFT = 1
+export const HAS_DEFAULT_VALUE_MASK = 1 << HAS_DEFAULT_VALUE_SHIFT
+
+/** True when a `ProtoBuf.ValueParameter.flags` word declares a default value. */
+export function ktDeclaresDefaultValue(flags: number): boolean {
+  return ((flags >>> HAS_DEFAULT_VALUE_SHIFT) & 1) === 1
+}
 
 /**
  * Unpack the `d1` payload: seven bits per character, low bits first, into bytes.
@@ -197,6 +265,11 @@ function fieldOf(fields: readonly ProtoField[], number: number): ProtoField | un
   return fields.find((field) => field.number === number)
 }
 
+function numberField(fields: readonly ProtoField[], number: number): number | undefined {
+  const field = fieldOf(fields, number)
+  return field !== undefined && field.wire === 0 && typeof field.value === 'number' ? field.value : undefined
+}
+
 function messageOf(fields: readonly ProtoField[], number: number): ProtoField[] | undefined {
   const field = fields.find((entry) => entry.number === number && entry.wire === 2)
   if (field === undefined || typeof field.value === 'number') return undefined
@@ -219,14 +292,28 @@ export function ktVisibility(flags: number): KotlinVisibility {
   return VISIBILITIES[code] ?? 'local'
 }
 
-function declaration(fields: readonly ProtoField[]): KotlinDeclaration | undefined {
+function legacyValueParametersOf(fields: readonly ProtoField[]): KotlinValueParameter[] | undefined {
+  const messages = messagesOf(fields, KOTLIN_PROTO_FIELDS.function.valueParameter)
+  if (messages.length === 0) return undefined
+  return messages.map((message) => {
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.valueParameter.flags) ?? 0
+    const name = resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.valueParameter.name), undefined) ?? ''
+    return { name, flags, declaresDefaultValue: ktDeclaresDefaultValue(flags) }
+  })
+}
+
+function declaration(fields: readonly ProtoField[], withValueParameters = false): KotlinDeclaration | undefined {
   const nameField = fieldOf(fields, KOTLIN_METADATA_FIELDS.function.name)
   if (nameField === undefined || nameField.wire !== 2 || typeof nameField.value === 'number') return undefined
-  const flagsField = fieldOf(fields, KOTLIN_METADATA_FIELDS.function.flags)
-  const flags = flagsField !== undefined && typeof flagsField.value === 'number' ? flagsField.value : 0
+  const flags = numberField(fields, KOTLIN_METADATA_FIELDS.function.flags) ?? 0
   const name = utf8(nameField.value)
   if (name === '') return undefined
-  return { name, flags, visibility: ktVisibility(flags) }
+  const entry: KotlinDeclaration = { name, flags, visibility: ktVisibility(flags) }
+  if (withValueParameters) {
+    const parameters = legacyValueParametersOf(fields)
+    if (parameters !== undefined) entry.valueParameters = parameters
+  }
+  return entry
 }
 
 function declarations(fields: readonly ProtoField[], numbers: { function: number; property: number; typeAlias: number }): {
@@ -234,14 +321,157 @@ function declarations(fields: readonly ProtoField[], numbers: { function: number
   properties: KotlinDeclaration[]
   typeAliases: KotlinDeclaration[]
 } {
-  const collect = (number: number): KotlinDeclaration[] =>
+  const collect = (number: number, withValueParameters = false): KotlinDeclaration[] =>
     messagesOf(fields, number)
-      .map((message) => declaration(message))
+      .map((message) => declaration(message, withValueParameters))
       .filter((entry): entry is KotlinDeclaration => entry !== undefined)
   return {
-    functions: collect(numbers.function),
+    functions: collect(numbers.function, true),
     properties: collect(numbers.property),
     typeAliases: collect(numbers.typeAlias),
+  }
+}
+
+/**
+ * A name in a real metadata message: either an integer index into `d2` (modern
+ * compiler) or, when the field is length-delimited, UTF-8 text (legacy form).
+ * `d2` indices are used as-is, which matches the compiler's name resolver for
+ * the ordinary declarations decoded here.
+ */
+function resolvedName(field: ProtoField | undefined, strings: readonly string[] | undefined): string | undefined {
+  if (field === undefined) return undefined
+  if (field.wire === 2 && typeof field.value !== 'number') {
+    const name = utf8(field.value)
+    return name === '' ? undefined : name
+  }
+  if (field.wire === 0 && typeof field.value === 'number') {
+    const name = strings?.[field.value]
+    return name === undefined || name === '' ? undefined : name
+  }
+  return undefined
+}
+
+function valueParametersOf(fields: readonly ProtoField[], strings: readonly string[]): KotlinValueParameter[] | undefined {
+  const messages = messagesOf(fields, KOTLIN_PROTO_FIELDS.function.valueParameter)
+  if (messages.length === 0) return undefined
+  return messages.map((message) => {
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.valueParameter.flags) ?? 0
+    return {
+      name: resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.valueParameter.name), strings) ?? '',
+      flags,
+      declaresDefaultValue: ktDeclaresDefaultValue(flags),
+    }
+  })
+}
+
+/**
+ * Decode the real compiler layout for one message group. `fieldNumbers` selects
+ * the class (9/10/11) or package (3/4/5) declaration fields; function flags fall
+ * back to `old_flags`, property flags to `old_flags`, as the schema specifies.
+ */
+function protoDeclarations(
+  fields: readonly ProtoField[],
+  strings: readonly string[],
+  numbers: { function: number; property: number; typeAlias: number },
+): {
+  functions: KotlinDeclaration[]
+  properties: KotlinDeclaration[]
+  typeAliases: KotlinDeclaration[]
+} {
+  // In the compiler schema `flags` / `old_flags` are optional with default 6
+  // (`public final`): a message that omits them is a plain public declaration,
+  // not an internal one. Field 9/11 overrides field 1 only when present.
+  const DEFAULT_PROTO_FLAGS = 6
+  const plain = (message: ProtoField[], oldFlags: number, flags: number): KotlinDeclaration | undefined => {
+    const name = resolvedName(fieldOf(message, 2), strings)
+    if (name === undefined) return undefined
+    const value = numberField(message, flags) ?? numberField(message, oldFlags) ?? DEFAULT_PROTO_FLAGS
+    return { name, flags: value, visibility: ktVisibility(value) }
+  }
+  const functions: KotlinDeclaration[] = []
+  for (const message of messagesOf(fields, numbers.function)) {
+    const name = resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.function.name), strings)
+    if (name === undefined) continue
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.function.flags)
+      ?? numberField(message, KOTLIN_PROTO_FIELDS.function.oldFlags)
+      ?? DEFAULT_PROTO_FLAGS
+    const entry: KotlinDeclaration = { name, flags, visibility: ktVisibility(flags) }
+    const parameters = valueParametersOf(message, strings)
+    if (parameters !== undefined) entry.valueParameters = parameters
+    functions.push(entry)
+  }
+  const properties: KotlinDeclaration[] = []
+  for (const message of messagesOf(fields, numbers.property)) {
+    const entry = plain(message, KOTLIN_PROTO_FIELDS.property.oldFlags, KOTLIN_PROTO_FIELDS.property.flags)
+    if (entry !== undefined) properties.push(entry)
+  }
+  const typeAliases: KotlinDeclaration[] = []
+  for (const message of messagesOf(fields, numbers.typeAlias)) {
+    const name = resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.typeAlias.name), strings)
+    if (name === undefined) continue
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.typeAlias.flags) ?? DEFAULT_PROTO_FLAGS
+    typeAliases.push({ name, flags, visibility: ktVisibility(flags) })
+  }
+  return { functions, properties, typeAliases }
+}
+
+/**
+ * Unwrap the modern `d1` layout: raw bytes (one per UTF-16 code unit), `0x00`
+ * marker, a varint byte length of the JVM string-table-type header, that many
+ * header bytes, then the protobuf message. Returns the message bytes, or
+ * `undefined` when the payload is not in this layout.
+ */
+export function unwrapModernD1(parts: readonly string[]): Uint8Array | undefined {
+  const codes: number[] = []
+  for (const part of parts) {
+    for (const character of part) {
+      const code = character.codePointAt(0) ?? -1
+      if (code > 0xff) return undefined
+      codes.push(code)
+    }
+  }
+  if (codes.length < 4 || codes[0] !== 0) return undefined
+  let at = 1
+  let headerLength = 0
+  let shift = 0
+  let complete = false
+  for (let index = 0; index < 5; index += 1) {
+    const byte = codes[at]
+    if (byte === undefined) return undefined
+    at += 1
+    headerLength += (byte & 0x7f) * 2 ** shift
+    if ((byte & 0x80) === 0) {
+      complete = true
+      break
+    }
+    shift += 7
+  }
+  if (!complete || headerLength <= 0) return undefined
+  const bodyStart = at + headerLength
+  if (bodyStart >= codes.length) return undefined
+  return Uint8Array.from(codes.slice(bodyStart))
+}
+
+function modernMetadata(
+  d1: readonly string[],
+  d2: readonly string[],
+  kind: KotlinClassKind,
+  packageName: string,
+): KotlinMetadata | undefined {
+  const body = unwrapModernD1(d1)
+  if (body === undefined) return undefined
+  const fields = readProtoFields(body)
+  if (fields === undefined) return undefined
+  const isClass = kind === 'class' || kind === 'synthetic-class'
+  const classDeclarations = protoDeclarations(fields, d2, KOTLIN_PROTO_FIELDS.class)
+  const packageDeclarations = protoDeclarations(fields, d2, KOTLIN_PROTO_FIELDS.package)
+  return {
+    kind,
+    packageName,
+    typeAliases: isClass ? classDeclarations.typeAliases : packageDeclarations.typeAliases,
+    functions: isClass ? classDeclarations.functions : packageDeclarations.functions,
+    properties: isClass ? classDeclarations.properties : packageDeclarations.properties,
+    decoded: true,
   }
 }
 
@@ -249,8 +479,12 @@ function declarations(fields: readonly ProtoField[], numbers: { function: number
  * Decode one `kotlin.Metadata` annotation.
  *
  * `values` is whatever the class reader kept: the annotation's elements, each
- * with its name and its string values. `kind` is a varint element, `d1` a
- * string array, `packageName` a single string.
+ * with its name and its string values. The kind element is `kind` (legacy) or
+ * `k` (modern compiler), `d1` the payload, `d2` the modern string table and
+ * `pn`/`packageName` the optional package name.
+ *
+ * The modern raw-byte layout is tried first; when the payload does not match it
+ * (older compiler or synthetic fixture), the 7-bit packed layout is decoded.
  */
 export function decodeKotlinMetadata(
   values: readonly { name: string; values: readonly string[] }[],
@@ -258,13 +492,16 @@ export function decodeKotlinMetadata(
   const element = (name: string): readonly string[] => values.find((entry) => entry.name === name)?.values ?? []
   const d1 = element('d1')
   if (d1.length === 0) return undefined
-  const kindValue = Number(element('kind')[0] ?? '')
+  const kindValue = Number(element('kind')[0] ?? element('k')[0] ?? '')
   const kind = Number.isFinite(kindValue) && kindValue >= 1 && kindValue <= KIND_NAMES.length
     ? (KIND_NAMES[kindValue - 1] as KotlinClassKind)
     : 'unknown'
   // The annotation element is `pn`; a reader that normalised the name for us
   // would hand over `packageName`, so both spellings are accepted.
   const packageName = element('pn')[0] ?? element('packageName')[0] ?? ''
+
+  const modern = modernMetadata(d1, element('d2'), kind, packageName)
+  if (modern !== undefined) return modern
 
   const payload = unpackBitEncoding(d1)
   if (payload === undefined) return undefined

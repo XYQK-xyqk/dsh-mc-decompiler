@@ -1,17 +1,19 @@
-# FULL SOURCE — dsh-mc-decompiler v3.0.0
+# FULL SOURCE — dsh-mc-decompiler v4.0.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（249 files，共 86486 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（262 files，共 92882 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3334 |
+| CHANGELOG.md | 3490 |
 | LICENSE | 28 |
-| README.md | 2359 |
+| README.md | 2372 |
 | cordis.patch.yml | 60 |
-| package.json | 128 |
+| package.json | 131 |
+| scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
+| scripts/gen-mode-convergence.mjs | 180 |
 | scripts/gen-vanilla-ids.mjs | 75 |
 | scripts/snapshot-parser.mjs | 187 |
 | src/audit/architecture.ts | 277 |
@@ -41,13 +43,13 @@
 | src/audit/types.ts | 90 |
 | src/author/checker.ts | 457 |
 | src/author/index.ts | 64 |
-| src/author/render.ts | 113 |
+| src/author/render.ts | 115 |
 | src/author/run.ts | 413 |
-| src/author/scaffold.ts | 795 |
+| src/author/scaffold.ts | 839 |
 | src/author/schema.ts | 192 |
 | src/author/snippets.ts | 506 |
 | src/author/style.ts | 126 |
-| src/author/targets.ts | 393 |
+| src/author/targets.ts | 396 |
 | src/bridge/cleanup.ts | 211 |
 | src/bridge/extract-logic.ts | 281 |
 | src/bridge/guard.ts | 246 |
@@ -60,11 +62,11 @@
 | src/bridge/versiondiff.ts | 342 |
 | src/common/buildcheck.ts | 221 |
 | src/common/coerce.ts | 293 |
-| src/common/envelope.ts | 269 |
-| src/common/module.ts | 249 |
+| src/common/envelope.ts | 272 |
+| src/common/module.ts | 253 |
 | src/common/tiers.ts | 382 |
-| src/common/version.ts | 10 |
-| src/config.ts | 362 |
+| src/common/version.ts | 11 |
+| src/config.ts | 369 |
 | src/copyright.ts | 72 |
 | src/core/audit.ts | 158 |
 | src/core/backends.ts | 334 |
@@ -80,13 +82,13 @@
 | src/core/diff.ts | 307 |
 | src/core/encryption.ts | 190 |
 | src/core/env.ts | 358 |
-| src/core/errors.ts | 96 |
+| src/core/errors.ts | 98 |
 | src/core/filters.ts | 109 |
 | src/core/gradle.ts | 193 |
 | src/core/graph.ts | 239 |
 | src/core/history.ts | 103 |
-| src/core/kotlin-metadata.ts | 306 |
-| src/core/loader.ts | 602 |
+| src/core/kotlin-metadata.ts | 544 |
+| src/core/loader.ts | 614 |
 | src/core/mappings.ts | 914 |
 | src/core/metadata-view.ts | 163 |
 | src/core/mixin-analysis.ts | 301 |
@@ -114,10 +116,10 @@
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
 | src/forward/engineering/apicompat.ts | 362 |
-| src/forward/engineering/apisurface.ts | 3832 |
+| src/forward/engineering/apisurface.ts | 3853 |
 | src/forward/engineering/ci.ts | 231 |
 | src/forward/engineering/compat.ts | 235 |
-| src/forward/engineering/matrix.ts | 419 |
+| src/forward/engineering/matrix.ts | 482 |
 | src/forward/engineering/mkdocs.ts | 239 |
 | src/forward/engineering/refactor.ts | 618 |
 | src/forward/engineering/semver.ts | 309 |
@@ -135,14 +137,19 @@
 | src/forward/schema.ts | 275 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
-| src/forward/types.ts | 138 |
+| src/forward/types.ts | 147 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 204 |
 | src/forward/vanilla-ids.ts | 330 |
-| src/index.ts | 319 |
+| src/index.ts | 346 |
+| src/registry/intent.ts | 260 |
+| src/registry/middleware.ts | 66 |
+| src/registry/modes.ts | 926 |
+| src/registry/routes.ts | 227 |
+| src/registry/routing.ts | 310 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 2119 |
-| src/tool/render.ts | 606 |
+| src/tool/execute.ts | 2228 |
+| src/tool/render.ts | 613 |
 | src/tool/schema.ts | 771 |
 | src/toolkit/api.ts | 199 |
 | src/toolkit/arch.ts | 258 |
@@ -159,7 +166,7 @@
 | src/toolkit/migrate.ts | 371 |
 | src/toolkit/packcheck.ts | 248 |
 | src/toolkit/rename.ts | 668 |
-| src/toolkit/render.ts | 183 |
+| src/toolkit/render.ts | 185 |
 | src/toolkit/run.ts | 585 |
 | src/toolkit/scan.ts | 250 |
 | src/toolkit/schema.ts | 329 |
@@ -170,19 +177,22 @@
 | src/toolkit/tokens.ts | 206 |
 | src/toolkit/toml.ts | 362 |
 | src/toolkit/types.ts | 71 |
-| src/types.ts | 605 |
+| src/types.ts | 609 |
 | src/util/fsx.ts | 145 |
 | src/util/json.ts | 69 |
 | src/util/limit.ts | 76 |
 | src/util/spawn.ts | 196 |
 | src/util/text.ts | 610 |
+| src/workspace/autoprobe.ts | 272 |
+| src/workspace/conditions.ts | 198 |
 | src/workspace/explain.ts | 186 |
-| src/workspace/index.ts | 81 |
-| src/workspace/pipeline.ts | 447 |
-| src/workspace/run.ts | 841 |
-| src/workspace/schema.ts | 211 |
+| src/workspace/index.ts | 95 |
+| src/workspace/pipeline.ts | 1217 |
+| src/workspace/run.ts | 911 |
+| src/workspace/schema.ts | 265 |
 | src/workspace/store.ts | 168 |
-| src/workspace/types.ts | 31 |
+| src/workspace/types.ts | 33 |
+| src/workspace/workflows.ts | 389 |
 | test/build-fixtures.mjs | 925 |
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
@@ -239,19 +249,22 @@
 | test/features-v270.mjs | 317 |
 | test/features-v280.mjs | 261 |
 | test/features-v290.mjs | 255 |
-| test/features-v300.mjs | 692 |
+| test/features-v300.mjs | 943 |
 | test/features-v4.mjs | 277 |
 | test/features-v5.mjs | 380 |
 | test/features-v6.mjs | 376 |
-| test/features-v7.mjs | 403 |
+| test/features-v7.mjs | 405 |
 | test/features-v8.mjs | 487 |
 | test/features-v9.mjs | 556 |
 | test/features.mjs | 399 |
 | test/load.mjs | 127 |
-| test/maintenance.mjs | 280 |
+| test/maintenance.mjs | 384 |
 | test/regressions-v100.mjs | 252 |
 | test/regressions-v110.mjs | 405 |
 | test/smoke.mjs | 149 |
+| test/v400-features.mjs | 405 |
+| test/v400-routing.mjs | 497 |
+| test/v400-workflow.mjs | 484 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -276,6 +289,162 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.0.0] — 2026-12-16
+
+主题：**跨工具路由与声明式工作流引擎**。在 v3.1.0 之上把入口路由（kind 校验 + 收敛转发 + 意图路由）、可编排的 DAG 工作流引擎与 4.x 契约边界收成正式版。7 个工具、105 个模式不变。
+
+### 1. 入口路由中间件（第 2 步资产转正）
+
+- `src/registry/routes.ts`、`routing.ts`、`middleware.ts`：`createRoutedTools()` 把 7 个工具的 `execute` 各包一层。主目标的真实 kind（`.jar` / 目录）与 `MODE_BY_REF` 声明的 `inputKind` 不符，或命中已收敛的旧模式时，自动转发到目的地**原始** `execute`（单跳，不递归），并把出处写入响应 `meta.redirectedFrom`（`from` / `to` / `reason` / `cluster` / `targetKind` / `declaredInputKind` / `parameterAlignment` / `droppedArgs` / `note`），同时在 `notes` 追加 `[routing] …`。
+- 3 条收敛重定向 + 1 条收敛别名：`decompile_mc_mod_jar/risks` → `mc_mod_audit/risk-report`；`decompile_mc_mod_jar/strings` → `mc_mod_audit/strings`（`minLength` → `minStringLength`）；`mc_mod_bridge/version-diff` → `mc_mod_forward/api-compat`（`sourceDir` → `compareWith`，`libraryDir` → `root`）；`mc_mod_toolkit/changelog` → `decompile_mc_mod_jar/diff`（`alias`，需调用方已带 `iOwnTheRights: true`；`left` / `leftPath` → `target`，`right` / `rightPath` → `compareTarget`）。
+- 3 条跨层对口：`mc_mod_audit/arch-map`（目标为目录）→ `mc_mod_toolkit/arch`（需 `iUnderstandOriginality: true`）；`mc_mod_toolkit/arch`（目标为 jar）→ `mc_mod_audit/arch-map`（需 `iOwnTheRights: true`）；`mc_mod_bridge/version-diff`（两侧为 jar）→ `mc_mod_audit/bytecode-diff`（需 `iOwnTheRights: true`）。
+- 新增错误码 `E_TARGET_KIND_MISMATCH`；目的地工具未启用时返回该工具的禁用码（`E_AUDIT_DISABLED` 等）与开启 `enableXXX: true` 的提示。中间件从不代填 `iOwnTheRights` / `iUnderstandOriginality`。
+- 四个报告 schema（decompile / authoring / module / toolkit）与 `DecompileReport` / `ModuleReport` / `ReportEnvelope` 声明可选 `meta`（`ROUTING_META_SCHEMA`）。
+- `ROUTING_META_SCHEMA` 的可空 `targetKind` 用 `oneOf: [{ type: "string", enum: ["jar", "workspace"] }, { type: "null" }]` 表达：真实 DSH 0.3.0-rc.2 的工具注册表只接受单一 `type` 字符串，`type: ["string", "null"]` 会让插件整条挂载失败（`JsonSchemaError`）；`test/v400-routing.mjs` 增加 2 项回归检查，扫描 7 个工具的参数 / 输出 schema 与四份报告 schema 不得再出现 `type` 数组。
+- 为了接上收敛别名，`decompile_mc_mod_jar` 的 `diff` 模式现在接受**源码目录**作为主目标 `target`：目录直接作为左树（不再过 jar 门，报告不含 `jar` / `loader` / `metadata`），右侧仍由 `compareWith` / `compareTarget` 给源码树或 jar；两份源码树直接走同一套 diff 引擎与 HTML 输出，jar 作目标时的旧行为与报告形状保持不变。未带 `iOwnTheRights: true` 的 `changelog` 调用保持原样在 `mc_mod_toolkit` 内执行，不转发。
+
+### 2. 意图路由层（`mc_mod_workspace` action="route"）
+
+- 新模块 `src/registry/intent.ts`：`routeIntent({ text?, target?, cwd? })` 按用户输入（JAR 路径、工程目录、崩溃日志、自然语言目标）与关键词/崩溃栈规则打分，结合目标 kind 调整候选，返回 `intent`、`targetKind`、`target`、最多 6 个 `candidates`（含 `score` / `reasons` / `inputKind` / `missingPreconditions` / `suggestedArgs`）、`recommended`、`missingPreconditions`、`nextSteps`。从不把 `iOwnTheRights` / `iUnderstandOriginality` 写进建议参数。
+- 规则对 `安全审计` / `迁移` 等目标给出 `pipeline` 预设建议：JAR 安全/混淆类 → `security-audit`，其它 JAR → `reverse-inspect`，工程目录 → `migration-check`；崩溃文本建议 `explain` 并回填 `error`。
+- `mc_mod_workspace` 新增第 13 个 action `route`（mode 仍为 `workspace`）：报告 `summary` / `data`（`intent` / `targetKind` / `target` / `recommended` / `candidates` / `missingPreconditions` / `Route candidates` 表）与 `INTENT_ROUTED` / `INTENT_NO_MATCH` finding；`workspaceParameters` 新增 `text`。
+- 配置新增 `enableIntentRouting`（默认 `true`）：开启时 `apply()` 注册 system prompt 段 `tool:v4-intent-routing`（order **122**，排在 7 个工具段 115–121 之后）；关闭时不注册该段，且 `action="route"` 抛新错误码 `E_INTENT_ROUTING_DISABLED`。
+
+### 3. 声明式 DAG 工作流引擎
+
+- `src/workspace/workflows.ts`：6 条内置预设不变（`audit-full` / `release-full` / `fix-loop` / `reverse-inspect` / `migration-check` / `security-audit`）；stage 的 `tool` 扩为 `decompiler | audit | forward | bridge`；新导出 `FAILURE_POLICIES`、`MAX_WORKFLOW_STAGES = 32`、`normalizeWorkflowDefinition()`。
+- `pipeline` 新增 `workflow` 参数（对象或 JSON 字符串）：最多 32 个 stage；每步 `{ id?, tool, mode, needs?, when?, onFailure?, targets?, deep?, usesMapping?, usesForwardTarget?, patchFromFindings?, args?, inputs? }`。`id` 缺省为 mode，重复拒绝；`needs` 缺省为上一个 stage，显式 `[]` 为根；未知依赖与环报 `E_BAD_ARGUMENT`。`accepts` 缺省 `["jar","workspace"]`；含 decompiler/audit stage 或显式 `requiresOwnership: true` 时按 JAR 所有权闸门校验 `iOwnTheRights`。
+- 新模块 `src/workspace/conditions.ts`：不依赖 `eval` 的递归下降条件求值器，`when` 支持 `||` `&&` `!` `==` `!=` `>=` `<=` `>` `<`、括号、字符串/数字/布尔/null 与点路径；作用域为 `target`、`targetKind`、`probe`、`mapping`、`preset`、`stages.<id>.{ok,skipped,degraded,reason,summary,findings,findingCount,data}`。
+- 跨阶段输入 `inputs`：值以 `$$` 开头为字面量（去掉一个 `$`），以 `$` 开头按作用域解析（如 `"$probe.modId"`、`"$stages.<id>.data.<field>"`）；解析不到的输入使该 stage 跳过并记 warning `PIPELINE_INPUT_UNAVAILABLE`（`data.missingInputs`）。
+- 失败策略 `onFailure`：`continue`（默认，记 `PIPELINE_STAGE_FAILED` 后继续）、`skip`（传递性跳过下游并注明原因）、`degrade`（stage 标 `degraded: true` 并记 `PIPELINE_STAGE_DEGRADED`，下游照常运行）、`abort`（其余 stage 以 `skipped` 记录原因 `aborted after stage "<id>" failed`）。
+- 执行轨迹 `trace`：每步记录 `step`、`id`、`tool`、`mode`、`status`（`ran` / `failed` / `degraded` / `skipped`）、`ok`、`skipped`、`degraded`、`reason`、`needs`、`onFailure`、`when`、`durationMs`、`summary`、`startedAt`；写入 `data.trace`、挂接报告 payload，并在自定义工作流的 `data.tables` 中追加 `Execution trace` 表（内置预设的表结构保持兼容）。`data.workflow` 记录定义快照，`data.stages` 按声明顺序、`stage` 字段为 stage id，findings 前缀为 `[<id>] `。
+- 开关闸门：audit/forward/bridge 阶段分别受 `enableAudit` / `enableForward` / `enableBridge` 控制；深度阶段需 `enableDeepAnalysis`；工程化 forward 阶段需 `enableEngineering`；不满足时以 skipped 记录原因。`autoProbe` 探测与混淆 JAR 的映射自动挂载保持第 3 步行为，并在下游 `usesMapping` 阶段注入挂载结果。
+
+### 4. 契约与兼容性（4.x）
+
+- 新增 `docs/migration-v4.md`：一页列清 v3 → v4 的新增能力、别名政策与升级检查表。
+- v4.0.0 对 v3 调用保持向后兼容：`jarPath` / `root` / `sourceDir` / `path`、`compareWith` / `compareJarPath` / `libraryDir`、`apply` 与反向 `dryRun` 等弃用别名在整个 4.x 继续接受，计划到 **5.0.0** 才移除（`src/common/coerce.ts` 的提示文案同步改写）。
+- 一个最小破坏性边界：`mc_mod_workspace` 的 prompt/描述与 action 集合扩充（新增 `route`），`package.json`、`PLUGIN_VERSION`、SARIF driver version 统一升到 `4.0.0`；`meta.redirectedFrom` 与 `data.probe` / `data.mapping` / `data.workflow` / `data.trace` 均为增量字段。
+
+### 测试
+
+71 套件 / 2328 checks，全绿（`npm test`）。新增 `test/v400-features.mjs`（36 项：条件求值器、工作流规范化、意图路由、`action="route"`、四种失败策略、跨阶段输入、所有权闸门、配置开关与 prompt 段、别名政策）；`test/v400-routing.mjs` 62 → 78 项（收敛别名转发、`diff` 源码目录 target、无授权回落与授权缺失边界 14 项，真实 DSH 暴露的 `type` 数组 schema 回归 2 项）、`test/v400-workflow.mjs` 28 项保持全绿；`test/features-v7.mjs` 与 `test/load.mjs` 的 system prompt 段数（8 段，含 order 122 引导）与 effect 数（15）断言同步更新。`test/features-v300.mjs` 136 项不变。
+
+### 真实 DSH 验收（0.3.0-rc.2，headless 隔离 profile `headless`，链接本仓库 4.0.0）
+
+- 修复 schema 后 `dsh --profile headless` 启动无 `warning: entry did not activate`，7 个工具注册成功。
+- Prompt 段：新会话零工具调用下，模型原样复述 `v4.0.0 routing guide` 的 6 个内置预设、`action="route"`、`meta.redirectedFrom`、`needs/when/onFailure/inputs` 与两条 consent 禁令，证明 `tool:v4-intent-routing`（order 122）已进入真实系统提示。
+- `action="route"`：对 `demo-fabric.jar` + 「许可证/开源协议风险」推荐 `mc_mod_audit/license-audit`（0.77，缺 `iOwnTheRights: true`，2 个候选）；对工程目录 + 「迁移到 NeoForge 1.21.1」推荐 `mc_mod_forward/semantic-migrate`（0.65，与 `dependency-check` 同分，3 个候选），顶层均无 `meta`（未发生转发）。
+- 自定义 DAG（`perf-check → dep-check → recipe-check → never-jar`，`when` 分别判 workspace/jar，`needs` 显式声明）：真实会话只调用一次 `mc_mod_workspace`，报告 `custom: 3/4 stage(s) ran`，`never-jar` 因 `condition not met: targetKind == 'jar'` 被跳过；`Execution trace` 表 4 行状态依次 `ran/ran/ran/skipped`，`autoProbe` 识别 `fabric / 1.21.1 / demo_proj`。
+
+## [3.1.0] — 2026-12-16
+
+维护轮 + 工具链校准：**遗留边界修补与 26.1 工具链校准**。四件事：`structure` 在「类全在嵌套 jar 里」的包上与 `bytecode` / `uml` / `decompile` 对齐了引导；26.1 的目标常量与脚手架模板换成校准后的 Java 25 / ModDevGradle 2.0.148 / `net.fabricmc.fabric-loom` 1.15-SNAPSHOT 工具链；Kotlin `@Metadata` `d1` 解码从合成格式扩到真实 Kotlin 2.4.10 字节，并按真机字节验证 `HAS_DEFAULT_VALUE` 位；全量测试与文档计数收尾。
+
+### 1. `structure`：JiJ-only 包的引导与 `notes`
+
+- `structure` 在命中 0 个顶层类且 `nestedJarCount > 0` 时，现在返回 `notes`（说明 jar 自身没有顶层类、代码在 N 个 JiJ payload 里，并给出两条出口：`includeNestedJars: true` 或解出一个 payload）和一致的 `nextSteps`。`ok: true` 与「matched 0」的返回形态不变。
+- `DecompileReport` 新增可选 `notes`，`reportSchema` 声明该键；envelope 的解压分支改为合并报告自带的 `notes` 与调用方附注（此前会覆盖掉报告侧 `notes`）。
+- 带 `includeNestedJars: true` 实际展开 payload 时，`notes` / `nextSteps` 中指向 `includeNestedJars` 的提示会被过滤掉，避免已经展开还叫人去开关。
+- 测试：`test/maintenance.mjs` `[11]` 新增 3 项断言（41 passed）。
+
+### 2. MC 26.1 工具链校准
+
+| 项 | 校准后 |
+| --- | --- |
+| Java Toolchain | `25`（NeoForge 26.1 与 Fabric 26.1 均为 25） |
+| NeoForge 26.1 | `net.neoforged.moddev` `2.0.148`（原 `2.0.107`），Loader `26.1.0` |
+| Fabric 26.1 插件 | `net.fabricmc.fabric-loom` `1.15-SNAPSHOT`（非混淆版，不是 `fabric-loom-remap`） |
+| Fabric 26.1 Loader / API | `0.18.4` / `0.144.1+26.1`（原 `0.17.2` / 旧模板） |
+| Gradle Wrapper | `9.4.0`（`gradle/wrapper/gradle-wrapper.properties`） |
+
+- `src/author/targets.ts`：`ModTarget` 新增可选 `fabricApiVersion`、`gradleWrapperVersion`；26.1 常量与 `label` / `notes` 更新；移除「版本未联网核实」类备注。
+- `src/author/scaffold.ts`：Fabric 26.1 脚手架使用 `net.fabricmc.fabric-loom` 与标准 `implementation` / `compileOnly` 依赖和标准 `jar` 任务；不生成 `mappings loom.officialMojangMappings()`、`modImplementation`、`remapJar`，不写 `yarn_mappings`。NeoForge 26.1 脚手架使用 `moddev 2.0.148`、Java 25 与标准 `jar` 任务。两个 26.1 目标都写出 `gradle/wrapper/gradle-wrapper.properties`（Gradle 9.4.0）。旧版本目标模板保持不变。
+- `src/forward/types.ts`：`TargetProfile.javaVersion` 扩为 `17 | 21 | 25`，26.1 profile 带上校准后的插件、Loader、API 与 Wrapper 常量。
+- `src/forward/engineering/matrix.ts`：`NEOFORGE_PLUGIN` / `NEOFORGE_LOADER` 新增 `26.1`；平台脚本不再硬编码旧版本；26.1 Fabric 平台脚本走无混淆模板（`implementation` + `jar`）；`common` 的 Java toolchain 取矩阵内最大版本；写出根 `gradle/wrapper/gradle-wrapper.properties`。
+- `src/forward/engineering/compat.ts`：`applies` 的 `javaVersion` 参数类型同步放宽。
+- 文档：`README.md` 目标矩阵与限制说明、`docs/migration-v3.md` 的 26.1 行更新；`src/workspace/explain.ts` 的提示提到 26.1 需要 Java 25。历史 `CHANGELOG.md` 的 v3.0.0 段落与旧交接记录作为历史原样保留。
+- 测试：`test/features-v300.mjs` `[4]` 更新 Java 25 断言，并新增两套 26.1 脚手架与 build-matrix 的校准断言（无 `officialMojangMappings` / `modImplementation` / `remapJar`，版本号逐项核对）。
+
+### 3. Kotlin `@Metadata` `d1` 与 `HAS_DEFAULT_VALUE`
+
+- 在真机样本（IntelliJ 自带 `kotlinc-jvm 2.4.10`，JRE 25）上对照编译器 `JvmProtoBufUtil.readClassDataFrom` / `readPackageDataFrom` 的规范解码验证：`ProtoBuf.ValueParameter.flags` 的 **`HAS_DEFAULT_VALUE` 位是 bit 1（`flags & 2`，即 `(flags >>> 1) & 1`）**。样本：`greet(name: String = "world", times: Int = 1)` 两个参数 flags 均为 2；`onlySecond(a: Int, b: String = "x")` 的 `a` 为 0、`b` 为 2；普通参数为 0。
+- `src/core/kotlin-metadata.ts` 现在先按真实 Kotlin 2.x 布局解码（`d1` 为单字符串原始字节：`0` + varint 头长度 + JVM string-table 头 + `Class`/`Package` protobuf；名字是 `d2` 的索引；注解元素 `k/mv/xi/d1/d2`），失败再回退旧的 7-bit 合成布局（`kind/pn/d1`）。函数/属性/类型别名 flags 缺省按旧 flags 规则取 6；函数 flags 有字段 9 时优先。
+- 新增导出：`KotlinValueParameter { name, flags, declaresDefaultValue }`、`KotlinDeclaration.valueParameters`、`KOTLIN_PROTO_FIELDS`、`HAS_DEFAULT_VALUE_SHIFT = 1`、`HAS_DEFAULT_VALUE_MASK = 2`、`ktDeclaresDefaultValue(flags)`、`unwrapModernD1`；旧合成布局也解码函数字段 6 的 `ValueParameter`。
+- `src/forward/engineering/apisurface.ts`：新增 `kotlinDefaultMaskOfMetadata(metadata, functionName)`；源码侧 `kotlinDefaultMask` 保留为无元数据时的兜底（`@JvmOverloads` 源码启发式行为不变）。
+- 测试：`test/features-v300.mjs` 新增 6 项，覆盖 bit 位、旧布局函数参数、真实 kotlinc 2.4.10 载荷（153 字节 base64 固定样本）、`kotlinDefaultMaskOfMetadata` 与源码兜底；`test/features-v1200.mjs` 32 passed。
+
+### 测试
+
+70 套件 / 2276 checks，全绿（`npm test`）。`test/features-v300.mjs` 110 → 136 项，`test/maintenance.mjs` 38 → 41 项；工作树里的 `test/v400-routing.mjs`（62 项）与 `test/v400-workflow.mjs`（28 项）首次计入本版总账。
+
+## [3.0.1] — 2026-12-15
+
+维护轮。四个缺陷都在**报告说的话与实际做的事之间**：一个把采样上限当成了总数，三个在「类全在嵌套 jar 里」的包上让人去找一个不存在的类，还有一个把 `outputDir` 忘了。另有一处测试断言把版本号写死，这一版顺手改掉。
+
+### 病根
+
+`src/core/loader.ts` 的循环里，`nestedJars` 同时充当**采样**与**计数**：
+
+```ts
+if (/\.jar$/i.test(entry.name) && nestedJars.length < 25) nestedJars.push(entry.name)
+```
+
+第 25 个名字之后不再 push，于是 `length` 永远停在 25。Fabric API 这种把代码全放进 `META-INF/jars/` 的包有 45 个 payload，报告里写的是 `25 nested jar(s) were found` —— 一个没有任何东西能校验、而 jar 自己直接否掉的数。这个数被四处引用：`inspect` 的警告、`nextSteps`、`preflight.integrity.nestedJars`、以及文本渲染的 `**Nested jars**` 行。同一份报告里 `entryCount` 是准的，只有这一处不对，因为那一个走的是独立计数器。
+
+第二个缺陷是上一轮遗留的第一优先级：`bytecode` 在 jar 里找不到类时抛 `E_BAD_ARGUMENT`，hint 只有 `Pass className (dot or slash form).`；`uml` 抛 `E_JAR_INVALID: No parseable class entries were found; nothing to export as a UML diagram.`；`decompile` 抛 `E_DECOMPILE_FAILED: Vineflower reported success but produced no files.`，hint 只有「如果设了 `only`，检查它匹配到类」。对一个顶层 0 类的包，这三句话都指向一个不存在的动作 —— 它没有类可选，真正该做的是 `includeNestedJars: true` 或先解出一个 payload。
+
+第三个是噪音：`includeNestedJars` + `nestedJarFilter` 只选 1 个 payload 时，另外 44 个各推一条 `nested: … skipped — filtered out by nestedJarFilter`。选择是一次决定，不是 44 个问题。
+
+第四个顺手撞上的：`mode="package"` 的默认落点是 `path.join(context.cwd, 'packages', …)`，而 schema 那句写的是「Default `<outputRoot>/packages/<jar-name>.zip`」。传了 `outputDir` 也不看 —— 探针把它写进了插件仓库根，才发现的。
+
+### 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/core/loader.ts:48`、`:60`、`:70-71`、`:94` | 新增 `NESTED_JAR_SAMPLE = 25` 与 `nestedJarCount` 计数器：采样停在 25，计数走满 |
+| `src/types.ts`（`JarSummary`） | 新增 `nestedJarCount: number`；`nestedJars` 的注释写明「最多 25 个名字」 |
+| `src/core/preflight.ts:190`、`:194`、`:227`、`:251` | 风险行、建议行与 `integrity.nestedJars` 都改用 `nestedJarCount` |
+| `src/tool/render.ts:185-187` | jar 段渲染 `**Nested jars** N payload(s) — …`，N 取 `nestedJarCount`（schema 同步加这个键） |
+| `src/tool/execute.ts:423-426` | 顶层 0 类的警告补上出口：「… or pass includeNestedJars: true to run this mode over every payload」 |
+| `src/tool/execute.ts:1913` | `buildInspectNextSteps` 的计数与 `+N more` 按真数算，名字仍取前 3 个 |
+| `src/tool/execute.ts:611`、`:1808` `describeMissingClass()` | `bytecode` 的 hint 按 jar 形状分三种：普通 jar 仍是 `Pass className`，JiJ-only 包直说「45 个 payload 装着代码」 |
+| `src/tool/execute.ts:868`、`:1826` `withJijHint()` | `uml` 等路径的错误在「0 类 + 有 payload」时补一条 JiJ 提示（见下），`E_CANCELLED` 与 `E_DECOMPILE_TIMEOUT` 原样穿过 |
+| `src/tool/execute.ts:1328` | `decompile` 的后端错误也过 `withJijHint`；原本有 hint 的（如 `only` 那条）保留在前，JiJ 那句接在后面 |
+| `src/tool/execute.ts:238-247` | 被 filter 跳过的 payload 合成一条；size/count 上限仍逐条，但最多 3 条 + 一条合计 |
+| `src/tool/execute.ts:897` | `package` 的默认落点改为 `path.join(args.outputDir ?? context.cwd, 'packages', …)`，与 schema 那句话对齐 |
+| `test/maintenance.mjs` | 新增 `[11]`：27 个 payload 的假宿主，钉住计数、采样上限、警告、`nextSteps`，以及 `bytecode` / `uml` / `decompile` 的 code 与 hint、`package` 的落点 |
+| `test/features-v300.mjs:90` | 版本断言不再写死 `'3.0.0'`，改读 `package.json` —— 这正是 `version.ts` 注释里说的那句「asserts this constant equals package.json」 |
+| `test/load.mjs:110` | 测试夹具的 `JarSummary` 补 `nestedJarCount` |
+
+### 行为变化
+
+| 改前 | 改后 |
+| --- | --- |
+| Fabric API：`25 nested jar(s) were found` | `45 nested jar(s) were found` |
+| `bytecode`：`Pass className` / `No class matched "x"` | JiJ-only 包：`This jar holds no classes of its own: 45 Jar-in-Jar payload(s) hold the code…` |
+| `uml`：只有 `No parseable class entries were found…` | 同一句，另附 `Hint: … includeNestedJars: true …` |
+| `decompile`：`Vineflower reported success but produced no files.` + 「检查 `only`」 | 同一句，hint 变成「检查 `only`」+「这个 jar 自己没有类，45 个 payload 装着代码」 |
+| 选 1 个 payload → 44 条 skip 警告 | 1 条 `nested: 44 payload(s) skipped — filtered out by nestedJarFilter (1 selected).` |
+| `package` 传 `outputDir` 仍写到 `<cwd>/packages/` | 写到 `<outputDir>/packages/`；不传 `outputDir` 才回落到 cwd |
+
+`jar.nestedJarCount` 是新增字段；`jar.nestedJars` 的语义从「全部（其实最多 25）」收紧为「最多 25 个名字」。依赖报告、mixin 计数、`entryCount`、`preflight.integrity` 里其余字段一个都没动。
+
+### 没有新增
+
+没有新工具、没有新模式、没有新参数、没有新依赖。`includeNestedJars` 仍是显式开关，默认行为不变。
+
+### 边界
+
+- 25 这个数字仍在，它现在是纯采样上限，不影响任何计数。
+- `withJijHint` 只动 hint，不改错误码与 message；自带 hint 的错误保留原句，JiJ 那句接在后面。
+- `structure` 在同一类包上返回 `ok: true, matched 0`，与 `bytecode` 抛错不对称。这一版没动它 —— 它不报错，也就没有误导性的 hint 要改。
+- 本轮真机样本是 10 个 Modrinth 开源模组（Jade / AppleSkin / GeckoLib / JEI / ModMenu / Fabric API，Forge + NeoForge + Fabric，1.20.1 与 26.x）：119 次只读调用里只有 `fabric-api` 的 `bytecode` 一条 ERR，正是这里第一个缺陷；`decompile`（Forge 1.20.1，srg，200 文件 / 17.6s）与 `decompile` + `includeNestedJars`（fabric-api-base，30 类）都成功；mixin 类数与 `mixins.json` 声明逐条一致（geckolib 的「refmap 声明了但缺失」是真话）；依赖报告与 `mods.toml` / `fabric.mod.json` / `neoforge.mods.toml` 的地面真值逐条一致。
+
+### 测试
+
+68 套件 / 2157 checks，全绿（`npm test`）。`test/maintenance.mjs` 26 → 38 项，新增的 12 项覆盖上表最后几行。
 
 ## [3.0.0] — 2026-12-08
 
@@ -3657,7 +3826,7 @@ v1.1.0 起共注册 **7 个工具、105 个模式**（各自独立开关，可�
 | 4 | `mc_mod_audit` | 26 | 混淆识别与分层、字符串加密、native、反射链、规则库、字节码 diff、分级报告、ClassLoader、CFG、样本定位、常量追踪、调用链、Mixin 冲突、数据流图、Mixin 全链路、字节码解释器、包类架构图、语义规则、**许可证审计**，以及**深度静态分析六项**（污点传播、控制流平坦化还原、可达性/死代码、实现关系图谱、字节码序列 DSL、加密常量识别） | §13 / §14 / §15 / §16 |
 | 5 | `mc_mod_forward` | 23 | 批量翻译、JEI/EMI、数据包、配置与界面、依赖预检、更新检测、多加载器、发布检查、注册表依赖图、配置漂移、平台 Wrapper、语义迁移、分支 JUnit、性能扫描、资源打包优化，以及**大型工程化八项**（构建矩阵、CI 流水线、SemVer、子模块拆分、API 兼容、MkDocs、重构补丁、跨平台预检） | §13 / §14 / §15 / §16 |
 | 6 | `mc_mod_bridge` | 6 | 反编译产物清洗成模板、跨库检索、审计规则同步为源码 lint、多版本签名对比、授权源码提炼、语义级比对 | §13 / §14 / §15 |
-| 7 | `mc_mod_workspace` | 6 | 命名工作区（项目/库/报告/草稿）、解析调用上下文、失败根因推理链、**分析断点续跑**、**报告三层导出**、**预设流水线（audit-full / release-full）** | §15 / §16 |
+| 7 | `mc_mod_workspace` | 6 | 命名工作区（项目/库/报告/草稿）、解析调用上下文、失败根因推理链、**分析断点续跑**、**报告三层导出**、**意图路由（`action="route"`）**、**声明式 DAG 流水线（6 条内置预设 + 自定义 `workflow`，含 `needs` / `when` / `onFailure` / `inputs` 与执行轨迹）** | §15 / §17 |
 
 > # ⚠️ 版权与合规（请先读）
 >
@@ -3675,6 +3844,8 @@ v1.1.0 起共注册 **7 个工具、105 个模式**（各自独立开关，可�
 ## 1. 功能
 
 > **从 v2 升级到 v3？** 参数名、报告形状与四处读取行为变了，大多数旧调用仍能跑（旧名会解析并在报告的 `notes` 里提示新写法）。一页看完：[docs/migration-v3.md](docs/migration-v3.md)。
+
+> **从 v3 升级到 v4？** 7 个工具与 105 个模式不变；新增意图路由、DAG 工作流引擎与跨工具路由的 `meta.redirectedFrom`。旧参数别名（`jarPath` / `compareWith` / `apply` / `dryRun` 等）在整个 4.x 继续接受，计划到 5.0.0 才移除。`diff` 的 `target` 现在也可以是源码目录，`mc_mod_toolkit` 的 `changelog`（带 `iOwnTheRights: true` 时）会自动转发到 `decompile_mc_mod_jar/diff`。一页看完：[docs/migration-v4.md](docs/migration-v4.md)。
 
 | 能力 | 说明 |
 | --- | --- |
@@ -3694,7 +3865,7 @@ v1.1.0 起共注册 **7 个工具、105 个模式**（各自独立开关，可�
 | 多后端反编译 | `decompiler` 可选 `vineflower`（默认）/`fernflower`/`cfr`/`procyon`；`auto` 按可用性挑；每个后端的限制（如 Fernflower 忽略 `only`）写进报告 |
 | 原版依赖挂载 | 扫描 `.minecraft/versions`、`%APPDATA%\.minecraft`、`~/.minecraft`、`MC_JAR`/`MINECRAFT_JAR`，按 `mcVersion` 匹配原版 jar 并自动并入 `-e=` 类路径；找不到只给 warning（可选联网下载，默认关） |
 | 资源提取 | `mode="resources"`：按 `json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text` 分类解包 mod 资源，`listOnly` 只列不写 |
-| Diff 对比 | `mode="diff"`：两个源码树逐文件比对（added/removed/changed/unchanged + 行级 hunk），可输出单文件 HTML |
+| Diff 对比 | `mode="diff"`：两个源码树逐文件比对（added/removed/changed/unchanged + 行级 hunk），可输出单文件 HTML；主目标 `target` 可以是已解包的源码目录或 jar（jar 会先反编译），`mc_mod_toolkit` 的 `changelog`（带 `iOwnTheRights: true`）自动转到这里 |
 | 在线预览 | `mode="preview"`：把反编译产物渲染成自包含 HTML，Java 语法高亮（关键字/字符串/注释/数字/注解） |
 | 批量队列 | `mode="batch"`：多 jar 排队后台跑，`batch-status`/`batch-control` 查询、暂停、取消；状态落盘可续 |
 | 任务缓存 | 相同 jar + 相同选项直接复用上次产物（key = sha256 + 全部影响输出的选项），按天/按大小自动清理 |
@@ -3962,10 +4133,13 @@ dsh-mc-decompiler/
 │   ├── features-v2310.mjs # 20 项检查（v2.31.0：`mask.ts` 与 `tokens.ts` 曾各写一份同样五种形状的词法、各 85 行，只靠一条测试对齐；读法收进新 `toolkit/spans.ts`，掩码与 token 都由 `scanSpans()` 驱动，570 个文本逐字段相同、吞吐 0.95–0.98×）
 │   ├── features-v2320.mjs # 22 项检查（v2.32.0：一条路径上的两份文件按各自的来源文本区分先后，`orderBySource()` 与 `mergeFacades()` 不再只看 `relative`）
 │   ├── features-v2340.mjs # 31 项检查（v2.34.0：缓存的载荷只到「反编译 + 反混淆」为止——`slim` 与 Gradle 脚手架每次自己跑，命中路径也跑 slim；`compressedSize` 与本地头偏移在读之前按文件长度与上限判，2 GiB 的声明给可读的 `E_JAR_INVALID` 而不是 RangeError；反编译器的版本进缓存键，升级 jar 不再命中上一版产出的源码）
-│   ├── features-v300.mjs # 110 项检查（v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`；模块二：符号索引、`rename` 的 class/method/field 只在解析到这个声明的地方改写、`registry-graph` 跨文件认常量与跨类引用边；模块四：`neoforge 26.1` / `fabric 26.1` 目标与 `obfuscated` 标记、无混淆 era 的 preflight 判定与 `PIPELINE_NATIVE_UNOBFUSCATED`、`verifyBuild` 用本机 javac 只报解析器诊断）
+│   ├── features-v300.mjs # 136 项检查（v3.1.0：26.1 工具链校准 + HAS_DEFAULT_VALUE 位；v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`，SARIF 两种报告都吃且驱动名带工具名，`target`/`compareTarget`/`write` 的规范名与旧别名的迁移提示进报告的 notes，两个别名不同值与 `write` 冲突 `dryRun` 都报 `E_BAD_ARGUMENT`，七个入参 schema 的 JSON 字节上限 55 KB 与 `compareTarget`/`write` 的可发现性；模块一：`kotlin.Metadata` 的 7-bit + protobuf 解码、jar 侧的 `typealias` 条目与 `@file:JvmName` 空门面过滤、可空性收窄报 `API_NULLABILITY_NARROWED`；模块二：符号索引、`rename` 的 class/method/field 只在解析到这个声明的地方改写、`registry-graph` 跨文件认常量与跨类引用边；模块四：`neoforge 26.1` / `fabric 26.1` 目标与 `obfuscated` 标记、无混淆 era 的 preflight 判定与 `PIPELINE_NATIVE_UNOBFUSCATED`、`verifyBuild` 用本机 javac 只报解析器诊断）
 │   ├── features-v2350.mjs # 34 项检查（v2.35.0：`type` 是依赖的权威字段——`type = "incompatible"` 的 Create 两条依赖曾读成 required，作者写的 `reason` 整条丢弃，GeckoLib 的 `geckoanimfix` 同样读反；现在 kind 由 `type` 决定（`discouraged` 与 `optional` 同归 optional），`reason` 进条目并按 80 字截断显示，格式未定义的 `type` 记一条 note 而不是静默当 required。mixin 配置曾按「文件名含 mixin」发现，Create 的两张数据包配方 `mud_by_mixing.json` 被当成配置解析并告警；现在要求 `mixin` / `mixins` 是 basename 的完整点分段，未声明的候选还要过内容形状闸门（有 `package` 或 `mixins`/`client`/`server` 字符串数组），Create 的配置数从 3 回到 1、警告从一串回到 0）
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
-│   ├── maintenance.mjs    # 24 项边界与诊断检查
+│   ├── maintenance.mjs    # 41 项边界与诊断检查
+│   ├── v400-routing.mjs   # 78 项检查（v4.0.0 路由中间件：kind 路由、参数对齐、meta.redirectedFrom、源码目录 target 的 diff、changelog→diff 收敛别名）
+│   ├── v400-workflow.mjs  # 28 项检查（v4.0.0 工作流引擎：autoProbe、声明式工作流、映射自动挂载）
+│   ├── v400-features.mjs  # 36 项检查（v4.0.0：意图路由 routeIntent / action="route"、DAG 工作流 needs·when·onFailure·inputs、执行轨迹 trace、enableIntentRouting 与系统提示词引导、别名兼容政策）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -4156,13 +4330,16 @@ node test/features-v2300.mjs      # 28 项（v2.30.0：换行写出来的类型�
 node test/features-v2310.mjs      # 20 项（v2.31.0：一份词法三个问题——五种形状各归其位、两层读同一份词法、554 个语料文件答案不变、`scan.ts` 仍只认掩码且与 `tokens.ts` 互不 import）
 node test/features-v2320.mjs      # 22 项（v2.32.0：一条路径两条声明、一个名字两批成员、两个门面、Java 与 Kotlin 抢同一路径）
 node test/features-v2340.mjs      # 31 项（v2.34.0：`gradle: true` 那一跑之后 `gradle: false` 不再拿到 `build.gradle`、`slim: true` 命中时确实跑过一次 slim 且它删掉的文件在 `slim: false` 那一跑里还在、声明 2 GiB 压缩尺寸的条目给 `E_JAR_INVALID` 而不是崩溃、头偏移越过文件尾与载荷越界各有自己的消息、两个 vineflower 构建的键不同）
-node test/features-v300.mjs       # 110 项（v3.0.0 四批：契约层、`kotlin.Metadata`、符号索引、26.1 与 `verifyBuild`；v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入、符号索引与作用域化改名、跨文件注册边、26.1 目标与无混淆判定、`verifyBuild` 的语法诊断）
+node test/features-v300.mjs       # 136 项（v3.1.0：26.1 工具链校准 + HAS_DEFAULT_VALUE 位；v3.0.0 四批：契约层、`kotlin.Metadata`、符号索引、26.1 与 `verifyBuild`；v3.0.0 契约层：七个工具共用一个信封 `toolVersion`/`tool`/`ok`/`mode`/`summary`/`findings`/`data`/`nextSteps`、SARIF 两种报告都吃且驱动名带工具名、`target` 与 `compareTarget` 与 `write` 的规范名与旧别名迁移提示、两个别名不同值报错、`write` 与 `dryRun` 相反也报错、七个入参 schema 的 JSON 字节上限与 `compareTarget`/`write` 的可发现性、`kotlin.Metadata` 解码与 typealias·可空性接入、符号索引与作用域化改名、跨文件注册边、26.1 目标与无混淆判定、`verifyBuild` 的语法诊断）
 node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报成 required 且 `reason` 跟着回来、`discouraged` 归 optional、未知 `type` 有 note、`mud_by_mixing.json` 这类配方不再当 mixin 配置、真未声明的配置仍告警仍解析、名字判定十个形状（`mixins.json` / `mixins.dev.json` / `foo.mixins.client.json` / `mixing.json` / `MixinHelper.java` / `*.class`）各归其位、pipeline 把「没有活跃 workspace」与「`name` 指名的那个不在库里」分开说、活跃时概览真写进 `reports/`）
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
-node test/maintenance.mjs         # 24 项边界与诊断检查
+node test/maintenance.mjs         # 41 项边界与诊断检查
+node test/v400-routing.mjs        # 78 项路由中间件检查
+node test/v400-workflow.mjs       # 28 项工作流引擎检查
+node test/v400-features.mjs       # 36 项（v4.0.0：意图路由 / DAG 工作流 / 执行轨迹 / 配置开关与提示词引导）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2145 项检查
-本机实测结果：**2145 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 110 + 14 + 47 + 26 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2328 项检查
+本机实测结果：**2328 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 28 + 36 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -4256,9 +4433,10 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
         # ---- v0.12.0 新增：两个分组开关 ----
         enableDeepAnalysis: true  # audit 的 6 个深度静态分析模式（taint-flow … encrypted-constants）
         enableEngineering: true   # forward 的 8 个工程化模式（build-matrix … cross-platform-precheck）
+        enableIntentRouting: true # v4.0.0：意图路由（workspace action="route"）+ 系统提示词引导（order 122）
 ```
 
-> 工具注册次序与 system prompt 段 order 一致：`decompile_mc_mod_jar`(115) → `author_mc_mod_code`(116) → `mc_mod_toolkit`(117) → `mc_mod_audit`(118) → `mc_mod_forward`(119) → `mc_mod_bridge`(120) → `mc_mod_workspace`(121)。任一开关为 `false` 只少注册那一个工具，其余照常。两个分组开关是**二级闸门**：`enableAudit` 关掉时深度模式一并不可用；`enableAudit: true` 而 `enableDeepAnalysis: false` 时只有那 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`，其余 20 个模式照常（`enableEngineering` 与 forward 同理）。
+> 工具注册次序与 system prompt 段 order 一致：`decompile_mc_mod_jar`(115) → `author_mc_mod_code`(116) → `mc_mod_toolkit`(117) → `mc_mod_audit`(118) → `mc_mod_forward`(119) → `mc_mod_bridge`(120) → `mc_mod_workspace`(121)；v4.0.0 起再追加一段非工具引导 `tool:v4-intent-routing`(122)，受 `enableIntentRouting` 控制。任一开关为 `false` 只少注册那一个工具，其余照常。两个分组开关是**二级闸门**：`enableAudit` 关掉时深度模式一并不可用；`enableAudit: true` 而 `enableDeepAnalysis: false` 时只有那 6 个深度模式抛 `E_DEEP_ANALYSIS_DISABLED`，其余 20 个模式照常（`enableEngineering` 与 forward 同理）。
 
 #### 映射与缓存的版本注意事项（2026-11 实测）
 
@@ -4333,7 +4511,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `vineflowerPath` | string | — | 本次调用使用的 vineflower.jar，优先级最高（指错即报错，不回退） |
 | `decompiler` | `auto` \| `vineflower` \| `fernflower` \| `cfr` \| `procyon` | 配置值（默认 `auto`） | 选反编译器；`auto` 按 vineflower→fernflower→cfr→procyon 顺序挑第一个可用的 |
 | `decompilerPath` | string | — | 仅当 `decompiler` 为具体后端时有效，覆盖该 jar 路径 |
-| `compareWith` | string | — | `diff` 模式必填：另一棵源码目录，或第二个 jar（会先反编译再比对） |
+| `compareWith` | string | — | `diff` 模式必填：另一棵源码目录，或第二个 jar（会先反编译再比对）；左侧由 `target` 给源码目录或 jar |
 | `diffMaxFiles` | integer 1–10000 | `1200` | diff 最多比较多少个 `.java` |
 | `diffContext` | integer 0–20 | `3` | diff 输出保留的上下文行数 |
 | `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
@@ -4728,7 +4906,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 | --- | --- |
 | `ok` / `mode` | 是否成功、调用的模式 |
 | `copyrightNotice` | 固定版权声明（中英，随报告返回） |
-| `jar` | `path`、`sizeBytes`、`sha256`、`entryCount`、`classCount`、`resourceCount`、`nestedJars`、`roots`（包名前缀） |
+| `jar` | `path`、`sizeBytes`、`sha256`、`entryCount`、`classCount`、`resourceCount`、`nestedJarCount`（`META-INF/jars/` 下每一个 payload）、`nestedJars`（最多 25 个名字）、`roots`（包名前缀） |
 | `loader` | `type`（fabric/quilt/forge/neoforge/unknown）、`confidence`（high/medium/low）、`evidence`、`alsoDetected` |
 | `metadata` | `modId`、`name`、`version`、`authors`、`description`、`license`、`environment`、`entrypoints`、`dependencies`、`accessWidener`、`loaderVersion`、`minecraftVersion`、`declaredMixinConfigs`、`manifest`、`notes` |
 | `mixins` | `configurations`（file/package/compatibilityLevel/refmap/required/minVersion/injectorsDefaultRequire/classes[{name,binaryName,side}]）、`targets`（mixinClass→targetClass）、`targetClasses`、`totalMixinClasses`、`refmaps`、`warnings` |
@@ -5147,7 +5325,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **Kotlin 源码 ↔ jar 未经真机验证**：本机没有 `kotlinc`，`features-v200` 用 `javac` 生成的字节码验证读取器与对齐逻辑；Kotlin 编译器生成的 `Companion`、`INSTANCE`、`$default`、值类 mangling 名字不在 jar 侧建模，Kotlin 源码对 jar 的比较比 Java 对 Java 保守。
 - **SARIF 的 `fixes` 故意空着**：finding 只有一句散文建议，没有「替换哪几行、换成什么」的确定文本；编一个 `artifactChanges` 就是造假，所以建议放在 `properties.suggestion`，真正的补丁由 `refactor-patch` 生成。
 - **fix-loop 的补丁是起点不是成品**：`ObjectInputStream` 白名单留 `ALLOWED_TYPES` 让人自己填，ZIP 守卫假设 `OUTPUT_ROOT` 已存在；补丁与 `docs/refactor-plan.md` 需要逐块 review，`git apply --check` 只能证明能贴上，不能证明贴对了。
-- **Fabric 的版本矩阵未联网核实**：`fabric-loom` / yarn / loader / fabric-api 版本按已知版本写进模板，`notes` 里标注需自行核对；Fabric 没有 `DeferredRegister` 等价物，注册走 `Registry.register`，事件与网络 API 在 1.20.1 与 1.21+ 是两套写法（生成时按目标分支）。
+- **Fabric 的版本矩阵**：v3.1.0 起 26.1 模板钉在 Loom `net.fabricmc.fabric-loom` 1.15-SNAPSHOT、Fabric Loader 0.18.4、Fabric API `0.144.1+26.1`（Java 25、Gradle wrapper 9.4.0；无混淆 era 不写 mappings / modImplementation / remapJar，统一用 `implementation` 与 `jar` 任务）；1.20.1 / 1.21.1 / 1.21.4 仍沿用 yarn 映射与 `modImplementation` 的旧模板。Fabric 没有 `DeferredRegister` 等价物，注册走 `Registry.register`，事件与网络 API 在 1.20.1 与 1.21+ 是两套写法（生成时按目标分支）。
 
 ### v2.1.0 追加限制：泛型变型与上下界
 
@@ -5487,6 +5665,10 @@ v0.6.0 起插件注册**第二个工具**，用于编写你自己的 Forge / Neo
 | fabric | 1.20.1 | 17 | 0.16.10 | `fabric-loom` 1.9.2 | `fabric.mod.json` | `Registry.register` | `new ResourceLocation(...)` |
 | fabric | 1.21.1 | 21 | 0.16.10 | `fabric-loom` 1.9.2 | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
 | fabric | 1.21.4 | 21 | 0.16.10 | `fabric-loom` 1.10.1 | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
+| neoforge | 26.1 | 25 | 26.1.0 | `net.neoforged.moddev` 2.0.148 | `META-INF/neoforge.mods.toml` | `DeferredHolder` | `fromNamespaceAndPath(...)` |
+| fabric | 26.1 | 25 | 0.18.4 | `net.fabricmc.fabric-loom` 1.15-SNAPSHOT | `fabric.mod.json` | `Registry.register` | `fromNamespaceAndPath(...)` |
+
+> 26.1 行（v3.1.0 校准）：Java 25、Gradle wrapper 9.4.0；Fabric API `0.144.1+26.1`。Fabric 26.1 模板用标准 `implementation` 与 `jar` 任务，不写 `mappings loom.officialMojangMappings()`、`modImplementation` 或 `remapJar`。
 
 ### 11.2 模式与参数
 
@@ -6072,7 +6254,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6101,7 +6283,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6169,7 +6351,10 @@ livedemo/
     "features-v2330": "node test/features-v2330.mjs",
     "features-v2340": "node test/features-v2340.mjs",
     "features-v2350": "node test/features-v2350.mjs",
-    "features-v300": "node test/features-v300.mjs"
+    "features-v300": "node test/features-v300.mjs",
+    "features-v400": "node test/v400-routing.mjs",
+    "features-v400-workflow": "node test/v400-workflow.mjs",
+    "features-v400-features": "node test/v400-features.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -6197,6 +6382,195 @@ livedemo/
     }
   }
 }
+```
+
+## scripts/check-mode-registry.mjs
+
+```javascript
+/**
+ * Consistency check for `src/registry/modes.ts` (build first: `npm run build`).
+ *
+ * Verifies that the registry covers every mode each tool's schema declares, in
+ * the same order, and that every overlap reference resolves.
+ */
+import { MODE_REGISTRY, MODE_BY_REF, OVERLAP_CLUSTERS, MODE_COUNTS, TOTAL_MODE_COUNT } from '../lib/registry/modes.js'
+import { TOOL_MODES } from '../lib/tool/schema.js'
+import { AUTHOR_MODES } from '../lib/author/schema.js'
+import { TOOLKIT_MODES } from '../lib/toolkit/types.js'
+import { AUDIT_MODES } from '../lib/audit/types.js'
+import { FORWARD_MODES } from '../lib/forward/types.js'
+import { BRIDGE_MODES } from '../lib/bridge/types.js'
+import { WORKSPACE_MODES } from '../lib/workspace/types.js'
+
+const expected = {
+  decompile_mc_mod_jar: [...TOOL_MODES],
+  author_mc_mod_code: [...AUTHOR_MODES],
+  mc_mod_toolkit: [...TOOLKIT_MODES],
+  mc_mod_audit: [...AUDIT_MODES],
+  mc_mod_forward: [...FORWARD_MODES],
+  mc_mod_bridge: [...BRIDGE_MODES],
+  mc_mod_workspace: [...WORKSPACE_MODES],
+}
+
+const errors = []
+const ok = (condition, message) => {
+  if (!condition) errors.push(message)
+}
+
+const RELATIONS = new Set(['duplicate', 'subset', 'superset', 'complementary', 'shared-engine', 'distinct-layer'])
+const ACTIONS = new Set(['authority', 'keep', 'narrow', 'redirect', 'alias', 'absorb'])
+
+for (const [tool, names] of Object.entries(expected)) {
+  const declared = MODE_REGISTRY.filter((entry) => entry.tool === tool).map((entry) => entry.name)
+  ok(declared.length === names.length, `${tool}: registry has ${declared.length}, schema declares ${names.length}`)
+  const missing = names.filter((name) => !declared.includes(name))
+  const extra = declared.filter((name) => !names.includes(name))
+  ok(missing.length === 0, `${tool}: missing ${missing.join(', ')}`)
+  ok(extra.length === 0, `${tool}: extra ${extra.join(', ')}`)
+  ok(JSON.stringify(declared) === JSON.stringify(names), `${tool}: order differs from the schema declaration`)
+  ok(MODE_COUNTS[tool] === names.length, `${tool}: MODE_COUNTS says ${MODE_COUNTS[tool]}`)
+}
+ok(TOTAL_MODE_COUNT === 105, `total is ${TOTAL_MODE_COUNT}, expected 105`)
+ok(MODE_BY_REF.size === MODE_REGISTRY.length, 'duplicate tool/name refs')
+
+const clusterIds = new Set()
+for (const cluster of OVERLAP_CLUSTERS) {
+  ok(!clusterIds.has(cluster.id), `duplicate cluster id ${cluster.id}`)
+  clusterIds.add(cluster.id)
+  const authorities = cluster.dispositions.filter((entry) => entry.action === 'authority')
+  if (cluster.authority === null) {
+    ok(authorities.length === 0, `cluster ${cluster.id} has no authority but lists an authority disposition`)
+  } else {
+    ok(MODE_BY_REF.has(cluster.authority), `cluster ${cluster.id}: unknown authority ${cluster.authority}`)
+    ok(authorities.length === 1 && authorities[0].mode === cluster.authority, `cluster ${cluster.id}: authority disposition mismatch`)
+  }
+  for (const entry of cluster.dispositions) {
+    ok(MODE_BY_REF.has(entry.mode), `cluster ${cluster.id}: unknown disposition mode ${entry.mode}`)
+    ok(ACTIONS.has(entry.action), `cluster ${cluster.id}: bad action ${entry.action}`)
+  }
+}
+
+const referencedClusters = new Set()
+for (const entry of MODE_REGISTRY) {
+  const self = `${entry.tool}/${entry.name}`
+  ok(['jar', 'workspace', 'both'].includes(entry.inputKind), `${self}: bad inputKind ${entry.inputKind}`)
+  ok(['bytecode', 'ast-source', 'hybrid'].includes(entry.analysisLayer), `${self}: bad analysisLayer ${entry.analysisLayer}`)
+  for (const overlap of entry.overlaps) {
+    ok(clusterIds.has(overlap.cluster), `${self}: unknown cluster ${overlap.cluster}`)
+    referencedClusters.add(overlap.cluster)
+    ok(RELATIONS.has(overlap.relation), `${self}: bad relation ${overlap.relation}`)
+    for (const other of overlap.with) {
+      ok(MODE_BY_REF.has(other), `${self}: unknown overlap target ${other}`)
+      ok(other !== self, `${self}: overlaps itself`)
+      // Overlap lists are intentionally one-sided where useful: an orchestrator
+      // (workspace/pipeline) names its stages without every stage naming it back.
+    }
+  }
+}
+for (const id of clusterIds) ok(referencedClusters.has(id), `cluster ${id} is never referenced by a mode`)
+
+/* -------------------------------------------------------------------------- */
+/* v4.0.0 routing tables                                                      */
+/* -------------------------------------------------------------------------- */
+
+const clusterById = new Map(OVERLAP_CLUSTERS.map((cluster) => [cluster.id, cluster]))
+const OWNERSHIP_GATED_TOOLS = new Set(['decompile_mc_mod_jar', 'mc_mod_audit'])
+const toolOf = (ref) => ref.split('/')[0]
+const acceptsKind = (ref, kind) => {
+  const entry = MODE_BY_REF.get(ref)
+  return entry !== undefined && (entry.inputKind === 'both' || entry.inputKind === kind)
+}
+
+const seenConvergence = new Set()
+for (const rule of CONVERGENCE_REDIRECTS) {
+  const label = `route ${rule.from} -> ${rule.to}`
+  ok(!seenConvergence.has(rule.from), `${label}: duplicate convergence rule for ${rule.from}`)
+  seenConvergence.add(rule.from)
+  ok(rule.from !== rule.to, `${label}: routes to itself`)
+  const source = MODE_BY_REF.get(rule.from)
+  const dest = MODE_BY_REF.get(rule.to)
+  ok(source !== undefined, `${label}: unknown source mode`)
+  ok(dest !== undefined, `${label}: unknown destination mode`)
+  if (source === undefined || dest === undefined) continue
+  ok(rule.reason === 'convergence-redirect' || rule.reason === 'convergence-alias', `${label}: bad reason ${rule.reason}`)
+  ok(dest.inputKind === 'both' || dest.inputKind === source.inputKind, `${label}: destination ${rule.to} (${dest.inputKind}) does not accept the source kind ${source.inputKind}`)
+  const expectedAction = rule.reason === 'convergence-redirect' ? 'redirect' : 'alias'
+  const cluster = clusterById.get(rule.cluster)
+  ok(cluster !== undefined, `${label}: unknown cluster ${rule.cluster}`)
+  if (cluster !== undefined) {
+    ok(cluster.authority === rule.to, `${label}: cluster authority is ${cluster.authority}, expected the destination`)
+    const disposition = cluster.dispositions.find((entry) => entry.mode === rule.from)
+    ok(disposition !== undefined && disposition.action === expectedAction, `${label}: cluster ${rule.cluster} disposition for ${rule.from} is not ${expectedAction}`)
+  }
+  if (rule.requiresOwnershipConfirmation === true) {
+    ok(OWNERSHIP_GATED_TOOLS.has(toolOf(rule.to)), `${label}: requiresOwnershipConfirmation set but ${toolOf(rule.to)} is not ownership-gated`)
+  }
+  ok(correctlyGated(rule), `${label}: destination tool is ownership-gated and the source tool is not; set requiresOwnershipConfirmation: true`)
+  ok(Array.isArray(rule.align) && Array.isArray(rule.drop), `${label}: align/drop must be arrays`)
+  for (const mapping of rule.align) {
+    ok(typeof mapping.to === 'string' && mapping.to.length > 0, `${label}: mapping without destination`)
+    ok(Array.isArray(mapping.from) && mapping.from.length > 0 && mapping.from.every((name) => typeof name === 'string' && name.length > 0), `${label}: mapping without source candidates`)
+  }
+  ok(ROUTE_TARGET_MODULES[toolOf(rule.to)] !== undefined, `${label}: no disabled-module metadata for ${toolOf(rule.to)}`)
+}
+
+function correctlyGated(rule) {
+  if (rule.requiresOwnershipConfirmation === true) return true
+  return !(OWNERSHIP_GATED_TOOLS.has(toolOf(rule.to)) && !OWNERSHIP_GATED_TOOLS.has(toolOf(rule.from)))
+}
+
+const seenCounterpart = new Set()
+for (const rule of KIND_COUNTERPARTS) {
+  const label = `counterpart ${rule.from} [${rule.when}] -> ${rule.to}`
+  const key = `${rule.from}@${rule.when}`
+  ok(!seenCounterpart.has(key), `${label}: duplicate rule for ${key}`)
+  seenCounterpart.add(key)
+  ok(rule.from !== rule.to, `${label}: routes to itself`)
+  ok(rule.when === 'jar' || rule.when === 'workspace', `${label}: bad when ${rule.when}`)
+  const source = MODE_BY_REF.get(rule.from)
+  const dest = MODE_BY_REF.get(rule.to)
+  ok(source !== undefined, `${label}: unknown source mode`)
+  ok(dest !== undefined, `${label}: unknown destination mode`)
+  if (source === undefined || dest === undefined) continue
+  ok(source.inputKind !== 'both' && source.inputKind !== rule.when, `${label}: source mode already accepts ${rule.when} (no mismatch would occur)`)
+  ok(dest.inputKind === 'both' || dest.inputKind === rule.when, `${label}: destination ${rule.to} (${dest.inputKind}) does not accept ${rule.when}`)
+  const cluster = clusterById.get(rule.cluster)
+  ok(cluster !== undefined, `${label}: unknown cluster ${rule.cluster}`)
+  if (cluster !== undefined) {
+    ok(cluster.dispositions.some((entry) => entry.mode === rule.from), `${label}: cluster ${rule.cluster} does not mention ${rule.from}`)
+    ok(cluster.dispositions.some((entry) => entry.mode === rule.to), `${label}: cluster ${rule.cluster} does not mention ${rule.to}`)
+  }
+  if (rule.requiresOwnershipConfirmation === true) {
+    ok(OWNERSHIP_GATED_TOOLS.has(toolOf(rule.to)), `${label}: requiresOwnershipConfirmation set but ${toolOf(rule.to)} is not ownership-gated`)
+  }
+  if (rule.requiresOriginalityConfirmation === true) {
+    ok(toolOf(rule.to) === 'mc_mod_toolkit', `${label}: requiresOriginalityConfirmation set but ${toolOf(rule.to)} is not the originality-gated toolkit`)
+  }
+  ok(ROUTE_TARGET_MODULES[toolOf(rule.to)] !== undefined, `${label}: no disabled-module metadata for ${toolOf(rule.to)}`)
+}
+
+for (const [tool, info] of Object.entries(ROUTE_TARGET_MODULES)) {
+  ok(MODE_REGISTRY.some((entry) => entry.tool === tool), `route target metadata names unknown tool ${tool}`)
+  ok(info.flag === null ? tool === 'decompile_mc_mod_jar' : typeof info.flag === 'string' && info.flag.length > 0, `route target metadata for ${tool} has a bad config flag`)
+  ok(typeof info.code === 'string' && info.code.startsWith('E_'), `route target metadata for ${tool} has no error code`)
+}
+
+// A convergence redirect must not form a cycle (counterparts are kind-conditioned, single-hop anyway).
+const nextOf = new Map(CONVERGENCE_REDIRECTS.map((rule) => [rule.from, rule.to]))
+for (const [from, to] of nextOf) {
+  ok(nextOf.get(to) === undefined, `convergence routes form a chain ${from} -> ${to} -> ${nextOf.get(to)}; keep one hop`)
+}
+
+if (errors.length > 0) {
+  console.error(`mode registry check FAILED (${errors.length}):`)
+  for (const message of errors) console.error(' - ' + message)
+  process.exit(1)
+}
+
+const counts = Object.entries(MODE_COUNTS).map(([tool, count]) => `${tool}=${count}`).join(' ')
+console.log(`mode registry ok: ${TOTAL_MODE_COUNT} modes [${counts}], ${OVERLAP_CLUSTERS.length} overlap clusters, ${referencedClusters.size} referenced`)
+import { CONVERGENCE_REDIRECTS, KIND_COUNTERPARTS, ROUTE_TARGET_MODULES } from '../lib/registry/routes.js'
+console.log(`routing ok: ${CONVERGENCE_REDIRECTS.length} convergence routes, ${KIND_COUNTERPARTS.length} kind counterparts, ${Object.keys(ROUTE_TARGET_MODULES).length} target-module metadata entries`)
 ```
 
 ## scripts/check-vendor.mjs
@@ -6444,6 +6818,190 @@ if (process.argv.includes('--check')) {
 await writeFile(target, document)
 console.log(`wrote docs/FULL-SOURCE.md — ${entries.length} files, ${totalLines} lines, v${version}`)
 for (const problem of indexProblems) console.warn(problem)
+```
+
+## scripts/gen-mode-convergence.mjs
+
+```javascript
+/**
+ * Render `docs/design/v400-mode-convergence.md` from the compiled registry.
+// Build first: `npm run build`, then `node scripts/gen-mode-convergence.mjs`.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import {
+  MODE_COUNTS,
+  MODE_REGISTRY,
+  OVERLAP_CLUSTERS,
+  TOOL_NAMES,
+  TOTAL_MODE_COUNT,
+} from '../lib/registry/modes.js'
+import { CONVERGENCE_REDIRECTS, KIND_COUNTERPARTS } from '../lib/registry/routes.js'
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const outPath = path.join(root, 'docs', 'design', 'v400-mode-convergence.md')
+
+const ACTION_LABEL = {
+  authority: '权威归属',
+  keep: '保留',
+  narrow: '收窄',
+  redirect: '重定向',
+  alias: '别名/输出视图',
+  absorb: '吸收合并',
+}
+
+const cell = (text) => String(text).replace(/\|/g, '\\|').replace(/\n/g, ' ')
+const code = (text) => `\`${text}\``
+
+const kindCounts = (entries, key) => {
+  const counts = {}
+  for (const entry of entries) counts[entry[key]] = (counts[entry[key]] ?? 0) + 1
+  return counts
+}
+
+const allKinds = kindCounts(MODE_REGISTRY, 'inputKind')
+const allLayers = kindCounts(MODE_REGISTRY, 'analysisLayer')
+const lines = []
+
+lines.push('# v3 → v4 模式收敛对照表（4.0.0-alpha.1 · 第 1 步盘点）')
+lines.push('')
+lines.push('- 日期：2026-12-15 · 基线：v3.0.1 工作树 · 数据源：`src/registry/modes.ts`（本表由 `scripts/gen-mode-convergence.mjs` 生成，改注册表后重跑即可同步）。')
+lines.push('- 范围：**本文件只做盘点与归属建议，不改任何工具实现。** 第 2 步的路由中间件与第 3 步的声明式 pipeline 待确认后再实施。')
+lines.push('- 校验：`npm run build && node scripts/check-mode-registry.mjs` —— 注册表与 7 个工具 schema 的 `*_MODES` 逐项、逐序对拍。')
+lines.push('')
+lines.push('## 1. 口径')
+lines.push('')
+lines.push('| 字段 | 取值 | 含义 |')
+lines.push('| --- | --- | --- |')
+lines.push('| `inputKind` | `jar` | 消费编译产物 jar（含其内 class 与元数据/资源） |')
+lines.push('| | `workspace` | 消费工程/源码侧目录：Java/Kotlin 源码、反编译后的源码树、配置/资源/日志文件 |')
+lines.push('| | `both` | 两种目标都能吃，或一次调用同时需要两侧 |')
+lines.push('| `analysisLayer` | `bytecode` | 读取的证据来自编译产物侧（class 文件、jar 内元数据与资源） |')
+lines.push('| | `ast-source` | 读取的证据来自工程/源码侧（源码文本与配置/资源/日志） |')
+lines.push('| | `hybrid` | 两侧证据都读，或接受任一侧（如 `diff`、`api-compat`） |')
+lines.push('')
+lines.push('`overlaps[].relation`：`duplicate` 同层同问重复 · `subset` 本模式是对方子集 · `superset` 本模式包含对方问题 · `complementary` 同一工作流的不同步骤 · `shared-engine` 共引擎不同输出 · `distinct-layer` 名字/问题相邻但 jar 侧与源码侧不同层。')
+lines.push('')
+lines.push('## 2. 盘点总览')
+lines.push('')
+lines.push('| 工具 | 模式数 | jar | workspace | both | bytecode | ast-source | hybrid |')
+lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+for (const tool of TOOL_NAMES) {
+  const entries = MODE_REGISTRY.filter((entry) => entry.tool === tool)
+  const k = kindCounts(entries, 'inputKind')
+  const l = kindCounts(entries, 'analysisLayer')
+  lines.push(`| ${code(tool)} | ${MODE_COUNTS[tool]} | ${k.jar ?? 0} | ${k.workspace ?? 0} | ${k.both ?? 0} | ${l.bytecode ?? 0} | ${l['ast-source'] ?? 0} | ${l.hybrid ?? 0} |`)
+}
+lines.push(`| **合计** | **${TOTAL_MODE_COUNT}** | ${allKinds.jar ?? 0} | ${allKinds.workspace ?? 0} | ${allKinds.both ?? 0} | ${allLayers.bytecode ?? 0} | ${allLayers['ast-source'] ?? 0} | ${allLayers.hybrid ?? 0} |`)
+lines.push('')
+lines.push('要点：')
+lines.push('')
+lines.push('- **jar 侧**：`decompile_mc_mod_jar`（24 = 20 jar + 2 workspace（`search`/`preview`）+ 2 both（`diff`/`package`））与 `mc_mod_audit`（26，全部 jar/bytecode）。')
+lines.push('- **工程/源码侧**：`author_mc_mod_code`（4）、`mc_mod_toolkit`（15）、`mc_mod_forward`（24 = 23 ast-source + `api-compat` hybrid，旧侧可读 jar）、`mc_mod_bridge`（6）。')
+lines.push('- **工作区侧**：`mc_mod_workspace`（6 = 5 workspace + `pipeline` both；按证据：`checkpoint` 读字节码审计断点 → bytecode，`explain` → ast-source，`workspace`/`context`/`reports`/`pipeline` → hybrid）。')
+lines.push('- 无目标的模式：`decompile_mc_mod_jar/history`、`batch-status`、`batch-control`；注册表按 jar 家族归类仅为路由分组，第 2 步中间件不应要求它们带目标。')
+lines.push('')
+lines.push(`## 3. 全量模式清单（${TOTAL_MODE_COUNT}）`)
+lines.push('')
+lines.push('| 工具 | 模式 | inputKind | analysisLayer | 重叠（集群 · 关系 → 对方） | 备注 |')
+lines.push('| --- | --- | --- | --- | --- | --- |')
+for (const tool of TOOL_NAMES) {
+  for (const entry of MODE_REGISTRY.filter((item) => item.tool === tool)) {
+    const overlaps = entry.overlaps.length === 0
+      ? '—'
+      : entry.overlaps.map((overlap) => `${code(overlap.cluster)} · ${overlap.relation} → ${overlap.with.map(code).join('、')}`).join('<br>')
+    lines.push(`| ${code(tool)} | ${code(entry.name)} | ${entry.inputKind} | ${entry.analysisLayer} | ${overlaps} | ${cell(entry.note ?? '')} |`)
+  }
+}
+lines.push('')
+lines.push(`## 4. v3 → v4 功能重叠与唯一权威归属（${OVERLAP_CLUSTERS.length} 个集群）`)
+lines.push('')
+lines.push('| # | 集群 | 共享问题 | 建议唯一权威 | 收敛动作（非保留项） |')
+lines.push('| ---: | --- | --- | --- | --- |')
+OVERLAP_CLUSTERS.forEach((cluster, index) => {
+  const actions = cluster.dispositions.filter((entry) => entry.action !== 'keep')
+  const summary = actions.length === 0
+    ? '按层/按阶段分工，各自保留'
+    : actions.map((entry) => `${code(entry.mode)}（${ACTION_LABEL[entry.action]}）`).join('；')
+  const authority = cluster.authority === null ? '不合并（按层/按阶段分工）' : code(cluster.authority)
+  lines.push(`| ${index + 1} | ${code(cluster.id)} | ${cell(cluster.question)} | ${authority} | ${summary} |`)
+})
+lines.push('')
+lines.push('### 逐集群处置明细')
+lines.push('')
+for (const cluster of OVERLAP_CLUSTERS) {
+  lines.push(`#### ${code(cluster.id)} — ${cluster.question}`)
+  lines.push('')
+  lines.push(cluster.authority === null
+    ? '**建议唯一权威**：不设单一权威——这是边界说明，按层/按阶段各自保留。'
+    : `**建议唯一权威**：${code(cluster.authority)}`)
+  lines.push('')
+  lines.push('| 模式 | 处置 | 说明 |')
+  lines.push('| --- | --- | --- |')
+  for (const entry of cluster.dispositions) {
+    lines.push(`| ${code(entry.mode)} | ${ACTION_LABEL[entry.action]} | ${cell(entry.note)} |`)
+  }
+  lines.push('')
+}
+lines.push('## 5. 第 2 步路由中间件（v4.0.0-alpha.1 已实现）')
+lines.push('')
+lines.push('路由在统一工具入口执行：`src/registry/middleware.ts` 包装全部 7 个工具，`src/registry/routing.ts` 做纯决策，`src/registry/routes.ts` 是路由表。命中转发的响应在顶层带 `meta.redirectedFrom`（出处、去向、原因、依据集群、目标类型与声明类型、参数对齐记录、被丢弃的参数、说明），并在 `notes` 末尾追加一行 `[routing] …`；未命中的调用原样执行，响应里不出现 `meta` 键。')
+lines.push('')
+lines.push('### 5.1 同层收敛转发（convergence-redirect / convergence-alias）')
+lines.push('')
+lines.push('调用的主目标类型与模式声明的 `inputKind` 一致（或目标无法归类）时生效；重定向类规则的调用方已被要求给出 `iOwnTheRights: true`，别名类规则只在调用方已带 `iOwnTheRights: true` 时转发，否则原样执行旧模式。`alias` 的 `mc_mod_toolkit/changelog` → `decompile_mc_mod_jar/diff` 已接通：`diff` 的主目标可以是源码目录（不经 jar 门）。')
+lines.push('')
+lines.push('| v3 调用 | v4 去向 | 参数对齐（旧名 → 新名） | 依据集群 |')
+lines.push('| --- | --- | --- | --- |')
+for (const rule of CONVERGENCE_REDIRECTS) {
+  const align = rule.align.length === 0 ? '—' : rule.align.map((mapping) => `${mapping.from.join(' / ')} → ${mapping.to}`).join('；')
+  lines.push(`| ${code(rule.from)} | ${code(rule.to)} | ${cell(align)} | ${code(rule.cluster)} |`)
+}
+lines.push('')
+lines.push('### 5.2 目标类型不符时的跨层对口（input-kind-mismatch）')
+lines.push('')
+lines.push('主目标在磁盘上的真实类型与模式声明的 `inputKind` 冲突、且存在接受该类型的权威模式时生效。')
+lines.push('')
+lines.push('| v3 调用 | 实际目标 | v4 去向 | 参数对齐（旧名 → 新名） | 调用方必须已给出 |')
+lines.push('| --- | --- | --- | --- | --- |')
+for (const rule of KIND_COUNTERPARTS) {
+  const align = rule.align.length === 0 ? '—' : rule.align.map((mapping) => `${mapping.from.join(' / ')} → ${mapping.to}`).join('；')
+  const consent = [
+    rule.requiresOwnershipConfirmation === true ? '`iOwnTheRights: true`' : null,
+    rule.requiresOriginalityConfirmation === true ? '`iUnderstandOriginality: true`' : null,
+  ].filter((item) => item !== null).join(' + ') || '—'
+  const consentNote = rule.from.startsWith('mc_mod_audit/') && rule.requiresOwnershipConfirmation !== true
+    ? `${consent}（来源审计工具本身还要求 \`iOwnTheRights: true\`）`
+    : consent
+  lines.push(`| ${code(rule.from)} | ${rule.when} | ${code(rule.to)} | ${cell(align)} | ${consentNote} |`)
+}
+lines.push('')
+lines.push('### 5.3 其余非保留处置（尚未接入自动转发）')
+lines.push('')
+lines.push('下表是收敛表里除已接通的 `redirect` / `alias` 以外的非保留处置。`absorb` / `narrow` 要先做能力合并或引擎统一，之后才谈转发；`authority === null` 的集群只是边界说明。')
+lines.push('')
+lines.push('| 模式 | 处置 | 说明 | 依据集群 |')
+lines.push('| --- | --- | --- | --- |')
+for (const cluster of OVERLAP_CLUSTERS) {
+  for (const entry of cluster.dispositions) {
+    if (entry.action === 'keep' || entry.action === 'authority') continue
+    const routed = CONVERGENCE_REDIRECTS.some((rule) => rule.from === entry.mode) || KIND_COUNTERPARTS.some((rule) => rule.from === entry.mode)
+    const isRedirectOrAlias = entry.action === 'redirect' || entry.action === 'alias'
+    if (isRedirectOrAlias && routed) continue
+    lines.push(`| ${code(entry.mode)} | ${ACTION_LABEL[entry.action]} | ${cell(entry.note)} | ${code(cluster.id)} |`)
+  }
+}
+lines.push('')
+lines.push('`mc_mod_toolkit/changelog` 的 `alias`（去 `decompile_mc_mod_jar/diff`）已接入自动转发：`decompile_mc_mod_jar` 的 `diff` 模式接受源码目录作为主目标 `target`，此时不经 jar 门、不做 jar 检查；`left` / `leftPath` 对齐为 `target`，`right` / `rightPath` 对齐为 `compareTarget`。调用方未带 `iOwnTheRights: true` 时中间件不替其补同意，`changelog` 保持原样执行。')
+lines.push('')
+lines.push('任何转发都必须先校验调用方是否真的具备目标工具所需的目标类型与确认标志（`iOwnTheRights` / `iUnderstandOriginality`）：类型不符的对口转发在缺同意时报 `E_TARGET_KIND_MISMATCH` 并在 hint 里点名对口模式与所需标志，同层收敛转发在缺同意时留在旧模式；绝不猜或替调用方补上同意。目的地模块在本 profile 里未注册时，报该模块自己的禁用码（如 `E_AUDIT_DISABLED`）并提示启用标志。完整说明见 `docs/design/v400-routing.md`。')
+lines.push('')
+
+mkdirSync(path.dirname(outPath), { recursive: true })
+writeFileSync(outPath, lines.join('\n'), 'utf8')
+console.log(`wrote ${path.relative(root, outPath)} (${lines.length} lines, ${TOTAL_MODE_COUNT} modes, ${OVERLAP_CLUSTERS.length} clusters)`)
 ```
 
 ## scripts/gen-vanilla-ids.mjs
@@ -17181,12 +17739,12 @@ export const AUTHORING_DESCRIPTION = [
   '⚠️ ORIGINALITY — READ FIRST. This tool writes NEW Minecraft mod code (Forge / NeoForge): project scaffolds, component snippets, static checks and documentation. It never copies code out of a jar. Use it only to help the user build their own mod; respect the licence of any project they study, and pass iUnderstandOriginality: true only after they confirm the result is their own original work.',
   '',
   'Modes:',
-  '  • scaffold — a complete importable Gradle project: @Mod entry point, ModRegistry with DeferredRegisters, mods.toml / neoforge.mods.toml, build.gradle, settings.gradle, gradle.properties, .gitignore, and docs/DEVELOPMENT.md + docs/REGISTRY.md.',
+  '  • scaffold — a complete importable Gradle project: @Mod entry point, ModRegistry with DeferredRegisters, mods.toml / neoforge.mods.toml / fabric.mod.json, build.gradle, settings.gradle, gradle.properties, .gitignore, and docs/DEVELOPMENT.md + docs/REGISTRY.md.',
   '  • snippet — one component: block, item, entity, block-entity, recipe, tag, event, config, network or jei. The template follows the selected target\'s API (RegistryObject vs DeferredHolder, ForgeConfigSpec vs ModConfigSpec, new ResourceLocation vs fromNamespaceAndPath, mods.toml vs neoforge.mods.toml, 1.21 singular tag folders).',
   '  • check — heuristic static review of a project: stale API for the selected target, imports from the wrong loader, missing imports, unbalanced braces, file/class/package mismatch, leftover __MOD_ID__, both toml files present, 1.21 tag folder rename. It reports file:line + a concrete fix, and never claims the project compiles.',
   '  • docs — regenerate docs/REGISTRY.md (from DeferredRegister usage) and docs/DEVELOPMENT.md.',
   '',
-  'Supported targets (deliberately narrow; other versions fail with E_TARGET_UNSUPPORTED): forge 1.20.1; neoforge 1.20.4, 1.20.6, 1.21.1, 1.21.11.',
+  'Supported targets (deliberately narrow; other versions fail with E_TARGET_UNSUPPORTED): forge 1.20.1; neoforge 1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.11, 26.1; fabric 1.20.1, 1.21.1, 1.21.4, 26.1. Pick one with loader + mcVersion (for example loader: "fabric", mcVersion: "26.1"). The 26.1 targets use Java 25, Gradle wrapper 9.4.0, net.fabricmc.fabric-loom 1.15-SNAPSHOT on Fabric (no mappings, no remapJar, standard implementation) and net.neoforged.moddev 2.0.148 on NeoForge.',
   '',
   'Style: pass referenceDir pointing at the user\'s existing sources (for example a decompiled tree) and indentation plus a copyright header comment are copied from it, so new files match the project they join.',
   '',
@@ -17275,6 +17833,7 @@ export const authorReportSchema = {
     gradleCommands: { type: 'array' },
     warnings: { type: 'array' },
     nextSteps: { type: 'array' },
+    meta: ROUTING_META_SCHEMA,
   },
 } as const
 
@@ -17339,6 +17898,7 @@ export function renderAuthorReport(_args: Record<string, any>, value: AuthoringR
   lines.push('', `> ${value.copyrightNotice}`)
   return [{ type: 'text', text: lines.join('\n') }]
 }
+import { ROUTING_META_SCHEMA } from '../registry/routes.js'
 ```
 
 ## src/author/run.ts
@@ -18041,7 +18601,17 @@ ${dependencyBlock}
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
-`
+${target.obfuscated ? '' : `
+// Minecraft 26.1 ships unobfuscated: standard jar task, no remapping.
+tasks.jar {
+    manifest {
+        attributes(
+            'Specification-Title': mod_id,
+            'Implementation-Version': project.version,
+        )
+    }
+}
+`}`
   return { path: 'build.gradle', content: subs(content, options) }
 }
 
@@ -18090,9 +18660,8 @@ mod_description=A mod scaffolded for ${target.label}
 # Minecraft / loader
 minecraft_version=${target.mcVersion}
 loader_version=${target.loaderVersion}
-fabric_api_version=0.110.0+${target.mcVersion}
-yarn_mappings=${target.mcVersion}+build.1
-java_version=${target.javaVersion}
+fabric_api_version=${target.fabricApiVersion ?? `0.110.0+${target.mcVersion}`}
+${target.obfuscated ? `yarn_mappings=${target.mcVersion}+build.1\n` : ''}java_version=${target.javaVersion}
 `
     return { path: 'gradle.properties', content: subs(fabric, options) }
   }
@@ -18156,7 +18725,11 @@ Generated for **${options.target.label}**.
 ## Requirements (not installed by this tool)
 
 - JDK ${options.target.javaVersion}
-- Gradle is pulled by the wrapper you generate in your IDE (IntelliJ IDEA: "Import Gradle project")
+${
+  options.target.gradleWrapperVersion === undefined
+    ? '- Gradle is pulled by the wrapper you generate in your IDE (IntelliJ IDEA: "Import Gradle project")'
+    : `- Gradle ${options.target.gradleWrapperVersion} — wrapper properties are written to \`gradle/wrapper/gradle-wrapper.properties\`; generate \`gradlew\` with your IDE or \`gradle wrapper\``
+}
 - Internet access for the loader/Minecraft artefacts on the first build
 
 ## Commands
@@ -18309,7 +18882,7 @@ function fabricMetadata(options: ScaffoldOptions): { path: string; content: stri
   },
   "mixins": [],
   "depends": {
-    "fabricloader": ">=0.16.0",
+    "fabricloader": ">=${target.obfuscated ? '0.16.0' : target.loaderVersion}",
     "minecraft": "~${target.mcVersion}",
     "java": ">=${target.javaVersion}",
     "fabric-api": "*"
@@ -18321,8 +18894,9 @@ function fabricMetadata(options: ScaffoldOptions): { path: string; content: stri
 
 function fabricGradleBuild(options: ScaffoldOptions): { path: string; content: string } {
   const target = options.target
+  const unobfuscated = target.obfuscated === false
   const content = `plugins {
-    id 'fabric-loom' version '${target.gradlePluginVersion}'
+    id '${target.gradlePluginId}' version '${target.gradlePluginVersion}'
     id 'maven-publish'
 }
 
@@ -18347,10 +18921,15 @@ repositories {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:\${minecraft_version}"
+${
+  unobfuscated
+    ? `    implementation "net.fabricmc:fabric-loader:\${loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"`
+    : `    minecraft "com.mojang:minecraft:\${minecraft_version}"
     mappings "net.fabricmc:yarn:\${yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:\${loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"`
+}
 }
 
 processResources {
@@ -18363,7 +18942,17 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
-`
+${unobfuscated ? `
+// Minecraft 26.1 ships unobfuscated: no mappings, no remapping — the standard jar task is the mod jar.
+tasks.jar {
+    manifest {
+        attributes(
+            'Specification-Title': mod_id,
+            'Implementation-Version': project.version,
+        )
+    }
+}
+` : ''}`
   return { path: 'build.gradle', content: subs(content, options) }
 }
 
@@ -18518,6 +19107,19 @@ public final class FabricDatagen implements DataGeneratorEntrypoint {
   return javaFile(`${options.packageName}.datagen`, 'FabricDatagen', body, options)
 }
 
+function gradleWrapperProperties(target: ModTarget): { path: string; content: string } | undefined {
+  if (target.gradleWrapperVersion === undefined) return undefined
+  const content = `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-${target.gradleWrapperVersion}-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+`
+  return { path: 'gradle/wrapper/gradle-wrapper.properties', content }
+}
+
 export async function scaffoldProject(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const files: Array<{ path: string; content: string }> = [
     mainClass(options),
@@ -18528,6 +19130,8 @@ export async function scaffoldProject(options: ScaffoldOptions): Promise<Scaffol
     gradleProperties(options),
     gitignore(),
   ]
+  const wrapperProperties = gradleWrapperProperties(options.target)
+  if (wrapperProperties !== undefined) files.push(wrapperProperties)
   if (options.target.loader === 'fabric') {
     files.push(fabricEvents(options), fabricNetwork(options), fabricDatagen(options))
   }
@@ -19423,6 +20027,10 @@ export interface ModTarget {
   javaVersion: number
   /** Loader artifact version used in build.gradle / mods.toml. */
   loaderVersion: string
+  /** Fabric API version pinned in gradle.properties (Fabric targets only). */
+  fabricApiVersion?: string
+  /** Gradle wrapper version written into the scaffold, when the toolchain requires one. */
+  gradleWrapperVersion?: string
   /** Gradle plugin id and version. */
   gradlePluginId: string
   gradlePluginVersion: string
@@ -19593,7 +20201,6 @@ const TARGETS: ModTarget[] = [
     notes: [
       'ModDevGradle (net.neoforged.moddev) 2.x; Java 21 toolchain.',
       'API shape matches 1.21.1 (`DeferredHolder`, `ResourceLocation.fromNamespaceAndPath`, singular tag folders).',
-      'The 21.4.x loader version was not verified online: bump it to the newest 21.4 build your IDE resolves.',
     ],
   },
   {
@@ -19618,7 +20225,6 @@ const TARGETS: ModTarget[] = [
       'Fabric Loom with the `fabric-loom` plugin and `fabric.mod.json` metadata.',
       'Registration has no DeferredRegister equivalent in the loader itself: entries are registered eagerly with `Registry.register`, and the Fabric API supplies the event, networking and datagen hooks.',
       '`new ResourceLocation(ns, path)` is still the constructor on 1.20.1.',
-      'Loader, Loom and Fabric API versions were not verified online — pin them to the numbers your launcher profile uses.',
     ],
   },
   {
@@ -19642,7 +20248,6 @@ const TARGETS: ModTarget[] = [
     notes: [
       'Java 21 toolchain; `ResourceLocation.fromNamespaceAndPath(...)` replaces the constructor.',
       'Data pack folders use the singular `tags/block`, `tags/item` names from 1.21 on.',
-      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
     ],
   },
   {
@@ -19665,16 +20270,16 @@ const TARGETS: ModTarget[] = [
     label: 'Fabric 1.21.4 (Java 21)',
     notes: [
       'Java 21 toolchain; item components replace the old NBT item tags in this era.',
-      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
     ],
   },
   {
     loader: 'neoforge',
     mcVersion: '26.1',
-    javaVersion: 21,
+    javaVersion: 25,
     loaderVersion: '26.1.0',
     gradlePluginId: 'net.neoforged.moddev',
-    gradlePluginVersion: '2.0.107',
+    gradlePluginVersion: '2.0.148',
+    gradleWrapperVersion: '9.4.0',
     gradleDsl: 'moddev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
@@ -19685,35 +20290,37 @@ const TARGETS: ModTarget[] = [
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
     obfuscated: false,
-    label: 'NeoForge 26.1 (Java 21, unobfuscated)',
+    label: 'NeoForge 26.1 (Java 25, unobfuscated)',
     notes: [
       'Minecraft 26.1 is the first era whose artifacts ship unobfuscated: class names are already readable and no mapping table exists or is needed.',
-      'ModDevGradle is the only supported plugin on this line; `mods.toml` is `neoforge.mods.toml` and Java 21 remains the floor.',
-      'Loader and plugin versions were not verified online — pin them to the numbers your launcher profile uses.',
+      'ModDevGradle (net.neoforged.moddev) 2.0.148 is the official MDK-26.1-ModDevGradle plugin; `mods.toml` is `neoforge.mods.toml` and Java 25 is the required toolchain.',
+      'The toolchain is Java 25 and the Gradle wrapper is pinned to 9.4.0.',
     ],
   },
   {
     loader: 'fabric',
     mcVersion: '26.1',
-    javaVersion: 21,
-    loaderVersion: '0.17.2',
-    gradlePluginId: 'fabric-loom',
-    gradlePluginVersion: '1.11.0',
+    javaVersion: 25,
+    loaderVersion: '0.18.4',
+    fabricApiVersion: '0.144.1+26.1',
+    gradleWrapperVersion: '9.4.0',
+    gradlePluginId: 'net.fabricmc.fabric-loom',
+    gradlePluginVersion: '1.15-SNAPSHOT',
     gradleDsl: 'loom',
     tomlFile: 'fabric.mod.json',
     modLoader: 'fabric',
-    loaderVersionRange: '[0.17,)',
+    loaderVersionRange: '[0.18,)',
     usesDeferredHolder: false,
     resourceLocationFactory: true,
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
     obfuscated: false,
-    label: 'Fabric 26.1 (Java 21, unobfuscated)',
+    label: 'Fabric 26.1 (Java 25, unobfuscated)',
     notes: [
-      'Minecraft 26.1 ships unobfuscated, so Loom needs no intermediary/yarn remap step and the decompiler needs no mapping table for it.',
+      'Minecraft 26.1 ships unobfuscated, so Loom (`net.fabricmc.fabric-loom` 1.15-SNAPSHOT) needs no intermediary/yarn mapping step and the decompiler needs no mapping table for it.',
       'Registration stays eager (`Registry.register`); the Fabric API supplies the event and datagen hooks.',
-      'Loader, Loom and API versions were not verified online — pin them before the first build.',
+      'Fabric Loader 0.18.4, Fabric API 0.144.1+26.1, Java 25 toolchain and Gradle wrapper 9.4.0; the build uses standard `implementation` and the `jar` task (no `modImplementation`, no `remapJar`).',
     ],
   },
 ]
@@ -21867,7 +22474,7 @@ export async function verifySources(options: BuildCheckOptions): Promise<BuildCh
  *
  * The old names still work: they are deprecated aliases, and using one leaves a
  * line in the report's `notes` so the caller learns the new spelling. They are
- * removed in v4.0.0.
+ * extended through v4.x and are only scheduled for removal in v5.0.0.
  *
  * Two rules are worth stating because they are the reason this file exists:
  *
@@ -22094,7 +22701,7 @@ export function resolveWrite(raw: Record<string, unknown>, spec: WriteSpec): Res
 export function deprecationNotes(resolved: ResolvedArg<unknown>, canonical: string): string[] {
   const notes: string[] = []
   for (const name of resolved.deprecated) {
-    notes.push(`\`${name}\` is deprecated since 3.0.0 — use \`${canonical}\`. The alias keeps working until 4.0.0.`)
+    notes.push(`\`${name}\` is deprecated since 3.0.0 — use \`${canonical}\`. The alias keeps working through 4.x and is scheduled for removal in 5.0.0.`)
   }
   for (const name of resolved.ignored) {
     notes.push(`\`${name}\` was ignored because \`${canonical}\` was also given.`)
@@ -22125,7 +22732,7 @@ export const COMMON_DESCRIPTIONS = {
 } as const
 
 /** Appended to the description of every deprecated alias field. */
-export const DEPRECATED_ALIAS_DESCRIPTION = 'Deprecated since 3.0.0; still accepted, prefer the canonical name. Removed in 4.0.0.'
+export const DEPRECATED_ALIAS_DESCRIPTION = 'Deprecated since 3.0.0; still accepted through 4.x, prefer the canonical name. Scheduled for removal in 5.0.0.'
 /**
  * The deprecation notes any tool owes its caller, derived from the raw arguments
  * alone.
@@ -22176,6 +22783,7 @@ export function notesForRawArgs(raw: unknown): string[] {
 import type { DecompileReport } from '../types.js'
 import type { ModuleFinding, ModuleReport, ModuleSeverity } from './module.js'
 import { PLUGIN_VERSION } from './version.js'
+import type { RoutingMeta } from '../registry/routes.js'
 
 export const TOOL_NAMES = [
   'decompile_mc_mod_jar',
@@ -22202,6 +22810,8 @@ export interface ReportEnvelope {
   nextSteps: string[]
   copyrightNotice: string
   notes: string[]
+  /** Present only when the v4.0.0 routing middleware auto-forwarded this call. */
+  meta?: RoutingMeta
 }
 
 function isModuleReport(report: ModuleReport | DecompileReport): report is ModuleReport {
@@ -22346,7 +22956,7 @@ export function toEnvelope(
     findings: findingsOfDecompileReport(report),
     // `data` must not alias `report`; an envelope is a snapshot.
     data: {},
-    notes: [...notes],
+    notes: [...(report.notes ?? []), ...notes],
   }
 }
 /**
@@ -22436,6 +23046,7 @@ export function envelopAuthoringReport(
 import { isDirectory } from '../toolkit/javasource.js'
 import { DecompileError } from '../core/errors.js'
 import { PLUGIN_VERSION } from './version.js'
+import { ROUTING_META_SCHEMA, type RoutingMeta } from '../registry/routes.js'
 
 export type ModuleSeverity = 'error' | 'warning' | 'info'
 
@@ -22472,6 +23083,8 @@ export interface ModuleReport {
   notes: string[]
   nextSteps: string[]
   data?: Record<string, unknown>
+  /** Present only when the v4.0.0 routing middleware auto-forwarded this call. */
+  meta?: RoutingMeta
 }
 
 const SEVERITY_ORDER: Record<ModuleSeverity, number> = { error: 0, warning: 1, info: 2 }
@@ -22669,6 +23282,7 @@ export function moduleReportSchema(modes: readonly string[]): Record<string, unk
       notes: { type: 'array', items: { type: 'string' } },
       nextSteps: { type: 'array', items: { type: 'string' } },
       data: { type: 'object' },
+      meta: ROUTING_META_SCHEMA,
     },
   }
 }
@@ -23073,7 +23687,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '3.0.0'
+export const PLUGIN_VERSION = '4.0.0'
 ```
 
 ## src/config.ts
@@ -23160,6 +23774,8 @@ export interface PluginConfig {
   enableDeepAnalysis: boolean
   /** Engineering modes inside the forward tool (build/CI/API/docs group) toggle. */
   enableEngineering: boolean
+  /** v4.0.0: inject the intent-routing guide into the system prompt and enable the workspace route action. */
+  enableIntentRouting: boolean
   /** Glob-ish patterns for classes/resources that must be skipped (com/example/**, *.accesswidener). */
   excludePatterns: string[]
   /** Refuse to read a single archive entry larger than this many MB (0 disables the guard). */
@@ -23206,6 +23822,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   enableWorkspace: true,
   enableDeepAnalysis: true,
   enableEngineering: true,
+  enableIntentRouting: true,
   excludePatterns: [],
   maxEntryMb: 64,
   maxConcurrentTasks: 2,
@@ -23337,6 +23954,9 @@ export const Config = Schema.object({
   enableEngineering: Schema.boolean()
     .default(true)
     .description('Enable the engineering modes of mc_mod_forward (build-matrix, ci-pipeline, semver, split-modules, api-compat, mkdocs, refactor-patch, cross-platform-precheck). Set false to keep only the original forward modes.'),
+  enableIntentRouting: Schema.boolean()
+    .default(true)
+    .description('v4.0.0: inject the intent-routing guide into the system prompt and enable the mc_mod_workspace action="route" intent router. Set false to turn the router off.'),
   historyLogPath: Schema.string()
     .default('')
     .description('JSONL run history used by mode="history". Empty = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl.'),
@@ -23434,6 +24054,7 @@ export function normalizeConfig(raw: unknown): PluginConfig {
     enableWorkspace: asBoolean(source.enableWorkspace, DEFAULT_CONFIG.enableWorkspace),
     enableDeepAnalysis: asBoolean(source.enableDeepAnalysis, DEFAULT_CONFIG.enableDeepAnalysis),
     enableEngineering: asBoolean(source.enableEngineering, DEFAULT_CONFIG.enableEngineering),
+    enableIntentRouting: asBoolean(source.enableIntentRouting, DEFAULT_CONFIG.enableIntentRouting),
     excludePatterns: asStringArray(source.excludePatterns, DEFAULT_CONFIG.excludePatterns),
     maxEntryMb: asNumber(source.maxEntryMb, DEFAULT_CONFIG.maxEntryMb, 0, 4096),
     maxConcurrentTasks: asNumber(source.maxConcurrentTasks, DEFAULT_CONFIG.maxConcurrentTasks, 1, 8),
@@ -28913,6 +29534,8 @@ export type ErrorCode =
   | 'E_FORWARD_DISABLED'
   | 'E_BRIDGE_DISABLED'
   | 'E_WORKSPACE_DISABLED'
+  | 'E_TARGET_KIND_MISMATCH'
+  | 'E_INTENT_ROUTING_DISABLED'
   | 'E_DEEP_ANALYSIS_DISABLED'
   | 'E_ENGINEERING_DISABLED'
   | 'E_TARGET_UNSUPPORTED'
@@ -29653,12 +30276,25 @@ export function describeHistory(report: HistoryReport): string {
  * `kotlin.Metadata` without a Kotlin compiler.
  *
  * The annotation holds the only record of what the author wrote: which
- * declarations were `internal`, which top-level functions a file published, and
- * the names of its `typealias`es — all of it erased from the descriptors the
- * class file actually contains. `d1` is that record, bit-packed and then
- * protobuf-encoded; `d2` is the string table it refers to.
+ * declarations were `internal`, which top-level functions a file published, the
+ * names of its `typealias`es, and which value parameters declare a default — all
+ * of it erased from the descriptors the class file actually contains. `d1` is
+ * that record, protobuf-encoded; `d2` is the string table it refers to.
  *
- * Two small decoders are enough for what the API surface needs:
+ * Two payload layouts exist in the wild and both are decoded here:
+ *
+ * - **Modern Kotlin (2.x)**: `d1` is one string holding raw bytes (one byte per
+ *   UTF-16 code unit) — a `0` marker, a varint header length and the JVM string
+ *   table types, then a `Class` or `Package` protobuf message. Names inside the
+ *   message are integer indices into `d2`. The annotation elements are `k`
+ *   (kind), `mv`, `xi`, `d1` and `d2`.
+ * - **Older packed form** (also what the synthetic fixtures in this repo write):
+ *   `d1` is 7-bits-per-character packed, names are UTF-8 strings inside the
+ *   message, and the annotation uses `kind`/`pn`. {@link unpackBitEncoding} reads
+ *   that packing; it is kept as the fallback when the modern layout does not
+ *   match.
+ *
+ * Two small decoders do most of the work:
  *
  * 1. {@link unpackBitEncoding} — the 7-bits-per-character packing `d1` uses. Kotlin
  *    writes it so the literal survives as ASCII; every character carries seven
@@ -29667,16 +30303,18 @@ export function describeHistory(report: HistoryReport): string {
  *    needs. No schema compiler, no runtime: a field is a varint tag, and the
  *    four wire types are read by hand.
  *
- * The field numbers below come from the Kotlin metadata schema (`KmClass`,
- * `KmPackage`, `KmFunction`, `KmProperty`, `KmTypeAlias`). They are the one part
- * of this file that cannot be derived from first principles, so they are named
- * constants instead of magic numbers, and {@link KOTLIN_METADATA_FIELDS} is the
- * single place to correct.
+ * The field numbers below come from the Kotlin metadata schema (`ProtoBuf.Class`,
+ * `ProtoBuf.Package`, `ProtoBuf.Function`, `ProtoBuf.Property`,
+ * `ProtoBuf.TypeAlias`, `ProtoBuf.ValueParameter`), read out of
+ * `kotlin-compiler.jar`. They are the one part of this file that cannot be
+ * derived from first principles, so they are named constants instead of magic
+ * numbers: {@link KOTLIN_METADATA_FIELDS} is the synthetic/legacy layout and
+ * {@link KOTLIN_PROTO_FIELDS} the real compiler protobuf layout.
  *
- * What this decoder deliberately does not do: resolve `d2` names, decode
- * nullability or type shapes, or understand the JVM extension block. The surface
- * needs names and visibilities; anything finer would be a promise the fixtures
- * cannot keep.
+ * What this decoder deliberately does not do: decode nullability or type shapes,
+ * or understand the JVM extension block. The surface needs names, visibilities
+ * and default-value flags; anything finer would be a promise the fixtures cannot
+ * keep.
  */
 
 /** The annotation whose `d1` payload this file reads. */
@@ -29714,11 +30352,31 @@ const VISIBILITIES: readonly KotlinVisibility[] = [
   'local',
 ]
 
+/**
+ * One value parameter of a function, as `ProtoBuf.ValueParameter` records it.
+ *
+ * `flags` bit 1 is the synthetic `HAS_DEFAULT_VALUE` flag (named
+ * `DECLARES_DEFAULT_VALUE` in the Kotlin compiler's `Flags` table):
+ * `flags = 2` declares a default, `flags = 0` does not. Verified against
+ * kotlinc 2.4.10 output — see {@link ktDeclaresDefaultValue}.
+ */
+export interface KotlinValueParameter {
+  name: string
+  flags: number
+  declaresDefaultValue: boolean
+}
+
 /** A declaration the metadata names: a function, a property or a type alias. */
 export interface KotlinDeclaration {
   name: string
   flags: number
   visibility: KotlinVisibility
+  /**
+   * Present on functions whose message carries value-parameter records. Absent
+   * when the payload does not record parameters (legacy synthetic fixtures), so
+   * "no parameters recorded" is not confused with "zero parameters".
+   */
+  valueParameters?: KotlinValueParameter[]
 }
 
 /** The parts of `kotlin.Metadata` the API surface uses. */
@@ -29746,9 +30404,42 @@ export const KOTLIN_METADATA_FIELDS = {
   typeAlias: { flags: 1, name: 2 },
 } as const
 
+/**
+ * Field numbers of the real compiler protobuf messages (`kotlin-compiler.jar`,
+ * `org.jetbrains.kotlin.metadata.ProtoBuf`). Names are varint indices into `d2`.
+ *
+ * - `Function.flags` (9) is optional: when it is absent, `old_flags` (1) carries
+ *   the same flags word. The same fallback applies to `Property.flags` (11 → 1).
+ * - `ValueParameter.flags` (1) bit 1 → `declaresDefaultValue`.
+ */
+export const KOTLIN_PROTO_FIELDS = {
+  class: { flags: 1, fqName: 3, constructor: 8, function: 9, property: 10, typeAlias: 11 },
+  package: { function: 3, property: 4, typeAlias: 5 },
+  function: { oldFlags: 1, name: 2, valueParameter: 6, flags: 9 },
+  property: { oldFlags: 1, name: 2, flags: 11 },
+  typeAlias: { flags: 1, name: 2 },
+  valueParameter: { flags: 1, name: 2 },
+} as const
+
 /** Bit offset and width of the visibility field inside a declaration's flags. */
 const VISIBILITY_SHIFT = 1
 const VISIBILITY_MASK = 0b111
+
+/**
+ * Bit position of `HAS_DEFAULT_VALUE` inside a `ValueParameter.flags` word.
+ *
+ * The Kotlin compiler defines this as `Flags.DECLARES_DEFAULT_VALUE` with
+ * `offset = 1`, `bitWidth = 1`. A real 2.4.10 compile confirmed it: the default
+ * parameter of `fun greet(name: String = "world", times: Int = 1)` carries
+ * `flags = 2`, a parameter without a default carries `flags = 0`.
+ */
+export const HAS_DEFAULT_VALUE_SHIFT = 1
+export const HAS_DEFAULT_VALUE_MASK = 1 << HAS_DEFAULT_VALUE_SHIFT
+
+/** True when a `ProtoBuf.ValueParameter.flags` word declares a default value. */
+export function ktDeclaresDefaultValue(flags: number): boolean {
+  return ((flags >>> HAS_DEFAULT_VALUE_SHIFT) & 1) === 1
+}
 
 /**
  * Unpack the `d1` payload: seven bits per character, low bits first, into bytes.
@@ -29848,6 +30539,11 @@ function fieldOf(fields: readonly ProtoField[], number: number): ProtoField | un
   return fields.find((field) => field.number === number)
 }
 
+function numberField(fields: readonly ProtoField[], number: number): number | undefined {
+  const field = fieldOf(fields, number)
+  return field !== undefined && field.wire === 0 && typeof field.value === 'number' ? field.value : undefined
+}
+
 function messageOf(fields: readonly ProtoField[], number: number): ProtoField[] | undefined {
   const field = fields.find((entry) => entry.number === number && entry.wire === 2)
   if (field === undefined || typeof field.value === 'number') return undefined
@@ -29870,14 +30566,28 @@ export function ktVisibility(flags: number): KotlinVisibility {
   return VISIBILITIES[code] ?? 'local'
 }
 
-function declaration(fields: readonly ProtoField[]): KotlinDeclaration | undefined {
+function legacyValueParametersOf(fields: readonly ProtoField[]): KotlinValueParameter[] | undefined {
+  const messages = messagesOf(fields, KOTLIN_PROTO_FIELDS.function.valueParameter)
+  if (messages.length === 0) return undefined
+  return messages.map((message) => {
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.valueParameter.flags) ?? 0
+    const name = resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.valueParameter.name), undefined) ?? ''
+    return { name, flags, declaresDefaultValue: ktDeclaresDefaultValue(flags) }
+  })
+}
+
+function declaration(fields: readonly ProtoField[], withValueParameters = false): KotlinDeclaration | undefined {
   const nameField = fieldOf(fields, KOTLIN_METADATA_FIELDS.function.name)
   if (nameField === undefined || nameField.wire !== 2 || typeof nameField.value === 'number') return undefined
-  const flagsField = fieldOf(fields, KOTLIN_METADATA_FIELDS.function.flags)
-  const flags = flagsField !== undefined && typeof flagsField.value === 'number' ? flagsField.value : 0
+  const flags = numberField(fields, KOTLIN_METADATA_FIELDS.function.flags) ?? 0
   const name = utf8(nameField.value)
   if (name === '') return undefined
-  return { name, flags, visibility: ktVisibility(flags) }
+  const entry: KotlinDeclaration = { name, flags, visibility: ktVisibility(flags) }
+  if (withValueParameters) {
+    const parameters = legacyValueParametersOf(fields)
+    if (parameters !== undefined) entry.valueParameters = parameters
+  }
+  return entry
 }
 
 function declarations(fields: readonly ProtoField[], numbers: { function: number; property: number; typeAlias: number }): {
@@ -29885,14 +30595,157 @@ function declarations(fields: readonly ProtoField[], numbers: { function: number
   properties: KotlinDeclaration[]
   typeAliases: KotlinDeclaration[]
 } {
-  const collect = (number: number): KotlinDeclaration[] =>
+  const collect = (number: number, withValueParameters = false): KotlinDeclaration[] =>
     messagesOf(fields, number)
-      .map((message) => declaration(message))
+      .map((message) => declaration(message, withValueParameters))
       .filter((entry): entry is KotlinDeclaration => entry !== undefined)
   return {
-    functions: collect(numbers.function),
+    functions: collect(numbers.function, true),
     properties: collect(numbers.property),
     typeAliases: collect(numbers.typeAlias),
+  }
+}
+
+/**
+ * A name in a real metadata message: either an integer index into `d2` (modern
+ * compiler) or, when the field is length-delimited, UTF-8 text (legacy form).
+ * `d2` indices are used as-is, which matches the compiler's name resolver for
+ * the ordinary declarations decoded here.
+ */
+function resolvedName(field: ProtoField | undefined, strings: readonly string[] | undefined): string | undefined {
+  if (field === undefined) return undefined
+  if (field.wire === 2 && typeof field.value !== 'number') {
+    const name = utf8(field.value)
+    return name === '' ? undefined : name
+  }
+  if (field.wire === 0 && typeof field.value === 'number') {
+    const name = strings?.[field.value]
+    return name === undefined || name === '' ? undefined : name
+  }
+  return undefined
+}
+
+function valueParametersOf(fields: readonly ProtoField[], strings: readonly string[]): KotlinValueParameter[] | undefined {
+  const messages = messagesOf(fields, KOTLIN_PROTO_FIELDS.function.valueParameter)
+  if (messages.length === 0) return undefined
+  return messages.map((message) => {
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.valueParameter.flags) ?? 0
+    return {
+      name: resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.valueParameter.name), strings) ?? '',
+      flags,
+      declaresDefaultValue: ktDeclaresDefaultValue(flags),
+    }
+  })
+}
+
+/**
+ * Decode the real compiler layout for one message group. `fieldNumbers` selects
+ * the class (9/10/11) or package (3/4/5) declaration fields; function flags fall
+ * back to `old_flags`, property flags to `old_flags`, as the schema specifies.
+ */
+function protoDeclarations(
+  fields: readonly ProtoField[],
+  strings: readonly string[],
+  numbers: { function: number; property: number; typeAlias: number },
+): {
+  functions: KotlinDeclaration[]
+  properties: KotlinDeclaration[]
+  typeAliases: KotlinDeclaration[]
+} {
+  // In the compiler schema `flags` / `old_flags` are optional with default 6
+  // (`public final`): a message that omits them is a plain public declaration,
+  // not an internal one. Field 9/11 overrides field 1 only when present.
+  const DEFAULT_PROTO_FLAGS = 6
+  const plain = (message: ProtoField[], oldFlags: number, flags: number): KotlinDeclaration | undefined => {
+    const name = resolvedName(fieldOf(message, 2), strings)
+    if (name === undefined) return undefined
+    const value = numberField(message, flags) ?? numberField(message, oldFlags) ?? DEFAULT_PROTO_FLAGS
+    return { name, flags: value, visibility: ktVisibility(value) }
+  }
+  const functions: KotlinDeclaration[] = []
+  for (const message of messagesOf(fields, numbers.function)) {
+    const name = resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.function.name), strings)
+    if (name === undefined) continue
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.function.flags)
+      ?? numberField(message, KOTLIN_PROTO_FIELDS.function.oldFlags)
+      ?? DEFAULT_PROTO_FLAGS
+    const entry: KotlinDeclaration = { name, flags, visibility: ktVisibility(flags) }
+    const parameters = valueParametersOf(message, strings)
+    if (parameters !== undefined) entry.valueParameters = parameters
+    functions.push(entry)
+  }
+  const properties: KotlinDeclaration[] = []
+  for (const message of messagesOf(fields, numbers.property)) {
+    const entry = plain(message, KOTLIN_PROTO_FIELDS.property.oldFlags, KOTLIN_PROTO_FIELDS.property.flags)
+    if (entry !== undefined) properties.push(entry)
+  }
+  const typeAliases: KotlinDeclaration[] = []
+  for (const message of messagesOf(fields, numbers.typeAlias)) {
+    const name = resolvedName(fieldOf(message, KOTLIN_PROTO_FIELDS.typeAlias.name), strings)
+    if (name === undefined) continue
+    const flags = numberField(message, KOTLIN_PROTO_FIELDS.typeAlias.flags) ?? DEFAULT_PROTO_FLAGS
+    typeAliases.push({ name, flags, visibility: ktVisibility(flags) })
+  }
+  return { functions, properties, typeAliases }
+}
+
+/**
+ * Unwrap the modern `d1` layout: raw bytes (one per UTF-16 code unit), `0x00`
+ * marker, a varint byte length of the JVM string-table-type header, that many
+ * header bytes, then the protobuf message. Returns the message bytes, or
+ * `undefined` when the payload is not in this layout.
+ */
+export function unwrapModernD1(parts: readonly string[]): Uint8Array | undefined {
+  const codes: number[] = []
+  for (const part of parts) {
+    for (const character of part) {
+      const code = character.codePointAt(0) ?? -1
+      if (code > 0xff) return undefined
+      codes.push(code)
+    }
+  }
+  if (codes.length < 4 || codes[0] !== 0) return undefined
+  let at = 1
+  let headerLength = 0
+  let shift = 0
+  let complete = false
+  for (let index = 0; index < 5; index += 1) {
+    const byte = codes[at]
+    if (byte === undefined) return undefined
+    at += 1
+    headerLength += (byte & 0x7f) * 2 ** shift
+    if ((byte & 0x80) === 0) {
+      complete = true
+      break
+    }
+    shift += 7
+  }
+  if (!complete || headerLength <= 0) return undefined
+  const bodyStart = at + headerLength
+  if (bodyStart >= codes.length) return undefined
+  return Uint8Array.from(codes.slice(bodyStart))
+}
+
+function modernMetadata(
+  d1: readonly string[],
+  d2: readonly string[],
+  kind: KotlinClassKind,
+  packageName: string,
+): KotlinMetadata | undefined {
+  const body = unwrapModernD1(d1)
+  if (body === undefined) return undefined
+  const fields = readProtoFields(body)
+  if (fields === undefined) return undefined
+  const isClass = kind === 'class' || kind === 'synthetic-class'
+  const classDeclarations = protoDeclarations(fields, d2, KOTLIN_PROTO_FIELDS.class)
+  const packageDeclarations = protoDeclarations(fields, d2, KOTLIN_PROTO_FIELDS.package)
+  return {
+    kind,
+    packageName,
+    typeAliases: isClass ? classDeclarations.typeAliases : packageDeclarations.typeAliases,
+    functions: isClass ? classDeclarations.functions : packageDeclarations.functions,
+    properties: isClass ? classDeclarations.properties : packageDeclarations.properties,
+    decoded: true,
   }
 }
 
@@ -29900,8 +30753,12 @@ function declarations(fields: readonly ProtoField[], numbers: { function: number
  * Decode one `kotlin.Metadata` annotation.
  *
  * `values` is whatever the class reader kept: the annotation's elements, each
- * with its name and its string values. `kind` is a varint element, `d1` a
- * string array, `packageName` a single string.
+ * with its name and its string values. The kind element is `kind` (legacy) or
+ * `k` (modern compiler), `d1` the payload, `d2` the modern string table and
+ * `pn`/`packageName` the optional package name.
+ *
+ * The modern raw-byte layout is tried first; when the payload does not match it
+ * (older compiler or synthetic fixture), the 7-bit packed layout is decoded.
  */
 export function decodeKotlinMetadata(
   values: readonly { name: string; values: readonly string[] }[],
@@ -29909,13 +30766,16 @@ export function decodeKotlinMetadata(
   const element = (name: string): readonly string[] => values.find((entry) => entry.name === name)?.values ?? []
   const d1 = element('d1')
   if (d1.length === 0) return undefined
-  const kindValue = Number(element('kind')[0] ?? '')
+  const kindValue = Number(element('kind')[0] ?? element('k')[0] ?? '')
   const kind = Number.isFinite(kindValue) && kindValue >= 1 && kindValue <= KIND_NAMES.length
     ? (KIND_NAMES[kindValue - 1] as KotlinClassKind)
     : 'unknown'
   // The annotation element is `pn`; a reader that normalised the name for us
   // would hand over `packageName`, so both spellings are accepted.
   const packageName = element('pn')[0] ?? element('packageName')[0] ?? ''
+
+  const modern = modernMetadata(d1, element('d2'), kind, packageName)
+  if (modern !== undefined) return modern
 
   const payload = unpackBitEncoding(d1)
   if (payload === undefined) return undefined
@@ -30002,6 +30862,13 @@ export async function readManifest(archive: ZipArchive): Promise<Record<string, 
   return parseManifest(text).main
 }
 
+/**
+ * How many nested jar names the summary keeps. The count is kept separately and
+ * covers every payload: Fabric API ships 45 of them, and stopping the count at
+ * the sample made the report say "25 nested jar(s) were found".
+ */
+const NESTED_JAR_SAMPLE = 25
+
 /** Structural facts about the jar, no metadata interpretation. */
 export async function summarizeJar(
   archive: ZipArchive,
@@ -30012,6 +30879,7 @@ export async function summarizeJar(
   const classEntries: string[] = []
   let resourceCount = 0
   const nestedJars: string[] = []
+  let nestedJarCount = 0
 
   for (const entry of archive.entries) {
     if (entry.isDirectory) continue
@@ -30020,7 +30888,10 @@ export async function summarizeJar(
       continue
     }
     resourceCount += 1
-    if (/\.jar$/i.test(entry.name) && nestedJars.length < 25) nestedJars.push(entry.name)
+    if (/\.jar$/i.test(entry.name)) {
+      nestedJarCount += 1
+      if (nestedJars.length < NESTED_JAR_SAMPLE) nestedJars.push(entry.name)
+    }
   }
 
   const rootCounts = new Map<string, number>()
@@ -30042,6 +30913,7 @@ export async function summarizeJar(
     entryCount: archive.size,
     classCount: classEntries.length,
     resourceCount,
+    nestedJarCount,
     nestedJars,
     hasManifest: archive.has(MANIFEST_PATH),
     roots,
@@ -32976,11 +33848,11 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   if (signed) {
     risks.push({ level: 'low', code: 'SIGNED_JAR', message: 'The jar carries signature files; any modified output no longer matches them (informational only).' })
   }
-  if (summary.nestedJars.length > 0) {
+  if (summary.nestedJarCount > 0) {
     risks.push({
       level: 'low',
       code: 'NESTED_JARS',
-      message: `${summary.nestedJars.length} nested jar(s) (JiJ). Decompile them separately for their sources.`,
+      message: `${summary.nestedJarCount} nested jar(s) (JiJ). Decompile them separately for their sources.`,
     })
   }
   if (loader.type === 'unknown') {
@@ -33013,7 +33885,7 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
     recommendation.push('Commercial protector: only inspect what is visible; the plugin will not remove protection. Treat the licence before any use.')
   }
   if (metadata?.accessWidener !== undefined) recommendation.push(`accessWidener declared (${metadata.accessWidener}); widened members appear in the sources.`)
-  if (summary.nestedJars.length > 0) recommendation.push(`Extract ${summary.nestedJars[0]} and run the tool on it for the JiJ payload.`)
+  if (summary.nestedJarCount > 0) recommendation.push(`Extract ${summary.nestedJars[0]} and run the tool on it for the JiJ payload.`)
   if (signed) recommendation.push('Signed jar: keep the original for verification; do not redistribute modified output.')
 
   return {
@@ -33037,7 +33909,7 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
     integrity: {
       zeroByteEntries,
       signed,
-      nestedJars: summary.nestedJars.length,
+      nestedJars: summary.nestedJarCount,
       duplicateEntries,
       unsafeEntries: unsafe.slice(0, 10),
     },
@@ -40722,9 +41594,15 @@ function constantLiteral(text: string): string | undefined {
 }
 
 /**
- * Which declared parameters carry a default value. `@JvmOverloads` turns each
- * trailing default into an extra Java entry point, so the mask decides how many
- * overloads the compiler emits.
+ * Which declared parameters carry a default value, read from the parameter-list
+ * text. `@JvmOverloads` turns each trailing default into an extra Java entry
+ * point, so the mask decides how many overloads the compiler emits.
+ *
+ * This is the no-metadata fallback: a source tree has no `kotlin.Metadata`. A
+ * compiled class carries it, and the decoder exposes each function's default
+ * flags as {@link KotlinDeclaration.valueParameters} (see
+ * {@link kotlinDefaultMaskOfMetadata} and `ktDeclaresDefaultValue` in
+ * `core/kotlin-metadata.ts`).
  */
 function kotlinDefaultMask(list: string): boolean[] {
   const inner = list.trim()
@@ -40744,6 +41622,21 @@ function kotlinDefaultMask(list: string): boolean[] {
     }
     return false
   })
+}
+
+/**
+ * Default-value mask for one Kotlin function from its decoded `kotlin.Metadata`:
+ * bit 1 of each `ValueParameter.flags` word (`HAS_DEFAULT_VALUE`, value 2).
+ * Returns `undefined` when the metadata is absent or records no parameters, so
+ * the caller can fall back to the source-text heuristic above.
+ */
+export function kotlinDefaultMaskOfMetadata(
+  metadata: KotlinMetadata | undefined,
+  functionName: string,
+): boolean[] | undefined {
+  const entry = metadata?.functions.find((fn) => fn.name === functionName)
+  if (entry?.valueParameters === undefined) return undefined
+  return entry.valueParameters.map((parameter) => parameter.declaresDefaultValue)
 }
 
 /**
@@ -43040,7 +43933,7 @@ interface CompatRule {
   fix: string
   severity: 'error' | 'warning'
   /** Targets on which this is a problem. */
-  applies: (mcVersion: string, javaVersion: 17 | 21) => boolean
+  applies: (mcVersion: string, javaVersion: 17 | 21 | 25) => boolean
 }
 
 function versionAtLeast(version: string, floor: string): boolean {
@@ -43319,9 +44212,18 @@ export async function runBuildMatrix(args: ForwardToolArgs, signal?: AbortSignal
   }
 
   const slugs = context.targets.map((target) => targetSlug(target))
+  const commonJava = Math.max(21, ...context.targets.map((target) => profileFor(target).javaVersion))
   await write(path.join(context.root, 'settings.gradle.kts'), settingsScript(context.modId, slugs))
   await write(path.join(context.root, 'build.gradle.kts'), rootScript(context.modId, context.pkg))
-  await write(path.join(context.root, 'common', 'build.gradle.kts'), commonScript(context.modId))
+  const wrapperVersion = context.targets
+    .map((target) => profileFor(target).gradleWrapperVersion)
+    .filter((version): version is string => typeof version === 'string')
+    .sort()
+    .at(-1)
+  if (wrapperVersion !== undefined) {
+    await write(path.join(context.root, 'gradle', 'wrapper', 'gradle-wrapper.properties'), wrapperProperties(wrapperVersion))
+  }
+  await write(path.join(context.root, 'common', 'build.gradle.kts'), commonScript(context.modId, commonJava))
   await write(
     path.join(context.root, 'common', 'src', 'main', 'java', packageToPath(context.pkg), 'package-info.java'),
     packageInfo(
@@ -43396,6 +44298,17 @@ export async function runBuildMatrix(args: ForwardToolArgs, signal?: AbortSignal
   return finishEngineering(report, args)
 }
 
+function wrapperProperties(version: string): string {
+  return `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-${version}-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+`
+}
+
 function settingsScript(modId: string, slugs: readonly string[]): string {
   const includes = [':common', ...slugs.map((slug) => `:platforms:${slug}`)]
     .map((entry) => `include("${entry}")`)
@@ -43450,7 +44363,7 @@ extra["mod_id"] = "${gradleString(modId)}"
 `
 }
 
-function commonScript(modId: string): string {
+function commonScript(modId: string, javaVersion: number = 21): string {
   return `// Generated by mc_mod_forward (build-matrix).
 // Loader-free code only: no Minecraft and no loader classes may be imported here.
 plugins {
@@ -43458,7 +44371,7 @@ plugins {
 }
 
 java {
-    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+    toolchain.languageVersion.set(JavaLanguageVersion.of(${javaVersion}))
 }
 
 dependencies {
@@ -43512,15 +44425,56 @@ tasks.jar {
 `
   }
   if (profile.gradleDsl === 'loom') {
+    const loomPlugin = profile.gradlePluginId ?? 'fabric-loom'
+    const loomVersion = profile.gradlePluginVersion ?? '1.9.2'
+    const loaderVersion = profile.loaderVersion ?? '0.16.10'
+    const fabricApiVersion = profile.fabricApiVersion ?? `0.110.0+${profile.mcVersion}`
+    if (profile.obfuscated === false) {
+      return `// Generated by mc_mod_forward (build-matrix) for ${target}.
+// Unobfuscated era: Loom ${loomVersion}, Fabric Loader ${loaderVersion}, Fabric API ${fabricApiVersion}, Java ${profile.javaVersion}.
+// Dependencies use standard implementation and the jar task ships the mod directly.
+plugins {
+    id("${loomPlugin}") version "${loomVersion}"
+}
+
+val loaderVersion = "${loaderVersion}"
+val fabricApiVersion = "${fabricApiVersion}"
+
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(${profile.javaVersion}))
+}
+
+repositories {
+    maven { url = uri("https://maven.fabricmc.net/") }
+}
+
+dependencies {
+    implementation("net.fabricmc:fabric-loader:\${loaderVersion}")
+    implementation("net.fabricmc.fabric-api:fabric-api:\${fabricApiVersion}")
+    implementation(project(":common"))
+}
+
+tasks.jar {
+    manifest {
+        attributes(
+            "Specification-Title" to "${gradleString(modId)}",
+            "Implementation-Version" to project.version,
+        )
+    }
+}
+
+// Group: ${slug}
+`
+    }
     return `// Generated by mc_mod_forward (build-matrix) for ${target}.
 // TODO: pin Loom, the loader and the Fabric API version your project builds against.
 plugins {
-    id("fabric-loom") version "1.9.2"
+    id("${loomPlugin}") version "${loomVersion}"
 }
 
 val minecraftVersion = "${profile.mcVersion}"
-val loaderVersion = "0.16.10"
-val fabricApiVersion = "0.110.0+${profile.mcVersion}"
+val loaderVersion = "${loaderVersion}"
+val fabricApiVersion = "${fabricApiVersion}"
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(${profile.javaVersion}))
@@ -43550,13 +44504,13 @@ tasks.jar {
 // Group: ${slug}
 `
   }
-  const pluginVersion = neoforgePluginFor(profile.mcVersion)
-  const loaderVersion = neoforgeLoaderFor(profile.mcVersion)
+  const pluginVersion = profile.gradlePluginVersion ?? neoforgePluginFor(profile.mcVersion)
+  const loaderVersion = profile.loaderVersion ?? neoforgeLoaderFor(profile.mcVersion)
   if (profile.gradleDsl === 'moddev') {
     return `// Generated by mc_mod_forward (build-matrix) for ${target}.
-// TODO: pin the ModDevGradle plugin and NeoForge versions your project builds against.
+// ModDevGradle ${pluginVersion}, NeoForge ${loaderVersion}, Java ${profile.javaVersion}.
 plugins {
-    id("net.neoforged.moddev") version "2.0.78"
+    id("${profile.gradlePluginId ?? 'net.neoforged.moddev'}") version "${pluginVersion}"
 }
 
 neoForge {
@@ -43638,6 +44592,7 @@ const NEOFORGE_PLUGIN: Record<string, string> = {
   '1.21.1': '2.0.78',
   '1.21.4': '2.0.78',
   '1.21.11': '2.0.78',
+  '26.1': '2.0.148',
 }
 
 /** Pinned NeoForge loader versions, keyed by Minecraft version. */
@@ -43647,6 +44602,7 @@ const NEOFORGE_LOADER: Record<string, string> = {
   '1.21.1': '21.1.80',
   '1.21.4': '21.4.121',
   '1.21.11': '21.11.30',
+  '26.1': '26.1.0',
 }
 
 function neoforgePluginFor(mcVersion: string): string {
@@ -49168,7 +50124,7 @@ export interface TargetProfile {
   target: ForwardTarget
   loader: ForwardLoader
   mcVersion: string
-  javaVersion: 17 | 21
+  javaVersion: 17 | 21 | 25
   /** Package of the loader's event bus / mod entry interfaces. */
   modAnnotation: 'Mod' | 'ModEventBus'
   /** `Mod` for Forge / NeoForge, `ModInitializer` for Fabric. */
@@ -49176,6 +50132,15 @@ export interface TargetProfile {
   gradleDsl: ForwardGradleDsl
   /** Minecraft 26.x-era artifacts ship unobfuscated: no mapping table is involved. */
   obfuscated: boolean
+  /** Gradle plugin id / version pinned for the build-matrix platform script. */
+  gradlePluginId?: string
+  gradlePluginVersion?: string
+  /** Loader artifact version pinned for the build-matrix platform script. */
+  loaderVersion?: string
+  /** Fabric API version pinned for the build-matrix platform script (Fabric only). */
+  fabricApiVersion?: string
+  /** Gradle wrapper version the toolchain requires (26.1+). */
+  gradleWrapperVersion?: string
 }
 
 const PROFILES: Record<ForwardTarget, TargetProfile> = {
@@ -49188,8 +50153,8 @@ const PROFILES: Record<ForwardTarget, TargetProfile> = {
   'fabric 1.20.1': { target: 'fabric 1.20.1', loader: 'fabric', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
   'fabric 1.21.1': { target: 'fabric 1.21.1', loader: 'fabric', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
   'fabric 1.21.4': { target: 'fabric 1.21.4', loader: 'fabric', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
-  'neoforge 26.1': { target: 'neoforge 26.1', loader: 'neoforge', mcVersion: '26.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: false },
-  'fabric 26.1': { target: 'fabric 26.1', loader: 'fabric', mcVersion: '26.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: false },
+  'neoforge 26.1': { target: 'neoforge 26.1', loader: 'neoforge', mcVersion: '26.1', javaVersion: 25, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: false, gradlePluginId: 'net.neoforged.moddev', gradlePluginVersion: '2.0.148', loaderVersion: '26.1.0', gradleWrapperVersion: '9.4.0' },
+  'fabric 26.1': { target: 'fabric 26.1', loader: 'fabric', mcVersion: '26.1', javaVersion: 25, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: false, gradlePluginId: 'net.fabricmc.fabric-loom', gradlePluginVersion: '1.15-SNAPSHOT', loaderVersion: '0.18.4', fabricApiVersion: '0.144.1+26.1', gradleWrapperVersion: '9.4.0' },
 }
 
 export function profileFor(target: ForwardTarget): TargetProfile {
@@ -50009,6 +50974,8 @@ import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
 import { notesForRawArgs } from './common/coerce.js'
 import { envelopDecompileReport } from './common/envelope.js'
+import { createRoutedTools } from './registry/middleware.js'
+import { INTENT_ROUTING_PROMPT } from './registry/intent.js'
 import { executeDecompileTool } from './tool/execute.js'
 import { renderReport, reportSchema } from './tool/render.js'
 import { parameters } from './tool/schema.js'
@@ -50173,8 +51140,12 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
     )
   }
 
+  // Tools are registered after every definition exists so the routing middleware
+  // (v4.0.0) can see the whole profile: a route to a disabled module must be a
+  // clear error, not an invocation of an unregistered tool.
+  const registrations: Array<{ definition: ToolDefinition; label: string }> = []
   const tool = makeTool(config, pluginRoot)
-  ctx.effect(() => ctx.tools.register(tool), 'decompile-mc-mod-jar: tool')
+  registrations.push({ definition: tool, label: 'decompile-mc-mod-jar: tool' })
 
   if (config.enableAuthoring) {
     if (systemPrompt !== undefined && typeof systemPrompt.section === 'function') {
@@ -50189,7 +51160,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const authoring = makeAuthoringTool(config)
-    ctx.effect(() => ctx.tools.register(authoring), 'author-mc-mod-code: tool')
+    registrations.push({ definition: authoring, label: 'author-mc-mod-code: tool' })
   }
 
   if (config.enableToolkit) {
@@ -50205,7 +51176,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const toolkit = makeToolkitTool(config)
-    ctx.effect(() => ctx.tools.register(toolkit), 'mc-mod-toolkit: tool')
+    registrations.push({ definition: toolkit, label: 'mc-mod-toolkit: tool' })
   }
 
   if (config.enableAudit) {
@@ -50221,7 +51192,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const audit = makeAuditTool(config)
-    ctx.effect(() => ctx.tools.register(audit), 'mc-mod-audit: tool')
+    registrations.push({ definition: audit, label: 'mc-mod-audit: tool' })
   }
 
   if (config.enableForward) {
@@ -50237,7 +51208,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const forward = makeForwardTool(config)
-    ctx.effect(() => ctx.tools.register(forward), 'mc-mod-forward: tool')
+    registrations.push({ definition: forward, label: 'mc-mod-forward: tool' })
   }
 
   if (config.enableBridge) {
@@ -50253,7 +51224,7 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
       )
     }
     const bridge = makeBridgeTool(config)
-    ctx.effect(() => ctx.tools.register(bridge), 'mc-mod-bridge: tool')
+    registrations.push({ definition: bridge, label: 'mc-mod-bridge: tool' })
   }
 
   if (config.enableWorkspace) {
@@ -50268,9 +51239,30 @@ export function apply(ctx: PluginContext, rawConfig?: unknown): void {
         'mc-mod-workspace: context reminder',
       )
     }
-    const workspace = makeWorkspaceTool(config)
-    ctx.effect(() => ctx.tools.register(workspace), 'mc-mod-workspace: tool')
+    const workspace = makeWorkspaceTool(config, process.cwd(), pluginRoot)
+    registrations.push({ definition: workspace, label: 'mc-mod-workspace: tool' })
   }
+
+  // v4.0.0: the routing / workflow guide is injected only when the operator
+  // keeps intent routing enabled; turning it off removes both the guide and
+  // the workspace action="route" entry point.
+  if (config.enableIntentRouting && systemPrompt !== undefined && typeof systemPrompt.section === 'function') {
+    ctx.effect(
+      () =>
+        systemPrompt.section?.({
+          name: 'tool:v4-intent-routing',
+          order: 122,
+          text: INTENT_ROUTING_PROMPT,
+        }),
+      'v4-intent-routing: routing guide',
+    )
+  }
+
+  const routed = createRoutedTools(registrations.map((registration) => registration.definition))
+  registrations.forEach((registration, index) => {
+    const wrapped = routed[index] ?? registration.definition
+    ctx.effect(() => ctx.tools.register(wrapped), registration.label)
+  })
 }
 
 /** Append one history record; a failure here must never break the tool call. */
@@ -50299,6 +51291,1816 @@ async function recordRun(
 }
 
 export default { name, inject, Config, apply }
+```
+
+## src/registry/intent.ts
+
+```typescript
+/**
+ * v4.0.0 intent routing — turn a natural-language goal, a jar path, a project
+ * directory or a crash sample into ranked tool/mode candidates with the
+ * arguments to pass and the preconditions still missing.
+ *
+ * Read-only and side-effect free: it never calls a tool and never fills a
+ * consent flag such as iOwnTheRights on the caller's behalf.
+ */
+
+import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { isAbsolute, resolve } from 'node:path'
+
+import { getMode, type InputKind, type ModeRef } from './modes.js'
+import { detectTargetKind } from './routing.js'
+
+export interface IntentRoutingRequest {
+  text?: string
+  target?: string
+  cwd?: string
+}
+
+export interface IntentCandidate {
+  tool: string
+  mode: string
+  ref: ModeRef
+  score: number
+  reasons: string[]
+  inputKind: InputKind
+  missingPreconditions: string[]
+  suggestedArgs: Record<string, unknown>
+}
+
+export interface IntentRoutingResult {
+  intent: string
+  targetKind: 'jar' | 'workspace' | 'unknown'
+  target: string | null
+  candidates: IntentCandidate[]
+  recommended: IntentCandidate | null
+  missingPreconditions: string[]
+  nextSteps: string[]
+}
+
+interface IntentRule {
+  ref: ModeRef
+  keywords: readonly string[]
+  label: string
+}
+
+const RULES: readonly IntentRule[] = [
+  { ref: 'mc_mod_workspace/explain', keywords: ['崩溃', 'crash', '报错', '错误', 'exception', 'stack trace', '异常', '堆栈', '根因', '原因'], label: 'explain an error sample' },
+  { ref: 'mc_mod_toolkit/logs', keywords: ['日志', 'latest.log', 'crash report', '崩溃报告', 'log 分析', '解析日志'], label: 'parse logs' },
+  { ref: 'mc_mod_audit/locate', keywords: ['定位崩溃', '定位类', 'locate', '堆栈定位'], label: 'locate a crash frame in bytecode' },
+  { ref: 'decompile_mc_mod_jar/decompile', keywords: ['反编译', 'decompile', '源码', '拆包', '反解'], label: 'decompile the jar' },
+  { ref: 'decompile_mc_mod_jar/structure', keywords: ['结构', 'structure', 'outline', '类列表', '类清单'], label: 'outline classes' },
+  { ref: 'decompile_mc_mod_jar/bytecode', keywords: ['字节码', 'bytecode', '指令', 'javap'], label: 'list bytecode' },
+  { ref: 'decompile_mc_mod_jar/graph', keywords: ['调用图', 'class graph', '继承图', 'graph', '类图'], label: 'class graph' },
+  { ref: 'mc_mod_audit/risk-report', keywords: ['风险', 'risk report', '安全吗', '值不值得', '风险评估'], label: 'graded risk dossier' },
+  { ref: 'mc_mod_audit/obfuscation-pipeline', keywords: ['混淆', 'obfuscation', 'obfuscated', '加固'], label: 'obfuscation layers' },
+  { ref: 'mc_mod_audit/strings', keywords: ['字符串', 'strings', '静态解密'], label: 'strings and decryption' },
+  { ref: 'mc_mod_audit/license-audit', keywords: ['许可证', 'license', 'licence', '版权', '协议'], label: 'licence audit' },
+  { ref: 'mc_mod_audit/taint-flow', keywords: ['污点', 'taint', '数据流', 'dataflow', 'sink'], label: 'taint flow' },
+  { ref: 'mc_mod_audit/bytecode-diff', keywords: ['字节码对比', 'bytecode diff', '字节码差异', '编译产物对比'], label: 'bytecode diff' },
+  { ref: 'decompile_mc_mod_jar/diff', keywords: ['源码对比', '源码差异', 'source diff', 'diff 源码'], label: 'source diff' },
+  { ref: 'mc_mod_forward/api-compat', keywords: ['api 兼容', 'api-compat', 'api兼容', '破坏性变更', '兼容性检查', 'api 对比'], label: 'API compatibility' },
+  { ref: 'mc_mod_forward/semantic-migrate', keywords: ['迁移', 'migrate', 'migration', '升级到', '跨版本'], label: 'semantic migration' },
+  { ref: 'mc_mod_toolkit/migrate', keywords: ['机械迁移', '导入迁移', '批量替换'], label: 'mechanical migration patches' },
+  { ref: 'mc_mod_forward/dependency-check', keywords: ['依赖', 'dependency', 'gradle 依赖', '坐标冲突'], label: 'dependency check' },
+  { ref: 'mc_mod_forward/release-check', keywords: ['发布', 'release', '发版', '上线检查', '发布前检查'], label: 'release preflight' },
+  { ref: 'mc_mod_forward/cross-platform-precheck', keywords: ['跨平台', '平台兼容', 'platform precheck'], label: 'cross-platform precheck' },
+  { ref: 'mc_mod_forward/recipe-audit', keywords: ['配方', 'recipe'], label: 'recipe audit' },
+  { ref: 'mc_mod_forward/perf-scan', keywords: ['性能', 'perf', '卡顿', '优化性能'], label: 'performance scan' },
+  { ref: 'mc_mod_forward/build-matrix', keywords: ['构建矩阵', 'build-matrix', '多版本构建', '矩阵'], label: 'build matrix' },
+  { ref: 'mc_mod_forward/ci-pipeline', keywords: ['ci', 'github actions', 'gitlab ci', '持续集成'], label: 'CI pipeline' },
+  { ref: 'mc_mod_forward/mkdocs', keywords: ['mkdocs', 'javadoc', 'api 文档', '文档站'], label: 'MkDocs site' },
+  { ref: 'mc_mod_forward/branch-tests', keywords: ['单元测试', '测试用例', 'branch-tests', '生成测试'], label: 'branch tests' },
+  { ref: 'mc_mod_toolkit/langcheck', keywords: ['语言文件', 'langcheck', '本地化', 'i18n', '翻译检查', '语言键'], label: 'language key check' },
+  { ref: 'mc_mod_forward/translate', keywords: ['翻译', 'translate', '汉化', '本地化补全'], label: 'translate language files' },
+  { ref: 'mc_mod_toolkit/textures', keywords: ['贴图', 'texture', '材质'], label: 'texture references' },
+  { ref: 'mc_mod_toolkit/assets', keywords: ['资源', 'assets', '模型生成', 'blockstate'], label: 'assets generation' },
+  { ref: 'mc_mod_toolkit/arch', keywords: ['架构', '包依赖', '循环依赖', '包结构'], label: 'source architecture' },
+  { ref: 'mc_mod_audit/arch-map', keywords: ['架构', 'jar 架构', '包结构'], label: 'jar architecture' },
+  { ref: 'mc_mod_toolkit/format', keywords: ['格式化', 'format', '代码风格'], label: 'format sources' },
+  { ref: 'mc_mod_toolkit/rename', keywords: ['重命名', 'rename'], label: 'rename identifiers' },
+  { ref: 'mc_mod_forward/pack-optimize', keywords: ['包体积', '压缩资源', 'optimize', '优化包'], label: 'pack optimize' },
+  { ref: 'mc_mod_workspace/pipeline', keywords: ['流水线', 'pipeline', '工作流', 'workflow', '全流程', '一条龙', '安全审计', '审计', 'security audit', '迁移', '检查依赖'], label: 'declared workflow' },
+  { ref: 'author_mc_mod_code/scaffold', keywords: ['脚手架', 'scaffold', '新建模组', '创建模组', '建工程'], label: 'scaffold a mod' },
+  { ref: 'author_mc_mod_code/snippet', keywords: ['代码片段', 'snippet', '模板代码'], label: 'snippet' },
+  { ref: 'author_mc_mod_code/check', keywords: ['脚手架检查', 'author check'], label: 'author check' },
+  { ref: 'author_mc_mod_code/docs', keywords: ['开发文档', 'registry.md', 'development.md'], label: 'author docs' },
+  { ref: 'mc_mod_audit/mixin-conflict', keywords: ['mixin 冲突', 'mixin-conflict', '混入冲突'], label: 'mixin conflicts' },
+  { ref: 'mc_mod_audit/cfg', keywords: ['控制流图', '基本块', 'cfg'], label: 'control-flow graph' },
+  { ref: 'mc_mod_audit/callchain', keywords: ['调用链', 'callchain'], label: 'call chain' },
+  { ref: 'mc_mod_forward/refactor-patch', keywords: ['自动修复', 'autofix', '补丁', 'patch'], label: 'refactor patch' },
+]
+
+// The rule table above uses a display-only author tool alias; the registry name is canonical.
+function canonicalRef(ref: string): ModeRef {
+  return ref.replace('mc_mod_author/', 'author_mc_mod_code/') as ModeRef
+}
+
+function classifyTarget(target: string | undefined, cwd: string): { path: string | null; kind: 'jar' | 'workspace' | 'unknown' } {
+  if (target === undefined || target.trim() === '') return { path: null, kind: 'unknown' }
+  let expanded = target.trim()
+  if (expanded === '~') expanded = homedir()
+  else if (expanded.startsWith('~/') || expanded.startsWith('~\\')) expanded = resolve(homedir(), expanded.slice(2))
+  const absolute = isAbsolute(expanded) ? expanded : resolve(cwd, expanded)
+  const kind = detectTargetKind(absolute)
+  return { path: absolute, kind: kind ?? 'unknown' }
+}
+
+function extractJarPath(text: string, cwd: string): string | null {
+  const matches = text.match(/["'`]([^"'`]+\.jar)["'`]|[\w:.\-\\/]+\.jar\b/gi) ?? []
+  for (const raw of matches) {
+    const token = raw.replace(/^["'`]|["'`]$/g, '')
+    const absolute = isAbsolute(token) ? token : resolve(cwd, token)
+    if (existsSync(absolute) && statSync(absolute).isFile()) return token
+  }
+  return matches.length > 0 ? (matches[0]?.replace(/^["'`]|["'`]$/g, '') ?? null) : null
+}
+
+function fallbackRefs(kind: 'jar' | 'workspace' | 'unknown'): readonly ModeRef[] {
+  if (kind === 'jar') return ['mc_mod_workspace/pipeline', 'decompile_mc_mod_jar/decompile', 'mc_mod_audit/risk-report']
+  if (kind === 'workspace') return ['mc_mod_workspace/pipeline', 'mc_mod_forward/release-check', 'mc_mod_toolkit/langcheck']
+  return ['mc_mod_workspace/explain', 'mc_mod_workspace/pipeline', 'decompile_mc_mod_jar/decompile']
+}
+
+function preconditionsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' | 'workspace' | 'unknown', targetKind: InputKind | undefined): string[] {
+  const missing: string[] = []
+  if (tool === 'decompile_mc_mod_jar' || tool === 'mc_mod_audit') missing.push('iOwnTheRights: true — only for a jar you wrote or are licensed to study')
+  if (tool === 'mc_mod_toolkit' && ['migrate', 'splitmerge', 'rename', 'api'].includes(mode)) missing.push('iUnderstandOriginality: true for generated/rewritten code')
+  if ((tool === 'mc_mod_forward' && mode === 'api-compat') || (tool === 'mc_mod_bridge' && mode === 'version-diff')) missing.push('compareWith / compareTarget — the older source tree to compare against')
+  if (tool === 'mc_mod_audit' && mode === 'bytecode-diff') missing.push('compareJarPath — the second jar to diff')
+  if (tool === 'decompile_mc_mod_jar' && (mode === 'search' || mode === 'preview')) missing.push('outputDir / previewPath — the decompiled source tree from a decompile run')
+  if (tool === 'mc_mod_bridge' && ['cleanup', 'version-diff', 'extract-logic', 'semantic-diff'].includes(mode)) missing.push('sourceDir — a decompiled source tree (run decompile with outputDir first)')
+  if (targetKind !== undefined && kind !== 'unknown' && targetKind !== 'both' && targetKind !== kind) {
+    missing.push(
+      targetKind === 'jar'
+        ? 'this mode reads a jar, but the target is a project directory — pick a workspace-layer counterpart or decompile/build a jar first'
+        : 'this mode reads a source tree, but the target is a jar — run decompile with outputDir first, or pick a jar-layer counterpart',
+    )
+  }
+  if (tool === 'mc_mod_workspace' && mode === 'pipeline') {
+    if (kind === 'jar') missing.push('iOwnTheRights: true for the jar presets (reverse-inspect / security-audit / audit-full)')
+    if (kind === 'workspace') missing.push('target pointing at the mod project directory for migration-check / release-full')
+  }
+  return missing
+}
+
+function suggestedArgsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' | 'workspace' | 'unknown', target: string | null, text: string): Record<string, unknown> {
+  if (tool === 'mc_mod_workspace' && mode === 'explain') return { mode: 'explain', ...(text.trim() === '' ? {} : { error: text.trim() }) }
+  if (tool === 'mc_mod_workspace' && mode === 'pipeline') {
+    const preset = kind === 'jar' ? (/(混淆|obfusc|安全|security|加固)/i.test(text) ? 'security-audit' : 'reverse-inspect') : kind === 'workspace' ? 'migration-check' : 'audit-full'
+    return { mode: 'pipeline', preset, ...(target === null ? {} : { target }) }
+  }
+  const base: Record<string, unknown> = { mode }
+  if (tool === 'mc_mod_forward' || tool === 'mc_mod_toolkit' || tool === 'mc_mod_bridge') {
+    if (target !== null) base.root = target
+    if (target !== null && tool === 'mc_mod_bridge') base.sourceDir = target
+  } else if (tool === 'author_mc_mod_code') {
+    // authoring takes loader + mcVersion + mode, not a target path
+  } else if (target !== null) {
+    base.target = target
+  }
+  return base
+}
+
+const CRASH_PATTERN = /exception|stack ?trace|caused by|crash report|\bat\s+[\w.$]+\([\w$]+\.java:\d+\)/i
+
+export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult {
+  const text = (request.text ?? '').trim()
+  const cwd = request.cwd ?? process.cwd()
+  const explicit = classifyTarget(request.target, cwd)
+  const textJar = explicit.kind === 'unknown' ? extractJarPath(text, cwd) : null
+  const fromText = textJar === null ? { path: null, kind: 'unknown' as const } : classifyTarget(textJar, cwd)
+  const kind: 'jar' | 'workspace' | 'unknown' = explicit.kind !== 'unknown' ? explicit.kind : textJar !== null ? 'jar' : fromText.kind
+  const targetPath = explicit.path ?? (textJar !== null ? classifyTarget(textJar, cwd).path : null)
+
+  const crash = CRASH_PATTERN.test(text)
+  const intent = crash ? 'crash-triage' : kind === 'jar' ? 'jar-analysis' : kind === 'workspace' ? 'project-task' : text === '' ? 'general' : 'goal'
+
+  const scored: Array<{ rule: IntentRule; score: number; reasons: string[]; order: number }> = []
+  const lower = text.toLowerCase()
+  for (const [ruleIndex, rule] of RULES.entries()) {
+    const ref = canonicalRef(rule.ref)
+    const meta = getMode(ref.split('/')[0] as never, ref.split('/')[1] as string)
+    if (meta === undefined) continue
+    const matched = rule.keywords.filter((keyword) => lower.includes(keyword.toLowerCase()))
+    let score = 0
+    const reasons: string[] = []
+    if (matched.length > 0) {
+      score = Math.min(0.95, 0.45 + 0.12 * matched.length)
+      reasons.push(`keyword: ${matched.join(', ')}`)
+    }
+    if (crash && (ref === 'mc_mod_workspace/explain' || ref === 'mc_mod_toolkit/logs' || ref === 'mc_mod_audit/locate')) {
+      score = Math.max(score, ref === 'mc_mod_workspace/explain' ? 0.9 : 0.6)
+      reasons.push('crash sample text detected')
+    }
+    if (score === 0) continue
+    if (kind !== 'unknown') {
+      if (meta.inputKind === kind) {
+        score += 0.08
+        reasons.push(`target is a ${kind}`)
+      } else if (meta.inputKind !== 'both') {
+        score -= 0.3
+        reasons.push(`target kind mismatch: mode expects ${meta.inputKind}`)
+      }
+    }
+    scored.push({ rule, score: Math.max(0.01, Math.round(score * 100) / 100), reasons, order: ruleIndex })
+  }
+  if (scored.length === 0) {
+    for (const [fallbackIndex, ref] of fallbackRefs(kind).entries()) {
+      const [tool, mode] = ref.split('/') as [string, string]
+      const meta = getMode(tool as never, mode)
+      if (meta === undefined) continue
+      const reasons = [kind === 'unknown' ? 'no explicit target or keyword — common entry points' : `target is a ${kind} and no keyword matched — common entry points`]
+      scored.push({ rule: { ref, keywords: [], label: `${tool}/${mode}` }, score: 0.4, reasons, order: fallbackIndex })
+    }
+  }
+  // Ties keep declaration order: rules are written most-important first, and the
+  // fallback lists are ordered by preference. An alphabetical tie-break would
+  // let `decompile_*` win every equal-score tie over `mc_mod_workspace/explain`.
+  scored.sort((a, b) => b.score - a.score || a.order - b.order)
+  const candidates: IntentCandidate[] = scored.slice(0, 6).map(({ rule, score, reasons }) => {
+    const ref = canonicalRef(rule.ref)
+    const [tool, mode] = ref.split('/') as [string, string]
+    const meta = getMode(tool as never, mode)
+    const inputKind = meta?.inputKind ?? 'both'
+    return {
+      tool,
+      mode,
+      ref,
+      score,
+      reasons: [...reasons],
+      inputKind,
+      missingPreconditions: preconditionsFor(ref, tool, mode, kind, inputKind),
+      suggestedArgs: suggestedArgsFor(ref, tool, mode, kind, targetPath, text),
+    }
+  })
+  const recommended = candidates[0] ?? null
+  const missingPreconditions = recommended?.missingPreconditions ?? []
+  const nextSteps: string[] = []
+  if (recommended !== null) {
+    nextSteps.push(`Call ${recommended.tool} with mode="${recommended.mode}"${Object.keys(recommended.suggestedArgs).length > 0 ? ` — suggested args: ${JSON.stringify(recommended.suggestedArgs)}` : ''}.`)
+    if (missingPreconditions.length > 0) nextSteps.push(`Before calling, satisfy: ${missingPreconditions.join('; ')}.`)
+    if (candidates.length > 1) nextSteps.push(`Alternatives: ${candidates.slice(1, 4).map((c) => `${c.ref} (${c.score})`).join(', ')}.`)
+  } else {
+    nextSteps.push('No built-in mode matched; describe the goal with a few more words or pass the target path.')
+  }
+  return { intent, targetKind: kind, target: targetPath, candidates, recommended, missingPreconditions, nextSteps }
+}
+
+export const INTENT_ROUTING_PROMPT = [
+  'v4.0.0 routing guide — pick the tool and mode before calling:',
+  '- 7 tools / 105 modes share one entry contract: `target` (jar or project dir), `compareTarget`, `write`. When a mode is called on the wrong target kind the middleware either forwards to the authority (see docs/design/v400-routing.md) and records `meta.redirectedFrom`, or rejects with E_TARGET_KIND_MISMATCH and a hint.',
+  '- Not sure which mode fits a natural-language goal, a path or a crash sample? Call `mc_mod_workspace` with mode="workspace", action="route", text="..." (and optional target="...") to get ranked candidates, suggested args and missing preconditions.',
+  '- Multi-step work: `mc_mod_workspace` mode="pipeline" runs built-in presets (reverse-inspect, security-audit, migration-check, audit-full, release-full, fix-loop) or a custom declarative DAG passed as `workflow` with needs/when/onFailure/inputs; obfuscated jars get their mapping table mounted before decompile.',
+  '- Never assert iOwnTheRights / iUnderstandOriginality unless the user confirmed them: the router only lists them as missing preconditions.',
+].join('\n')
+```
+
+## src/registry/middleware.ts
+
+```typescript
+/**
+ * v4.0.0 unified tool-entry routing middleware.
+ *
+ * Wraps every registered tool definition: a call is first passed through
+ * `decideRouting`, then either runs the original tool unchanged (pass), runs
+ * exactly one raw destination tool (redirect), or throws the routing error.
+ * A routed result gets `meta.redirectedFrom` plus one note appended, so an
+ * agent reading either the structured field or the notes line sees the origin.
+ *
+ * Single hop by construction: the wrapper keeps the raw definitions in a map
+ * and calls `byName.get(toTool).execute(...)`, never another wrapped definition.
+ */
+
+import { DecompileError } from '../core/errors.js'
+import type { ToolDefinition, ToolExec } from '../types.js'
+import { decideRouting } from './routing.js'
+import type { RedirectProvenance } from './routes.js'
+import type { ToolName } from './modes.js'
+
+function resolveCwd(exec: ToolExec | undefined): string {
+  const cwd = (exec as unknown as { cwd?: unknown } | undefined)?.cwd
+  return typeof cwd === 'string' && cwd.trim() !== '' ? cwd : process.cwd()
+}
+
+/** Append one routing note and attach `meta.redirectedFrom` to a structured report. */
+export function annotateRoutedResult(result: unknown, provenance: RedirectProvenance): unknown {
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) return result
+  const record = result as Record<string, unknown>
+  const existingMeta =
+    record.meta !== null && typeof record.meta === 'object' && !Array.isArray(record.meta) ? (record.meta as Record<string, unknown>) : {}
+  const note = `[routing] ${provenance.from} was routed to ${provenance.to} (${provenance.reason}; cluster ${provenance.cluster}). Origin is recorded in meta.redirectedFrom.`
+  const notes = Array.isArray(record.notes) ? [...(record.notes as unknown[]), note] : [note]
+  return {
+    ...record,
+    notes,
+    meta: { ...existingMeta, redirectedFrom: provenance },
+  }
+}
+
+/**
+ * Wrap a profile's tool definitions with the routing middleware.
+ * The returned array has the same order, names and metadata as the input.
+ */
+export function createRoutedTools(definitions: readonly ToolDefinition[]): ToolDefinition[] {
+  const byName = new Map<string, ToolDefinition>(definitions.map((definition) => [definition.name, definition]))
+  const availableTools: ReadonlySet<string> = new Set(byName.keys())
+  return definitions.map((definition) => routeTool(definition, byName, availableTools))
+}
+
+function routeTool(definition: ToolDefinition, byName: ReadonlyMap<string, ToolDefinition>, availableTools: ReadonlySet<string>): ToolDefinition {
+  return {
+    ...definition,
+    execute: async (rawArgs: unknown, exec: ToolExec): Promise<unknown> => {
+      const decision = decideRouting(definition.name as ToolName, rawArgs, { cwd: resolveCwd(exec), availableTools })
+      if (decision.kind === 'pass') return definition.execute(rawArgs, exec)
+      const target = byName.get(decision.toTool)
+      if (target === undefined) {
+        throw new DecompileError('E_INTERNAL', `Routing target ${decision.to} is not registered.`, {
+          hint: 'This is a routing table invariant; please report it with the tool name and mode.',
+        })
+      }
+      const result = await target.execute(decision.alignedArgs, exec)
+      return annotateRoutedResult(result, decision.provenance)
+    },
+  }
+}
+```
+
+## src/registry/modes.ts
+
+```typescript
+/**
+ * v4.0.0 mode registry — the single inventory of the 7 tools × 105 modes.
+ *
+ * Every entry answers three routing questions before any middleware exists:
+ *   - `inputKind`      what target the mode consumes: a compiled jar, a project
+ *                      workspace, or either side (decompiled trees count as
+ *                      workspace input).
+ *   - `analysisLayer`  what evidence the mode reads: `bytecode` = compiled/jar
+ *                      side (class files, jar metadata and jar resources);
+ *                      `ast-source` = project/source side (Java/Kotlin sources,
+ *                      config, lang, logs, resource files); `hybrid` = reads
+ *                      both sides, or accepts either side.
+ *   - `overlaps`       which other modes answer (part of) the same question.
+ *                      Each overlap names a cluster in `OVERLAP_CLUSTERS`; the
+ *                      cluster records the one suggested authoritative owner.
+ *
+ * This file is pure data: no imports from tool internals, so both the routing
+ * middleware and the tools can import it without creating a cycle. The v3
+ * mode arrays stay where they are until phase 2 wires them to this registry.
+ */
+
+export const TOOL_NAMES = [
+  'decompile_mc_mod_jar',
+  'author_mc_mod_code',
+  'mc_mod_toolkit',
+  'mc_mod_audit',
+  'mc_mod_forward',
+  'mc_mod_bridge',
+  'mc_mod_workspace',
+] as const
+
+export type ToolName = (typeof TOOL_NAMES)[number]
+
+/** What a mode consumes. Decompiled source trees count as `workspace`. */
+export type InputKind = 'jar' | 'workspace' | 'both'
+
+/**
+ * What evidence a mode reads.
+ * - `bytecode`: compiled artifacts — class files, and the metadata/resources a jar carries.
+ * - `ast-source`: a project tree — Java/Kotlin source, config, lang, logs, resource files.
+ * - `hybrid`: reads both sides, or accepts either side (e.g. `diff`, `api-compat`).
+ */
+export type AnalysisLayer = 'bytecode' | 'ast-source' | 'hybrid'
+
+/**
+ * How two modes overlap:
+ * - `duplicate`      same question, same layer, comparable depth → one owner.
+ * - `subset`         this mode is a narrower view of the counterpart.
+ * - `superset`       this mode includes the counterpart's question.
+ * - `complementary`  different steps of one workflow; both stay, boundaries documented.
+ * - `shared-engine`  different outputs over one engine/parser; not a functional duplicate.
+ * - `distinct-layer` adjacent name or question, but jar side vs source side; both stay.
+ */
+export type OverlapRelation = 'duplicate' | 'subset' | 'superset' | 'complementary' | 'shared-engine' | 'distinct-layer'
+
+export type ModeRef = `${ToolName}/${string}`
+
+export interface ModeOverlap {
+  /** Id of the cluster in {@link OVERLAP_CLUSTERS}; the cluster names the single authority. */
+  cluster: string
+  /** The other modes this entry overlaps with inside that cluster. */
+  with: readonly ModeRef[]
+  relation: OverlapRelation
+  /** One sentence stating what the overlap is and the boundary that stays. */
+  note: string
+}
+
+export interface ModeEntry {
+  name: string
+  tool: ToolName
+  inputKind: InputKind
+  analysisLayer: AnalysisLayer
+  overlaps: readonly ModeOverlap[]
+  /** Optional caveat that does not fit the matrix (e.g. a mode needs no target argument). */
+  note?: string
+}
+
+export type DispositionAction =
+  | 'authority' // the one suggested owner of the cluster question
+  | 'keep' // stays as a distinct step or its own layer
+  | 'narrow' // stays, but scope is narrowed to what the owner does not cover
+  | 'redirect' // compatibility name routed to the owner (phase 2 middleware)
+  | 'alias' // kept as an alias / output view of the owner
+  | 'absorb' // folded into the owner
+
+export interface ClusterDisposition {
+  mode: ModeRef
+  action: DispositionAction
+  note: string
+}
+
+export interface OverlapCluster {
+  id: string
+  /** The shared question in one line. */
+  question: string
+  /**
+   * The suggested single authoritative owner. `null` means the cluster is only a
+   * boundary note (distinct layers or different phases) and both sides stay.
+   */
+  authority: ModeRef | null
+  dispositions: readonly ClusterDisposition[]
+}
+
+/**
+ * The v3 → v4 convergence map. Every id referenced by `MODE_REGISTRY[].overlaps`
+ * appears here once. `authority` is the single owner we suggest; the remaining
+ * entries say whether they stay, narrow, or become redirects/aliases in phase 2.
+ */
+export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
+  {
+    id: 'jar-risk',
+    question: '这个 jar 风险多大，值不值得反编译',
+    authority: 'mc_mod_audit/risk-report',
+    dispositions: [
+      { mode: 'mc_mod_audit/risk-report', action: 'authority', note: '分级风险结论的唯一权威：scanRisks + 加密 + 混淆评级 → A–F / 0–100 + Markdown 档案。' },
+      { mode: 'decompile_mc_mod_jar/risks', action: 'redirect', note: '未分级的子集，risk-report 已复用同一 scanRisks；v4 重定向到 runAudit(risk-report)。' },
+      { mode: 'decompile_mc_mod_jar/preflight', action: 'keep', note: '保留为反编译前的 go/no-go 闸门（zip/loader/加密拦截），不再承担分级结论。' },
+      { mode: 'decompile_mc_mod_jar/inspect', action: 'keep', note: '保留为轻量身份卡；preflight 返回其全部字段再附加风险。' },
+      { mode: 'mc_mod_audit/obfuscation', action: 'keep', note: '混淆分类作为 risk-report 的输入项保留。' },
+    ],
+  },
+  {
+    id: 'obfuscation',
+    question: '混淆/加固到了什么程度、由哪些层组成',
+    authority: 'mc_mod_audit/obfuscation-pipeline',
+    dispositions: [
+      { mode: 'mc_mod_audit/obfuscation-pipeline', action: 'authority', note: '逐层拆解 + 0–100 加固评分 + 难点清单。' },
+      { mode: 'mc_mod_audit/obfuscation', action: 'narrow', note: '保留为快速单值分类/难度分；结论以 pipeline 为准，可成为其摘要视图。' },
+      { mode: 'mc_mod_audit/flatten-recover', action: 'keep', note: '控制流层还原阶段（检测后的反转），VM dispatch 明确不支持。' },
+      { mode: 'decompile_mc_mod_jar/preflight', action: 'keep', note: '只做闸门级加固/加密初筛。' },
+    ],
+  },
+  {
+    id: 'native-scan',
+    question: '哪些代码触达 native / JNI',
+    authority: 'mc_mod_audit/native',
+    dispositions: [
+      { mode: 'mc_mod_audit/native', action: 'authority', note: 'JNI 签名、调用类、System.load、捆绑 .dll/.so 的全量清单。' },
+      { mode: 'decompile_mc_mod_jar/risks', action: 'narrow', note: 'risks 中 native 类别仅是初筛，被 risk-report/native 取代。' },
+    ],
+  },
+  {
+    id: 'reflection-scan',
+    question: '哪些代码使用反射 / 动态成员访问',
+    authority: 'mc_mod_audit/reflection',
+    dispositions: [
+      { mode: 'mc_mod_audit/reflection', action: 'authority', note: 'Class.forName、Method.invoke、setAccessible、MethodHandles 全量调用点与按类动态链。' },
+      { mode: 'decompile_mc_mod_jar/risks', action: 'narrow', note: 'risks 中 reflection 类别仅是初筛。' },
+    ],
+  },
+  {
+    id: 'classloader-scan',
+    question: '哪些代码自定义类加载 / 动态注入',
+    authority: 'mc_mod_audit/classloader',
+    dispositions: [
+      { mode: 'mc_mod_audit/classloader', action: 'authority', note: '自定义 ClassLoader 子类、defineClass、动态注入链全量清单。' },
+      { mode: 'decompile_mc_mod_jar/risks', action: 'narrow', note: 'risks 中 classloader 类别仅是初筛。' },
+    ],
+  },
+  {
+    id: 'strings',
+    question: 'jar 里有哪些字符串、哪些被隐藏了',
+    authority: 'mc_mod_audit/strings',
+    dispositions: [
+      { mode: 'mc_mod_audit/strings', action: 'authority', note: '静态字符串解析：解密方法调用点、加密字面量样本、明文线索；并吸收完整字面量清单。' },
+      { mode: 'decompile_mc_mod_jar/strings', action: 'redirect', note: '只列常量池字面量（去重排序、可导出），是 audit.strings 的子集；v4 重定向/并入审计。' },
+      { mode: 'mc_mod_audit/encrypted-constants', action: 'keep', note: '恢复阶段：数组拆分、常量 key xor、分段 base64，计算 key 只报 ENC_UNRESOLVED。' },
+      { mode: 'mc_mod_audit/interpret', action: 'keep', note: '恢复阶段：简单解密器有界静态模拟；强保护只标不支持。' },
+    ],
+  },
+  {
+    id: 'mixin',
+    question: 'Mixin 注入了什么、是否冲突、链路怎么走',
+    authority: 'decompile_mc_mod_jar/mixin',
+    dispositions: [
+      { mode: 'decompile_mc_mod_jar/mixin', action: 'authority', note: '注入清单（目标类、@At、Hook 方法、优先级、cancellable）的权威；冲突与追踪共用这份抽取结果。' },
+      { mode: 'mc_mod_audit/mixin-conflict', action: 'keep', note: '冲突判定：同目标同 @At、@Overwrite 压钩子、跨 jar 同名 mixin 类。' },
+      { mode: 'mc_mod_audit/mixin-trace', action: 'keep', note: '四泳道链路追踪（vanilla 目标→注入→mod 逻辑→出 jar 调用）。' },
+    ],
+  },
+  {
+    id: 'class-graph',
+    question: '类之间是什么关系（继承/实现/调用/契约）',
+    authority: 'decompile_mc_mod_jar/graph',
+    dispositions: [
+      { mode: 'decompile_mc_mod_jar/graph', action: 'authority', note: '整 jar 的继承/实现/调用/构造四类边，Mermaid 输出。' },
+      { mode: 'decompile_mc_mod_jar/uml', action: 'absorb', note: '只画继承/实现边（PlantUML + Markdown）；v4 吸收为 graph 的 umlFormat 输出。' },
+      { mode: 'mc_mod_audit/callchain', action: 'keep', note: '单类出发的类级调用图（含出 jar 边），是其问题的权威视图。' },
+      { mode: 'mc_mod_audit/impl-graph', action: 'keep', note: '接口/抽象类实现契约图（含未实现抽象方法检查），是其问题的权威视图。' },
+      { mode: 'mc_mod_audit/arch-map', action: 'keep', note: '按包折叠的多层级架构图，见 architecture 集群。' },
+    ],
+  },
+  {
+    id: 'class-inspection',
+    question: '只读查看一个类/方法的结构与字节码',
+    authority: null,
+    dispositions: [
+      { mode: 'decompile_mc_mod_jar/structure', action: 'keep', note: '成员级大纲（常量池/签名/父类/接口/@Mixin），不需要 Java。' },
+      { mode: 'decompile_mc_mod_jar/bytecode', action: 'keep', note: '指令级 javap 形清单，反编译失败时定位。' },
+      { mode: 'mc_mod_audit/cfg', action: 'keep', note: '方法级 CFG（基本块/分支/异常边/圈复杂度）。' },
+    ],
+  },
+  {
+    id: 'architecture',
+    question: '包/模块级架构图（按层）',
+    authority: null,
+    dispositions: [
+      { mode: 'mc_mod_audit/arch-map', action: 'keep', note: '字节码层权威：jar 的包级多层级 Mermaid、入口点、孤立包。' },
+      { mode: 'mc_mod_toolkit/arch', action: 'keep', note: '源码层权威：包依赖图 + 包环 + 过大（god）类。' },
+    ],
+  },
+  {
+    id: 'api-surface',
+    question: '公共 API 表面是什么、跨版本是否破坏调用方、如何出文档',
+    authority: 'mc_mod_forward/api-compat',
+    dispositions: [
+      { mode: 'mc_mod_forward/api-compat', action: 'authority', note: 'API 表面模型与破坏性变更判定的唯一权威，基于共享 apisurface.ts（Java/Kotlin，旧侧可读 jar）。' },
+      { mode: 'mc_mod_bridge/version-diff', action: 'redirect', note: '同为跨版本 API 破坏判定，但用自带粗解析器；v4 重定向/别名为 api-compat。' },
+      { mode: 'mc_mod_forward/mkdocs', action: 'keep', note: 'API 文档站点（Javadoc→MkDocs，每导出类型一页）的权威，消费 apisurface.extractApi。' },
+      { mode: 'mc_mod_toolkit/api', action: 'narrow', note: '自带 parseJava 的扁平 Markdown 提取；收窄为 apisurface 的输出格式或别名。' },
+      { mode: 'mc_mod_forward/semver', action: 'keep', note: '下游消费者：按 surface 差异推荐 SemVer 升级并查跨文件版本冲突。' },
+    ],
+  },
+  {
+    id: 'source-diff',
+    question: '两棵源码树改了什么（文本/形状）',
+    authority: 'decompile_mc_mod_jar/diff',
+    dispositions: [
+      { mode: 'decompile_mc_mod_jar/diff', action: 'authority', note: '逐文件逐行 hunk + HTML 的源码文本差异权威。' },
+      { mode: 'mc_mod_toolkit/changelog', action: 'alias', note: '按内容哈希统计增删行并渲染 Keep-a-Changelog Markdown；收敛为 diff 引擎的 Markdown 视图。' },
+      { mode: 'mc_mod_bridge/semantic-diff', action: 'keep', note: '按方法形状判 identical/rewrite/modified/logic-changed，是其问题权威。' },
+    ],
+  },
+  {
+    id: 'compiled-diff',
+    question: '两个编译产物/版本之间变了什么',
+    authority: 'mc_mod_audit/bytecode-diff',
+    dispositions: [
+      { mode: 'mc_mod_audit/bytecode-diff', action: 'authority', note: '常量池/成员/方法体摘要/访问标志/major version 的字节码级差异。' },
+      { mode: 'decompile_mc_mod_jar/changelog', action: 'keep', note: '读 jar 内 CHANGELOG 或两 jar 条目级增删的结构性变更记录，与字节码级 diff 互补。' },
+      { mode: 'mc_mod_bridge/version-diff', action: 'keep', note: '目标其实是 jar 时的跨层落点（sourceDir→compareJarPath、libraryDir→target，转发到字节码 diff）；目标为源码树时仍归 api-surface 的 api-compat。' },
+    ],
+  },
+  {
+    id: 'rules',
+    question: '用 JSON 规则描述“什么是问题代码”并执行',
+    authority: 'mc_mod_audit/semantic-rules',
+    dispositions: [
+      { mode: 'mc_mod_audit/semantic-rules', action: 'authority', note: '单一规则评估权威：requires/forbids/tainted/sequence + 自定义 rulesPath/exportRules。' },
+      { mode: 'mc_mod_audit/rules', action: 'narrow', note: 'string/member/class 作用域的模式规则，收敛为同一引擎的 dialect。' },
+      { mode: 'mc_mod_audit/bytecode-rules', action: 'narrow', note: '多步调用序列 DSL，收敛为同一引擎的 sequence dialect。' },
+      { mode: 'mc_mod_bridge/guard', action: 'keep', note: '同一规则库的源码侧投影（写 mc-mod-guard-rules.json 并 lint 工程）。' },
+    ],
+  },
+  {
+    id: 'dataflow',
+    question: '一个值从种子传播到哪里 / 外部输入是否到危险汇点',
+    authority: 'mc_mod_audit/dataflow',
+    dispositions: [
+      { mode: 'mc_mod_audit/dataflow', action: 'authority', note: '字面量种子跨方法跨类的实参传播图（线性栈效应模型，遇不可建模指令记账不猜）。' },
+      { mode: 'mc_mod_audit/constants', action: 'absorb', note: '字面量全部使用点 + 调用方方法；收敛为 dataflow 的 usages 视图。' },
+      { mode: 'mc_mod_audit/taint-flow', action: 'keep', note: 'source→sink 污点链（区分已验证/未验证）的问题权威，与 dataflow 共享线性抽象解释骨架。' },
+      { mode: 'mc_mod_audit/semantic-rules', action: 'keep', note: '规则检测层，复用 scanMethodFlow。' },
+    ],
+  },
+  {
+    id: 'crash-triage',
+    question: '从错误样本/日志定位原因',
+    authority: 'mc_mod_workspace/explain',
+    dispositions: [
+      { mode: 'mc_mod_workspace/explain', action: 'authority', note: '错误样本的统一分诊入口与根因链权威（observation→hypothesis→check→fix + 工程内符号定位）。' },
+      { mode: 'mc_mod_toolkit/logs', action: 'keep', note: 'latest.log / crash report 解析与 10 条规则，作为 explain 的日志阶段。' },
+      { mode: 'mc_mod_audit/locate', action: 'keep', note: '把堆栈帧/locale 样本匹配到 jar 内候选类/方法/字面量，作为 explain 的字节码阶段。' },
+    ],
+  },
+  {
+    id: 'release-readiness',
+    question: '这个模组现在能不能发版',
+    authority: 'mc_mod_forward/release-check',
+    dispositions: [
+      { mode: 'mc_mod_forward/release-check', action: 'authority', note: '发布就绪的总闸门与唯一发布结论；已调用 precheckPack，应统一编排其余阶段而非复制规则。' },
+      { mode: 'mc_mod_toolkit/packcheck', action: 'keep', note: '打包完整性预检（重复注册/缺 lang/model/recipe/占位符/元数据/MC 范围），作为 release-check 的一个 stage 保留。' },
+      { mode: 'mc_mod_toolkit/toml', action: 'keep', note: 'mods.toml / neoforge.mods.toml 结构校验的权威，被 release-check/packcheck 复用。' },
+      { mode: 'mc_mod_forward/dependency-check', action: 'keep', note: 'Gradle 坐标/loader 混用/MC 版本/重复 registry id 冲突的权威。' },
+      { mode: 'mc_mod_forward/recipe-audit', action: 'keep', note: '配方 JSON 合法性权威。' },
+      { mode: 'mc_mod_forward/cross-platform-precheck', action: 'keep', note: '多目标共享源码线级危害权威。' },
+    ],
+  },
+  {
+    id: 'registry-integrity',
+    question: '注册项之间的引用与配套资源是否完整',
+    authority: 'mc_mod_forward/registry-graph',
+    dispositions: [
+      { mode: 'mc_mod_forward/registry-graph', action: 'authority', note: '注册引用事实权威：节点/引用边/孤立注册/静态初始化环/无模型。' },
+      { mode: 'mc_mod_toolkit/assets', action: 'keep', note: '从注册声明生成 blockstate/model/lang/recipe，消费注册事实。' },
+      { mode: 'mc_mod_forward/dependency-check', action: 'keep', note: '保留并作为“跨文件重复 registry id”冲突规则的权威。' },
+      { mode: 'mc_mod_toolkit/packcheck', action: 'narrow', note: 'DUPLICATE_REGISTRATION 收敛到 dependency-check；缺失模型/语言收敛到 registry-graph/langcheck。' },
+    ],
+  },
+  {
+    id: 'locale',
+    question: '多语言键是否齐全/一致，如何补全',
+    authority: 'mc_mod_toolkit/langcheck',
+    dispositions: [
+      { mode: 'mc_mod_toolkit/langcheck', action: 'authority', note: '缺失键、locale parity、占位符不匹配、未用键审计的权威。' },
+      { mode: 'mc_mod_forward/translate', action: 'keep', note: '按源 locale + 翻译表补全/同步并逐条统计回退；应消费 langcheck 的 parity 结果。' },
+    ],
+  },
+  {
+    id: 'assets',
+    question: '贴图/模型资源是否完整、是否该优化体积',
+    authority: 'mc_mod_toolkit/textures',
+    dispositions: [
+      { mode: 'mc_mod_toolkit/textures', action: 'authority', note: '贴图/模型引用完整性（缺失贴图/父模型、未引用贴图）的权威。' },
+      { mode: 'mc_mod_forward/pack-optimize', action: 'keep', note: '体积优化权威（无损 PNG 再压缩、重复、过大、缺失/孤立模型报告）；应复用 textures 的引用检查。' },
+    ],
+  },
+  {
+    id: 'test-generation',
+    question: '从现有源码生成 JUnit 测试',
+    authority: 'mc_mod_forward/branch-tests',
+    dispositions: [
+      { mode: 'mc_mod_forward/branch-tests', action: 'authority', note: 'JUnit 边界用例生成权威：真实比较/null/switch 分支 → 边界三元组 → 反射调用真实方法，断言留 TODO。' },
+      { mode: 'mc_mod_toolkit/junittest', action: 'narrow', note: 'JUnit5 模板 + @GameTest 骨架；JUnit 用例角色归 branch-tests，junittest 收窄为 @GameTest 骨架或别名。' },
+    ],
+  },
+  {
+    id: 'module-split',
+    question: '单体模组拆成多模块',
+    authority: 'mc_mod_forward/split-modules',
+    dispositions: [
+      { mode: 'mc_mod_forward/split-modules', action: 'authority', note: '拆分方案 + settings.gradle/每模块构建脚本（只提案、不动文件）。' },
+      { mode: 'mc_mod_toolkit/splitmerge', action: 'keep', note: '物理执行：split 复制包到新树 / merge 导入其他工程并报冲突；split-modules 应调用它落盘。' },
+    ],
+  },
+  {
+    id: 'multiloader',
+    question: '多 loader / 多版本工程的 Gradle 布局布线',
+    authority: 'mc_mod_forward/build-matrix',
+    dispositions: [
+      { mode: 'mc_mod_forward/build-matrix', action: 'authority', note: '多版本 × 多 loader Gradle 矩阵布线的权威（已有工程）。' },
+      { mode: 'mc_mod_forward/multiloader', action: 'keep', note: '新工程多 loader 初始骨架（common/+forge/+neoforge/+IPlatform）的权威。' },
+      { mode: 'mc_mod_forward/platform-wrapper', action: 'keep', note: 'IPlatform seam + 每 loader 实现 + META-INF/services 的权威；multiloader 复用。' },
+      { mode: 'author_mc_mod_code/scaffold', action: 'keep', note: '单 loader/单目标可导入工程骨架的权威。' },
+    ],
+  },
+  {
+    id: 'migration',
+    question: '升级 loader / MC 版本要改什么',
+    authority: null,
+    dispositions: [
+      { mode: 'mc_mod_toolkit/migrate', action: 'keep', note: '机械补丁权威：import/API 规则 + 版本规则，逐行 before/after 补丁，apply:true 才落盘。' },
+      { mode: 'mc_mod_forward/semantic-migrate', action: 'keep', note: '行为变化权威：重命名看不见的语义变更 + 重构方案与工作量排序。' },
+      { mode: 'mc_mod_forward/cross-platform-precheck', action: 'keep', note: '多目标共享源码的线级危害权威。' },
+    ],
+  },
+  {
+    id: 'author-check',
+    question: '源码里有没有目标 API / loader import / Java 级别的坑',
+    authority: 'mc_mod_forward/cross-platform-precheck',
+    dispositions: [
+      { mode: 'mc_mod_forward/cross-platform-precheck', action: 'authority', note: '多目标共享源码的线级危害权威（loader import 泄漏、moved API、Java 级别）。' },
+      { mode: 'author_mc_mod_code/check', action: 'narrow', note: '专注生成脚手架的结构性问题（括号、类/包/文件不一致、残留 __MOD_ID__、缺失 import）；过期的 API/错 loader import 规则应复用 cross-platform-precheck。' },
+    ],
+  },
+  {
+    id: 'source-search',
+    question: '在源码树里搜内容 / 两棵树重叠了什么',
+    authority: 'mc_mod_bridge/search',
+    dispositions: [
+      { mode: 'mc_mod_bridge/search', action: 'authority', note: '同一 query 同搜反编译库与当前工程，出 both/only-library/only-project 重叠报告。' },
+      { mode: 'decompile_mc_mod_jar/search', action: 'keep', note: '单棵反编译树的 grep 快捷方式（regex/caseSensitive/pathFilter）；更大能力只在 bridge.search 扩展。' },
+    ],
+  },
+  {
+    id: 'dependency-info',
+    question: '依赖信息（产物声明 vs 工程构建）',
+    authority: null,
+    dispositions: [
+      { mode: 'decompile_mc_mod_jar/dependencies', action: 'keep', note: '读 jar 元数据内声明的 Fabric/Quilt/Forge 依赖 ranges（产物侧权威）。' },
+      { mode: 'mc_mod_forward/dependency-check', action: 'keep', note: '查工程 Gradle 坐标冲突/loader 混用/MC 版本不一致（源码侧权威）。' },
+    ],
+  },
+  {
+    id: 'rename',
+    question: '批量重命名（工程重构 vs 反编译产物派生）',
+    authority: null,
+    dispositions: [
+      { mode: 'mc_mod_toolkit/rename', action: 'keep', note: '工程内 class/package/registryId/langKey 跨 Java、lang、assets 的重命名。' },
+      { mode: 'mc_mod_bridge/cleanup', action: 'keep', note: '把反编译树复制成模板：去残留、按映射重命名文件、输入树不动。' },
+    ],
+  },
+  {
+    id: 'project-docs',
+    question: '从工程生成文档',
+    authority: 'mc_mod_forward/mkdocs',
+    dispositions: [
+      { mode: 'mc_mod_forward/mkdocs', action: 'authority', note: 'API 文档站点权威：Javadoc → MkDocs，每导出类型一页 + 按包 nav，缺注释只报不编。' },
+      { mode: 'author_mc_mod_code/docs', action: 'keep', note: '脚手架入门文档 REGISTRY.md + DEVELOPMENT.md（注册清单与开发说明）。' },
+    ],
+  },
+  {
+    id: 'license',
+    question: '许可证是什么、能否随包分发',
+    authority: 'mc_mod_audit/license-audit',
+    dispositions: [
+      { mode: 'mc_mod_audit/license-audit', action: 'authority', note: '许可证分类与 JiJ 捆绑判定权威：mod 本体 + 每个 payload 的 LICENSE/LICENSE_CONFLICT/LICENSE_ARR_EMBEDDED。' },
+      { mode: 'decompile_mc_mod_jar/metadata', action: 'keep', note: '元数据可视化（license 字段只是其中一项），不做法律分类。' },
+    ],
+  },
+  {
+    id: 'workspace-orchestration',
+    question: '工作区侧的编排、报告分档与断点查看',
+    authority: 'mc_mod_workspace/pipeline',
+    dispositions: [
+      { mode: 'mc_mod_workspace/pipeline', action: 'authority', note: '跨工具编排器：audit-full（jar）/ release-full、fix-loop（工程），阶段复用各工具 runner。' },
+      { mode: 'mc_mod_workspace/reports', action: 'keep', note: '对已挂载报告重导出分档/SARIF，与各工具自带的 reportTier 共用分档引擎。' },
+      { mode: 'mc_mod_workspace/checkpoint', action: 'keep', note: '只 list/show/clear 断点；断点的写入/续跑归 audit 的 checkpoint/resume 参数（如 taint-flow）。' },
+    ],
+  },
+  {
+    id: 'gradle-scaffold',
+    question: '反向生成可打开的 Gradle 工程',
+    authority: null,
+    dispositions: [
+      { mode: 'decompile_mc_mod_jar/gradle', action: 'keep', note: '从 jar 元数据生成单工程 Gradle 骨架（settings/build/gradle.properties/README）。' },
+      { mode: 'mc_mod_forward/build-matrix', action: 'keep', note: '已有工程的多版本 × 多 loader 矩阵布线。' },
+      { mode: 'mc_mod_forward/multiloader', action: 'keep', note: '新工程的多 loader 骨架。' },
+    ],
+  },
+]
+
+/** All 105 modes, grouped by tool in the same order as each tool declares them. */
+export const MODE_REGISTRY = [
+  /* ───────────────────────── decompile_mc_mod_jar (24) ───────────────────────── */
+  {
+    name: 'decompile', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [],
+    note: '检查 jar + 调反编译器写出 .java（目录或 jar）；本表按它读取的证据归 bytecode 层，产物是源码树。',
+  },
+  {
+    name: 'inspect', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'jar-risk', with: ['decompile_mc_mod_jar/preflight'], relation: 'subset', note: 'inspect 是身份卡（元数据/loader/mixin/环境），preflight 返回同样字段再加风险与加密；inspect 保留为轻量入口。' }],
+  },
+  {
+    name: 'search', tool: 'decompile_mc_mod_jar', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'source-search', with: ['mc_mod_bridge/search'], relation: 'subset', note: '单棵反编译树的 grep；bridge.search 同 query 搜两棵树并报重叠，是其超集。' }],
+    note: '消费此前 decompile 产出的源码目录（outputDir）；当前实现仍需 jarPath 过闸并做信封。',
+  },
+  {
+    name: 'structure', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'class-inspection', with: ['decompile_mc_mod_jar/bytecode', 'mc_mod_audit/cfg'], relation: 'complementary', note: 'structure=成员级大纲；bytecode=指令级清单；cfg=方法级 CFG；三档粒度互补。' }],
+  },
+  {
+    name: 'preflight', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'jar-risk', with: ['decompile_mc_mod_jar/inspect'], relation: 'superset', note: '返回 inspect 的全部身份字段，并追加风险/加密/依赖；inspect 保留为轻量版。' },
+      { cluster: 'jar-risk', with: ['mc_mod_audit/risk-report', 'decompile_mc_mod_jar/risks'], relation: 'complementary', note: 'preflight 只做反编译前 go/no-go 闸门；分级风险结论归 risk-report。' },
+      { cluster: 'obfuscation', with: ['mc_mod_audit/obfuscation', 'mc_mod_audit/obfuscation-pipeline'], relation: 'complementary', note: '只做加固/加密初筛；逐层评分归 obfuscation-pipeline。' },
+    ],
+  },
+  { name: 'resources', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode', overlaps: [] },
+  {
+    name: 'diff', tool: 'decompile_mc_mod_jar', inputKind: 'both', analysisLayer: 'hybrid',
+    overlaps: [
+      { cluster: 'source-diff', with: ['mc_mod_toolkit/changelog'], relation: 'superset', note: '同为两棵源码树对比；diff 给逐行 hunk + HTML，changelog 仅按哈希累计增删行并出 Markdown → 收敛为 diff 的 Markdown 输出。' },
+      { cluster: 'source-diff', with: ['mc_mod_bridge/version-diff', 'mc_mod_bridge/semantic-diff'], relation: 'distinct-layer', note: 'diff 是文本行级；version-diff/api-compat 是签名级，semantic-diff 是形状级。并存，命名带层级。' },
+      { cluster: 'compiled-diff', with: ['mc_mod_audit/bytecode-diff'], relation: 'distinct-layer', note: 'diff 也可把两侧 jar 先反编译成树再比文本；字节码级差异归 bytecode-diff。' },
+    ],
+  },
+  { name: 'preview', tool: 'decompile_mc_mod_jar', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [],
+    note: '把反编译源码渲染成自包含高亮 HTML；消费 previewPath/outputDir 指向的源码树。' },
+  { name: 'batch', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode', overlaps: [],
+    note: '多 jar 排队后台跑（jobs 携带队列）。' },
+  { name: 'batch-status', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode', overlaps: [],
+    note: '查询/续跑队列状态；不需要目标 jar 参数。' },
+  { name: 'batch-control', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode', overlaps: [],
+    note: '暂停/恢复/取消/恢复中断的批处理；不需要目标 jar 参数。' },
+  {
+    name: 'dependencies', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'dependency-info', with: ['mc_mod_forward/dependency-check'], relation: 'distinct-layer', note: 'dependencies 读 jar 元数据声明的依赖；dependency-check 查工程 Gradle 坐标/loader/MC 冲突。同名不同侧。' }],
+  },
+  {
+    name: 'uml', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'class-graph', with: ['decompile_mc_mod_jar/graph'], relation: 'subset', note: '继承/实现边与 graph 重叠，uml 只是 PlantUML+Markdown 输出形态；v4 吸收为 graph 的 umlFormat。' }],
+  },
+  {
+    name: 'metadata', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'license', with: ['mc_mod_audit/license-audit'], relation: 'complementary', note: 'metadata 渲染 jar 元数据（含 license 字段）；许可证分类与 JiJ 捆绑判定归 license-audit。' }],
+  },
+  {
+    name: 'package', tool: 'decompile_mc_mod_jar', inputKind: 'both', analysisLayer: 'hybrid',
+    overlaps: [],
+    note: '把源码树（outputDir，可选）+ jar 内资源/元信息打成固定三层 zip。',
+  },
+  {
+    name: 'history', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [],
+    note: '读工具本地 JSONL 运行日志，不需要任何目标参数；归入 jar 家族仅用于路由分组。',
+  },
+  {
+    name: 'mixin', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'mixin', with: ['mc_mod_audit/mixin-conflict', 'mc_mod_audit/mixin-trace'], relation: 'complementary', note: 'mixin=注入清单（权威）；mixin-conflict=冲突判定；mixin-trace=跨 jar 链路追踪。共享同一份 hook/@At 抽取结果。' }],
+  },
+  {
+    name: 'bytecode', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'class-inspection', with: ['decompile_mc_mod_jar/structure', 'mc_mod_audit/cfg'], relation: 'complementary', note: '单类指令级 javap 形清单；与 members 大纲(structure)、方法 CFG(cfg) 互补。' }],
+  },
+  {
+    name: 'strings', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'strings', with: ['mc_mod_audit/strings'], relation: 'subset', note: '只列常量池字面量（去重/排序/可导出 json+txt）；audit.strings 做解密分析且应吸收这份清单。' },
+      { cluster: 'strings', with: ['mc_mod_audit/encrypted-constants', 'mc_mod_audit/interpret'], relation: 'complementary', note: '加密常量恢复与解密器模拟是字面量检测之后的恢复阶段。' },
+    ],
+  },
+  {
+    name: 'risks', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'jar-risk', with: ['mc_mod_audit/risk-report'], relation: 'subset', note: 'risk-report 复用同一 scanRisks 并叠加加密/混淆评级与 A–F 分；risks 是未分级子集 → v4 重定向。' },
+      { cluster: 'reflection-scan', with: ['mc_mod_audit/reflection'], relation: 'subset', note: 'risks 的反射类别只是初筛。' },
+      { cluster: 'classloader-scan', with: ['mc_mod_audit/classloader'], relation: 'subset', note: 'risks 的类加载类别只是初筛。' },
+      { cluster: 'native-scan', with: ['mc_mod_audit/native'], relation: 'subset', note: 'risks 的 native 类别只是初筛。' },
+    ],
+  },
+  { name: 'signature', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode', overlaps: [] },
+  {
+    name: 'graph', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'class-graph', with: ['decompile_mc_mod_jar/uml'], relation: 'superset', note: 'graph 含继承/实现/调用/构造四类边；uml 仅继承/实现 → 吸收 uml 为输出格式。' },
+      { cluster: 'class-graph', with: ['mc_mod_audit/callchain', 'mc_mod_audit/impl-graph'], relation: 'complementary', note: 'graph 是整 jar 关系总览；callchain（单类出发调用链）与 impl-graph（接口/抽象契约图）是聚焦权威视图。' },
+      { cluster: 'class-graph', with: ['mc_mod_audit/arch-map'], relation: 'complementary', note: 'graph 是类级关系边；arch-map 是按包折叠的多层级架构视图。' },
+    ],
+  },
+  {
+    name: 'changelog', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'compiled-diff', with: ['mc_mod_audit/bytecode-diff'], relation: 'complementary', note: '读 jar 内 CHANGELOG 或两 jar 条目级增删；bytecode-diff 做常量池/成员/方法摘要级差异。' }],
+    note: 'compareWith 是一个更旧的 jar（不是源码树）。',
+  },
+  {
+    name: 'gradle', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'gradle-scaffold', with: ['mc_mod_forward/build-matrix', 'mc_mod_forward/multiloader'], relation: 'complementary', note: 'decompile.gradle 从 jar 元数据生成单工程 Gradle 骨架；build-matrix 给已有工程接多版本矩阵；multiloader 生成新工程多 loader 布局。' }],
+  },
+
+  /* ───────────────────────── author_mc_mod_code (4) ───────────────────────── */
+  {
+    name: 'scaffold', tool: 'author_mc_mod_code', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'multiloader', with: ['mc_mod_forward/multiloader'], relation: 'complementary', note: 'scaffold 生成单 loader/单目标可导入工程；multiloader 生成 Forge+NeoForge 共享源码的多工程布局。' }],
+  },
+  { name: 'snippet', tool: 'author_mc_mod_code', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'check', tool: 'author_mc_mod_code', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'author-check', with: ['mc_mod_forward/cross-platform-precheck'], relation: 'complementary', note: 'check 审生成脚手架的结构性/目标 API 过期问题；cross-platform-precheck 审多目标共享源码线级危害。过期 API/错 loader import 规则应收敛到后者。' }],
+  },
+  {
+    name: 'docs', tool: 'author_mc_mod_code', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'project-docs', with: ['mc_mod_forward/mkdocs'], relation: 'complementary', note: 'author.docs 生成工程入门文档 REGISTRY.md + DEVELOPMENT.md；mkdocs 生成 Javadoc API 站点。' }],
+  },
+
+  /* ───────────────────────── mc_mod_toolkit (15) ───────────────────────── */
+  {
+    name: 'migrate', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'migration', with: ['mc_mod_forward/semantic-migrate', 'mc_mod_forward/cross-platform-precheck'], relation: 'complementary', note: 'migrate 负责可机械替换的 import/API/版本补丁；semantic-migrate 负责重命名看不见的行为变化；cross-platform-precheck 负责矩阵目标危害。' }],
+  },
+  {
+    name: 'splitmerge', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'module-split', with: ['mc_mod_forward/split-modules'], relation: 'complementary', note: 'split-modules 只出拆分方案与 Gradle 布线、不动文件；splitmerge 的 split 做物理包复制、merge 做多工程合并。' }],
+  },
+  {
+    name: 'junittest', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'test-generation', with: ['mc_mod_forward/branch-tests'], relation: 'duplicate', note: '都从现有源码生成 JUnit 测试：branch-tests 由真实分支反推边界入参并反射调用，junittest 只给模板骨架（另含 @GameTest）。v4 建议 JUnit 用例归 branch-tests。' }],
+  },
+  {
+    name: 'logs', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'crash-triage', with: ['mc_mod_workspace/explain', 'mc_mod_audit/locate'], relation: 'complementary', note: 'logs 解析 latest.log/crash 并跑 10 条规则；explain 是统一分诊入口；locate 把堆栈帧定位到 jar 字节码。logs 保留为解析/规则阶段。' }],
+  },
+  {
+    name: 'assets', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'registry-integrity', with: ['mc_mod_forward/registry-graph'], relation: 'complementary', note: 'assets 从注册声明生成 blockstate/model/lang/recipe；registry-graph 检查注册引用关系与缺失模型。注册事实权威归 registry-graph。' }],
+  },
+  {
+    name: 'textures', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'assets', with: ['mc_mod_forward/pack-optimize'], relation: 'complementary', note: 'textures 管贴图/模型引用完整性（缺失/断裂/未用）；pack-optimize 管体积（PNG 重压缩/重复/过大）并应复用 textures 的引用检查。' }],
+  },
+  {
+    name: 'api', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'api-surface', with: ['mc_mod_forward/api-compat', 'mc_mod_forward/mkdocs'], relation: 'duplicate', note: 'toolkit.api 用自带 parseJava 抽 API 并出 Markdown；forward 的 apisurface.ts 是更完整的共享表面模型（Java+Kotlin+jar 旧侧）。v4 建议收窄为 apisurface 的扁平 Markdown 输出或别名。' }],
+    note: '需要 iOwnTheRights:true（只用于自有或授权源码）。',
+  },
+  { name: 'format', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'toml', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'release-readiness', with: ['mc_mod_toolkit/packcheck', 'mc_mod_forward/release-check'], relation: 'complementary', note: 'toml 是 mods.toml/neoforge.mods.toml 结构校验的权威；packcheck 的 NO_METADATA 与 release-check 的 mod-metadata 只检查存在性/编排，不复写 toml 规则。' }],
+  },
+  {
+    name: 'changelog', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'source-diff', with: ['decompile_mc_mod_jar/diff'], relation: 'subset', note: '同为两棵源码树对比：changelog 按内容哈希统计增删行并渲染 Keep-a-Changelog Markdown，diff 有逐行 hunk/HTML。v4 收敛为 diff 引擎的 Markdown 视图。' }],
+  },
+  {
+    name: 'packcheck', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'release-readiness', with: ['mc_mod_forward/release-check'], relation: 'subset', note: 'release-check 已 import 并调用 precheckPack，把错误重发为 PACK_<code>；packcheck 是被编排的打包完整性 stage。' },
+      { cluster: 'registry-integrity', with: ['mc_mod_forward/dependency-check', 'mc_mod_forward/registry-graph'], relation: 'complementary', note: 'DUPLICATE_REGISTRATION 与 dependency-check 的跨文件 registry id 冲突规则重叠 → 该规则归 dependency-check；缺失模型/语言归 registry-graph 与 langcheck。' },
+      { cluster: 'release-readiness', with: ['mc_mod_toolkit/toml'], relation: 'complementary', note: 'NO_METADATA 只判存在；mods.toml 内容合法性归 toml。' },
+    ],
+  },
+  { name: 'gradledeps', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'rename', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'rename', with: ['mc_mod_bridge/cleanup'], relation: 'distinct-layer', note: 'rename 改工程内 class/package/registryId/langKey 的跨文件引用；cleanup 把反编译树复制成模板并应用映射重命名文件。上下文不同。' }],
+  },
+  {
+    name: 'langcheck', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'locale', with: ['mc_mod_forward/translate'], relation: 'complementary', note: 'langcheck 是 locale 缺失键/parity/占位符不匹配/未用键审计的权威；translate 负责补全同步并应消费其 parity 结果。' }],
+  },
+  {
+    name: 'arch', tool: 'mc_mod_toolkit', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'architecture', with: ['mc_mod_audit/arch-map'], relation: 'distinct-layer', note: 'arch 画源码工程包依赖图 + 环 + 过大类；arch-map 画 jar 字节码包架构。同名但层次不同，不互相重定向。' }],
+  },
+
+  /* ───────────────────────── mc_mod_audit (26) ───────────────────────── */
+  {
+    name: 'obfuscation', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'obfuscation', with: ['mc_mod_audit/obfuscation-pipeline'], relation: 'subset', note: '给单值分类 + 难度分；obfuscation-pipeline 逐层拆解并给加固评分，是深度权威。' },
+      { cluster: 'jar-risk', with: ['mc_mod_audit/risk-report', 'decompile_mc_mod_jar/preflight'], relation: 'complementary', note: 'risk-report 引用混淆结论做总评；preflight 仅闸门初筛。' },
+    ],
+  },
+  {
+    name: 'strings', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'strings', with: ['decompile_mc_mod_jar/strings'], relation: 'superset', note: '静态字符串分析权威：解密方法调用点、加密字面量样本、明文线索；吸收 decompile.strings 的完整字面量清单。' },
+      { cluster: 'strings', with: ['mc_mod_audit/encrypted-constants', 'mc_mod_audit/interpret'], relation: 'complementary', note: 'encrypted-constants（数组拆分/xor/分段 base64 还原）与 interpret（简单解密器模拟）是检测之后的恢复阶段。' },
+    ],
+  },
+  {
+    name: 'native', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'native-scan', with: ['decompile_mc_mod_jar/risks'], relation: 'superset', note: 'JNI 签名/调用类/System.load/捆绑 .so/.dll 全量清单；risks 只是类别初筛。' }],
+  },
+  {
+    name: 'reflection', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'reflection-scan', with: ['decompile_mc_mod_jar/risks'], relation: 'superset', note: 'Class.forName/Method.invoke/setAccessible/MethodHandles 全量调用点与按类动态链；risks 只是类别初筛。' }],
+  },
+  {
+    name: 'rules', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'rules', with: ['mc_mod_audit/semantic-rules', 'mc_mod_audit/bytecode-rules', 'mc_mod_bridge/guard'], relation: 'subset', note: 'JSON 规则库的 string/member/class 作用域方言；semantic-rules 补上语义与调用顺序。v4 建议单规则引擎、rules 降为 dialect/别名。' }],
+  },
+  {
+    name: 'bytecode-diff', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'compiled-diff', with: ['decompile_mc_mod_jar/changelog', 'decompile_mc_mod_jar/diff', 'mc_mod_bridge/version-diff'], relation: 'distinct-layer', note: '字节码级（常量池/成员/方法摘要）差异权威；文本行级看 decompile.diff，API 签名级看 forward.api-compat。' }],
+    note: '需要 compareJarPath（更旧的 jar）。',
+  },
+  {
+    name: 'risk-report', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'jar-risk', with: ['decompile_mc_mod_jar/risks', 'decompile_mc_mod_jar/preflight', 'decompile_mc_mod_jar/inspect'], relation: 'superset', note: '分级风险结论唯一权威：复用 scanRisks + 加密 + 混淆评级，A–F / 0–100 + Markdown 档案；decompile.risks 重定向至此。' }],
+  },
+  {
+    name: 'classloader', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'classloader-scan', with: ['decompile_mc_mod_jar/risks'], relation: 'superset', note: '自定义 ClassLoader 子类/defineClass/动态注入链全量清单；risks 只是类别初筛。' }],
+  },
+  {
+    name: 'cfg', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'class-inspection', with: ['decompile_mc_mod_jar/bytecode', 'decompile_mc_mod_jar/structure'], relation: 'complementary', note: '方法级 CFG/圈复杂度；bytecode 是指令清单，structure 是成员大纲；粒度不同。' }],
+  },
+  {
+    name: 'locate', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'crash-triage', with: ['mc_mod_workspace/explain', 'mc_mod_toolkit/logs'], relation: 'complementary', note: 'locate 把崩溃样本帧匹配到 jar 内候选类/方法/字面量；统一分诊入口归 explain，日志文件解析归 logs。' }],
+  },
+  {
+    name: 'constants', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'dataflow', with: ['mc_mod_audit/dataflow'], relation: 'subset', note: 'constants=字面量全部使用点 + 调用方方法；dataflow=同一字面量跨方法跨类的实参传播图。两者都以字面量为种子追踪去向 → v4 收敛为 dataflow 的 usages 视图。' }],
+  },
+  {
+    name: 'callchain', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'class-graph', with: ['decompile_mc_mod_jar/graph', 'mc_mod_audit/mixin-trace'], relation: 'complementary', note: 'callchain 从单个类出发的类级调用图（含出 jar 边）是其问题权威；graph 是整 jar 关系总览；mixin-trace 复用“出 jar 调用”数据。' }],
+  },
+  {
+    name: 'mixin-conflict', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'mixin', with: ['decompile_mc_mod_jar/mixin', 'mc_mod_audit/mixin-trace'], relation: 'complementary', note: '冲突判定权威：同目标同 @At、@Overwrite 压钩子、跨 jar 同名 mixin 类；注入清单来自 decompile.mixin。' }],
+    note: 'compareJarPath 可选：作为 partner jar 参与跨 jar 同名类冲突检查。',
+  },
+  {
+    name: 'dataflow', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'dataflow', with: ['mc_mod_audit/constants'], relation: 'superset', note: '字面量种子跨方法传播的权威；constants 并入为 usages 视图。' },
+      { cluster: 'dataflow', with: ['mc_mod_audit/taint-flow', 'mc_mod_audit/semantic-rules'], relation: 'complementary', note: 'taint-flow 是 source→sink 问题权威（同一线性抽象解释骨架）；semantic-rules 是规则检测层。共享引擎，不合并语义。' },
+    ],
+  },
+  {
+    name: 'obfuscation-pipeline', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'obfuscation', with: ['mc_mod_audit/obfuscation', 'decompile_mc_mod_jar/preflight', 'mc_mod_audit/flatten-recover'], relation: 'superset', note: '逐层加固拆解与 0–100 评分权威；obfuscation 收为其摘要视图；flatten-recover 是控制流层的还原阶段（互补）；preflight 仅闸门初筛。' }],
+  },
+  {
+    name: 'mixin-trace', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'mixin', with: ['decompile_mc_mod_jar/mixin', 'mc_mod_audit/callchain'], relation: 'complementary', note: '连通链追踪权威：vanilla 目标→注入点→mod 逻辑→出 jar 调用；注入清单来自 mixin，出 jar 边与 callchain 共享数据。' }],
+    note: 'compareJarPath 可选：作为 partner mod 一起追踪其 hook。',
+  },
+  {
+    name: 'interpret', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'strings', with: ['mc_mod_audit/strings', 'mc_mod_audit/encrypted-constants'], relation: 'complementary', note: '简单解密器静态解释的权威；强保护只标不支持；字符串检测归 strings，常量算术还原归 encrypted-constants。' }],
+  },
+  {
+    name: 'arch-map', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'architecture', with: ['mc_mod_toolkit/arch'], relation: 'distinct-layer', note: 'compiled jar 的包级多层级架构图/入口点/孤立包；toolkit.arch 是源码工程包依赖 + 环 + god class。并存，可按 inputKind 路由区分。' },
+      { cluster: 'class-graph', with: ['decompile_mc_mod_jar/graph', 'decompile_mc_mod_jar/uml'], relation: 'complementary', note: 'arch-map 按包折叠的架构层级视图；graph/uml 给类级关系边。不同缩放级别。' },
+    ],
+  },
+  {
+    name: 'semantic-rules', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'rules', with: ['mc_mod_audit/rules', 'mc_mod_audit/bytecode-rules', 'mc_mod_bridge/guard'], relation: 'superset', note: '单一规则评估权威：requires/forbids/tainted/sequence + 自定义 rulesPath/exportRules；rules/bytecode-rules 收敛为规则 dialect；guard 消费同一规则库做源码级投影。' },
+      { cluster: 'dataflow', with: ['mc_mod_audit/taint-flow', 'mc_mod_audit/dataflow'], relation: 'complementary', note: 'semantic-rules 是规则检测层，内部复用 scanMethodFlow/dataflow；taint-flow 专职 source→sink 链。' },
+    ],
+  },
+  {
+    name: 'taint-flow', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [
+      { cluster: 'dataflow', with: ['mc_mod_audit/dataflow', 'mc_mod_audit/semantic-rules'], relation: 'complementary', note: 'source→sink 污点链（区分已验证/未验证）的问题权威；dataflow 是字面量种子传播；semantic-rules 是规则层。共享线性栈效应骨架。' },
+      { cluster: 'workspace-orchestration', with: ['mc_mod_workspace/checkpoint'], relation: 'complementary', note: '本模式的 checkpoint/resume 参数负责写断点；workspace.checkpoint 只 list/show/clear 这些断点。' },
+    ],
+  },
+  {
+    name: 'flatten-recover', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'obfuscation', with: ['mc_mod_audit/obfuscation-pipeline'], relation: 'complementary', note: '控制流平坦化还原的权威（VM dispatch 明确不支持）；obfuscation-pipeline 负责检测与评分。' }],
+  },
+  { name: 'reachability', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode', overlaps: [] },
+  {
+    name: 'impl-graph', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'class-graph', with: ['decompile_mc_mod_jar/graph', 'decompile_mc_mod_jar/uml'], relation: 'complementary', note: '接口/抽象类实现契约图（in-jar 与外部契约分组、未实现抽象方法检查）是其问题权威；graph/uml 是通览。' }],
+  },
+  {
+    name: 'bytecode-rules', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'rules', with: ['mc_mod_audit/rules', 'mc_mod_audit/semantic-rules'], relation: 'subset', note: '多步调用序列 DSL 是规则引擎的 sequence dialect；收归同一引擎，保留方言语法。' }],
+  },
+  {
+    name: 'encrypted-constants', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'strings', with: ['mc_mod_audit/strings', 'mc_mod_audit/interpret'], relation: 'complementary', note: '数组拆分/xor/分段 base64 的静态恢复权威；计算出的 key 只报 ENC_UNRESOLVED；strings 负责检测、interpret 负责解密器模拟。' }],
+  },
+  {
+    name: 'license-audit', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'license', with: ['decompile_mc_mod_jar/metadata'], relation: 'superset', note: '许可证分类权威：mod 本体 + 每个 JiJ payload + LICENSE_CONFLICT/LICENSE_ARR_EMBEDDED；metadata 只渲染 license 字段。' }],
+  },
+
+  /* ───────────────────────── mc_mod_forward (24) ───────────────────────── */
+  {
+    name: 'translate', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'locale', with: ['mc_mod_toolkit/langcheck'], relation: 'complementary', note: 'translate 负责按源 locale + 翻译表补全/同步并标回退；缺失键/parity/占位符审计权威归 langcheck，应复用其检查结果。' },
+    ],
+  },
+  { name: 'jei', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  { name: 'datapack', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  { name: 'config', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'dependency-check', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'release-readiness', with: ['mc_mod_toolkit/packcheck', 'mc_mod_forward/release-check'], relation: 'complementary', note: 'Gradle 坐标冲突/重复声明/Forge+NeoForge 混用/MC 版本不一致/跨文件重复 registry id 的权威；packcheck 的 DUPLICATE_REGISTRATION 应收敛到这里；release-check 编排。' },
+      { cluster: 'registry-integrity', with: ['mc_mod_forward/registry-graph'], relation: 'complementary', note: '重复 registry id 冲突规则归 dependency-check；registry-graph 负责注册引用图/环/缺模型。' },
+      { cluster: 'dependency-info', with: ['decompile_mc_mod_jar/dependencies'], relation: 'distinct-layer', note: '源码侧工程构建依赖检查；jar 声明依赖清单归 decompile.dependencies。' },
+    ],
+  },
+  { name: 'update-check', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'multiloader', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'multiloader', with: ['mc_mod_forward/build-matrix', 'mc_mod_forward/platform-wrapper', 'author_mc_mod_code/scaffold'], relation: 'complementary', note: '新建共享 Forge+NeoForge 源码布局（common/+forge/+neoforge/+IPlatform）归 multiloader；build-matrix 只给已有工程接矩阵，platform-wrapper 只生成 seam 与服务文件，author.scaffold 只给单 loader 单目标骨架。' },
+      { cluster: 'gradle-scaffold', with: ['decompile_mc_mod_jar/gradle'], relation: 'complementary', note: '两个方向的 Gradle 脚手架：multiloader 从零生成新工程多 loader 布局；decompile.gradle 从已有 jar 元数据反向生成单工程骨架。' },
+    ],
+  },
+  {
+    name: 'release-check', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'release-readiness', with: ['mc_mod_toolkit/packcheck', 'mc_mod_toolkit/toml', 'mc_mod_forward/dependency-check', 'mc_mod_forward/recipe-audit', 'mc_mod_forward/cross-platform-precheck'], relation: 'superset', note: '发布就绪的总闸门与唯一发布结论权威：已调用 precheckPack，应统一编排 packcheck/toml/dependency-check/recipe-audit/cross-platform-precheck 而不是复制规则。' }],
+  },
+  {
+    name: 'registry-graph', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'registry-integrity', with: ['mc_mod_toolkit/packcheck', 'mc_mod_toolkit/assets', 'mc_mod_forward/dependency-check'], relation: 'superset', note: '注册引用事实权威（节点/引用边/孤立注册/静态初始化环/无模型）；assets 消费它生成资源；packcheck 的缺失模型检查应收敛到此处；重复 id 归 dependency-check。' }],
+  },
+  { name: 'config-drift', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'platform-wrapper', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'multiloader', with: ['mc_mod_forward/multiloader'], relation: 'complementary', note: 'IPlatform seam + 每 loader 实现 + META-INF/services 的生成权威；multiloader 脚手架应复用它而不是另写一份 seam。' }],
+  },
+  {
+    name: 'semantic-migrate', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'migration', with: ['mc_mod_toolkit/migrate', 'mc_mod_forward/cross-platform-precheck'], relation: 'complementary', note: '行为变化（重命名看不见）的迁移方案权威；机械 import/API 补丁归 toolkit.migrate；目标矩阵线级危害归 cross-platform-precheck。' }],
+  },
+  {
+    name: 'branch-tests', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'test-generation', with: ['mc_mod_toolkit/junittest'], relation: 'superset', note: 'JUnit 边界用例生成权威（真实分支→边界三元组→反射调用真实方法）；吸收 junittest 的 JUnit 模板角色，@GameTest 骨架可留 junittest。' }],
+  },
+  { name: 'perf-scan', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'pack-optimize', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'assets', with: ['mc_mod_toolkit/textures'], relation: 'complementary', note: '体积优化权威（无损再压缩/重复/过大/缺失或孤立模型报告）；贴图引用完整性权威归 toolkit.textures，pack-optimize 应复用。' }],
+  },
+  {
+    name: 'build-matrix', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'multiloader', with: ['mc_mod_forward/multiloader', 'mc_mod_forward/platform-wrapper'], relation: 'complementary', note: '多版本 × 多 loader Gradle 矩阵布线的权威；multiloader 只负责新工程初始骨架，platform-wrapper 只生成 seam。' },
+      { cluster: 'gradle-scaffold', with: ['decompile_mc_mod_jar/gradle'], relation: 'complementary', note: 'build-matrix 给已有工程接多版本矩阵；decompile.gradle 从 jar 元数据生成单工程骨架。' },
+    ],
+  },
+  { name: 'ci-pipeline', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [] },
+  {
+    name: 'semver', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'api-surface', with: ['mc_mod_forward/api-compat'], relation: 'complementary', note: 'semver 消费 API surface 差异推荐 SemVer 升级并查跨文件版本号冲突；API 破坏判定权威归 api-compat。' }],
+  },
+  {
+    name: 'split-modules', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'module-split', with: ['mc_mod_toolkit/splitmerge'], relation: 'complementary', note: '拆分方案与 Gradle 布线权威（只提案不动文件）；物理复制/合并由 toolkit.splitmerge 执行。' }],
+  },
+  {
+    name: 'api-compat', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'hybrid',
+    overlaps: [{ cluster: 'api-surface', with: ['mc_mod_forward/mkdocs', 'mc_mod_toolkit/api', 'mc_mod_forward/semver', 'mc_mod_bridge/version-diff'], relation: 'superset', note: 'API 表面模型与破坏性变更判定的唯一权威，基于共享 apisurface.ts（Java/Kotlin、旧侧可读 jar）。version-diff 应重定向至此；mkdocs/api 是同一表面的文档视图；semver 是下游消费者。' }],
+    note: 'compareWith 旧侧可以是源码树或编译好的 jar（extractJarSurface），故归 hybrid。',
+  },
+  {
+    name: 'mkdocs', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'api-surface', with: ['mc_mod_toolkit/api'], relation: 'superset', note: 'API 文档生成权威：基于 apisurface.extractApi，每导出类型一页 + mkdocs.yml nav；toolkit.api 的扁平 Markdown 提取应收敛为同一引擎的输出格式或别名。' },
+      { cluster: 'project-docs', with: ['author_mc_mod_code/docs'], relation: 'complementary', note: 'mkdocs 管 Javadoc API 站点；author.docs 管脚手架入门文档（REGISTRY.md + DEVELOPMENT.md），两者互补。' },
+    ],
+  },
+  { name: 'refactor-patch', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [],
+    note: '消费审计 findings 报告 JSON，产出可审阅补丁建议；不重复任何审计模式，只决定改哪几行。' },
+  {
+    name: 'cross-platform-precheck', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'author-check', with: ['author_mc_mod_code/check'], relation: 'complementary', note: '多目标共享源码的线级危害权威（loader import 泄漏/moved API/Java 级别）；author.check 专注单工程结构问题并复用这里的规则。' },
+      { cluster: 'migration', with: ['mc_mod_toolkit/migrate', 'mc_mod_forward/semantic-migrate'], relation: 'complementary', note: '跨目标共享源码的线级危害扫描是迁移前检查，不替代 migrate 的补丁或 semantic-migrate 的重构方案。' },
+      { cluster: 'release-readiness', with: ['mc_mod_forward/release-check'], relation: 'complementary', note: 'release-check 编排本模式作为发布前阶段；本模式只管多目标共享源码的线级危害（见 author-check 集群）。' },
+    ],
+  },
+  {
+    name: 'recipe-audit', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'release-readiness', with: ['mc_mod_forward/release-check'], relation: 'complementary', note: '配方 JSON 合法性权威；release-check 编排它作为发布阶段之一。' }],
+  },
+
+  /* ───────────────────────── mc_mod_bridge (6) ───────────────────────── */
+  {
+    name: 'cleanup', tool: 'mc_mod_bridge', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'rename', with: ['mc_mod_toolkit/rename'], relation: 'distinct-layer', note: '反编译树→模板（去残留 + 映射重命名 + 复制不改输入）；toolkit.rename 是工程内符号/注册 id/lang key 重命名。上下文不同。' }],
+  },
+  {
+    name: 'search', tool: 'mc_mod_bridge', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'source-search', with: ['decompile_mc_mod_jar/search'], relation: 'superset', note: '两棵树（反编译库 + 当前工程）同 query 重叠检索的权威；decompile.search 是单树快捷方式。' }],
+  },
+  {
+    name: 'guard', tool: 'mc_mod_bridge', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'rules', with: ['mc_mod_audit/semantic-rules', 'mc_mod_audit/rules', 'mc_mod_audit/bytecode-rules'], relation: 'complementary', note: '把审计规则库投射成源码级 lint 并写 mc-mod-guard-rules.json；规则库权威归 audit 规则引擎，guard 是源码侧投影。' }],
+  },
+  {
+    name: 'version-diff', tool: 'mc_mod_bridge', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [
+      { cluster: 'api-surface', with: ['mc_mod_forward/api-compat'], relation: 'duplicate', note: '同为“API 签名是否破坏调用方”的跨版本判定；version-diff 用自带粗解析器给 same/compatible/review/breaking，api-compat 的 apisurface 引擎覆盖 Java/Kotlin 且旧侧可读 jar → v4 重定向/别名为 api-compat。' },
+      { cluster: 'source-diff', with: ['decompile_mc_mod_jar/diff'], relation: 'distinct-layer', note: '与 decompile.diff 是签名级 vs 文本行级，不同粒度；其重复对象是 api-compat。' },
+    ],
+  },
+  { name: 'extract-logic', tool: 'mc_mod_bridge', inputKind: 'workspace', analysisLayer: 'ast-source', overlaps: [],
+    note: '从授权源码里挑出只依赖 JDK 的类复制成模板（强版权头 + TEMPLATE.md），需要 iOwnTheRights。' },
+  {
+    name: 'semantic-diff', tool: 'mc_mod_bridge', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'source-diff', with: ['decompile_mc_mod_jar/diff'], relation: 'complementary', note: 'semantic-diff 按方法形状（结构 token/字面量/标识符）判 identical/rewrite/modified/logic-changed，是其问题权威；decompile.diff 是文本行级；toolkit.changelog 是增删行汇总。' }],
+  },
+
+  /* ───────────────────────── mc_mod_workspace (6) ───────────────────────── */
+  { name: 'workspace', tool: 'mc_mod_workspace', inputKind: 'workspace', analysisLayer: 'hybrid', overlaps: [],
+    note: '工作区是 project 或 library 两类，既可能指向工程也可能指向 jar 目录 → hybrid。' },
+  { name: 'context', tool: 'mc_mod_workspace', inputKind: 'workspace', analysisLayer: 'hybrid', overlaps: [],
+    note: '回读工作区记住的 root/loader/mcVersion/modId/facts，目标可以是工程或 jar 库 → hybrid。' },
+  {
+    name: 'explain', tool: 'mc_mod_workspace', inputKind: 'workspace', analysisLayer: 'ast-source',
+    overlaps: [{ cluster: 'crash-triage', with: ['mc_mod_toolkit/logs', 'mc_mod_audit/locate'], relation: 'superset', note: '错误样本的统一分诊入口与根因链权威；logs 解析日志文件、locate 把堆栈帧匹配到 jar 字节码，二者作为其阶段。' }],
+  },
+  {
+    name: 'checkpoint', tool: 'mc_mod_workspace', inputKind: 'workspace', analysisLayer: 'bytecode',
+    overlaps: [{ cluster: 'workspace-orchestration', with: ['mc_mod_audit/taint-flow'], relation: 'complementary', note: 'taint-flow 的 checkpoint/resume 参数负责写断点；workspace.checkpoint 只 list/show/clear 这些断点。' }],
+  },
+  {
+    name: 'reports', tool: 'mc_mod_workspace', inputKind: 'workspace', analysisLayer: 'hybrid',
+    overlaps: [{ cluster: 'workspace-orchestration', with: ['mc_mod_audit/risk-report'], relation: 'shared-engine', note: '每个模块工具自带 reportTier=summary|detailed|raw|sarif；workspace.reports 仅对已挂载报告重导出/转 SARIF。同一分档引擎，reports 是工作区侧入口。' }],
+  },
+  {
+    name: 'pipeline', tool: 'mc_mod_workspace', inputKind: 'both', analysisLayer: 'hybrid',
+    overlaps: [{ cluster: 'workspace-orchestration', with: ['mc_mod_audit/obfuscation-pipeline', 'mc_mod_audit/risk-report', 'mc_mod_audit/license-audit', 'mc_mod_forward/dependency-check', 'mc_mod_forward/recipe-audit', 'mc_mod_forward/cross-platform-precheck', 'mc_mod_forward/release-check', 'mc_mod_forward/refactor-patch'], relation: 'complementary', note: '不是重复模式而是编排器：audit-full = preflight + obfuscation-pipeline + risk-report + license-audit（jar）；release-full = dependency-check + recipe-audit + cross-platform-precheck + release-check（工程）；fix-loop 追加 refactor-patch autofix。阶段实现复用各工具 runner。' }],
+    note: 'audit-full 目标为 jarPath；release-full / fix-loop 目标为工程 root → both。',
+  },
+] as const satisfies readonly ModeEntry[]
+
+export type RegisteredMode = (typeof MODE_REGISTRY)[number]
+
+/** The canonical `tool/mode` reference of a registry entry. */
+export function modeRef(entry: Pick<ModeEntry, 'tool' | 'name'>): ModeRef {
+  return `${entry.tool}/${entry.name}` as ModeRef
+}
+
+/** Lookup by `tool/mode` (or by tool + name via {@link getMode}). */
+export const MODE_BY_REF: ReadonlyMap<string, ModeEntry> = new Map(
+  MODE_REGISTRY.map((entry) => [modeRef(entry), entry as ModeEntry]),
+)
+
+export function getMode(tool: ToolName, name: string): ModeEntry | undefined {
+  return MODE_BY_REF.get(`${tool}/${name}`)
+}
+
+export function modesForTool(tool: ToolName): readonly ModeEntry[] {
+  return MODE_REGISTRY.filter((entry) => entry.tool === tool)
+}
+
+export function modesByInputKind(kind: InputKind): readonly ModeEntry[] {
+  return MODE_REGISTRY.filter((entry) => entry.inputKind === kind)
+}
+
+export function modesByLayer(layer: AnalysisLayer): readonly ModeEntry[] {
+  return MODE_REGISTRY.filter((entry) => entry.analysisLayer === layer)
+}
+
+export function getCluster(id: string): OverlapCluster | undefined {
+  return OVERLAP_CLUSTERS.find((cluster) => cluster.id === id)
+}
+
+export const MODE_COUNTS: Readonly<Record<ToolName, number>> = Object.fromEntries(
+  TOOL_NAMES.map((tool) => [tool, MODE_REGISTRY.filter((entry) => entry.tool === tool).length]),
+) as Record<ToolName, number>
+
+export const TOTAL_MODE_COUNT = MODE_REGISTRY.length
+```
+
+## src/registry/routes.ts
+
+```typescript
+/**
+ * v4.0.0 routing table — declarative, one hop, no tool imports.
+ *
+ * Two kinds of routes live here:
+ *
+ *  1. `CONVERGENCE_REDIRECTS` — the authority consolidations from the phase-1
+ *     convergence table whose disposition is `redirect` or `alias` and whose
+ *     destination accepts the call's target as declared. They fire whenever
+ *     the caller invokes the superseded mode, and the middleware re-spells the
+ *     arguments for the authority. `toolkit.changelog → decompile.diff` is the
+ *     `alias` one: `diff` accepts a source directory as its primary target, so
+ *     two source trees reach it without a jar. It only fires when the caller
+ *     already passed `iOwnTheRights: true` (the decompile tool's gate).
+ *  2. `KIND_COUNTERPARTS` — the same question asked at the other analysis
+ *     layer. They fire only when the target on disk contradicts the mode's
+ *     declared `inputKind` (a jar-only mode handed a source directory, or a
+ *     workspace-only mode handed a jar).
+ *
+ * The middleware never invents a consent flag: a route whose destination is an
+ * ownership-gated (or originality-gated) tool carries `requiresOwnershipConfirmation`
+ * (or `requiresOriginalityConfirmation`). Convergence redirects then stay on
+ * the legacy path when the caller did not confirm, and mismatch routes refuse
+ * with a hint naming the counterpart and the flag it needs.
+ */
+
+import type { InputKind, ModeRef, ToolName } from './modes.js'
+
+/** What the primary target on disk actually is. */
+export type TargetKind = 'jar' | 'workspace'
+
+export type RedirectReason = 'input-kind-mismatch' | 'convergence-redirect' | 'convergence-alias'
+
+export const REDIRECT_REASONS: readonly RedirectReason[] = ['input-kind-mismatch', 'convergence-redirect', 'convergence-alias']
+
+/** One parameter moved by the middleware: destination name plus source candidates in precedence order. */
+export interface ArgMapping {
+  /** Argument name the routed tool reads. */
+  to: string
+  /** Source argument names on the incoming call, highest precedence first. */
+  from: readonly string[]
+}
+
+/** A same-kind authority consolidation (registry disposition `redirect` or `alias`). */
+export interface ConvergenceRule {
+  from: ModeRef
+  to: ModeRef
+  reason: 'convergence-redirect' | 'convergence-alias'
+  cluster: string
+  align: readonly ArgMapping[]
+  /** Keys deleted from the routed arguments after alignment. */
+  drop: readonly string[]
+  /** The destination tool demands `iOwnTheRights: true`; never fabricated by the middleware. */
+  requiresOwnershipConfirmation?: true
+  note: string
+}
+
+/** A cross-layer counterpart tried only when the target kind contradicts the mode. */
+export interface KindCounterpartRule {
+  from: ModeRef
+  /** Actual kind of the primary target that triggers this route. */
+  when: TargetKind
+  to: ModeRef
+  cluster: string
+  align: readonly ArgMapping[]
+  /** Keys deleted from the routed arguments after alignment. */
+  drop: readonly string[]
+  /** The destination tool demands `iOwnTheRights: true`; never fabricated by the middleware. */
+  requiresOwnershipConfirmation?: true
+  /** The destination tool (mc_mod_toolkit) demands `iUnderstandOriginality: true`; never fabricated by the middleware. */
+  requiresOriginalityConfirmation?: true
+  note: string
+}
+
+/** One moved parameter, recorded in provenance. */
+export interface ArgAlignmentRecord {
+  from: string
+  to: string
+}
+
+/** `meta.redirectedFrom` — the trace of one automatic route. */
+export interface RedirectProvenance {
+  /** `tool/mode` the caller asked for. */
+  from: ModeRef
+  /** `tool/mode` that actually ran. */
+  to: ModeRef
+  reason: RedirectReason
+  cluster: string
+  /** The detected primary-target kind; null when the target did not exist / was not recognisable. */
+  targetKind: TargetKind | null
+  /** The `inputKind` the caller's mode declares. */
+  declaredInputKind: InputKind
+  /** Parameters copied under a different name, in application order. */
+  parameterAlignment: readonly ArgAlignmentRecord[]
+  /** Parameters that were present on the incoming call and absent from the routed call. */
+  droppedArgs: readonly string[]
+  note: string
+}
+
+export interface RoutingMeta {
+  redirectedFrom: RedirectProvenance
+}
+
+/** JSON Schema fragment shared by the tool output schemas (`meta` is optional). */
+export const ROUTING_META_SCHEMA = {
+  type: 'object',
+  description: 'Present only when the routing middleware auto-forwarded this call; meta.redirectedFrom records the origin.',
+  properties: {
+    redirectedFrom: {
+      type: 'object',
+      properties: {
+        from: { type: 'string' },
+        to: { type: 'string' },
+        reason: { type: 'string', enum: [...REDIRECT_REASONS] },
+        cluster: { type: 'string' },
+        targetKind: {
+          description: 'The detected target kind, or null when the target could not be classified.',
+          oneOf: [{ type: 'string', enum: ['jar', 'workspace'] }, { type: 'null' }],
+        },
+        declaredInputKind: { type: 'string', enum: ['jar', 'workspace', 'both'] },
+        parameterAlignment: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { from: { type: 'string' }, to: { type: 'string' } },
+          },
+        },
+        droppedArgs: { type: 'array', items: { type: 'string' } },
+        note: { type: 'string' },
+      },
+    },
+  },
+} as const
+
+export const CONVERGENCE_REDIRECTS: readonly ConvergenceRule[] = [
+  {
+    from: 'decompile_mc_mod_jar/risks',
+    to: 'mc_mod_audit/risk-report',
+    reason: 'convergence-redirect',
+    cluster: 'jar-risk',
+    align: [],
+    drop: [],
+    note: 'Jar risk grading is owned by mc_mod_audit/risk-report (risk scan + encryption + obfuscation). The decompile tool keeps only its preflight gate.',
+  },
+  {
+    from: 'decompile_mc_mod_jar/strings',
+    to: 'mc_mod_audit/strings',
+    reason: 'convergence-redirect',
+    cluster: 'strings',
+    align: [{ to: 'minStringLength', from: ['minLength'] }],
+    drop: ['minLength'],
+    note: 'String / decryption analysis is owned by mc_mod_audit/strings; minLength is re-spelled as minStringLength.',
+  },
+  {
+    from: 'mc_mod_bridge/version-diff',
+    to: 'mc_mod_forward/api-compat',
+    reason: 'convergence-redirect',
+    cluster: 'api-surface',
+    align: [
+      { to: 'compareWith', from: ['sourceDir'] },
+      { to: 'root', from: ['libraryDir', 'compareTarget', 'root', 'target'] },
+    ],
+    drop: ['sourceDir', 'libraryDir', 'compareTarget', 'root', 'target', 'compareWith', 'compareJarPath'],
+    note: 'API-signature compatibility grading is owned by mc_mod_forward/api-compat. sourceDir (the older tree) becomes compareWith; libraryDir / root (the newer tree) becomes root.',
+  },
+  {
+    from: 'mc_mod_toolkit/changelog',
+    to: 'decompile_mc_mod_jar/diff',
+    reason: 'convergence-alias',
+    cluster: 'source-diff',
+    align: [
+      { to: 'target', from: ['left', 'leftPath'] },
+      { to: 'compareTarget', from: ['compareTarget', 'right', 'rightPath', 'compareWith', 'compareJarPath'] },
+    ],
+    drop: ['root', 'left', 'leftPath', 'right', 'rightPath', 'target', 'compareTarget', 'compareWith', 'compareJarPath', 'libraryDir', 'title', 'version'],
+    requiresOwnershipConfirmation: true,
+    note: 'Two-tree text diff is owned by decompile_mc_mod_jar/diff; toolkit.changelog is its alias (a hash/churn summary). left becomes target (a source directory, no jar gate), right becomes compareTarget. The caller must already carry iOwnTheRights: true; without it the legacy changelog runs unchanged.',
+  },
+]
+
+export const KIND_COUNTERPARTS: readonly KindCounterpartRule[] = [
+  {
+    from: 'mc_mod_audit/arch-map',
+    when: 'workspace',
+    to: 'mc_mod_toolkit/arch',
+    cluster: 'architecture',
+    align: [{ to: 'root', from: ['target', 'jarPath', 'root', 'sourceDir'] }],
+    drop: ['target', 'jarPath', 'root', 'sourceDir', 'compareTarget', 'compareWith', 'compareJarPath', 'libraryDir'],
+    requiresOriginalityConfirmation: true,
+    note: 'arch-map is the jar-side package architecture view; for a project directory the source-side counterpart is mc_mod_toolkit/arch.',
+  },
+  {
+    from: 'mc_mod_toolkit/arch',
+    when: 'jar',
+    to: 'mc_mod_audit/arch-map',
+    cluster: 'architecture',
+    align: [{ to: 'target', from: ['root'] }],
+    drop: ['root'],
+    requiresOwnershipConfirmation: true,
+    note: 'toolkit.arch is the source-side package graph; a jar target belongs to the jar-side counterpart mc_mod_audit/arch-map. Requires the caller to pass iOwnTheRights: true.',
+  },
+  {
+    from: 'mc_mod_bridge/version-diff',
+    when: 'jar',
+    to: 'mc_mod_audit/bytecode-diff',
+    cluster: 'compiled-diff',
+    align: [
+      { to: 'compareJarPath', from: ['sourceDir'] },
+      { to: 'target', from: ['libraryDir', 'compareTarget', 'root', 'target'] },
+    ],
+    drop: ['root', 'target', 'libraryDir', 'compareTarget', 'sourceDir'],
+    requiresOwnershipConfirmation: true,
+    note: 'version-diff grades two decompiled trees; when its sourceDir is a jar the compiled-artifact counterpart is mc_mod_audit/bytecode-diff. sourceDir (the older side) becomes compareJarPath; libraryDir (the newer side) becomes target. Requires the caller to pass iOwnTheRights: true.',
+  },
+]
+
+/** Tools that can appear as a route destination, mapped to how they announce being disabled. */
+export const ROUTE_TARGET_MODULES: Readonly<Partial<Record<ToolName, { flag: string | null; code: ErrorCode }>>> = {
+  decompile_mc_mod_jar: { flag: null, code: 'E_INTERNAL' },
+  author_mc_mod_code: { flag: 'enableAuthoring', code: 'E_AUTHORING_DISABLED' },
+  mc_mod_toolkit: { flag: 'enableToolkit', code: 'E_TOOLKIT_DISABLED' },
+  mc_mod_audit: { flag: 'enableAudit', code: 'E_AUDIT_DISABLED' },
+  mc_mod_forward: { flag: 'enableForward', code: 'E_FORWARD_DISABLED' },
+  mc_mod_bridge: { flag: 'enableBridge', code: 'E_BRIDGE_DISABLED' },
+  mc_mod_workspace: { flag: 'enableWorkspace', code: 'E_WORKSPACE_DISABLED' },
+}
+import type { ErrorCode } from '../core/errors.js'
+```
+
+## src/registry/routing.ts
+
+```typescript
+/**
+ * v4.0.0 routing decision — pure (no tool imports, no I/O besides one stat).
+ *
+ * Given a tool name, the raw arguments and the working directory, decide one of:
+ *
+ *   pass      — run the tool exactly as asked (target kind matches, no target,
+ *               a `both` mode, an unknown mode, or a consent-gated alias whose
+ *               caller did not confirm consent).
+ *   redirect  — one hop to the owning tool/mode, with arguments re-spelled and
+ *               provenance for `meta.redirectedFrom`.
+ *   throw     — the primary target kind contradicts the mode and no counterpart
+ *               is available (or the counterpart needs consent the caller has
+ *               not given). The error names what was expected and what arrived.
+ *
+ * The middleware calls the destination tool's raw `execute` directly, so a
+ * route is always exactly one hop.
+ */
+
+import { statSync } from 'node:fs'
+import { DecompileError, type ErrorCode } from '../core/errors.js'
+import { expandPath } from '../tool/schema.js'
+import { MODE_BY_REF, type ModeEntry, type ModeRef, type ToolName } from './modes.js'
+import {
+  CONVERGENCE_REDIRECTS,
+  KIND_COUNTERPARTS,
+  ROUTE_TARGET_MODULES,
+  type ArgAlignmentRecord,
+  type ConvergenceRule,
+  type KindCounterpartRule,
+  type RedirectProvenance,
+  type TargetKind,
+} from './routes.js'
+
+export interface RouteOptions {
+  /** Working directory relative targets resolve against. */
+  cwd: string
+  /** Tool names registered in the current profile; when omitted, availability is not checked. */
+  availableTools?: ReadonlySet<string>
+  /** Test seam for target classification (absolute path in, kind or null out). */
+  detectKind?: (absolutePath: string) => TargetKind | null
+}
+
+export interface PassDecision {
+  kind: 'pass'
+  ref: string
+  targetKind: TargetKind | null
+}
+
+export interface RedirectDecision {
+  kind: 'redirect'
+  from: ModeRef
+  to: ModeRef
+  toTool: ToolName
+  toMode: string
+  alignedArgs: Record<string, unknown>
+  provenance: RedirectProvenance
+}
+
+export type RoutingDecision = PassDecision | RedirectDecision
+
+/** Classify a primary target on disk. Missing paths and unrecognised files return null (let the tool complain). */
+export function detectTargetKind(absolutePath: string): TargetKind | null {
+  try {
+    const info = statSync(absolutePath)
+    if (info.isDirectory()) return 'workspace'
+    if (info.isFile() && /\.jar$/i.test(absolutePath)) return 'jar'
+    return null
+  } catch {
+    return null
+  }
+}
+
+/** First non-empty string among `names`, highest precedence first. */
+function firstString(raw: Record<string, unknown>, names: readonly string[]): { arg: string; value: string } | undefined {
+  for (const name of names) {
+    const value = raw[name]
+    if (typeof value === 'string' && value.trim() !== '') return { arg: name, value: value.trim() }
+  }
+  return undefined
+}
+
+interface PrimaryTarget {
+  /** Argument name the path came from. */
+  arg: string
+  /** Absolute, expanded path. */
+  path: string
+}
+
+/**
+ * Which argument holds the primary target of this tool/mode.
+ *
+ * Modes without a filesystem target of their own (history, batch control,
+ * pipeline, context, reports, checkpoint, …) return undefined: they pass.
+ * `both` modes (diff, package, pipeline, api-compat) are never probed.
+ */
+export function probePrimaryTarget(tool: ToolName, mode: string, raw: Record<string, unknown>, cwd: string): PrimaryTarget | undefined {
+  let hit: { arg: string; value: string } | undefined
+  switch (tool) {
+    case 'decompile_mc_mod_jar': {
+      if (mode === 'search') hit = firstString(raw, ['outputDir'])
+      else if (mode === 'preview') hit = firstString(raw, ['previewPath', 'outputDir'])
+      else if (mode === 'diff' || mode === 'package' || mode === 'history' || mode === 'batch' || mode === 'batch-status' || mode === 'batch-control') hit = undefined
+      else hit = firstString(raw, ['target', 'jarPath', 'root', 'sourceDir'])
+      break
+    }
+    case 'mc_mod_audit':
+      hit = firstString(raw, ['target', 'jarPath', 'root', 'sourceDir'])
+      break
+    case 'mc_mod_forward':
+      hit = firstString(raw, ['root'])
+      break
+    case 'mc_mod_toolkit': {
+      if (mode === 'logs') hit = firstString(raw, ['logPath'])
+      else if (mode === 'changelog') hit = firstString(raw, ['left', 'leftPath']) ?? firstString(raw, ['root'])
+      else hit = firstString(raw, ['root'])
+      break
+    }
+    case 'mc_mod_bridge': {
+      if (mode === 'cleanup' || mode === 'version-diff' || mode === 'extract-logic' || mode === 'semantic-diff') hit = firstString(raw, ['sourceDir'])
+      else if (mode === 'search') hit = firstString(raw, ['sourceDir']) ?? firstString(raw, ['target', 'root'])
+      else hit = firstString(raw, ['target', 'root'])
+      break
+    }
+    case 'mc_mod_workspace': {
+      if (mode === 'workspace') hit = firstString(raw, ['root'])
+      else if (mode === 'explain') hit = firstString(raw, ['path'])
+      else hit = undefined
+      break
+    }
+    case 'author_mc_mod_code':
+      hit = undefined
+      break
+  }
+  if (hit === undefined) return undefined
+  let resolved: string
+  try {
+    resolved = expandPath(hit.value, cwd)
+  } catch {
+    return undefined
+  }
+  return { arg: hit.arg, path: resolved }
+}
+
+function alignArgs(
+  raw: Record<string, unknown>,
+  rule: ConvergenceRule | KindCounterpartRule,
+  toMode: string,
+): { aligned: Record<string, unknown>; records: ArgAlignmentRecord[]; dropped: string[] } {
+  const out: Record<string, unknown> = { ...raw }
+  for (const key of rule.drop) delete out[key]
+  const records: ArgAlignmentRecord[] = []
+  for (const mapping of rule.align) {
+    const source = mapping.from.find((name) => {
+      const value = raw[name]
+      if (value === undefined || value === null) return false
+      return typeof value !== 'string' || value.trim() !== ''
+    })
+    if (source === undefined) continue
+    const value = raw[source]
+    out[mapping.to] = typeof value === 'string' ? value.trim() : value
+    if (source !== mapping.to) records.push({ from: source, to: mapping.to })
+  }
+  out.mode = toMode
+  const dropped = rule.drop.filter((key) => raw[key] !== undefined && out[key] === undefined)
+  return { aligned: out, records, dropped }
+}
+
+function describeKind(kind: TargetKind): string {
+  return kind === 'jar' ? 'a mod jar (.jar)' : 'a project / source directory'
+}
+
+function ensureTargetEnabled(toTool: ToolName, to: ModeRef, from: ModeRef, options: RouteOptions): void {
+  if (options.availableTools === undefined) return
+  if (options.availableTools.has(toTool)) return
+  const info = ROUTE_TARGET_MODULES[toTool]
+  const code = info?.code ?? 'E_INTERNAL'
+  const flag = info?.flag ?? null
+  throw new DecompileError(code, `${from} is routed to ${to}, but ${toTool} is disabled in this profile.`, {
+    hint:
+      flag === null
+        ? `${toTool} is not registered in this profile; register it, or call a mode of an enabled tool.`
+        : `Set \`${flag}: true\` in the plugin config (cordis.patch.yml) and reload the plugin, or call a mode of an enabled tool.`,
+  })
+}
+
+function redirectDecision(
+  rule: ConvergenceRule | KindCounterpartRule,
+  reason: RedirectProvenance['reason'],
+  entry: ModeEntry,
+  raw: Record<string, unknown>,
+  kind: TargetKind | null,
+  options: RouteOptions,
+  toTool: ToolName,
+  toMode: string,
+): RedirectDecision {
+  const to = `${toTool}/${toMode}` as ModeRef
+  const { aligned, records, dropped } = alignArgs(raw, rule, toMode)
+  const provenance: RedirectProvenance = {
+    from: rule.from,
+    to,
+    reason,
+    cluster: rule.cluster,
+    targetKind: kind,
+    declaredInputKind: entry.inputKind,
+    parameterAlignment: records,
+    droppedArgs: dropped,
+    note: rule.note,
+  }
+  return {
+    kind: 'redirect',
+    from: rule.from,
+    to,
+    toTool,
+    toMode,
+    alignedArgs: aligned,
+    provenance,
+  }
+}
+
+/**
+ * Decide how one call should be handled.
+ *
+ * Throws `DecompileError` (`E_TARGET_KIND_MISMATCH`, or the destination's
+ * disabled code) only when the caller must change the call before it can run.
+ */
+export function decideRouting(tool: ToolName, rawArgs: unknown, options: RouteOptions): RoutingDecision {
+  const raw = rawArgs !== null && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : undefined
+  if (raw === undefined) return { kind: 'pass', ref: `${tool}/`, targetKind: null }
+
+  const modeValue = raw.mode
+  const mode = typeof modeValue === 'string' && modeValue.trim() !== '' ? modeValue.trim() : tool === 'decompile_mc_mod_jar' ? 'decompile' : undefined
+  const refString = `${tool}/${mode ?? ''}`
+  const entry = mode !== undefined ? MODE_BY_REF.get(refString) : undefined
+  if (entry === undefined) return { kind: 'pass', ref: refString, targetKind: null }
+  const ref = refString as ModeRef
+
+  // 1. What is on disk?
+  const target = entry.inputKind === 'both' ? undefined : probePrimaryTarget(tool, entry.name, raw, options.cwd)
+  const detect = options.detectKind ?? detectTargetKind
+  const targetKind: TargetKind | null = target === undefined ? null : detect(target.path)
+
+  const convergence = CONVERGENCE_REDIRECTS.find((rule) => rule.from === ref)
+  const mismatch = targetKind !== null && entry.inputKind !== 'both' && targetKind !== entry.inputKind
+
+  if (mismatch && target !== undefined && targetKind !== null) {
+    // 2a. The target kind contradicts the mode. Prefer a convergence destination
+    //     that accepts the kind on disk (decompile.diff is `both`), then a
+    //     declared cross-layer counterpart.
+    if (convergence !== undefined) {
+      const destEntry = MODE_BY_REF.get(convergence.to)
+      const destAccepts = destEntry !== undefined && (destEntry.inputKind === 'both' || destEntry.inputKind === targetKind)
+      // decompile.risks / strings carry consent already; only consent-gated aliases need a check.
+      const consentOk = convergence.requiresOwnershipConfirmation !== true || raw.iOwnTheRights === true
+      if (destAccepts && consentOk) {
+        const toTool = convergence.to.split('/')[0] as ToolName
+        const toMode = convergence.to.slice(toTool.length + 1)
+        ensureTargetEnabled(toTool, convergence.to, ref, options)
+        return redirectDecision(convergence, convergence.reason, entry, raw, targetKind, options, toTool, toMode)
+      }
+    }
+    const counterpart = KIND_COUNTERPARTS.find((rule) => rule.from === ref && rule.when === targetKind)
+    if (counterpart !== undefined) {
+      if (counterpart.requiresOriginalityConfirmation === true && raw.iUnderstandOriginality !== true) {
+        throw new DecompileError(
+          'E_TARGET_KIND_MISMATCH',
+          `${ref} expects ${describeKind(entry.inputKind === 'jar' ? 'jar' : 'workspace')}, but ${target.arg} points at ${describeKind(targetKind)}: ${target.path}`,
+          {
+            hint: `The counterpart ${counterpart.to} can handle this target, but its parser requires \`iUnderstandOriginality: true\` (the toolkit's originality confirmation). Pass \`iUnderstandOriginality: true\` to route the call, or pass ${describeKind(entry.inputKind === 'jar' ? 'jar' : 'workspace')} instead.`,
+            detail: { tool, mode: entry.name, expected: entry.inputKind, actual: targetKind, arg: target.arg, path: target.path, counterpart: counterpart.to },
+          },
+        )
+      }
+      if (counterpart.requiresOwnershipConfirmation === true && raw.iOwnTheRights !== true) {
+        throw new DecompileError(
+          'E_TARGET_KIND_MISMATCH',
+          `${ref} expects ${describeKind(entry.inputKind === 'jar' ? 'jar' : 'workspace')}, but ${target.arg} points at ${describeKind(targetKind)}: ${target.path}`,
+          {
+            hint: `${entry.inputKind === 'jar' || targetKind === 'jar' ? 'The compiled side is ownership-gated' : 'The destination is ownership-gated'}: the counterpart ${counterpart.to} can handle this target, but only after you pass \`iOwnTheRights: true\`. Otherwise pass ${describeKind(entry.inputKind === 'jar' ? 'jar' : 'workspace')} instead.`,
+            detail: { tool, mode: entry.name, expected: entry.inputKind, actual: targetKind, arg: target.arg, path: target.path, counterpart: counterpart.to },
+          },
+        )
+      }
+      const toTool = counterpart.to.split('/')[0] as ToolName
+      const toMode = counterpart.to.slice(toTool.length + 1)
+      ensureTargetEnabled(toTool, counterpart.to, ref, options)
+      return redirectDecision(counterpart, 'input-kind-mismatch', entry, raw, targetKind, options, toTool, toMode)
+    }
+    throw new DecompileError(
+      'E_TARGET_KIND_MISMATCH',
+      `${ref} expects ${describeKind(entry.inputKind === 'jar' ? 'jar' : 'workspace')}, but ${target.arg} points at ${describeKind(targetKind)}: ${target.path}`,
+      {
+        hint: `Pass ${describeKind(entry.inputKind === 'jar' ? 'jar' : 'workspace')} as ${target.arg}. The convergence table (docs/design/v400-mode-convergence.md) records which modes accept each layer; this pair has no automatic counterpart.`,
+        detail: { tool, mode: entry.name, expected: entry.inputKind, actual: targetKind, arg: target.arg, path: target.path },
+      },
+    )
+  }
+
+  // 3. Same-kind (or unclassified) target: apply a convergence redirect / alias.
+  if (convergence !== undefined) {
+    const consentMissing = convergence.requiresOwnershipConfirmation === true && raw.iOwnTheRights !== true
+    if (consentMissing) return { kind: 'pass', ref, targetKind }
+    const toTool = convergence.to.split('/')[0] as ToolName
+    const toMode = convergence.to.slice(toTool.length + 1)
+    ensureTargetEnabled(toTool, convergence.to, ref, options)
+    return redirectDecision(convergence, convergence.reason, entry, raw, targetKind, options, toTool, toMode)
+  }
+
+  return { kind: 'pass', ref, targetKind }
+}
 ```
 
 ## src/shims.d.ts
@@ -50579,8 +53381,20 @@ async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Prom
       },
     )
     const nested = outcome.nestedJarResults ?? []
-    for (const skip of outcome.selection.skipped) {
-      report.warnings.push(`nested: ${skip.entry} skipped — ${skip.reason}`)
+    // A filter that excludes 44 of 45 payloads is a choice, not 44 problems: one
+    // line says what happened. Size and count limits keep per-entry detail,
+    // because each of those entries was picked and then dropped.
+    const skipped = outcome.selection.skipped
+    const filtered = skipped.filter((skip) => /filtered out by nestedJarFilter/.test(skip.reason))
+    const limited = skipped.filter((skip) => !/filtered out by nestedJarFilter/.test(skip.reason))
+    if (filtered.length > 0) {
+      report.warnings.push(
+        `nested: ${filtered.length} payload(s) skipped — filtered out by nestedJarFilter (${outcome.selection.payloads.length} selected).`,
+      )
+    }
+    for (const skip of limited.slice(0, 3)) report.warnings.push(`nested: ${skip.entry} skipped — ${skip.reason}`)
+    if (limited.length > 3) {
+      report.warnings.push(`nested: ${limited.length - 3} more payload(s) skipped by the size or count limit.`)
     }
     for (const warning of outcome.selection.warnings) report.warnings.push(`nested: ${warning}`)
     if (nested.length === 0) return report
@@ -50594,6 +53408,10 @@ async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Prom
         !warning.includes('Extract one and decompile it separately') &&
         !warning.startsWith('The jar contains no .class entries;'),
     )
+    // The payloads were analysed, so the parent-only "pass includeNestedJars: true"
+    // advice is stale as well.
+    if (report.notes !== undefined) report.notes = report.notes.filter((note) => !note.includes('includeNestedJars: true'))
+    report.nextSteps = report.nextSteps.filter((step) => !step.includes('includeNestedJars: true'))
     const analysed = nested.filter((item) => item.ok).length
     const failed = nested.length - analysed
     const details = nested
@@ -50695,6 +53513,15 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     })
   }
 
+  // ---- 0b. source-tree diff (the primary target may be a directory) -------
+  // `diff` compares two source trees; neither side has to be a jar. When the
+  // primary target is already a source directory there is nothing to inspect
+  // and no decompiler to run, so bypass the jar gate and go straight to the
+  // two-tree comparison. Jar targets keep the original path below.
+  if (args.mode === 'diff' && (await directoryExists(args.jarPath))) {
+    return runDiffMode(args, context, warnings, auditPath)
+  }
+
   // ---- 1. jar checks -----------------------------------------------------
   let jarStat
   try {
@@ -50758,10 +53585,10 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   }
 
   if (inspected.summary.classCount === 0) {
-    const nested = inspected.summary.nestedJars.length
+    const nested = inspected.summary.nestedJarCount
     warnings.push(
       nested > 0
-        ? `The jar contains no .class entries of its own, but ${nested} nested jar(s) were found (JiJ payload). Extract one and decompile it separately.`
+        ? `The jar contains no .class entries of its own, but ${nested} nested jar(s) were found (JiJ payload). Extract one and decompile it separately, or pass includeNestedJars: true to run this mode over every payload.`
         : 'The jar contains no .class entries; there is nothing to decompile (resources-only jar or a source jar).',
     )
   }
@@ -50946,7 +53773,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         : classes.find((name) => name.toLowerCase().includes(String(args.className).toLowerCase().replace(/\./g, '/')))
       if (wanted === undefined) {
         throw new DecompileError('E_BAD_ARGUMENT', 'mode="bytecode" needs a class that exists in the jar.', {
-          hint: args.className === undefined ? 'Pass className (dot or slash form).' : `No class matched "${args.className}".`,
+          hint: describeMissingClass(inspected.summary, args.className),
           detail: { className: args.className, classes: classes.slice(0, 20) },
         })
       }
@@ -51203,7 +54030,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } catch (error) {
-      throw enriched(error, inspected, warnings)
+      throw enriched(withJijHint(error, inspected), inspected, warnings)
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -51230,7 +54057,9 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     const jarBase = path.basename(args.jarPath, '.jar')
     const candidateSources = args.outputDir !== undefined && args.outputDir !== '' ? args.outputDir : path.join(context.cwd, 'decompiled', jarBase)
     const sourcesDir = await directoryExists(candidateSources) ? candidateSources : undefined
-    const zipPath = args.packagePath ?? path.join(context.cwd, 'packages', `${jarBase}.zip`)
+    // The schema promises `<outputRoot>/packages/<jar-name>.zip`, so `outputDir`
+    // decides where it lands; only an absent outputDir falls back to the cwd.
+    const zipPath = args.packagePath ?? path.join(args.outputDir ?? context.cwd, 'packages', `${jarBase}.zip`)
     let packaged: PackageReport
     try {
       packaged = await packageMod({
@@ -51268,48 +54097,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   // ---- 2d. diff (reads two source trees) --------------------------------
   if (args.mode === 'diff') {
-    if (args.compareWith === undefined) {
-      throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" needs compareWith (a decompiled tree or a second jar).')
-    }
-    const jarBase = path.basename(args.jarPath, '.jar')
-    const leftCandidate = args.outputDir !== undefined && !/\.html?$/i.test(args.outputDir) ? args.outputDir : path.join(context.cwd, 'decompiled', jarBase)
-    const rightCandidate = args.compareWith
-
-    // Both sides may be raw jars: decompile them if no source tree exists yet.
-    const left = (await directoryExists(leftCandidate))
-      ? leftCandidate
-      : await materialiseSources(context, args.jarPath, leftCandidate, warnings)
-    const right = (await directoryExists(rightCandidate))
-      ? rightCandidate
-      : await materialiseSources(context, rightCandidate, `${leftCandidate}-other`, warnings)
-
-    const htmlTarget = args.outputDir !== undefined && /\.html?$/i.test(args.outputDir)
-      ? args.outputDir
-      : path.join(context.cwd, 'diff', `${jarBase}-vs-${path.basename(rightCandidate, path.extname(rightCandidate))}.html`)
-
-    const diff = await diffSources(left, right, {
-      maxFiles: args.diffMaxFiles,
-      contextLines: args.diffContext,
-      htmlPath: htmlTarget,
-      signal: context.signal,
-    })
-    await recordAudit(auditPath, {
-      ts: new Date().toISOString(),
-      tool: 'decompile_mc_mod_jar',
-      mode: 'diff',
-      decision: 'allowed',
-      jarPath: inspected.summary.path,
-      sha256: inspected.summary.sha256,
-    }, warnings)
-    return toLossless({
-      ok: true,
-      ...baseReport,
-      mixins: inspected.mixins,
-      diff,
-      warnings,
-      compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      nextSteps: buildDiffNextSteps(diff),
-    })
+    return runDiffMode(args, context, warnings, auditPath, inspected)
   }
 
   // ---- 3. environment ----------------------------------------------------
@@ -51402,6 +54190,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       mapping: mappingTable,
       signal: context.signal,
     })
+    const jijOnly = structure.classes.length === 0 && inspected.summary.classCount === 0 && inspected.summary.nestedJarCount > 0
     return toLossless({
       ok: true,
       ...baseReport,
@@ -51412,6 +54201,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       warnings: [...warnings, ...structure.warnings],
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
       nextSteps: buildStructureNextSteps(inspected, structure, args),
+      ...(jijOnly ? { notes: [jijStructureNote(inspected.summary.nestedJarCount)] } : {}),
     })
   }
 
@@ -51661,7 +54451,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       signal: context.signal,
     }))
   } catch (error) {
-    throw enriched(error, inspected, warnings)
+    throw enriched(withJijHint(error, inspected), inspected, warnings)
   }
 
   // ---- 5. deobfuscate the output ----------------------------------------
@@ -52137,6 +54927,43 @@ async function prepareOutputTarget(target: string, format: 'directory' | 'jar', 
 /* -------------------------------------------------------------------------- */
 
 /**
+ * The hint a "class not found" error carries. A JiJ-only host (Fabric API has 0
+ * top-level classes and 45 payloads) has no class to name at all, so telling the
+ * caller to "pass className" hides the only move that works.
+ */
+function describeMissingClass(summary: JarSummary, className: string | undefined): string {
+  if (summary.classCount > 0) {
+    return className === undefined ? 'Pass className (dot or slash form).' : `No class matched "${className}".`
+  }
+  if (summary.nestedJarCount > 0) {
+    return (
+      `This jar holds no classes of its own: ${summary.nestedJarCount} Jar-in-Jar payload(s) hold the code. ` +
+      'Extract one payload and run the tool on that file, or pass includeNestedJars: true.'
+    )
+  }
+  return 'This jar holds no .class entries at all (resources-only jar or a source jar).'
+}
+
+/**
+ * Give a class-free JiJ host the one hint that explains its error. A hint that
+ * was already there keeps its place and the JiJ sentence follows it; cancellation
+ * and timeout stay untouched, because they say nothing about the jar's shape.
+ */
+function withJijHint(error: unknown, inspected: InspectedJar): unknown {
+  if (!(error instanceof DecompileError)) return error
+  if (error.code === 'E_CANCELLED' || error.code === 'E_DECOMPILE_TIMEOUT') return error
+  if (inspected.summary.classCount !== 0 || inspected.summary.nestedJarCount === 0) return error
+  const jij =
+    `This jar holds no classes of its own: ${inspected.summary.nestedJarCount} Jar-in-Jar payload(s) hold the code. ` +
+    'Pass includeNestedJars: true, or extract one payload and run the tool on it.'
+  // A backend hint written for ordinary jars ("check that `only` matches a class")
+  // is not wrong, just beside the point here, so it keeps its place and the JiJ
+  // sentence follows it.
+  const hint = error.hint === undefined ? jij : `${error.hint} ${jij}`
+  return new DecompileError(error.code, error.message, { hint, detail: error.detail, cause: error })
+}
+
+/**
  * Add the already-collected jar/environment facts to a failure.
  *
  * The model sees one error string; making it carry "which jar, which java,
@@ -52205,11 +55032,11 @@ function buildInspectNextSteps(inspected: InspectedJar, environment: EnvProbe, a
 
   // A JiJ / multi-version jar keeps its classes inside `<name>.jar` entries, so
   // a plain inspect shows 0 classes and looks broken unless we say why.
-  if (inspected.summary.classCount === 0 && inspected.summary.nestedJars.length > 0) {
+  if (inspected.summary.classCount === 0 && inspected.summary.nestedJarCount > 0) {
     const listed = inspected.summary.nestedJars.slice(0, 3).join(', ')
-    const more = inspected.summary.nestedJars.length > 3 ? `, +${inspected.summary.nestedJars.length - 3} more` : ''
+    const more = inspected.summary.nestedJarCount > 3 ? `, +${inspected.summary.nestedJarCount - 3} more` : ''
     steps.push(
-      `No top-level classes: ${inspected.summary.nestedJars.length} nested jar(s) hold them (${listed}${more}). Extract one and run the tool on that file.`,
+      `No top-level classes: ${inspected.summary.nestedJarCount} nested jar(s) hold them (${listed}${more}). Extract one and run the tool on that file.`,
     )
   }
 
@@ -52276,8 +55103,18 @@ function buildDecompileNextSteps(
   return steps
 }
 
-function buildStructureNextSteps(_inspected: InspectedJar, structure: StructureReport, args: DecompileToolArgs): string[] {
+function jijStructureNote(nestedCount: number): string {
+  return `The jar holds no top-level classes: ${nestedCount} Jar-in-Jar payload(s) contain the code. Pass includeNestedJars: true to run structure over every payload, or extract one payload and run the tool on that file.`
+}
+
+function buildStructureNextSteps(inspected: InspectedJar, structure: StructureReport, args: DecompileToolArgs): string[] {
   const steps: string[] = []
+  if (structure.classes.length === 0 && inspected.summary.classCount === 0 && inspected.summary.nestedJarCount > 0) {
+    steps.push(
+      `No top-level classes to outline: ${inspected.summary.nestedJarCount} nested jar(s) hold the code. Pass includeNestedJars: true to outline every payload, or extract one payload and run the tool on it.`,
+    )
+    return steps
+  }
   steps.push(`Outlined ${structure.classes.length}/${structure.matched} matching class(es)${args.className ? ` for "${args.className}"` : ''}.`)
   const withMixins = structure.classes.filter((cls) => cls.mixinTargets.length > 0)
   if (withMixins.length > 0) {
@@ -52314,6 +55151,80 @@ async function scanJarEncryption(context: ExecuteContext, jarPath: string): Prom
   } finally {
     await close()
   }
+}
+
+/**
+ * Compare two source trees (`mode: "diff"`).
+ *
+ * Either side may be an existing source directory or a `.jar` that is
+ * decompiled on demand into a scratch tree. The primary target may be a
+ * directory: in that case there is no jar to inspect and `inspected` is
+ * undefined, so the report carries only the diff sections instead of
+ * jar/loader/metadata. Jar targets keep passing the inspected jar so the
+ * report shape stays what it was before.
+ */
+async function runDiffMode(
+  args: DecompileToolArgs,
+  context: ExecuteContext,
+  warnings: string[],
+  auditPath: string,
+  inspected?: InspectedJar,
+): Promise<DecompileReport> {
+  if (args.compareWith === undefined) {
+    throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" needs compareWith (a decompiled tree or a second jar).', {
+      hint: 'Pass compareWith as the right-hand tree, and target (or outputDir) as the left-hand tree.',
+    })
+  }
+  const targetIsDirectory = await directoryExists(args.jarPath)
+  const jarBase = path.basename(args.jarPath).replace(/\.jar$/i, '') || 'mod'
+  // A directory target is itself the left tree. A jar target keeps the old
+  // resolution: an explicit directory outputDir is the left tree, otherwise
+  // the jar is decompiled into <cwd>/decompiled/<jarBase>.
+  const leftCandidate = targetIsDirectory
+    ? args.jarPath
+    : args.outputDir !== undefined && !/\.html?$/i.test(args.outputDir)
+      ? args.outputDir
+      : path.join(context.cwd, 'decompiled', jarBase)
+  const rightCandidate = args.compareWith
+
+  // Both sides may be raw jars: decompile them if no source tree exists yet.
+  const left = (await directoryExists(leftCandidate))
+    ? leftCandidate
+    : await materialiseSources(context, args.jarPath, leftCandidate, warnings)
+  const right = (await directoryExists(rightCandidate))
+    ? rightCandidate
+    : await materialiseSources(context, rightCandidate, `${leftCandidate}-other`, warnings)
+
+  const htmlTarget = args.outputDir !== undefined && /\.html?$/i.test(args.outputDir)
+    ? args.outputDir
+    : path.join(context.cwd, 'diff', `${jarBase}-vs-${path.basename(rightCandidate, path.extname(rightCandidate))}.html`)
+
+  const diff = await diffSources(left, right, {
+    maxFiles: args.diffMaxFiles,
+    contextLines: args.diffContext,
+    htmlPath: htmlTarget,
+    signal: context.signal,
+  })
+  await recordAudit(auditPath, {
+    ts: new Date().toISOString(),
+    tool: 'decompile_mc_mod_jar',
+    mode: 'diff',
+    decision: 'allowed',
+    jarPath: inspected !== undefined ? inspected.summary.path : left,
+    ...(inspected !== undefined ? { sha256: inspected.summary.sha256 } : { note: 'source-tree diff (directory target)' }),
+  }, warnings)
+  return toLossless({
+    ok: true,
+    mode: 'diff',
+    copyrightNotice: COPYRIGHT_NOTICE,
+    ...(inspected !== undefined
+      ? { jar: inspected.summary, loader: inspected.loader, metadata: inspected.metadata, mixins: inspected.mixins }
+      : {}),
+    diff,
+    warnings,
+    compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
+    nextSteps: buildDiffNextSteps(diff),
+  })
 }
 
 /** Decompile a jar into `target` when the caller diffed two jars instead of two trees. */
@@ -52529,6 +55440,7 @@ export const reportSchema: Record<string, unknown> = {
       ],
     },
     copyrightNotice: { type: 'string' },
+    meta: ROUTING_META_SCHEMA,
     nestedJarResults: {
       type: 'array',
       description: 'Jar-in-Jar payloads analysed under includeNestedJars.',
@@ -52560,6 +55472,7 @@ export const reportSchema: Record<string, unknown> = {
         entryCount: { type: 'number' },
         classCount: { type: 'number' },
         resourceCount: { type: 'number' },
+        nestedJarCount: { type: 'number' },
         nestedJars: { type: 'array', items: { type: 'string' } },
         roots: { type: 'array', items: { type: 'string' } },
       },
@@ -52607,6 +55520,7 @@ export const reportSchema: Record<string, unknown> = {
     output: { type: 'object', additionalProperties: true },
     warnings: { type: 'array', items: { type: 'string' } },
     nextSteps: { type: 'array', items: { type: 'string' } },
+    notes: { type: 'array', items: { type: 'string' } },
   },
   required: ['ok', 'mode', 'warnings', 'nextSteps'],
 }
@@ -52654,7 +55568,10 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
         `${jar.classCount} classes, ${jar.resourceCount} resources, sha256 ${jar.sha256.slice(0, 12)}…`,
     )
     if (jar.roots.length > 0) lines.push(`**Packages** ${truncateList(jar.roots, 6, 'roots')}`)
-    if (jar.nestedJars.length > 0) lines.push(`**Nested jars** ${truncateList(jar.nestedJars, 6, 'jars')}`)
+    const nestedCount = jar.nestedJarCount ?? jar.nestedJars.length
+    if (nestedCount > 0) {
+      lines.push(`**Nested jars** ${nestedCount} payload(s) — ${truncateList(jar.nestedJars, 6, 'jars')}`)
+    }
   }
 
   const nestedRuns = report.nestedJarResults
@@ -53076,6 +55993,7 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
 
   return [{ type: 'text', text: lines.join('\n') }]
 }
+import { ROUTING_META_SCHEMA } from '../registry/routes.js'
 ```
 
 ## src/tool/schema.ts
@@ -57748,6 +60666,7 @@ async function renameSymbol(options: RenameOptions): Promise<RenameResult> {
 
 import type { Finding } from './types.js'
 import type { ToolkitReport } from './run.js'
+import { ROUTING_META_SCHEMA } from '../registry/routes.js'
 
 const SEVERITY_ORDER: Record<Finding['severity'], number> = { error: 0, warning: 1, info: 2 }
 const MAX_FINDINGS = 24
@@ -57918,6 +60837,7 @@ export const toolkitReportSchema = {
     notes: { type: 'array', items: { type: 'string' } },
     nextSteps: { type: 'array', items: { type: 'string' } },
     data: { type: 'object' },
+    meta: ROUTING_META_SCHEMA,
   },
 } as const
 ```
@@ -60843,7 +63763,9 @@ export interface JarSummary {
   classCount: number
   /** Non-class, non-directory entries. */
   resourceCount: number
-  /** Nested jars, e.g. Fabric jar-in-jar payloads under META-INF/jars. */
+  /** Every `.jar` entry in the archive: the true Jar-in-Jar payload count. */
+  nestedJarCount: number
+  /** Up to 25 nested jar names, e.g. Fabric payloads under META-INF/jars. */
   nestedJars: string[]
   hasManifest: boolean
   /** Resolved root package prefixes, e.g. `com/example/mymod`. */
@@ -61363,6 +64285,8 @@ export interface DecompileReport {
   }
   warnings: string[]
   nextSteps: string[]
+  /** Mode-specific caveats that explain the report (merged with caller notes in the envelope). */
+  notes?: string[]
 }
 
 /** Cordis Context surface this plugin touches. */
@@ -62534,6 +65458,486 @@ export function parseJsonLoose(source: string): unknown {
 
 ```
 
+## src/workspace/autoprobe.ts
+
+```typescript
+/**
+ * `autoProbe(target)` — work out what a target path is before a workflow runs.
+ *
+ * The probe answers four questions in one pass:
+ *   - kind:    a compiled `.jar`, or a mod project directory?
+ *   - loader:  fabric / quilt / forge / neoforge (from the jar's metadata, or from
+ *              the project's metadata / build script).
+ *   - version: the Minecraft version, with 26.1+ "unobfuscated era" jars recognised
+ *              through preflight's native assessment rather than guessed from names.
+ *   - obfuscation: whether the bytecode is obfuscated and needs a mapping table.
+ *
+ * It never decompiles and never mounts a mapping table itself: it only reads what is
+ * needed to decide. `runPipeline` mounts the suggested mapping table and records the
+ * outcome in the merged report.
+ */
+
+import { stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { resolve as resolvePath, join } from 'node:path'
+
+import { DecompileError, throwIfAborted } from '../core/errors.js'
+import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
+import type { MappingSource } from '../core/mappings.js'
+import { extractMixins } from '../core/mixin.js'
+import { scanPreflight } from '../core/preflight.js'
+import { ZipArchive } from '../core/zip.js'
+import { detectFlavor, detectModId } from '../forward/util.js'
+import type { PreflightReport } from '../types.js'
+
+export type ProbeTargetKind = 'jar' | 'workspace'
+
+export type ObfuscationStatus =
+  | 'clean'
+  | 'lightly-obfuscated'
+  | 'heavily-obfuscated'
+  | 'protected'
+  | 'unobfuscated-era'
+  | 'not-applicable'
+
+export interface ProbeObfuscation {
+  /** Preflight's verdict, or the two states only a probe can report: unobfuscated-era / not-applicable. */
+  status: ObfuscationStatus
+  /** True for a 26.1+ unobfuscated-era artifact (and for a project whose MC version is 26.1+). */
+  nativeEra: boolean
+  /** 0..1 share of sampled class names that look machine-generated (jar targets only). */
+  score?: number
+  signals: string[]
+  /** Whether a mapping table is needed before bytecode analysis. */
+  needsMapping: boolean
+}
+
+export interface AutoProbeResult {
+  /** Absolute path that was probed. */
+  target: string
+  kind: ProbeTargetKind
+  loader: string | null
+  loaderConfidence?: string
+  mcVersion: string | null
+  mcVersionSource: 'metadata' | 'candidates' | 'gradle.properties' | 'override' | null
+  mcVersionCandidates?: string[]
+  modId: string | null
+  modName?: string | null
+  obfuscation: ProbeObfuscation
+  /** Loader-appropriate mapping source when `needsMapping` is true; null otherwise. */
+  suggestedMappingSource: MappingSource | null
+  evidence: string[]
+  /** Internal: the full preflight report, reused by the pipeline's preflight stage. Strip with publicProbe(). */
+  preflight?: PreflightReport
+}
+
+export interface ProbeOptions {
+  cwd?: string
+  signal?: AbortSignal
+  /** Override the detected Minecraft version (e.g. the caller knows it). */
+  mcVersion?: string
+  /** Override the detected loader. */
+  loader?: string
+}
+
+const JAR_EXTENSION = /\.jar$/i
+const PLAIN_VERSION = /^\d+\.\d+(?:\.\d+)?$/
+const VERSION_IN_TEXT = /\d+\.\d+(?:\.\d+)?/
+
+/** Resolve a user-supplied target against a working directory, expanding a leading `~`. */
+export function resolveProbePath(target: string, cwd: string): string {
+  const trimmed = target.trim()
+  if (trimmed === '~') return homedir()
+  if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) return join(homedir(), trimmed.slice(2))
+  return resolvePath(cwd, trimmed)
+}
+
+function mappingSourceForLoader(loader: string | null): MappingSource {
+  if (loader === 'forge' || loader === 'neoforge') return 'srg'
+  if (loader === 'fabric' || loader === 'quilt') return 'yarn'
+  return 'mojang'
+}
+
+function probeError(target: string, resolved: string, detail: string): DecompileError {
+  return new DecompileError(
+    'E_BAD_ARGUMENT',
+    `autoProbe: ${target} is neither a .jar file nor a project directory${detail === '' ? '' : ` (${detail})`}`,
+    {
+      hint: 'Pass a path to a mod jar (.jar) or to a mod project directory (the folder that holds gradle.properties or src/).',
+      detail: { target, resolved },
+    },
+  )
+}
+
+function pickJarVersion(preflight: PreflightReport, metadataVersion: string | undefined): { version: string | null; source: AutoProbeResult['mcVersionSource'] } {
+  const declared = metadataVersion ?? preflight.declaredMinecraftVersion
+  if (declared !== undefined) {
+    const match = VERSION_IN_TEXT.exec(declared)
+    if (match?.[0] !== undefined) return { version: match[0], source: 'metadata' }
+  }
+  const candidate = preflight.mcVersionCandidates[0]
+  if (candidate !== undefined && PLAIN_VERSION.test(candidate)) return { version: candidate, source: 'candidates' }
+  if (candidate !== undefined) {
+    const match = VERSION_IN_TEXT.exec(candidate)
+    if (match?.[0] !== undefined) return { version: match[0], source: 'candidates' }
+  }
+  return { version: null, source: null }
+}
+
+/**
+ * Probe a target path. Throws E_BAD_ARGUMENT when the path does not exist or is
+ * neither a `.jar` file nor a directory; every other failure (a corrupt archive,
+ * an unreadable metadata file) propagates so the pipeline can report it as a
+ * failed probe instead of silently treating the target as clean.
+ */
+export async function autoProbe(target: string, options: ProbeOptions = {}): Promise<AutoProbeResult> {
+  const cwd = options.cwd ?? process.cwd()
+  throwIfAborted(options.signal, 'The autoProbe')
+  const resolved = resolveProbePath(target, cwd)
+  let info: Awaited<ReturnType<typeof stat>>
+  try {
+    info = await stat(resolved)
+  } catch {
+    throw probeError(target, resolved, 'path does not exist')
+  }
+
+  if (info.isDirectory()) {
+    return probeWorkspace(resolved, options)
+  }
+  if (info.isFile() && JAR_EXTENSION.test(resolved)) {
+    return probeJar(target, resolved, info.size, options)
+  }
+  throw probeError(target, resolved, info.isFile() ? 'file is not a .jar' : 'path is neither a file nor a directory')
+}
+
+async function probeWorkspace(absolute: string, options: ProbeOptions): Promise<AutoProbeResult> {
+  throwIfAborted(options.signal, 'The autoProbe')
+  const flavor = await detectFlavor(absolute)
+  const modId = await detectModId(absolute)
+  const overrideVersion = (options.mcVersion ?? '').trim()
+  const overrideLoader = (options.loader ?? '').trim()
+  const mcVersion = overrideVersion !== '' ? overrideVersion : flavor.mcVersion ?? null
+  const mcVersionSource: AutoProbeResult['mcVersionSource'] =
+    overrideVersion !== '' ? 'override' : flavor.mcVersion !== undefined ? 'gradle.properties' : null
+  const loader = overrideLoader !== '' ? overrideLoader : flavor.loader ?? null
+  const nativeEra = mcVersion !== null && mcVersionAtLeastSafe(mcVersion, '26.1')
+  const signals = ['project directory: obfuscation is a property of a compiled jar']
+  if (nativeEra) signals.push('Minecraft 26.1+ ships unobfuscated: no mapping layer is involved')
+  const evidence: string[] = ['directory: ' + absolute]
+  evidence.push(loader === null ? 'loader not declared in project metadata or build script' : 'loader ' + loader + ' (project metadata or build script)')
+  evidence.push(
+    mcVersion === null
+      ? 'Minecraft version not declared (gradle.properties minecraft_version / mc_version / minecraftVersion not found)'
+      : 'Minecraft ' + mcVersion + ' (' + (mcVersionSource ?? 'detected') + ')',
+  )
+  if (modId !== undefined) evidence.push('modId ' + modId + ' (project metadata or gradle.properties)')
+  return {
+    target: absolute,
+    kind: 'workspace',
+    loader,
+    mcVersion,
+    mcVersionSource,
+    modId: modId ?? null,
+    obfuscation: { status: 'not-applicable', nativeEra, signals, needsMapping: false },
+    suggestedMappingSource: null,
+    evidence,
+  }
+}
+
+async function probeJar(target: string, absolute: string, sizeBytes: number, options: ProbeOptions): Promise<AutoProbeResult> {
+  throwIfAborted(options.signal, 'The autoProbe')
+  const sha256 = await hashFile(absolute)
+  const archive = await ZipArchive.open(absolute)
+  let summary: Awaited<ReturnType<typeof summarizeJar>>
+  let loader: Awaited<ReturnType<typeof detectLoader>>
+  let metadata: Awaited<ReturnType<typeof readModMetadata>>
+  let mixins: Awaited<ReturnType<typeof extractMixins>>
+  let preflight: PreflightReport
+  try {
+    throwIfAborted(options.signal, 'The autoProbe')
+    summary = await summarizeJar(archive, absolute, sizeBytes, sha256)
+    loader = await detectLoader(archive)
+    metadata = await readModMetadata(archive, loader.type)
+    mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
+    preflight = await scanPreflight({ summary, loader, metadata, mixins, archive })
+  } finally {
+    await archive.close()
+  }
+
+  const overrideVersion = (options.mcVersion ?? '').trim()
+  const overrideLoader = (options.loader ?? '').trim()
+  const detectedLoader = loader.type === 'unknown' ? null : loader.type
+  const resolvedLoader = overrideLoader !== '' ? overrideLoader : detectedLoader
+  const picked = pickJarVersion(preflight, metadata?.minecraftVersion)
+  const mcVersion = overrideVersion !== '' ? overrideVersion : picked.version
+  const mcVersionSource: AutoProbeResult['mcVersionSource'] = overrideVersion !== '' ? 'override' : picked.source
+  const assessment = preflight.obfuscation
+  const nativeEra = assessment.native === true
+  const obfuscation: ProbeObfuscation = nativeEra
+    ? {
+        status: 'unobfuscated-era',
+        nativeEra: true,
+        score: assessment.score,
+        signals: [...assessment.signals],
+        needsMapping: false,
+      }
+    : {
+        status: assessment.verdict,
+        nativeEra: false,
+        score: assessment.score,
+        signals: [...assessment.signals],
+        needsMapping: assessment.verdict !== 'clean',
+      }
+  const evidence: string[] = ['jar: ' + absolute]
+  evidence.push('loader ' + (resolvedLoader ?? 'unknown') + ' (confidence ' + String(preflight.loaderConfidence) + (overrideLoader !== '' ? ', override' : '') + ')')
+  evidence.push(
+    mcVersion === null
+      ? 'Minecraft version not declared in metadata'
+      : 'Minecraft ' + mcVersion + ' (' + (mcVersionSource ?? 'detected') + ')',
+  )
+  evidence.push(...preflight.obfuscation.signals)
+  if (nativeEra) evidence.push('unobfuscated era: readable net/minecraft names, no mapping table is involved')
+  return {
+    target: absolute,
+    kind: 'jar',
+    loader: resolvedLoader,
+    loaderConfidence: String(preflight.loaderConfidence),
+    mcVersion,
+    mcVersionSource,
+    mcVersionCandidates: [...preflight.mcVersionCandidates],
+    modId: metadata?.modId ?? preflight.modId ?? null,
+    modName: metadata?.name ?? preflight.modName ?? null,
+    obfuscation,
+    suggestedMappingSource: obfuscation.needsMapping ? mappingSourceForLoader(resolvedLoader) : null,
+    evidence,
+    preflight,
+  }
+}
+
+/** Strip the internal preflight report so the probe can travel in a JSON report. */
+export function publicProbe(probe: AutoProbeResult): Omit<AutoProbeResult, 'preflight'> {
+  const { preflight: _internal, ...rest } = probe
+  void _internal
+  return rest
+}
+
+function mcVersionAtLeastSafe(version: string, floor: string): boolean {
+  const parse = (value: string): number[] => value.split(/[.-]/).map((part) => Number.parseInt(part, 10)).map((n) => (Number.isFinite(n) ? n : 0))
+  const a = parse(version)
+  const b = parse(floor)
+  const length = Math.max(a.length, b.length)
+  for (let index = 0; index < length; index += 1) {
+    const left = a[index] ?? 0
+    const right = b[index] ?? 0
+    if (left !== right) return left > right
+  }
+  return true
+}
+```
+
+## src/workspace/conditions.ts
+
+```typescript
+/**
+ * Safe boolean expression evaluator for declarative workflow stage conditions.
+ *
+ * Grammar (no eval / no function calls):
+ *   expr    := or
+ *   or      := and ( '||' and )*
+ *   and     := not ( '&&' not )*
+ *   not     := '!' not | compare
+ *   compare := primary ( ('=='|'!='|'>='|'<='|'>'|'<') primary )?
+ *   primary := '(' expr ')' | string | number | true | false | null | path
+ *
+ * Paths are dotted lookups into the evaluation scope, e.g.
+ * `probe.obfuscation.needsMapping`, `stages.decompile.ok`, `stages.strings.findings > 0`.
+ * A missing path resolves to undefined (falsy); it is never an error.
+ */
+
+import { DecompileError } from '../core/errors.js'
+
+type TokenKind = 'or' | 'and' | 'not' | 'cmp' | 'lparen' | 'rparen' | 'string' | 'number' | 'path' | 'eof'
+interface Token {
+  kind: TokenKind
+  value: string
+  pos: number
+}
+
+function tokenize(source: string): Token[] {
+  const tokens: Token[] = []
+  let i = 0
+  while (i < source.length) {
+    const ch = source[i]!
+    if (/\s/.test(ch)) {
+      i += 1
+      continue
+    }
+    const two = source.slice(i, i + 2)
+    if (two === '||') { tokens.push({ kind: 'or', value: two, pos: i }); i += 2; continue }
+    if (two === '&&') { tokens.push({ kind: 'and', value: two, pos: i }); i += 2; continue }
+    if (['==', '!=', '>=', '<='].includes(two)) { tokens.push({ kind: 'cmp', value: two, pos: i }); i += 2; continue }
+    if (ch === '>' || ch === '<') { tokens.push({ kind: 'cmp', value: ch, pos: i }); i += 1; continue }
+    if (ch === '!') { tokens.push({ kind: 'not', value: '!', pos: i }); i += 1; continue }
+    if (ch === '(') { tokens.push({ kind: 'lparen', value: '(', pos: i }); i += 1; continue }
+    if (ch === ')') { tokens.push({ kind: 'rparen', value: ')', pos: i }); i += 1; continue }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch
+      let j = i + 1
+      let out = ''
+      while (j < source.length && source[j] !== quote) {
+        if (source[j] === '\\' && j + 1 < source.length) {
+          const next = source[j + 1]!
+          out += next === 'n' ? '\n' : next === 't' ? '\t' : next
+          j += 2
+        } else {
+          out += source[j]
+          j += 1
+        }
+      }
+      if (j >= source.length) throw new DecompileError('E_BAD_ARGUMENT', `unterminated string in condition at ${i}`)
+      tokens.push({ kind: 'string', value: out, pos: i })
+      i = j + 1
+      continue
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i
+      while (j < source.length && /[0-9.]/.test(source[j]!)) j += 1
+      tokens.push({ kind: 'number', value: source.slice(i, j), pos: i })
+      i = j
+      continue
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i
+      while (j < source.length && /[A-Za-z0-9_$.-]/.test(source[j]!)) j += 1
+      const word = source.slice(i, j).replace(/\.+$/, '')
+      const keyword = word.toLowerCase()
+      if (keyword === 'true' || keyword === 'false' || keyword === 'null') tokens.push({ kind: 'path', value: keyword, pos: i })
+      else tokens.push({ kind: 'path', value: word, pos: i })
+      i = i + word.length
+      continue
+    }
+    throw new DecompileError('E_BAD_ARGUMENT', `unexpected character "${ch}" in condition at ${i}`)
+  }
+  tokens.push({ kind: 'eof', value: '', pos: source.length })
+  return tokens
+}
+
+class Parser {
+  private index = 0
+  constructor(private readonly tokens: Token[], private readonly scope: Record<string, unknown>) {}
+
+  private peek(): Token { return this.tokens[this.index] ?? this.tokens[this.tokens.length - 1]! }
+  private take(): Token { return this.tokens[this.index++] ?? this.tokens[this.tokens.length - 1]! }
+
+  parse(): unknown {
+    const value = this.parseOr()
+    if (this.peek().kind !== 'eof') throw new DecompileError('E_BAD_ARGUMENT', `unexpected token "${this.peek().value}" at ${this.peek().pos} in condition`)
+    return value
+  }
+
+  private parseOr(): unknown {
+    let left = this.parseAnd()
+    while (this.peek().kind === 'or') {
+      this.take()
+      const right = this.parseAnd()
+      left = truthy(left) || truthy(right)
+    }
+    return left
+  }
+
+  private parseAnd(): unknown {
+    let left = this.parseNot()
+    while (this.peek().kind === 'and') {
+      this.take()
+      const right = this.parseNot()
+      left = truthy(left) && truthy(right)
+    }
+    return left
+  }
+
+  private parseNot(): unknown {
+    if (this.peek().kind === 'not') {
+      this.take()
+      return !truthy(this.parseNot())
+    }
+    return this.parseCompare()
+  }
+
+  private parseCompare(): unknown {
+    const left = this.parsePrimary()
+    if (this.peek().kind === 'cmp') {
+      const op = this.take().value
+      const right = this.parsePrimary()
+      return compare(left, right, op)
+    }
+    return left
+  }
+
+  private parsePrimary(): unknown {
+    const token = this.take()
+    if (token.kind === 'lparen') {
+      const value = this.parseOr()
+      if (this.take().kind !== 'rparen') throw new DecompileError('E_BAD_ARGUMENT', `missing ")" for condition at ${token.pos}`)
+      return value
+    }
+    if (token.kind === 'string') return token.value
+    if (token.kind === 'number') return Number(token.value)
+    if (token.kind === 'path') {
+      if (token.value === 'true') return true
+      if (token.value === 'false') return false
+      if (token.value === 'null') return null
+      return lookup(this.scope, token.value)
+    }
+    throw new DecompileError('E_BAD_ARGUMENT', `unexpected token "${token.value || token.kind}" at ${token.pos} in condition`)
+  }
+}
+
+function lookup(scope: Record<string, unknown>, path: string): unknown {
+  let cursor: unknown = scope
+  for (const part of path.split('.')) {
+    if (cursor === null || cursor === undefined || typeof cursor !== 'object') return undefined
+    cursor = (cursor as Record<string, unknown>)[part]
+  }
+  return cursor
+}
+
+function truthy(value: unknown): boolean {
+  if (value === null || value === undefined || value === false || value === 0 || value === '') return false
+  if (Array.isArray(value)) return value.length > 0
+  return true
+}
+
+function normalise(value: unknown): unknown {
+  return value === undefined ? null : value
+}
+
+function compare(left: unknown, right: unknown, op: string): boolean {
+  const a = normalise(left)
+  const b = normalise(right)
+  if (op === '==') return a === b || (typeof a === 'number' && typeof b === 'number' && Number.isNaN(a) && Number.isNaN(b))
+  if (op === '!=') return !compare(left, right, '==')
+  if ((typeof a === 'number' && typeof b === 'number') || (typeof a === 'string' && typeof b === 'string')) {
+    if (op === '>') return a > b
+    if (op === '>=') return a >= b
+    if (op === '<') return a < b
+    if (op === '<=') return a <= b
+  }
+  return false
+}
+
+export function evaluateCondition(expression: string, scope: Record<string, unknown>): boolean {
+  const tokens = tokenize(expression)
+  const parser = new Parser(tokens, scope)
+  return truthy(parser.parse())
+}
+
+export function validateCondition(expression: string): void {
+  // Parse once with an empty scope; referencing paths is always allowed.
+  const tokens = tokenize(expression)
+  new Parser(tokens, {}).parse()
+}
+```
+
 ## src/workspace/explain.ts
 
 ```typescript
@@ -62635,7 +66039,7 @@ export const EXPLANATIONS: readonly Explanation[] = [
     patterns: [/UnsupportedClassVersionError/i, /class file version (\d+)/i, /requires Java (\d+)/i, /has been compiled by a more recent version/i],
     why: 'the class was compiled for a newer JDK than the one running the game',
     steps: [
-      { observation: 'The JVM rejected a class version.', hypothesis: 'Toolchain mismatch: e.g. built with Java 21, launched on Java 17.', check: '`class file version 65` is Java 21, `61` is 17, `55` is 11. Compare with the launcher\'s Java.', fix: 'Set the Gradle toolchain and the launcher to the same major version; every supported target here states its Java version (17 for Forge 1.20.1, 21 for NeoForge 1.20.6+).' },
+      { observation: 'The JVM rejected a class version.', hypothesis: 'Toolchain mismatch: e.g. built with Java 21, launched on Java 17.', check: '`class file version 65` is Java 21, `61` is 17, `55` is 11. Compare with the launcher\'s Java.', fix: 'Set the Gradle toolchain and the launcher to the same major version; every supported target here states its Java version (17 for Forge 1.20.1, 21 for the older NeoForge/Fabric line, 25 for the 26.1 targets).' },
     ],
   },
   {
@@ -62753,6 +66157,13 @@ import { storeRoot } from './store.js'
 import type { PluginConfig } from '../config.js'
 
 export { WORKSPACE_TOOL_NAME }
+export { autoProbe, publicProbe } from './autoprobe.js'
+export type { AutoProbeResult, ObfuscationStatus, ProbeObfuscation, ProbeOptions, ProbeTargetKind } from './autoprobe.js'
+export { AUTO_PROBED_PRESETS, PIPELINE_PRESETS, WORKFLOWS, presetsForKind, workflowFor } from './workflows.js'
+export { FAILURE_POLICIES, normalizeWorkflowDefinition } from './workflows.js'
+export type { FailurePolicy, PipelinePreset, WorkflowDefinition, WorkflowId, WorkflowStageSpec } from './workflows.js'
+export { evaluateCondition, validateCondition } from './conditions.js'
+export { routeIntent, INTENT_ROUTING_PROMPT } from '../registry/intent.js'
 
 const MODE_TABLE = WORKSPACE_MODES.map((mode) => `  ${mode.padEnd(9)} — ${WORKSPACE_MODE_SUMMARY[mode]}`).join('\n')
 
@@ -62765,16 +66176,16 @@ export const WORKSPACE_DESCRIPTION = [
   MODE_TABLE,
   '',
   'What each mode answers:',
-  '  workspace — the nine `action` values: list, create, switch, show, delete, add-report, add-draft, remember, forget. `create` reads the project to fill in loader / mcVersion / modId; `remember` overrides anything it detected, because what you say beats what was guessed.',
+  '  workspace — the `action` values: list, create, switch, show, delete, add-report, add-draft, remember, forget, and `route`. `create` reads the project to fill in loader / mcVersion / modId; `remember` overrides anything it detected, because what you say beats what was guessed. `route` classifies a goal (text) and/or target path into ranked tool/mode candidates with suggested arguments and missing preconditions; it never calls a tool or fills a consent flag.',
   '  context   — the resolved arguments for the next call (root, target, loader, modId), the ready-to-paste calls, and a warning when the project on disk no longer matches what the workspace remembers.',
   '  explain   — a crash sample, log path or E_* code in, a reasoning chain out: what the shape means, what to hypothesise, what to check first, and which of the other tools settles it. Also looks up where the failing symbol appears in your sources.',
   '  checkpoint — the resumable state of long deep analyses: which entries a sweep already finished, how far it got, and how to delete it. `list` needs nothing, `show` and `clear` take a `key`. Resuming itself happens in mc_mod_audit (`checkpoint` + `resume`); this mode is the read-only window onto it.',
   '  reports   — `list` shows the reports attached to the active workspace; `export` takes the path of any report JSON and writes three files next to it: `.summary.md` for a chat answer, `.detailed.md` for a review, `.raw.json` for a diff or a dashboard.',
-  '  pipeline  — one call runs a preset chain of read-only stages over a jar or a project root, merges every stage summary and finding into one overview, and attaches that overview to the active workspace. `preset="audit-full"` takes `jarPath` and chains preflight → obfuscation-pipeline → risk-report → license-audit; `preset="release-full"` takes `root` and chains dependency-check → recipe-audit → cross-platform-precheck → release-check. A stage that fails is reported as a failed stage; a module disabled in the config is listed as skipped.',
+  '  pipeline  — one call runs a declared workflow over a jar or a project root, merges every stage summary and finding into one overview, and attaches that overview to the active workspace. The three legacy presets take an explicit target: `preset="audit-full"` takes `jarPath` and chains preflight → obfuscation-pipeline → risk-report → license-audit; `preset="release-full"` takes `root` and chains dependency-check → recipe-audit → cross-platform-precheck → release-check; `preset="fix-loop"` adds refactor-patch (autofix) after its read-only checks. The three auto-probed presets take `target` and run `autoProbe(target)` first — it detects JAR vs project directory, loader, Minecraft version (26.1+ unobfuscated era included) and obfuscation status: `reverse-inspect` (jar: preflight → obfuscation-pipeline → decompile → strings), `security-audit` (jar: preflight → obfuscation-pipeline → risk-report → strings → taint-flow when deep analysis is enabled → license-audit) and `migration-check` (project directory: dependency-check → recipe-audit → semantic-migrate → cross-platform-precheck). When an obfuscated jar is detected, the engine mounts the mapping table first (a local `mappingsPath`, or the probe-suggested `mappingsSource` for the detected loader with `mcVersion`) and records whether it mounted; stages with mapping support receive it. A wrong target kind, missing ownership confirmation or failed probe is reported before any stage runs; a stage that fails is reported as a failed stage; a module disabled in the config is listed as skipped. v4.0.0 adds `workflow`: a custom declarative DAG (tool = decompiler | audit | forward | bridge) with `needs` (default: previous stage), `when` (safe expression over the runtime scope), `onFailure` (continue | degrade | skip | abort) and `inputs` (values resolved from the runtime scope, e.g. `$stages.decompile.data.outputDir`); it runs in dependency order, records an execution trace and auto-probes the target.',
   '',
   'BOUNDARIES: this tool never reads or writes your mod — `create` detects flavour from build files and stops there. Workspaces are keyed by name, so two projects never share context, and `delete` removes the store copy, not your project. `explain` matches known failure shapes: an unknown shape gets the generic triage chain, not a guess, and it does not run your project, read a crash log it was not given, or claim a root cause it cannot check. `checkpoint` only ever sees names of finished entries — never bytecode or findings. `reports export` re-renders a saved report; it does not re-run the analysis, so an old report stays an old report.',
   '',
-  'Args: mode, action, name, root, kind (project|library), loader, mcVersion, modId, path (a report to attach / a log to read / the report JSON to export), label, note, error (the failure text), question, key (checkpoint), outputDir (export target), preset (pipeline: audit-full | release-full), jarPath (pipeline audit-full), iOwnTheRights (pipeline audit-full), dryRun, maxFiles.',
+  'Args: mode, action, name, root, kind (project|library), loader, mcVersion, modId, path (a report to attach / a log to read / the report JSON to export), label, note, error (the failure text), question, key (checkpoint), outputDir (export target), preset (pipeline: audit-full | release-full | fix-loop | reverse-inspect | migration-check | security-audit), workflow (pipeline: a custom declarative DAG), target (pipeline: a mod jar or a mod project directory), text (workspace action="route": the goal or crash sample), jarPath (pipeline audit-full), mappingsPath / mappingsSource (pipeline: mapping table to mount for an obfuscated jar), iOwnTheRights (pipeline jar presets: audit-full, reverse-inspect, security-audit), dryRun, maxFiles.',
   `Allowed modes: ${WORKSPACE_MODES.join(', ')}.`,
   '',
   'Example: mode="workspace" action="create" name="my-mod" root="D:/mods/my-mod" — then mode="context" returns target="neoforge 1.21.1" so later calls can omit it.',
@@ -62784,7 +66195,7 @@ function resolveCwd(cwd: string | undefined, fallback: string): string {
   return cwd === undefined || cwd === '' ? fallback : cwd
 }
 
-export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd()): ToolDefinition {
+export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd(), pluginRoot?: string): ToolDefinition {
   const tool = {
     name: WORKSPACE_TOOL_NAME,
     description: WORKSPACE_DESCRIPTION,
@@ -62803,6 +66214,12 @@ export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd()): To
         signal: context?.signal,
         auditEnabled: config.enableAudit,
         forwardEnabled: config.enableForward,
+        deepEnabled: config.enableDeepAnalysis,
+        engineeringEnabled: config.enableEngineering,
+        bridgeEnabled: config.enableBridge,
+        intentRoutingEnabled: config.enableIntentRouting,
+        config,
+        ...(pluginRoot === undefined ? {} : { pluginRoot }),
       })
       return toLossless(report)
     },
@@ -62815,24 +66232,38 @@ export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd()): To
 
 ```typescript
 /**
- * `mode: "pipeline"` — run several read-only stages and merge them into one
- * overview.
+ * `mode: "pipeline"` — the declarative workflow engine.
  *
- * Each stage is an ordinary tool call made through the same parsers and
- * runners the dedicated tools use, so a pipeline can never drift from what
- * `mc_mod_audit` or `mc_mod_forward` would report for the same input. The
- * overview keeps every stage summary, merges the findings (prefixed with the
- * stage that produced them) and, when a workspace is active, attaches the
- * whole run as a report so the next session can pick it up.
+ * A workflow is data (see `workflows.ts`): accepted target kinds, whether the
+ * target is probed first, whether a jar needs ownership consent, and the ordered
+ * stage list. This file is the interpreter:
+ *
+ *   1. resolve the target and, for auto-probed presets, run `autoProbe` on it;
+ *   2. reject a target of the wrong kind or a missing ownership confirmation
+ *      before any stage runs;
+ *   3. when a jar is obfuscated, mount the mapping table (local `mappingsPath`,
+ *      or the probe-suggested source for the detected loader) and record whether
+ *      it mounted — a failed mount never fabricates success, it becomes a warning
+ *      finding and the downstream stages run unmapped;
+ *   4. run every stage through the same parser and runner the dedicated tool uses,
+ *      so a pipeline can never drift from what `mc_mod_decompile`,
+ *      `mc_mod_audit` or `mc_mod_forward` would report for the same input.
+ *
+ * The overview keeps every stage summary, merges the findings (prefixed with the
+ * stage that produced them) and attaches the whole run as a report when a
+ * workspace is active.
  */
 
 import { mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
+import { normalizeConfig, type PluginConfig } from '../config.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
+import { loadMappings, type MappingSource } from '../core/mappings.js'
 import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
@@ -62840,31 +66271,78 @@ import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from 
 import { runAudit } from '../audit/run.js'
 import { parseAuditArgs } from '../audit/schema.js'
 import type { AuditMode } from '../audit/types.js'
+import { FORWARD_TARGETS, isEngineeringMode, type ForwardMode } from '../forward/types.js'
 import { runForward } from '../forward/run.js'
 import { parseForwardArgs } from '../forward/schema.js'
-import type { ForwardMode } from '../forward/types.js'
+import { runBridge } from '../bridge/run.js'
+import { parseBridgeArgs } from '../bridge/schema.js'
+import type { BridgeMode } from '../bridge/types.js'
+import { executeDecompileTool } from '../tool/execute.js'
+import type { PreflightReport } from '../types.js'
 import { findWorkspace, readIndex, storeText, writeIndex, type WorkspaceRecord } from './store.js'
 import type { WorkspaceToolArgs } from './schema.js'
+import { autoProbe, publicProbe, resolveProbePath, type AutoProbeResult, type ProbeTargetKind } from './autoprobe.js'
+import { evaluateCondition } from './conditions.js'
+import {
+  normalizeWorkflowDefinition,
+  presetsForKind,
+  workflowFor,
+  type PipelinePreset,
+  type WorkflowDefinition,
+  type WorkflowStageSpec,
+} from './workflows.js'
 
-export type PipelinePreset = 'audit-full' | 'release-full' | 'fix-loop'
+export type { PipelinePreset } from './workflows.js'
 
 export interface PipelineContext {
   signal?: AbortSignal
   auditEnabled: boolean
   forwardEnabled: boolean
+  /** `enableDeepAnalysis` — deep audit stages (e.g. taint-flow) are skipped when not true. */
+  deepEnabled?: boolean
+  /** `enableEngineering` — engineering forward stages are skipped when explicitly false. */
+  engineeringEnabled?: boolean
+  /** `enableBridge` — bridge stages are skipped when false. */
+  bridgeEnabled?: boolean
+  /** `enableIntentRouting` — reserved for the workspace dispatcher's intent route action. */
+  intentRoutingEnabled?: boolean
+  /** The plugin config, handed to the decompiler stage so both share the same cache and Gradle settings. */
+  config?: PluginConfig
+  /** Package root (holds vendor/vineflower.jar); derived from this module's location when omitted. */
+  pluginRoot?: string
 }
 
 export interface PipelineStageResult {
   stage: string
-  tool: 'decompiler' | 'audit' | 'forward'
+  tool: 'decompiler' | 'audit' | 'forward' | 'bridge'
   mode: string
   ok: boolean
   skipped?: boolean
+  /** v4.0.0: the stage failed but onFailure="degrade" let its dependents continue. */
+  degraded?: boolean
+  /** Why a stage was skipped (gate, unmet condition, unresolved input, upstream policy). */
+  reason?: string
   summary: string
   findings: ModuleFinding[]
   durationMs: number
   /** Extra detail a later stage or the overview wants (a patch path, a written report, ...). */
   data?: Record<string, unknown>
+}
+
+/** Outcome of trying to mount a mapping table for an obfuscated jar target. */
+export interface PipelineMappingState {
+  needed: boolean
+  attempted: boolean
+  mounted: boolean
+  source?: string
+  format?: string
+  mcVersion?: string
+  origin?: string
+  stats?: { classes: number; fields: number; methods: number }
+  /** Why no mount was attempted (no version, no path, ...). */
+  reason?: string
+  /** Why the attempted mount failed. */
+  error?: string
 }
 
 function finding(
@@ -62880,6 +66358,14 @@ function touch(record: WorkspaceRecord): void {
   record.updatedAt = new Date().toISOString()
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof DecompileError
+    ? error.code + ': ' + error.message
+    : error instanceof Error
+      ? error.message
+      : String(error)
+}
+
 /** Map a preflight risk level onto the module finding scale. */
 function riskSeverity(level: 'low' | 'medium' | 'high'): ModuleFinding['severity'] {
   if (level === 'high') return 'error'
@@ -62887,9 +66373,43 @@ function riskSeverity(level: 'low' | 'medium' | 'high'): ModuleFinding['severity
   return 'info'
 }
 
-async function preflightStage(jarPath: string, signal?: AbortSignal): Promise<PipelineStageResult> {
+function preflightResult(preflight: PreflightReport, started: number): PipelineStageResult {
+  const findings = preflight.risks.map((risk) =>
+    finding(riskSeverity(risk.level), risk.code, risk.message, {
+      suggestion: preflight.recommendation[0],
+    }),
+  )
+  const verdict = preflight.zipOk ? 'zip ok' : 'zip damaged'
+  return {
+    stage: 'preflight',
+    tool: 'decompiler',
+    mode: 'preflight',
+    ok: preflight.zipOk,
+    summary:
+      String(preflight.classCount) +
+      ' class(es), ' +
+      String(preflight.resourceCount) +
+      ' resource(s), loader ' +
+      preflight.loader +
+      ', ' +
+      verdict +
+      ', ' +
+      String(preflight.risks.length) +
+      ' risk(s)',
+    findings,
+    durationMs: Date.now() - started,
+    data: { preflight },
+  }
+}
+
+async function preflightStage(
+  jarPath: string,
+  signal?: AbortSignal,
+  prebuilt?: PreflightReport,
+): Promise<PipelineStageResult> {
   const started = Date.now()
   throwIfAborted(signal, 'The preflight stage')
+  if (prebuilt !== undefined) return preflightResult(prebuilt, started)
   const info = await stat(jarPath)
   const sha256 = await hashFile(jarPath)
   const archive = await ZipArchive.open(jarPath)
@@ -62900,21 +66420,7 @@ async function preflightStage(jarPath: string, signal?: AbortSignal): Promise<Pi
     const metadata = await readModMetadata(archive, loader.type)
     const mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
     const preflight = await scanPreflight({ summary, loader, metadata, mixins, archive })
-    const findings = preflight.risks.map((risk) =>
-      finding(riskSeverity(risk.level), risk.code, risk.message, {
-        suggestion: preflight.recommendation[0],
-      }),
-    )
-    const verdict = preflight.zipOk ? 'zip ok' : 'zip damaged'
-    return {
-      stage: 'preflight',
-      tool: 'decompiler',
-      mode: 'preflight',
-      ok: preflight.zipOk,
-      summary: String(preflight.classCount) + ' class(es), ' + String(preflight.resourceCount) + ' resource(s), loader ' + loader.type + ', ' + verdict + ', ' + String(preflight.risks.length) + ' risk(s)',
-      findings,
-      durationMs: Date.now() - started,
-    }
+    return preflightResult(preflight, started)
   } finally {
     await archive.close()
   }
@@ -62925,13 +66431,15 @@ async function auditStage(
   jarPath: string,
   cwd: string,
   signal?: AbortSignal,
+  deep = false,
+  extra: Readonly<Record<string, unknown>> = {},
 ): Promise<PipelineStageResult> {
   const started = Date.now()
   const auditArgs = parseAuditArgs(
     // writeReport stays off: a pipeline must not drop <jar>-audit.md next to the
     // user's jar — everything the pipeline produces lives in the merged overview.
-    { mode, jarPath, cwd, iOwnTheRights: true, reportTier: 'summary', writeReport: false },
-    { cwd, enabled: true, deep: false },
+    { ...extra, mode, jarPath, cwd, iOwnTheRights: true, reportTier: 'summary', writeReport: false },
+    { cwd, enabled: true, deep: deep === true },
   )
   const stage = await runAudit(auditArgs, { signal })
   return {
@@ -62951,11 +66459,20 @@ async function forwardStage(
   cwd: string,
   modId: string | undefined,
   signal?: AbortSignal,
+  extra: { target?: string; engineering?: boolean; args?: Readonly<Record<string, unknown>> } = {},
 ): Promise<PipelineStageResult> {
   const started = Date.now()
   const forwardArgs = parseForwardArgs(
-    { mode, cwd, root, modId, reportTier: 'summary' },
-    { cwd, enabled: true, engineering: true },
+    {
+      ...(extra.args ?? {}),
+      mode,
+      cwd,
+      root,
+      ...(modId === undefined ? {} : { modId }),
+      reportTier: 'summary',
+      ...(extra.target === undefined ? {} : { target: extra.target }),
+    },
+    { cwd, enabled: true, engineering: extra.engineering ?? true },
   )
   const stage = await runForward(forwardArgs, { signal })
   return {
@@ -62970,6 +66487,147 @@ async function forwardStage(
   }
 }
 
+async function bridgeStage(
+  mode: BridgeMode,
+  root: string,
+  cwd: string,
+  signal?: AbortSignal,
+  extra: Readonly<Record<string, unknown>> = {},
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  const bridgeArgs = parseBridgeArgs(
+    { ...extra, mode, cwd, root },
+    { cwd, enabled: true },
+  )
+  const stage = await runBridge(bridgeArgs, { signal })
+  return {
+    stage: mode,
+    tool: 'bridge',
+    mode,
+    ok: stage.ok,
+    summary: stage.summary,
+    findings: stage.findings,
+    durationMs: Date.now() - started,
+    ...(stage.data === undefined ? {} : { data: stage.data }),
+  }
+}
+
+function defaultPluginRoot(): string {
+  // Compiled layout: <root>/lib/workspace/pipeline.js → <root>.
+  return resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+}
+
+/**
+ * Decompile stage: runs the same `executeDecompileTool` the decompile tool runs,
+ * with the mounted mapping arguments passed through. Used by `reverse-inspect`
+ * (and any future workflow whose `stages` include `{ tool: 'decompiler', mode: 'decompile' }`).
+ */
+async function decompileStage(
+  spec: WorkflowStageSpec,
+  jarPath: string,
+  args: WorkspaceToolArgs,
+  context: PipelineContext,
+  mappingArgs: Readonly<Record<string, unknown>>,
+  inputs: Readonly<Record<string, unknown>> = {},
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  throwIfAborted(context.signal, 'The decompile stage')
+  const cwd = args.cwd
+  const inputOutput = typeof inputs.outputDir === 'string' ? inputs.outputDir : undefined
+  const requestedOutput = (args.outputDir ?? inputOutput ?? '').trim()
+  const outputDir = requestedOutput !== '' ? resolve(cwd, requestedOutput) : join(cwd, 'decompiled', basename(jarPath.replace(/\.jar$/i, '')))
+  const config = context.config ?? normalizeConfig({})
+  const raw: Record<string, unknown> = {
+    ...inputs,
+    mode: 'decompile',
+    jarPath,
+    outputDir,
+    iOwnTheRights: true,
+    ...(spec.usesMapping === true ? mappingArgs : {}),
+    ...(spec.args ?? {}),
+  }
+  const report = await executeDecompileTool(raw, {
+    cwd,
+    pluginRoot: context.pluginRoot ?? defaultPluginRoot(),
+    config,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  const findings: ModuleFinding[] = report.warnings.map((message) => finding('warning', 'DECOMPILE_WARNING', message))
+  const files = report.output?.filesWritten ?? 0
+  const directory = report.output?.directory ?? outputDir
+  const mappingText =
+    report.mappings === undefined
+      ? ''
+      : ', mappings ' + report.mappings.source + ' (' + String(report.mappings.classes) + ' class(es) named)'
+  return {
+    stage: spec.id ?? spec.mode,
+    tool: 'decompiler',
+    mode: spec.mode,
+    ok: report.ok,
+    summary:
+      'decompiled ' +
+      String(files) +
+      ' file(s) into ' +
+      directory +
+      mappingText +
+      (report.warnings.length > 0 ? ', ' + String(report.warnings.length) + ' warning(s)' : ''),
+    findings,
+    durationMs: Date.now() - started,
+    data: {
+      outputDir: directory,
+      filesWritten: files,
+      ...(report.mappings === undefined ? {} : { mappings: report.mappings }),
+    },
+  }
+}
+
+/**
+ * Any other decompiler mode (structure, mixin, resources, …) run through the
+ * same `executeDecompileTool` entry; used by custom workflows.
+ */
+async function decompilerModeStage(
+  spec: WorkflowStageSpec,
+  jarPath: string,
+  args: WorkspaceToolArgs,
+  context: PipelineContext,
+  mappingArgs: Readonly<Record<string, unknown>>,
+  inputs: Readonly<Record<string, unknown>>,
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  throwIfAborted(context.signal, 'The decompiler stage')
+  const config = context.config ?? normalizeConfig({})
+  const raw: Record<string, unknown> = {
+    ...inputs,
+    mode: spec.mode,
+    jarPath,
+    iOwnTheRights: true,
+    ...(spec.usesMapping === true ? mappingArgs : {}),
+    ...(spec.args ?? {}),
+  }
+  const report = await executeDecompileTool(raw, {
+    cwd: args.cwd,
+    pluginRoot: context.pluginRoot ?? defaultPluginRoot(),
+    config,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  const warnings = Array.isArray(report.warnings) ? report.warnings : []
+  const findings: ModuleFinding[] = warnings.map((message) => finding('warning', 'DECOMPILE_WARNING', message))
+  const files = report.output?.filesWritten
+  return {
+    stage: spec.id ?? spec.mode,
+    tool: 'decompiler',
+    mode: spec.mode,
+    ok: report.ok,
+    summary:
+      'mode "' + spec.mode + '" ' + (report.ok ? 'finished' : 'reported issues') +
+      (files === undefined ? '' : ' (' + String(files) + ' file(s) written)') +
+      (warnings.length > 0 ? ', ' + String(warnings.length) + ' warning(s)' : ''),
+    findings,
+    durationMs: Date.now() - started,
+    ...(report.output === undefined ? {} : { data: { output: report.output } }),
+  }
+}
+
 /**
  * fix-loop: the read-only stages above only describe what is wrong. This stage
  * turns their findings into reviewable hunks - it writes them to a temp report
@@ -62977,8 +66635,6 @@ async function forwardStage(
  * `refactor-patch` in `autofix` mode, so the patch lands in the project and the
  * overview can point at it.
  */
-const FIX_LOOP_MODES = ['cross-platform-precheck', 'recipe-audit', 'perf-scan'] as const
-
 async function fixLoopStage(
   root: string,
   cwd: string,
@@ -63017,7 +66673,7 @@ async function fixLoopStage(
 }
 
 function skippedStage(stage: string, tool: PipelineStageResult['tool'], mode: string, reason: string): PipelineStageResult {
-  return { stage, tool, mode, ok: true, skipped: true, summary: 'skipped: ' + reason, findings: [], durationMs: 0 }
+  return { stage, tool, mode, ok: true, skipped: true, reason, summary: 'skipped: ' + reason, findings: [], durationMs: 0 }
 }
 
 async function guardStage(
@@ -63030,12 +66686,7 @@ async function guardStage(
   try {
     return await run()
   } catch (error) {
-    const message =
-      error instanceof DecompileError
-        ? error.code + ': ' + error.message
-        : error instanceof Error
-          ? error.message
-          : String(error)
+    const message = errorMessage(error)
     return {
       stage,
       tool,
@@ -63049,6 +66700,86 @@ async function guardStage(
       ],
       durationMs: Date.now() - started,
     }
+  }
+}
+
+/**
+ * Mount the mapping table an obfuscated jar needs, before any downstream stage.
+ *
+ * Honest outcomes only: when no mount was attempted or the mount failed, the
+ * state says so (`reason` / `error`) and nothing is injected into stage args —
+ * the engine never invents a mapping table or claims one is mounted.
+ */
+async function mountMapping(
+  probe: AutoProbeResult,
+  args: WorkspaceToolArgs,
+  context: PipelineContext,
+): Promise<{ state: PipelineMappingState | undefined; stageArgs: Record<string, unknown> }> {
+  if (probe.kind !== 'jar') return { state: undefined, stageArgs: {} }
+  if (!probe.obfuscation.needsMapping) {
+    return {
+      state: { needed: false, attempted: false, mounted: false, ...(probe.suggestedMappingSource === null ? {} : { source: probe.suggestedMappingSource }) },
+      stageArgs: {},
+    }
+  }
+
+  const cwd = args.cwd
+  const requestedPath = (args.mappingsPath ?? '').trim()
+  const chosenSource = (args.mappingsSource ?? '').trim()
+  let source: MappingSource
+  let path: string | undefined
+  if (requestedPath !== '') {
+    source = 'file'
+    path = resolveProbePath(requestedPath, cwd)
+  } else if (chosenSource !== '' && chosenSource !== 'auto') {
+    source = chosenSource as MappingSource
+  } else {
+    source = probe.suggestedMappingSource ?? 'mojang'
+  }
+  const requestedVersion = (args.mcVersion ?? '').trim()
+  const mcVersion = requestedVersion !== '' ? requestedVersion : probe.mcVersion ?? undefined
+
+  const baseState: PipelineMappingState = { needed: true, attempted: false, mounted: false, source }
+  if (source !== 'file' && (mcVersion === undefined || mcVersion === '')) {
+    return { state: { ...baseState, reason: 'Minecraft version is unknown; pass mcVersion or mappingsPath' }, stageArgs: {} }
+  }
+  if (source === 'file' && path === undefined) {
+    return { state: { ...baseState, reason: 'mappingsSource "file" needs mappingsPath' }, stageArgs: {} }
+  }
+  throwIfAborted(context.signal, 'The mapping mount')
+  const config = context.config
+  try {
+    const table = await loadMappings({
+      source,
+      ...(mcVersion === undefined || mcVersion === '' ? {} : { mcVersion }),
+      ...(path === undefined ? {} : { path }),
+      ...(config === undefined
+        ? {}
+        : {
+            cacheDir: config.cacheDir.trim() === '' ? undefined : config.cacheDir,
+            cacheMaxAgeDays: config.cacheMaxAgeDays,
+            cacheMaxBytes: config.cacheMaxMb > 0 ? config.cacheMaxMb * 1024 * 1024 : 0,
+          }),
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    })
+    const state: PipelineMappingState = {
+      needed: true,
+      attempted: true,
+      mounted: true,
+      source: table.source,
+      format: table.format,
+      origin: table.origin,
+      ...(table.mcVersion ?? mcVersion ? { mcVersion: table.mcVersion ?? mcVersion } : {}),
+      stats: { classes: table.stats.classes, fields: table.stats.fields, methods: table.stats.methods },
+    }
+    const stageArgs: Record<string, unknown> = {
+      mappingsSource: table.source === 'file' ? 'file' : table.source,
+      ...(path === undefined ? {} : { mappingsPath: path }),
+      ...(mcVersion === undefined || mcVersion === '' ? {} : { mcVersion }),
+    }
+    return { state, stageArgs }
+  } catch (error) {
+    return { state: { ...baseState, attempted: true, error: errorMessage(error) }, stageArgs: {} }
   }
 }
 
@@ -63083,74 +66814,400 @@ async function attachReport(
   return { ok: true, slug: target.slug, file: stored.name, bytes: stored.bytes }
 }
 
-export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
-  const preset: PipelinePreset = args.preset === 'release-full' ? 'release-full' : args.preset === 'fix-loop' ? 'fix-loop' : 'audit-full'
-  const target = preset === 'audit-full' ? (args.jarPath ?? '') : (args.root ?? args.cwd)
-  const report = makeReport('pipeline', preset === 'audit-full' ? dirname(target) : target, '', COPYRIGHT_NOTICE)
+function lookupScopePath(scope: Record<string, unknown>, path: string): unknown {
+  let cursor: unknown = scope
+  for (const part of path.split('.')) {
+    if (cursor === null || cursor === undefined || typeof cursor !== 'object') return undefined
+    cursor = (cursor as Record<string, unknown>)[part]
+  }
+  return cursor
+}
 
-  if (preset === 'audit-full' && target.trim() === '') {
-    report.findings.push(finding('error', 'PIPELINE_TARGET_MISSING', 'audit-full needs the jarPath argument'))
+interface TraceEntry {
+  step: number
+  id: string
+  tool: string
+  mode: string
+  status: 'ran' | 'failed' | 'degraded' | 'skipped'
+  ok: boolean
+  skipped: boolean
+  degraded: boolean
+  reason?: string
+  needs: string[]
+  onFailure: string
+  when?: string
+  durationMs: number
+  summary: string
+  startedAt: string
+}
+
+export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
+  const custom = args.workflow !== undefined
+  const definition: WorkflowDefinition = custom ? normalizeWorkflowDefinition(args.workflow) : workflowFor(args.preset)
+  const preset = definition.id
+  const auto = definition.probe === 'auto'
+  const cwd = args.cwd
+
+  // Resolve the target the way the definition expects: legacy presets keep their
+  // historical arguments; auto-probed presets and custom workflows take `target`
+  // (with jarPath / root accepted as fallbacks for callers reusing a legacy shape).
+  const target = custom
+    ? (args.target ?? args.jarPath ?? args.root ?? '').trim()
+    : auto
+      ? (args.target ?? args.jarPath ?? args.root ?? '').trim()
+      : preset === 'audit-full'
+        ? (args.jarPath ?? '')
+        : (args.root ?? args.cwd)
+
+  const missingMessage = custom
+    ? 'pipeline with a custom workflow needs the target argument (a .jar file or a mod project directory)'
+    : preset === 'audit-full'
+      ? 'audit-full needs the jarPath argument'
+      : auto
+        ? `pipeline ${preset} needs the target argument (a .jar file or a mod project directory)`
+        : 'release-full needs the root argument (the mod project)'
+  let report = makeReport('pipeline', auto ? target : preset === 'audit-full' ? dirname(target) : target, '', COPYRIGHT_NOTICE)
+
+  if (target.trim() === '') {
+    report.findings.push(finding('error', 'PIPELINE_TARGET_MISSING', missingMessage))
     report.summary = 'missing target'
     return finishReport(report)
   }
 
-  const stages: PipelineStageResult[] = []
-  if (preset === 'audit-full') {
-    if (args.iOwnTheRights !== true) {
+  // 1. Probe (auto presets and every custom workflow).
+  let probe: AutoProbeResult | undefined
+  if (auto) {
+    try {
+      probe = await autoProbe(target, {
+        cwd,
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+        ...(args.mcVersion === undefined ? {} : { mcVersion: args.mcVersion }),
+        ...(args.loader === undefined ? {} : { loader: args.loader }),
+      })
+    } catch (error) {
       report.findings.push(
-        finding('error', 'E_OWNERSHIP_NOT_CONFIRMED', 'the audit stages need iOwnTheRights: true', {
-          suggestion: 'Pass iOwnTheRights: true only for jars you wrote or hold a licence to analyse.',
+        finding('error', 'PIPELINE_PROBE_FAILED', `autoProbe could not classify ${target}: ${errorMessage(error)}`, {
+          suggestion: 'Pass target pointing at a mod jar (.jar) or a mod project directory whose metadata can be read.',
         }),
       )
-      report.summary = 'ownership not confirmed'
+      report.summary = 'probe failed'
       return finishReport(report)
     }
-    stages.push(await guardStage(() => preflightStage(target, context.signal), 'preflight', 'decompiler', 'preflight'))
-    const audits: AuditMode[] = ['obfuscation-pipeline', 'risk-report', 'license-audit']
-    for (const mode of audits) {
-      if (!context.auditEnabled) {
-        stages.push(skippedStage(mode, 'audit', mode, 'the audit module is disabled in the plugin config'))
-        continue
-      }
-      stages.push(await guardStage(() => auditStage(mode, target, args.cwd, context.signal), mode, 'audit', mode))
-    }
-  } else {
-    if (target.trim() === '') {
-      report.findings.push(finding('error', 'PIPELINE_TARGET_MISSING', 'release-full needs the root argument (the mod project)'))
-      report.summary = 'missing target'
+    report.root = probe.kind === 'jar' ? dirname(probe.target) : probe.target
+    if (!definition.accepts.includes(probe.kind)) {
+      const kindText = probe.kind === 'jar' ? 'a jar' : 'a project directory'
+      const expectedText = definition.accepts.includes('jar') ? 'a jar' : 'a mod project directory'
+      const accepted = presetsForKind(probe.kind)
+      report.findings.push(
+        finding('error', 'PIPELINE_PRESET_TARGET_KIND', `preset "${preset}" works on ${expectedText}, but ${target} is ${kindText}`, {
+          suggestion:
+            accepted.length > 0
+              ? `Presets for ${kindText}: ${accepted.join(', ')}.`
+              : `No built-in preset accepts ${kindText}.`,
+        }),
+      )
+      report.summary = 'target kind mismatch'
       return finishReport(report)
-    }
-    const forwards: ForwardMode[] = preset === 'fix-loop'
-      ? [...FIX_LOOP_MODES]
-      : ['dependency-check', 'recipe-audit', 'cross-platform-precheck', 'release-check']
-    for (const mode of forwards) {
-      if (!context.forwardEnabled) {
-        stages.push(skippedStage(mode, 'forward', mode, 'the forward module is disabled in the plugin config'))
-        continue
-      }
-      stages.push(await guardStage(() => forwardStage(mode, target, args.cwd, args.modId, context.signal), mode, 'forward', mode))
-    }
-    if (preset === 'fix-loop') {
-      if (!context.forwardEnabled) {
-        stages.push(skippedStage('refactor-patch', 'forward', 'refactor-patch', 'the forward module is disabled in the plugin config'))
-      } else {
-        const fixable = stages.flatMap((stage) => stage.findings).filter((entry) => entry.severity !== 'info')
-        stages.push(
-          await guardStage(
-            () => fixLoopStage(target, args.cwd, args.modId, fixable, context.signal),
-            'refactor-patch',
-            'forward',
-            'refactor-patch',
-          ),
-        )
-      }
     }
   }
+
+  // 2. Ownership: a jar workflow may only run when the caller confirmed consent.
+  const kind: ProbeTargetKind | null = probe !== undefined ? probe.kind : preset === 'audit-full' && !custom ? 'jar' : null
+  if (definition.requiresOwnership && kind === 'jar' && args.iOwnTheRights !== true) {
+    report.findings.push(
+      finding(
+        'error',
+        'E_OWNERSHIP_NOT_CONFIRMED',
+        custom
+          ? 'this workflow analyses a jar and needs iOwnTheRights: true'
+          : preset === 'audit-full'
+            ? 'the audit stages need iOwnTheRights: true'
+            : 'this preset analyses a jar and needs iOwnTheRights: true',
+        {
+          suggestion: 'Pass iOwnTheRights: true only for jars you wrote or hold a licence to analyse.',
+        },
+      ),
+    )
+    report.summary = 'ownership not confirmed'
+    return finishReport(report)
+  }
+
+  // 3. Mapping mount for an obfuscated jar, before any downstream stage runs.
+  const mounted = probe !== undefined ? await mountMapping(probe, args, context) : { state: undefined, stageArgs: {} }
+  const mappingState = mounted.state
+  const probePublic = probe === undefined ? undefined : publicProbe(probe)
+  if (probe !== undefined && mappingState !== undefined) {
+    if (mappingState.mounted) {
+      report.findings.push(
+        finding(
+          'info',
+          'PIPELINE_MAPPING_MOUNTED',
+          `obfuscated jar detected (${probe.obfuscation.status}); mounted ${String(mappingState.source ?? 'mapping')} mapping table (${String(mappingState.stats?.classes ?? 0)} class(es), ${String(mappingState.stats?.fields ?? 0)} field(s), ${String(mappingState.stats?.methods ?? 0)} method(s)) before the downstream stages`,
+        ),
+      )
+    } else if (mappingState.needed) {
+      report.findings.push(
+        finding(
+          'warning',
+          'PIPELINE_MAPPING_UNAVAILABLE',
+          `obfuscated jar detected (${probe.obfuscation.status}), but no mapping table could be mounted: ${mappingState.error ?? mappingState.reason ?? 'unavailable'}`,
+          {
+            suggestion: 'Pass mappingsPath (a local ProGuard / TSRG / TINY / CSV file) or mappingsSource + mcVersion; downstream analysis runs unmapped without it.',
+          },
+        ),
+      )
+    }
+  }
+
+  // Forward target resolved from the probe: only when the pair is a supported target.
+  let forwardTarget: string | undefined
+  if (probe !== undefined && probe.kind === 'workspace' && probe.loader !== null && probe.mcVersion !== null) {
+    const candidate = `${probe.loader} ${probe.mcVersion}`
+    if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
+  }
+
+  const stageTarget = probe !== undefined ? probe.target : target
+  const modId = args.modId ?? probe?.modId ?? undefined
+
+  // 4. Build the stage graph (normalised definitions always carry ids + needs).
+  const specs = definition.stages.map((spec) => ({ ...spec, id: spec.id ?? spec.mode }))
+  const specById = new Map(specs.map((spec) => [spec.id, spec]))
+  const dependents = new Map<string, string[]>(specs.map((spec) => [spec.id, []]))
+  const indegree = new Map<string, number>()
+  for (const spec of specs) {
+    const needs = spec.needs ?? []
+    indegree.set(spec.id, needs.length)
+    for (const need of needs) {
+      const list = dependents.get(need)
+      if (list === undefined) {
+        throw new DecompileError('E_BAD_ARGUMENT', `workflow stage "${spec.id}" needs unknown stage "${need}"`)
+      }
+      list.push(spec.id)
+    }
+  }
+  const order: string[] = []
+  const queue = specs.filter((spec) => indegree.get(spec.id) === 0).map((spec) => spec.id)
+  while (queue.length > 0) {
+    const id = queue.shift()!
+    order.push(id)
+    for (const dependent of dependents.get(id) ?? []) {
+      const left = (indegree.get(dependent) ?? 0) - 1
+      indegree.set(dependent, left)
+      if (left === 0) queue.push(dependent)
+    }
+  }
+  if (order.length !== specs.length) {
+    throw new DecompileError('E_BAD_ARGUMENT', 'workflow stages contain a dependency cycle')
+  }
+
+  // 5. Execute in dependency order, recording every decision in the trace.
+  const resultsById = new Map<string, PipelineStageResult>()
+  const blocked = new Map<string, string>()
+  const state: { abortedBy: string | null } = { abortedBy: null }
+  const trace: TraceEntry[] = []
+  const buildScope = (): Record<string, unknown> => {
+    const stageScope: Record<string, unknown> = {}
+    for (const [id, result] of resultsById) {
+      stageScope[id] = {
+        ok: result.ok,
+        skipped: result.skipped === true,
+        degraded: result.degraded === true,
+        reason: result.reason ?? null,
+        summary: result.summary,
+        findings: result.findings,
+        findingCount: result.findings.length,
+        data: result.data ?? {},
+      }
+    }
+    return {
+      target: stageTarget,
+      targetKind: kind ?? 'unknown',
+      probe: probePublic ?? null,
+      mapping: mappingState ?? null,
+      preset,
+      stages: stageScope,
+    }
+  }
+  const resolveInput = (value: unknown): { ok: true; value: unknown } | { ok: false; ref: string } => {
+    if (typeof value === 'string' && value.startsWith('$')) {
+      if (value.startsWith('$$')) return { ok: true, value: value.slice(1) }
+      const ref = value.slice(1)
+      const resolved = lookupScopePath(buildScope(), ref)
+      if (resolved === undefined) return { ok: false, ref }
+      return { ok: true, value: resolved }
+    }
+    return { ok: true, value }
+  }
+
+  let step = 0
+  for (const id of order) {
+    const spec = specById.get(id)!
+    step += 1
+    const startedAt = new Date().toISOString()
+    let result: PipelineStageResult | undefined
+    const gateReason = (): string | null => {
+      if (spec.targets !== undefined && (kind === null || !spec.targets.includes(kind))) {
+        return `not applicable to target kind ${kind ?? 'unknown'}`
+      }
+      if (spec.tool === 'audit' && !context.auditEnabled) return 'the audit module is disabled in the plugin config'
+      if (spec.tool === 'forward' && !context.forwardEnabled) return 'the forward module is disabled in the plugin config'
+      if (spec.tool === 'bridge' && context.bridgeEnabled === false) return 'the bridge module is disabled in the plugin config'
+      if (spec.tool === 'forward' && isEngineeringMode(spec.mode as ForwardMode) && context.engineeringEnabled === false) {
+        return 'the engineering module is disabled in the plugin config (enableEngineering)'
+      }
+      if (spec.deep === true && context.deepEnabled !== true) {
+        return 'deep static analysis is disabled in the plugin config (enableDeepAnalysis)'
+      }
+      return null
+    }
+
+    if (state.abortedBy !== null) {
+      result = skippedStage(id, spec.tool, spec.mode, `aborted after stage "${state.abortedBy}" failed (onFailure: "abort")`)
+    } else if (blocked.has(id)) {
+      result = skippedStage(id, spec.tool, spec.mode, blocked.get(id)!)
+    } else {
+      const gate = gateReason()
+      if (gate !== null) {
+        result = skippedStage(id, spec.tool, spec.mode, gate)
+      }
+    }
+
+    if (result === undefined && spec.when !== undefined) {
+      let conditionMet: boolean | undefined
+      try {
+        conditionMet = evaluateCondition(spec.when, buildScope())
+      } catch (error) {
+        const message = errorMessage(error)
+        result = {
+          stage: id,
+          tool: spec.tool,
+          mode: spec.mode,
+          ok: false,
+          summary: 'stage failed: ' + message,
+          findings: [
+            finding('error', 'PIPELINE_STAGE_FAILED', `the ${id} stage condition could not be evaluated: ${message}`, {
+              suggestion: 'Check the `when` expression against the runtime scope (probe, mapping, targetKind, stages.<id>).',
+            }),
+          ],
+          durationMs: 0,
+        }
+      }
+      if (result === undefined && conditionMet === false) {
+        result = skippedStage(id, spec.tool, spec.mode, `condition not met: ${spec.when}`)
+        result.data = { condition: spec.when, conditionResult: false }
+      }
+    }
+
+    if (result === undefined) {
+      const inputs: Record<string, unknown> = {}
+      const missing: Array<{ arg: string; ref: string }> = []
+      for (const [argName, rawValue] of Object.entries(spec.inputs ?? {})) {
+        const resolved = resolveInput(rawValue)
+        if (resolved.ok) inputs[argName] = resolved.value
+        else missing.push({ arg: argName, ref: resolved.ref })
+      }
+      if (missing.length > 0) {
+        result = skippedStage(
+          id,
+          spec.tool,
+          spec.mode,
+          `unresolved input(s): ${missing.map((entry) => `${entry.arg} ← $${entry.ref}`).join(', ')}`,
+        )
+        result.data = { missingInputs: missing }
+        result.findings.push(
+          finding('warning', 'PIPELINE_INPUT_UNAVAILABLE', `the ${id} stage was skipped because an input it declares was not produced by an earlier stage`, {
+            suggestion: `Check the reference against $stages.<stageId>.data.<field> or $stages.<stageId>.findings (available: ${[...resultsById.keys()].join(', ') || 'none yet'}).`,
+          }),
+        )
+      } else {
+        const runner = async (): Promise<PipelineStageResult> => {
+          if (spec.patchFromFindings === true) {
+            const fixable = [...resultsById.values()].flatMap((stage) => stage.findings).filter((entry) => entry.severity !== 'info')
+            return fixLoopStage(stageTarget, cwd, modId, fixable, context.signal)
+          }
+          if (spec.tool === 'decompiler') {
+            if (spec.mode === 'preflight') return preflightStage(stageTarget, context.signal, probe?.preflight)
+            if (spec.mode === 'decompile') return decompileStage(spec, stageTarget, args, context, mounted.stageArgs, inputs)
+            return decompilerModeStage(spec, stageTarget, args, context, mounted.stageArgs, inputs)
+          }
+          if (spec.tool === 'audit') {
+            return auditStage(spec.mode as AuditMode, stageTarget, cwd, context.signal, spec.deep === true, { ...(spec.args ?? {}), ...inputs })
+          }
+          if (spec.tool === 'bridge') {
+            return bridgeStage(spec.mode as BridgeMode, stageTarget, cwd, context.signal, { ...(spec.args ?? {}), ...inputs })
+          }
+          return forwardStage(spec.mode as ForwardMode, stageTarget, cwd, modId, context.signal, {
+            ...(forwardTarget !== undefined && spec.usesForwardTarget === true ? { target: forwardTarget } : {}),
+            engineering: context.engineeringEnabled ?? true,
+            args: { ...(spec.args ?? {}), ...inputs },
+          })
+        }
+        result = await guardStage(runner, id, spec.tool, spec.mode)
+      }
+    }
+
+    // 6. Failure policy. `continue` (default) leaves dependents running, which is
+    //    the historical preset behaviour; `skip` blocks transitive dependents;
+    //    `degrade` marks this stage degraded and lets dependents run; `abort`
+    //    stops everything still pending.
+    const policy = spec.onFailure ?? 'continue'
+    if (result.ok !== true && result.skipped !== true) {
+      if (policy === 'degrade') {
+        result.degraded = true
+        result.findings.push(
+          finding('warning', 'PIPELINE_STAGE_DEGRADED', `stage "${id}" failed and was degraded (onFailure="degrade"); its dependents continue without its output: ${result.summary}`),
+        )
+      } else if (policy === 'skip') {
+        const seen = new Set<string>()
+        const bfs: string[] = [id]
+        while (bfs.length > 0) {
+          const current = bfs.shift()!
+          for (const dependent of dependents.get(current) ?? []) {
+            if (seen.has(dependent)) continue
+            seen.add(dependent)
+            bfs.push(dependent)
+          }
+        }
+        for (const dependent of seen) {
+          if (!resultsById.has(dependent) && !blocked.has(dependent)) {
+            blocked.set(dependent, `upstream stage "${id}" failed and asked to skip dependents (onFailure: "skip")`)
+          }
+        }
+      } else if (policy === 'abort') {
+        state.abortedBy = id
+      }
+    }
+
+    // Stage results are reported under the stage id, which equals the mode for
+    // every built-in preset but is caller-chosen for custom workflows. The
+    // underlying runners know only the mode, so re-label once, here.
+    result.stage = id
+    resultsById.set(id, result)
+    trace.push({
+      step,
+      id,
+      tool: spec.tool,
+      mode: spec.mode,
+      status: result.skipped === true ? 'skipped' : result.degraded === true ? 'degraded' : result.ok ? 'ran' : 'failed',
+      ok: result.ok,
+      skipped: result.skipped === true,
+      degraded: result.degraded === true,
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
+      needs: [...(spec.needs ?? [])],
+      onFailure: policy,
+      ...(spec.when === undefined ? {} : { when: spec.when }),
+      durationMs: result.durationMs,
+      summary: result.summary,
+      startedAt,
+    })
+  }
+
+  // Emit results in declaration order (the topological order only decides *when* they run).
+  const stages = specs.map((spec) => resultsById.get(spec.id)!)
 
   for (const stage of stages) {
     if (stage.skipped === true) {
       report.notes.push('Stage ' + stage.stage + ' did not run: ' + stage.summary.replace(/^skipped: /, '') + '.')
-      continue
     }
     for (const entry of stage.findings) {
       report.findings.push({ ...entry, message: '[' + stage.stage + '] ' + entry.message })
@@ -63161,18 +67218,24 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   const failed = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
   const attach = await attachReport(args, {
     preset,
-    target,
+    target: probePublic?.target ?? target,
     generatedAt: new Date().toISOString(),
+    workflow: { id: definition.id, title: definition.title, custom: definition.custom === true },
+    ...(probePublic === undefined ? {} : { probe: probePublic }),
+    ...(mappingState === undefined ? {} : { mapping: mappingState }),
     stages: stages.map((stage) => ({
       stage: stage.stage,
       tool: stage.tool,
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       durationMs: stage.durationMs,
     })),
     findings: report.findings,
+    trace,
   })
   // `attached` stays a plain record (or undefined) in the report so the shape of
   // `data.attached` does not grow a discriminator; the failure reason travels separately.
@@ -63194,38 +67257,115 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   report.summary =
     preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
     (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
+    (mappingState?.mounted === true ? ', mapping ' + String(mappingState.source ?? 'mounted') : '') +
     (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
     (attached === undefined ? '' : ', attached to ' + String(attached.slug))
+
+  const tables: Array<{ title: string; headers: string[]; rows: string[][] }> = [
+    {
+      title: 'Stages',
+      headers: ['stage', 'tool', 'mode', 'result', 'findings', 'ms', 'summary'],
+      rows: stages.map((stage) => [
+        stage.stage,
+        stage.tool,
+        stage.mode,
+        stage.skipped === true ? 'skipped' : stage.degraded === true ? 'degraded' : stage.ok ? 'ok' : 'issues',
+        String(stage.findings.length),
+        String(stage.durationMs),
+        stage.summary,
+      ]),
+    },
+  ]
+  if (probePublic !== undefined) {
+    tables.push({
+      title: 'Probe',
+      headers: ['property', 'value'],
+      rows: [
+        ['kind', probePublic.kind],
+        ['loader', probePublic.loader ?? 'unknown'],
+        ['minecraft version', probePublic.mcVersion ?? 'unknown'],
+        ['mod id', probePublic.modId ?? 'unknown'],
+        ['obfuscation', probePublic.obfuscation.status],
+        ['native era', probePublic.obfuscation.nativeEra ? 'yes' : 'no'],
+        ['mapping needed', probePublic.obfuscation.needsMapping ? 'yes' : 'no'],
+        ['suggested mapping source', probePublic.suggestedMappingSource ?? '—'],
+      ],
+    })
+  }
+  if (mappingState !== undefined) {
+    tables.push({
+      title: 'Mapping',
+      headers: ['property', 'value'],
+      rows: [
+        ['needed', mappingState.needed ? 'yes' : 'no'],
+        ['attempted', mappingState.attempted ? 'yes' : 'no'],
+        ['mounted', mappingState.mounted ? 'yes' : 'no'],
+        ['source', mappingState.source ?? '—'],
+        ['mcVersion', mappingState.mcVersion ?? '—'],
+        ['origin', mappingState.origin ?? '—'],
+        ['classes', String(mappingState.stats?.classes ?? 0)],
+        ['reason', mappingState.reason ?? mappingState.error ?? '—'],
+      ],
+    })
+  }
+  if (definition.custom === true) {
+    tables.push({
+      title: 'Execution trace',
+      headers: ['step', 'stage', 'status', 'needs', 'onFailure', 'ms', 'summary'],
+      rows: trace.map((entry) => [
+        String(entry.step),
+        entry.id,
+        entry.status,
+        entry.needs.join(', ') || '—',
+        entry.onFailure,
+        String(entry.durationMs),
+        entry.summary,
+      ]),
+    })
+  }
+
   report.data = {
     preset,
-    target,
+    target: probePublic?.target ?? target,
     ...(fixLoop === undefined ? {} : { fixLoop }),
+    ...(probePublic === undefined ? {} : { probe: probePublic }),
+    ...(mappingState === undefined ? {} : { mapping: mappingState }),
+    workflow: {
+      id: definition.id,
+      title: definition.title,
+      description: definition.description,
+      custom: definition.custom === true,
+      probe: definition.probe,
+      accepts: [...definition.accepts],
+      requiresOwnership: definition.requiresOwnership,
+      stages: specs.map((spec) => ({
+        id: spec.id,
+        tool: spec.tool,
+        mode: spec.mode,
+        needs: [...(spec.needs ?? [])],
+        onFailure: spec.onFailure ?? 'continue',
+        ...(spec.when === undefined ? {} : { when: spec.when }),
+        ...(spec.inputs === undefined ? {} : { inputs: spec.inputs }),
+        ...(spec.deep === true ? { deep: true } : {}),
+        ...(spec.usesMapping === true ? { usesMapping: true } : {}),
+        ...(spec.usesForwardTarget === true ? { usesForwardTarget: true } : {}),
+      })),
+    },
+    trace,
     stages: stages.map((stage) => ({
       stage: stage.stage,
       tool: stage.tool,
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       findings: stage.findings.length,
       durationMs: stage.durationMs,
     })),
     attached,
-    tables: [
-      {
-        title: 'Stages',
-        headers: ['stage', 'tool', 'mode', 'result', 'findings', 'ms', 'summary'],
-        rows: stages.map((stage) => [
-          stage.stage,
-          stage.tool,
-          stage.mode,
-          stage.skipped === true ? 'skipped' : stage.ok ? 'ok' : 'issues',
-          String(stage.findings.length),
-          String(stage.durationMs),
-          stage.summary,
-        ]),
-      },
-    ],
+    tables,
     highlights: stages.map((stage) => ({
       label: stage.stage,
       detail: stage.summary,
@@ -63233,6 +67373,49 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     })),
   }
 
+  if (probePublic !== undefined) {
+    report.notes.push(
+      'autoProbe: ' +
+        probePublic.target +
+        ' is ' +
+        (probePublic.kind === 'jar' ? 'a jar' : 'a project directory') +
+        ' — loader ' +
+        (probePublic.loader ?? 'unknown') +
+        ', Minecraft ' +
+        (probePublic.mcVersion ?? 'unknown') +
+        ', obfuscation ' +
+        probePublic.obfuscation.status +
+        '.',
+    )
+  }
+  if (probePublic !== undefined && mappingState !== undefined) {
+    if (mappingState.mounted) {
+      report.notes.push(
+        'Mapping mounted before downstream stages: ' +
+          String(mappingState.source ?? '') +
+          ' (' +
+          String(mappingState.mcVersion ?? 'version unknown') +
+          ', ' +
+          String(mappingState.stats?.classes ?? 0) +
+          ' class(es), ' +
+          String(mappingState.stats?.fields ?? 0) +
+          ' field(s), ' +
+          String(mappingState.stats?.methods ?? 0) +
+          ' method(s)); decompile stages receive mappingsSource / mappingsPath / mcVersion.',
+      )
+    } else if (mappingState.needed && probePublic.obfuscation.needsMapping) {
+      report.notes.push(
+        'No mapping table was mounted (' +
+          String(mappingState.reason ?? mappingState.error ?? 'unavailable') +
+          '); the decompile stage ran without mappings.',
+      )
+    }
+  }
+  if (definition.custom === true) {
+    report.notes.push(
+      'Custom workflow: ' + String(stages.length) + ' stage(s), ' + String(trace.filter((entry) => entry.status === 'skipped').length) + ' skipped; execution order ' + order.join(' → ') + '.',
+    )
+  }
   if (fixLoop !== undefined) {
     report.notes.push(
       'fix-loop wrote the merged findings to ' + String(fixLoop.reportPath) + ' and ran refactor-patch over them, so nothing here is applied automatically: the patch is a set of hunks to review.',
@@ -63260,6 +67443,10 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   report.nextSteps.push('Read one stage in full: run that stage on its own with the same target.')
   return finishReport(report)
 }
+
+// Referenced to keep the kind helper's import meaningful for callers that only
+// import the types from this module.
+export type { ProbeTargetKind }
 ```
 
 ## src/workspace/run.ts
@@ -63291,6 +67478,8 @@ import {
 } from './store.js'
 import { runPipeline, type PipelineContext } from './pipeline.js'
 import type { WorkspaceToolArgs } from './schema.js'
+import { routeIntent } from '../registry/intent.js'
+import { DecompileError } from '../core/errors.js'
 
 function finding(
   severity: ModuleFinding['severity'],
@@ -64093,13 +68282,80 @@ async function dispatchWorkspace(args: WorkspaceToolArgs, context: Partial<Pipel
       signal: context.signal,
       auditEnabled: context.auditEnabled ?? true,
       forwardEnabled: context.forwardEnabled ?? true,
+      deepEnabled: context.deepEnabled,
+      engineeringEnabled: context.engineeringEnabled,
+      bridgeEnabled: context.bridgeEnabled,
+      intentRoutingEnabled: context.intentRoutingEnabled,
+      config: context.config,
+      pluginRoot: context.pluginRoot,
     })
   }
+  if (args.mode === 'workspace' && args.action === 'route') return runIntentRoute(args, context)
   if (args.mode === 'workspace') return runWorkspaceMode(args)
   if (args.mode === 'context') return runContextMode(args)
   if (args.mode === 'checkpoint') return runCheckpointMode(args)
   if (args.mode === 'reports') return runReportsMode(args)
   return runExplainMode(args)
+}
+
+/**
+ * v4.0.0 intent routing: classify a goal / path / crash sample into ranked
+ * tool+mode candidates. Read-only: it never invokes a tool and never fills a
+ * consent flag such as iOwnTheRights on the caller's behalf.
+ */
+async function runIntentRoute(args: WorkspaceToolArgs, context: Partial<PipelineContext>): Promise<ModuleReport> {
+  if (context.intentRoutingEnabled === false) {
+    throw new DecompileError('E_INTENT_ROUTING_DISABLED', 'intent routing is disabled in the plugin config', {
+      hint: 'Set `enableIntentRouting: true` in the dsh-mc-decompiler plugin config and reload the plugin.',
+    })
+  }
+  const targetInput = args.target ?? args.path
+  const result = routeIntent({
+    ...(args.text === undefined ? {} : { text: args.text }),
+    ...(targetInput === undefined ? {} : { target: targetInput }),
+    cwd: args.cwd,
+  })
+  const report = makeReport('workspace', args.cwd, '', NOTICE)
+  if (result.recommended === null) {
+    report.findings.push(
+      finding('info', 'INTENT_NO_MATCH', 'no built-in mode matched this goal', {
+        suggestion: 'Describe the goal with a few more words (or name the tool / mode), or pass the target path.',
+      }),
+    )
+    report.summary = `no route candidate (intent: ${result.intent})`
+  } else {
+    const top = result.recommended
+    report.findings.push(
+      finding('info', 'INTENT_ROUTED', `recommended ${top.ref} (score ${top.score}, intent ${result.intent})`, {
+        ...(top.missingPreconditions.length === 0 ? {} : { suggestion: `Before calling, satisfy: ${top.missingPreconditions.join('; ')}.` }),
+      }),
+    )
+    report.summary = `${top.ref} (score ${top.score}); ${result.candidates.length} candidate(s), intent ${result.intent}`
+  }
+  report.nextSteps.push(...result.nextSteps)
+  report.data = {
+    intent: result.intent,
+    targetKind: result.targetKind,
+    target: result.target,
+    recommended: result.recommended,
+    candidates: result.candidates,
+    missingPreconditions: result.missingPreconditions,
+    tables: [
+      {
+        title: 'Route candidates',
+        headers: ['#', 'tool/mode', 'score', 'input kind', 'why', 'missing preconditions'],
+        rows: result.candidates.map((candidate, index) => [
+          String(index + 1),
+          candidate.ref,
+          String(candidate.score),
+          candidate.inputKind,
+          candidate.reasons.join('; '),
+          candidate.missingPreconditions.length === 0 ? '—' : candidate.missingPreconditions.join('; '),
+        ]),
+      },
+    ],
+  }
+  return finishReport(report)
 }
 
 /** Exported for tests: the raw store directory listing. */
@@ -64125,8 +68381,11 @@ import {
   resolveWrite,
 } from '../common/coerce.js'
 import { WORKSPACE_ACTIONS, WORKSPACE_MODES, type WorkspaceAction, type WorkspaceMode } from './types.js'
+import { normalizeWorkflowDefinition, PIPELINE_PRESETS, type PipelinePreset, type WorkflowDefinition } from './workflows.js'
 
 export const WORKSPACE_TOOL_NAME = 'mc_mod_workspace'
+
+const MAPPING_SOURCES = ['auto', 'mojang', 'srg', 'intermediary', 'yarn', 'file'] as const
 
 export interface WorkspaceToolArgs {
   mode: WorkspaceMode
@@ -64155,11 +68414,21 @@ export interface WorkspaceToolArgs {
   /** reports export: where the three tier files go (default: next to the source report). */
   outputDir?: string
   /** pipeline: which preset chain to run. */
-  preset: 'audit-full' | 'release-full' | 'fix-loop'
+  preset: PipelinePreset
+  /** pipeline: a custom declarative DAG (v4.0.0); takes precedence over `preset`. */
+  workflow?: WorkflowDefinition | string | Record<string, unknown>
+  /** pipeline auto-probed presets: the jar file or the mod project directory to probe. */
+  target?: string
   /** pipeline audit-full: the jar to audit. */
   jarPath?: string
+  /** pipeline: local mapping file, used as-is when a jar turns out to be obfuscated. */
+  mappingsPath?: string
+  /** pipeline: mapping source for an obfuscated jar (default: suggested by the probe for the detected loader). */
+  mappingsSource?: string
   /** pipeline audit-full: ownership confirmation, required by the audit stages. */
   iOwnTheRights?: boolean
+  /** workspace action=route: the natural-language goal to classify. */
+  text?: string
   dryRun: boolean
   /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
   notes: string[]
@@ -64203,14 +68472,23 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     question: asString(raw.question),
     key: asString(raw.key),
     outputDir: asString(raw.outputDir),
-    preset: oneOf(raw, 'preset', ['audit-full', 'release-full', 'fix-loop'] as const, 'audit-full'),
+    preset: oneOf(raw, 'preset', PIPELINE_PRESETS, 'audit-full'),
+    target: asString(raw.target),
     jarPath: asString(raw.jarPath),
+    mappingsPath: asString(raw.mappingsPath),
+    mappingsSource: asString(raw.mappingsSource),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
+    text: asString(raw.text),
     dryRun: !write.value,
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
 
   if (mode === 'workspace') {
+    if (action === 'route' && (args.text ?? '').trim() === '' && (args.target ?? args.path ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'workspace action="route" needs `text` (the goal) and/or `target` (a jar or project path)', {
+        hint: 'Pass a goal such as text="把这个 jar 反编译并检查混淆", optionally with target="build/libs/my-mod.jar".',
+      })
+    }
     if ((action === 'create' || action === 'delete' || action === 'switch') && (args.name ?? '').trim() === '') {
       throw new DecompileError('E_BAD_ARGUMENT', `workspace ${action} needs \`name\``, {
         hint: 'Pass a short name such as "my-mod" — it becomes the directory name under the store root.',
@@ -64239,7 +68517,18 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   }
 
   if (mode === 'pipeline') {
-    if (args.preset === 'audit-full') {
+    if (raw.workflow !== undefined) {
+      // v4.0.0: a custom declarative DAG takes precedence over `preset`.
+      // Normalise (and validate) it here so a malformed workflow fails before any stage runs.
+      args.workflow = normalizeWorkflowDefinition(raw.workflow)
+      const target = (args.target ?? args.jarPath ?? args.root ?? '').trim()
+      if (target === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', 'pipeline with a custom workflow needs `target` (a .jar file or a mod project directory)', {
+          hint: 'Pass target pointing at the mod jar or the mod project root — the workflow runs on that target.',
+        })
+      }
+      args.target = target
+    } else if (args.preset === 'audit-full') {
       if ((args.jarPath ?? '').trim() === '') {
         throw new DecompileError('E_BAD_ARGUMENT', 'pipeline audit-full needs `jarPath` (the jar to audit)', {
           hint: 'Pass the mod jar, e.g. jarPath="build/libs/my-mod-1.0.0.jar". release-full takes `root` instead.',
@@ -64250,9 +68539,24 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
           hint: 'Pass iOwnTheRights: true only for jars you wrote or are licensed to analyse.',
         })
       }
-    } else if ((args.root ?? '').trim() === '') {
-      throw new DecompileError('E_BAD_ARGUMENT', 'pipeline release-full needs `root` (the mod project directory)', {
-        hint: 'Pass the project root, e.g. root="D:/mods/my-mod".',
+    } else if (args.preset === 'release-full' || args.preset === 'fix-loop') {
+      if ((args.root ?? '').trim() === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', 'pipeline release-full needs `root` (the mod project directory)', {
+          hint: 'Pass the project root, e.g. root="D:/mods/my-mod".',
+        })
+      }
+    } else {
+      const target = (args.target ?? args.jarPath ?? args.root ?? '').trim()
+      if (target === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', `pipeline ${args.preset} needs \`target\` (a .jar file or a mod project directory)`, {
+          hint: 'Pass target pointing at the mod jar or the mod project root — autoProbe detects which one it is and rejects the wrong kind before any stage runs.',
+        })
+      }
+      args.target = target
+    }
+    if (args.mappingsSource !== undefined && !(MAPPING_SOURCES as readonly string[]).includes(args.mappingsSource)) {
+      throw new DecompileError('E_BAD_ARGUMENT', `pipeline mappingsSource "${args.mappingsSource}" is not supported`, {
+        hint: `Use one of: ${MAPPING_SOURCES.join(', ')}.`,
       })
     }
   }
@@ -64299,8 +68603,8 @@ export const workspaceParameters = {
   additionalProperties: false,
   required: ['mode'],
   properties: {
-    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers or as one SARIF log; pipeline = run a preset chain of stages and merge the overview.' },
-    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export | sarif.' },
+    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces (or action="route" to classify a goal); context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers or as one SARIF log; pipeline = run a preset or custom declarative workflow and merge the overview.' },
+    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget | route. checkpoint: list | show | clear. reports: list | export | sarif.' },
     name: { type: 'string', description: 'Workspace name or slug. Defaults to the active workspace.' },
     root: { type: 'string', description: 'create: the project (or jar library) directory this workspace points at.' },
     kind: { type: 'string', enum: ['project', 'library'], description: 'create: is this a mod project or a directory of jars?' },
@@ -64314,9 +68618,14 @@ export const workspaceParameters = {
     question: { type: 'string', description: 'explain: what you were trying to do, to focus the chain.' },
     key: { type: 'string', description: 'checkpoint: the saved sweep key, as printed by action="list".' },
     outputDir: { type: 'string', description: 'reports export: directory for the three tier files (default: next to the source report).' },
-    preset: { type: 'string', enum: ['audit-full', 'release-full', 'fix-loop'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. Default audit-full.' },
+    preset: { type: 'string', enum: [...PIPELINE_PRESETS], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar (jarPath); release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. The auto-probed presets take `target`: reverse-inspect (jar: probe → preflight → obfuscation-pipeline → decompile with auto-mounted mappings → strings); security-audit (jar: probe → preflight → obfuscation-pipeline → risk-report → strings → taint-flow when deep analysis is enabled → license-audit); migration-check (project directory: probe → dependency-check → recipe-audit → semantic-migrate → cross-platform-precheck). Default audit-full.' },
+    workflow: { oneOf: [{ type: 'object' }, { type: 'string' }], description: 'pipeline (v4.0.0): a custom declarative DAG, as an object or a JSON string. Shape: { id?, title?, description?, accepts?: ["jar"|"workspace"], stages: [{ id?, tool: decompiler|audit|forward|bridge, mode, needs?: [stageId], when?: "<safe expression>", onFailure?: continue|degrade|skip|abort, inputs?: { arg: "$stages.<id>.data.<field>" | literal }, args?: {...}, deep?, usesMapping?, usesForwardTarget?, patchFromFindings?, targets? }] }. Stage ids default to the mode; `needs` defaults to the previous stage. Inputs resolve against { target, targetKind, probe, mapping, preset, stages.<id>.{ok,skipped,degraded,reason,summary,findings,findingCount,data} } — prefix a literal with "$$". A custom workflow auto-probes the target and sets custom=true. Takes precedence over preset.' },
+    target: { type: 'string', description: 'pipeline auto-probed presets (reverse-inspect, migration-check, security-audit): the path to the mod jar or the mod project directory. autoProbe detects kind, loader, Minecraft version and obfuscation; a wrong kind is reported before any stage runs.' },
     jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
-    iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
+    mappingsPath: { type: 'string', description: 'pipeline: path to a local mapping table (ProGuard / TSRG / TINY / CSV). When an obfuscated jar is detected it is mounted before the decompile stage; without it the probe-suggested source for the detected loader is used.' },
+    mappingsSource: { type: 'string', enum: [...MAPPING_SOURCES], description: 'pipeline: mapping source to mount for an obfuscated jar. Omit or "auto" to use the probe suggestion (srg for forge/neoforge, yarn for fabric/quilt, mojang otherwise); "file" needs mappingsPath.' },
+    iOwnTheRights: { type: 'boolean', description: 'pipeline: confirms you wrote the jar or hold a licence that permits analysing it. Required for the jar presets: audit-full, reverse-inspect and security-audit.' },
+    text: { type: 'string', description: 'workspace action="route": a natural-language goal, a jar path, a project path or a crash sample. Returns ranked tool/mode candidates with suggested args and missing preconditions; it never calls a tool and never fills a consent flag.' },
     write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
@@ -64512,7 +68821,7 @@ export const WORKSPACE_MODE_SUMMARY: Record<WorkspaceMode, string> = {
   explain: 'turn an error sample into a ranked, step-by-step root-cause chain with a check and a fix per step',
   checkpoint: 'list, inspect or clear the resumable-analysis checkpoints a long deep sweep left behind',
   reports: 'list the reports attached to the active workspace, and re-export one as summary / detailed / raw tiers',
-  pipeline: 'run a preset chain of read-only stages (audit-full, release-full or fix-loop), merge them into one overview and attach it',
+  pipeline: 'run a declared workflow: legacy audit-full, release-full, fix-loop, auto-probed reverse-inspect, migration-check, security-audit, or a custom declarative DAG (needs/when/onFailure/inputs) with an execution trace; autoProbe detects jar vs project, loader, MC version and obfuscation, and obfuscated jars get their mapping table mounted first',
 }
 
 export const WORKSPACE_ACTIONS = [
@@ -64528,9 +68837,404 @@ export const WORKSPACE_ACTIONS = [
   'clear',
   'export',
   'sarif',
+  'route',
 ] as const
 
 export type WorkspaceAction = (typeof WORKSPACE_ACTIONS)[number]
+```
+
+## src/workspace/workflows.ts
+
+```typescript
+/**
+ * Declarative workflow definitions for `mc_mod_workspace` mode `pipeline`.
+ *
+ * A workflow is data: which target kinds it accepts, whether the target is probed
+ * first, whether a jar target needs ownership consent, and the stage graph.
+ * `runPipeline` is only the interpreter: it resolves the target, probes it when the
+ * definition asks for it, mounts a mapping table for an obfuscated jar, then runs
+ * the stages in dependency order through the same parser and runner the dedicated
+ * tool uses.
+ *
+ * v4.0.0 adds a small DAG layer on top of the ordered list the v4.0.0-alpha.1
+ * presets already used: a stage may declare `needs` (default: the previous
+ * stage), a boolean `when` condition, an `onFailure` policy
+ * (continue | skip | degrade | abort), and `inputs` that bind a previous stage's
+ * `data`, `findings`, `ok`, `summary` or an artifact path into the stage's raw
+ * arguments. Custom workflows arrive as JSON and are normalised by
+ * `normalizeWorkflowDefinition` before the engine runs them.
+ */
+
+import type { AuditMode } from '../audit/types.js'
+import { DecompileError } from '../core/errors.js'
+import { MODE_BY_REF } from '../registry/modes.js'
+import type { ForwardMode } from '../forward/types.js'
+import type { ProbeTargetKind } from './autoprobe.js'
+import { validateCondition } from './conditions.js'
+
+export const PIPELINE_PRESETS = [
+  'audit-full',
+  'release-full',
+  'fix-loop',
+  'reverse-inspect',
+  'migration-check',
+  'security-audit',
+] as const
+
+export type PipelinePreset = (typeof PIPELINE_PRESETS)[number]
+
+/** Built-in presets plus the ad-hoc workflow supplied as `workflow` JSON. */
+export type WorkflowId = PipelinePreset | 'custom'
+
+/** The presets that run `autoProbe` on their target before any stage runs. */
+export const AUTO_PROBED_PRESETS = ['reverse-inspect', 'migration-check', 'security-audit'] as const
+
+export const FAILURE_POLICIES = ['continue', 'skip', 'degrade', 'abort'] as const
+export type FailurePolicy = (typeof FAILURE_POLICIES)[number]
+
+/** Maximum number of stages in a custom workflow (a safety bound, not a feature limit). */
+export const MAX_WORKFLOW_STAGES = 32
+
+export type WorkflowTool = 'decompiler' | 'audit' | 'forward' | 'bridge'
+
+export interface WorkflowStageSpec {
+  /** Stage label in the merged report; defaults to the mode name. */
+  id?: string
+  tool: WorkflowTool
+  mode: string
+  /** Target kinds this stage runs for. Omitted = every kind the preset accepts. */
+  targets?: readonly ProbeTargetKind[]
+  /** Audit deep mode: only runs when `enableDeepAnalysis` is on. */
+  deep?: boolean
+  /** Decompiler stage receives the mounted mapping table arguments (mappingsSource / mappingsPath / mcVersion). */
+  usesMapping?: boolean
+  /** Forward stage receives the probe-resolved `${loader} ${mcVersion}` target when forward supports it. */
+  usesForwardTarget?: boolean
+  /** fix-loop style: run refactor-patch over the non-info findings collected so far. */
+  patchFromFindings?: boolean
+  /** Extra static raw arguments merged into the stage call. */
+  args?: Readonly<Record<string, unknown>>
+  /** Stage ids that must have settled before this one runs. Built-ins default to the previous stage. */
+  needs?: readonly string[]
+  /** Boolean expression over the runtime scope (probe, mapping, targetKind, stages.<id>.*). */
+  when?: string
+  /** What a failure of this stage does to its dependents / the rest of the run. Default `continue`. */
+  onFailure?: FailurePolicy
+  /**
+   * Bindings from raw argument names to values resolved from the runtime scope:
+   * any string starting with `$` is a reference such as `$stages.decompile.data.outputDir`
+   * or `$stages.decompile.findings`; other values are passed as literals.
+   */
+  inputs?: Readonly<Record<string, unknown>>
+}
+
+export interface WorkflowDefinition {
+  id: WorkflowId
+  title: string
+  description: string
+  /** Target kinds the preset accepts; a probed target of any other kind is rejected before any stage runs. */
+  accepts: readonly ProbeTargetKind[]
+  /** 'auto' = the target is probed and its kind decides; 'fixed' = legacy explicit target handling. */
+  probe: 'auto' | 'fixed'
+  /** Whether touching a jar requires `iOwnTheRights: true` from the caller. */
+  requiresOwnership: boolean
+  stages: readonly WorkflowStageSpec[]
+  /** True when the definition came from the caller's `workflow` JSON rather than the built-in table. */
+  custom?: boolean
+}
+
+const AUDIT_FULL_STAGES: readonly WorkflowStageSpec[] = [
+  { tool: 'decompiler', mode: 'preflight', id: 'preflight' },
+  { tool: 'audit', mode: 'obfuscation-pipeline' satisfies AuditMode },
+  { tool: 'audit', mode: 'risk-report' satisfies AuditMode },
+  { tool: 'audit', mode: 'license-audit' satisfies AuditMode },
+]
+
+const RELEASE_FULL_STAGES: readonly WorkflowStageSpec[] = [
+  { tool: 'forward', mode: 'dependency-check' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode },
+  { tool: 'forward', mode: 'release-check' satisfies ForwardMode },
+]
+
+const FIX_LOOP_STAGES: readonly WorkflowStageSpec[] = [
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'perf-scan' satisfies ForwardMode },
+  { tool: 'forward', mode: 'refactor-patch' satisfies ForwardMode, patchFromFindings: true },
+]
+
+const REVERSE_INSPECT_STAGES: readonly WorkflowStageSpec[] = [
+  { tool: 'decompiler', mode: 'preflight', id: 'preflight' },
+  { tool: 'audit', mode: 'obfuscation-pipeline' satisfies AuditMode },
+  { tool: 'decompiler', mode: 'decompile', usesMapping: true },
+  { tool: 'audit', mode: 'strings' satisfies AuditMode },
+]
+
+const SECURITY_AUDIT_STAGES: readonly WorkflowStageSpec[] = [
+  { tool: 'decompiler', mode: 'preflight', id: 'preflight' },
+  { tool: 'audit', mode: 'obfuscation-pipeline' satisfies AuditMode },
+  { tool: 'audit', mode: 'risk-report' satisfies AuditMode },
+  { tool: 'audit', mode: 'strings' satisfies AuditMode },
+  { tool: 'audit', mode: 'taint-flow' satisfies AuditMode, deep: true },
+  { tool: 'audit', mode: 'license-audit' satisfies AuditMode },
+]
+
+const MIGRATION_CHECK_STAGES: readonly WorkflowStageSpec[] = [
+  { tool: 'forward', mode: 'dependency-check' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'semantic-migrate' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
+]
+
+/**
+ * The six built-in workflows.
+ *
+ * - audit-full / release-full / fix-loop: the legacy v3 presets, unchanged stage for stage.
+ * - reverse-inspect: a jar in, a readable decompiled tree plus a string/obfuscation
+ *   picture out; auto-mounts a mapping table when the jar is obfuscated.
+ * - security-audit: a jar in, the risk dossier out (deep taint-flow only when deep
+ *   analysis is enabled in the plugin config).
+ * - migration-check: a project directory in, the porting checklist out.
+ */
+export const WORKFLOWS: Record<PipelinePreset, WorkflowDefinition> = {
+  'audit-full': {
+    id: 'audit-full',
+    title: 'Full jar audit',
+    description: 'preflight → obfuscation-pipeline → risk-report → license-audit over a jar',
+    accepts: ['jar'],
+    probe: 'fixed',
+    requiresOwnership: true,
+    stages: AUDIT_FULL_STAGES,
+  },
+  'release-full': {
+    id: 'release-full',
+    title: 'Full release preflight',
+    description: 'dependency-check → recipe-audit → cross-platform-precheck → release-check over a project',
+    accepts: ['workspace'],
+    probe: 'fixed',
+    requiresOwnership: false,
+    stages: RELEASE_FULL_STAGES,
+  },
+  'fix-loop': {
+    id: 'fix-loop',
+    title: 'Read-only checks then autofix patch',
+    description: 'cross-platform-precheck → recipe-audit → perf-scan, then refactor-patch (autofix) over the findings',
+    accepts: ['workspace'],
+    probe: 'fixed',
+    requiresOwnership: false,
+    stages: FIX_LOOP_STAGES,
+  },
+  'reverse-inspect': {
+    id: 'reverse-inspect',
+    title: 'Reverse-inspect a jar',
+    description: 'autoProbe → preflight → obfuscation-pipeline → decompile (mapping auto-mounted when obfuscated) → strings',
+    accepts: ['jar'],
+    probe: 'auto',
+    requiresOwnership: true,
+    stages: REVERSE_INSPECT_STAGES,
+  },
+  'migration-check': {
+    id: 'migration-check',
+    title: 'Migration readiness check',
+    description: 'autoProbe → dependency-check → recipe-audit → semantic-migrate → cross-platform-precheck over a project',
+    accepts: ['workspace'],
+    probe: 'auto',
+    requiresOwnership: false,
+    stages: MIGRATION_CHECK_STAGES,
+  },
+  'security-audit': {
+    id: 'security-audit',
+    title: 'Security audit of a jar',
+    description: 'autoProbe → preflight → obfuscation-pipeline → risk-report → strings → taint-flow (deep) → license-audit',
+    accepts: ['jar'],
+    probe: 'auto',
+    requiresOwnership: true,
+    stages: SECURITY_AUDIT_STAGES,
+  },
+}
+
+/** Defensive lookup: an unknown preset falls back to audit-full (the parser already rejects unknown names). */
+export function workflowFor(preset: PipelinePreset | string): WorkflowDefinition {
+  const found = (WORKFLOWS as Record<string, WorkflowDefinition | undefined>)[preset]
+  return found ?? WORKFLOWS['audit-full']
+}
+
+/** Presets that accept a target kind — used for the "presets for this target" hint on kind mismatch. */
+export function presetsForKind(kind: ProbeTargetKind): PipelinePreset[] {
+  return PIPELINE_PRESETS.filter((preset) => WORKFLOWS[preset].accepts.includes(kind))
+}
+
+export function isAutoProbedPreset(preset: PipelinePreset): boolean {
+  return (AUTO_PROBED_PRESETS as readonly string[]).includes(preset)
+}
+
+const TOOL_REGISTRY_NAME: Record<WorkflowTool, string> = {
+  decompiler: 'decompile_mc_mod_jar',
+  audit: 'mc_mod_audit',
+  forward: 'mc_mod_forward',
+  bridge: 'mc_mod_bridge',
+}
+
+function bad(message: string, hint?: string): never {
+  throw new DecompileError('E_BAD_ARGUMENT', message, hint === undefined ? undefined : { hint })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/**
+ * Validate and normalise a custom workflow supplied by the caller. Throws
+ * `E_BAD_ARGUMENT` with a path-prefixed message for anything malformed; never
+ * runs a stage here.
+ */
+export function normalizeWorkflowDefinition(raw: unknown): WorkflowDefinition {
+  let source: unknown = raw
+  if (typeof raw === 'string') {
+    try {
+      source = JSON.parse(raw) as unknown
+    } catch {
+      bad('workflow must be a JSON object with a `stages` array', 'Pass workflow as an object: { "stages": [ { "id": "preflight", "tool": "decompiler", "mode": "preflight" }, … ] }.')
+    }
+  }
+  if (!isRecord(source)) bad('workflow must be an object with a `stages` array', 'Pass workflow as an object: { "stages": [ { "id": "preflight", "tool": "decompiler", "mode": "preflight" }, … ] }.')
+  const stagesRaw = source.stages
+  if (!Array.isArray(stagesRaw) || stagesRaw.length === 0) bad('workflow needs a non-empty `stages` array')
+  if (stagesRaw.length > MAX_WORKFLOW_STAGES) bad(`workflow has ${stagesRaw.length} stages; the maximum is ${MAX_WORKFLOW_STAGES}`)
+
+  const ids: string[] = []
+  const pending: Array<{ raw: Record<string, unknown>; id: string; index: number }> = []
+  for (let index = 0; index < stagesRaw.length; index += 1) {
+    const entry = stagesRaw[index]
+    const at = `workflow stage #${index + 1}`
+    if (!isRecord(entry)) bad(`${at} must be an object`)
+    const tool = entry.tool
+    if (tool !== 'decompiler' && tool !== 'audit' && tool !== 'forward' && tool !== 'bridge') {
+      bad(`${at} has tool "${String(tool)}"; expected decompiler, audit, forward or bridge`)
+    }
+    const mode = typeof entry.mode === 'string' ? entry.mode.trim() : ''
+    if (mode === '') bad(`${at} needs a non-empty \`mode\``)
+    const registryTool = TOOL_REGISTRY_NAME[tool]
+    if (!MODE_BY_REF.has(`${registryTool}/${mode}`)) {
+      bad(`${at}: tool "${tool}" has no mode "${mode}"`, `Use a mode listed for ${registryTool} in docs/design/v400-mode-convergence.md.`)
+    }
+    const id = typeof entry.id === 'string' && entry.id.trim() !== '' ? entry.id.trim() : mode
+    if (ids.includes(id)) bad(`${at}: duplicate stage id "${id}"`, 'Give every stage a unique `id` so `needs`, `when` and `inputs` can refer to it.')
+    ids.push(id)
+    pending.push({ raw: entry, id, index })
+  }
+
+  const stages: WorkflowStageSpec[] = []
+  for (const { raw: entry, id, index } of pending) {
+    const at = `workflow stage "${id}"`
+    const spec: WorkflowStageSpec = {
+      id,
+      tool: entry.tool as WorkflowTool,
+      mode: (entry.mode as string).trim(),
+    }
+    if (entry.targets !== undefined) {
+      if (!Array.isArray(entry.targets) || entry.targets.some((target) => target !== 'jar' && target !== 'workspace')) {
+        bad(`${at}: targets must be an array containing "jar" and/or "workspace"`)
+      }
+      spec.targets = entry.targets as ProbeTargetKind[]
+    }
+    for (const flag of ['deep', 'usesMapping', 'usesForwardTarget', 'patchFromFindings'] as const) {
+      if (entry[flag] !== undefined) {
+        if (typeof entry[flag] !== 'boolean') bad(`${at}: ${flag} must be a boolean`)
+        spec[flag] = entry[flag] as boolean
+      }
+    }
+    if (entry.args !== undefined) {
+      if (!isRecord(entry.args)) bad(`${at}: args must be an object`)
+      spec.args = entry.args
+    }
+    if (entry.needs !== undefined) {
+      if (!Array.isArray(entry.needs) || entry.needs.some((need) => typeof need !== 'string')) {
+        bad(`${at}: needs must be an array of stage ids`)
+      }
+      for (const need of entry.needs as string[]) {
+        if (!ids.includes(need)) bad(`${at} needs unknown stage "${need}"`, `Known stages: ${ids.join(', ')}.`)
+        if (need === id) bad(`${at} cannot need itself`)
+      }
+      spec.needs = entry.needs as string[]
+    } else {
+      // Default: chain to the previous stage (an explicit [] makes a stage independent).
+      spec.needs = index > 0 ? [ids[index - 1]!] : []
+    }
+    if (entry.when !== undefined) {
+      if (typeof entry.when !== 'string' || entry.when.trim() === '') bad(`${at}: when must be a non-empty condition string`)
+      try {
+        validateCondition(entry.when)
+      } catch (error) {
+        bad(`${at}: invalid condition: ${error instanceof Error ? error.message : String(error)}`, 'Conditions support && || ! == != >= <= > <, parentheses, dotted paths into probe / mapping / stages.')
+      }
+      spec.when = entry.when
+    }
+    if (entry.onFailure !== undefined) {
+      if (typeof entry.onFailure !== 'string' || !(FAILURE_POLICIES as readonly string[]).includes(entry.onFailure)) {
+        bad(`${at}: onFailure must be one of ${FAILURE_POLICIES.join(', ')}`)
+      }
+      spec.onFailure = entry.onFailure as FailurePolicy
+    } else {
+      spec.onFailure = 'continue'
+    }
+    if (entry.inputs !== undefined) {
+      if (!isRecord(entry.inputs)) bad(`${at}: inputs must be an object of raw argument name → value or $reference`)
+      for (const [name, value] of Object.entries(entry.inputs)) {
+        if (name.trim() === '') bad(`${at}: inputs has an empty argument name`)
+        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+          bad(`${at}: input "${name}" must be a string, number or boolean (use "$stages.<id>.findings" to pass an array)`)
+        }
+      }
+      spec.inputs = entry.inputs
+    }
+    stages.push(spec)
+  }
+
+  // Cycle check (Kahn) over explicit + default needs.
+  const remaining = new Map(stages.map((stage) => [stage.id!, new Set(stage.needs ?? [])]))
+  let progressed = true
+  while (progressed) {
+    progressed = false
+    for (const [id, needs] of remaining) {
+      for (const need of [...needs]) if (!remaining.has(need)) needs.delete(need)
+      if (needs.size === 0) {
+        remaining.delete(id)
+        progressed = true
+      }
+    }
+  }
+  if (remaining.size > 0) {
+    bad(`workflow has a dependency cycle involving: ${[...remaining.keys()].join(', ')}`, 'needs lists must form a DAG; a stage cannot wait on itself through a chain.')
+  }
+
+  const acceptsRaw = source.accepts
+  let accepts: ProbeTargetKind[] = ['jar', 'workspace']
+  if (acceptsRaw !== undefined) {
+    if (!Array.isArray(acceptsRaw) || acceptsRaw.length === 0 || acceptsRaw.some((kind) => kind !== 'jar' && kind !== 'workspace')) {
+      bad('workflow accepts must be a non-empty array containing "jar" and/or "workspace"')
+    }
+    accepts = acceptsRaw as ProbeTargetKind[]
+  }
+  const touchesJarLayer = stages.some((stage) => stage.tool === 'decompiler' || stage.tool === 'audit')
+  const requiresOwnership = source.requiresOwnership === true || touchesJarLayer
+  const title = typeof source.title === 'string' && source.title.trim() !== '' ? source.title.trim() : 'Custom workflow'
+  const description =
+    typeof source.description === 'string' && source.description.trim() !== ''
+      ? source.description.trim()
+      : `custom workflow: ${ids.join(' → ')}`
+  return {
+    id: 'custom',
+    title,
+    description,
+    accepts,
+    probe: 'auto',
+    requiresOwnership,
+    stages,
+    custom: true,
+  }
+}
 ```
 
 ## test/build-fixtures.mjs
@@ -83013,10 +87717,22 @@ import { runApiCompat } from '../lib/forward/engineering/apicompat.js'
 import { runRegistryGraph } from '../lib/forward/registry.js'
 import { renameInProject } from '../lib/toolkit/rename.js'
 import { buildSymbolIndex } from '../lib/toolkit/symbols.js'
-import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
+import {
+  HAS_DEFAULT_VALUE_MASK,
+  HAS_DEFAULT_VALUE_SHIFT,
+  decodeKotlinMetadata,
+  isInternalOnly,
+  ktDeclaresDefaultValue,
+  readProtoFields,
+  unpackBitEncoding,
+} from '../lib/core/kotlin-metadata.js'
+import { kotlinDefaultMaskOfMetadata } from '../lib/forward/engineering/apisurface.js'
 import { authorParameters } from '../lib/author/schema.js'
 import { resolveTarget as resolveAuthorTarget, usesSingularDataFolders } from '../lib/author/targets.js'
+import { scaffoldProject } from '../lib/author/scaffold.js'
+import { defaultStyle } from '../lib/author/style.js'
 import { FORWARD_TARGETS, profileFor } from '../lib/forward/types.js'
+import { runForward } from '../lib/forward/run.js'
 import { closeScan, openJar, scanJar } from '../lib/audit/scan.js'
 import { detectLoader, summarizeJar } from '../lib/core/loader.js'
 import { scanPreflight } from '../lib/core/preflight.js'
@@ -83061,7 +87777,11 @@ async function main() {
   for (const field of ['toolVersion', 'ok', 'mode', 'summary', 'findings', 'data', 'nextSteps']) {
     check(`the module schema declares ${field}`, (schema.properties ?? {})[field] !== undefined)
   }
-  check('the plugin version is the one this release declares', PLUGIN_VERSION === '3.0.0', PLUGIN_VERSION)
+  // Read the version instead of pinning it: a literal here would have to be
+  // edited on every release, and `version.ts` already promises `package.json`
+  // is the single source of truth.
+  const pkgVersion = JSON.parse(await readFile(path.join(here, '..', 'package.json'), 'utf8')).version
+  check('the plugin version is the one this release declares', PLUGIN_VERSION === pkgVersion, `${PLUGIN_VERSION} vs ${pkgVersion}`)
   check('SARIF reads the same version as the plugin', SARIF_DRIVER_VERSION === PLUGIN_VERSION)
 
   const report = makeReport('translate', '/tmp/example', 'one line', 'notice')
@@ -83235,6 +87955,93 @@ async function main() {
     const empty = decodeKotlinMetadata([{ name: 'kind', values: ['2'] }, { name: 'd1', values: [packBitEncoding([])] }])
     return empty !== undefined && !isInternalOnly(empty)
   })())
+
+  // ----------------------------------------------------------------------
+  // HAS_DEFAULT_VALUE: bit 1 of ProtoBuf.ValueParameter.flags.
+  //
+  // Verified against kotlinc 2.4.10: `fun greet(name: String = "world",
+  // times: Int = 1)` stores flags = 2 (bit 1) on each defaulted parameter;
+  // `fun onlySecond(a: Int, b: String = "x")` stores flags = 0 on `a` and 2
+  // on `b`; `@JvmOverloads fun overloaded(a: Int = 1, b: String = "x")`
+  // stores 2 on both. The two checks below pin the bit and decode a real
+  // 2.4.10 payload (base64 of the raw d1 code units plus its d2 table).
+  // ----------------------------------------------------------------------
+  check(
+    'HAS_DEFAULT_VALUE is bit 1 (mask 0b10) of ValueParameter.flags',
+    HAS_DEFAULT_VALUE_SHIFT === 1 && HAS_DEFAULT_VALUE_MASK === 2
+      && ktDeclaresDefaultValue(0) === false
+      && ktDeclaresDefaultValue(1) === false
+      && ktDeclaresDefaultValue(2) === true
+      && ktDeclaresDefaultValue(3) === true,
+    `shift=${HAS_DEFAULT_VALUE_SHIFT} mask=${HAS_DEFAULT_VALUE_MASK}`,
+  )
+  check('the legacy packed layout decodes value-parameter default flags too', (() => {
+    const valueParam = (name, declaresDefault) => [
+      ...varint(8), ...varint(declaresDefault ? 2 : 0), ...field(2, text(name)),
+    ]
+    const fn = [
+      ...varint(8), ...varint(6),
+      ...field(2, text('mix')),
+      ...field(6, valueParam('a', false)),
+      ...field(6, valueParam('b', true)),
+    ]
+    const decoded = decodeKotlinMetadata([
+      { name: 'kind', values: ['2'] },
+      { name: 'd1', values: [packBitEncoding([...field(3, fn)])] },
+    ])
+    const params = decoded?.functions[0]?.valueParameters
+    return decoded?.functions[0]?.name === 'mix'
+      && decoded.functions[0].visibility === 'public'
+      && params !== undefined && params.length === 2
+      && params[0].name === 'a' && params[0].flags === 0 && !params[0].declaresDefaultValue
+      && params[1].name === 'b' && params[1].flags === 2 && params[1].declaresDefaultValue
+  })())
+  const REAL_D1_BASE64 = 'ACAKAhgCCgIQAAoCCAMKAhAOCgIIAgoCEAgKAggGCgIYAhgAMgIwAUIHogYECAIQA0oaEAQaAjAFMggIAhAGGgIwBTIICAIQBxoCMAhKGBAJGgIwBTIGEAoaAjAIMggIAhALGgIwBUoOEAwaAjAIMgYQDRoCMAhKIBAOGgIwBTIICAIQChoCMAgyCAgCEAsaAjAFSAdiAggP'
+  const REAL_D2 = ['Ldemo/Greeter;', '', '<init>', '()V', 'greet', '', 'name', 'times', '', 'onlySecond', 'a', 'b', 'plain', 'x', 'overloaded', 'Lkotlin/jvm/JvmOverloads;']
+  const realD1 = [...Buffer.from(REAL_D1_BASE64, 'base64')].map((byte) => String.fromCharCode(byte)).join('')
+  const realMetadata = decodeKotlinMetadata([
+    { name: 'mv', values: ['2', '4', '0'] },
+    { name: 'k', values: ['1'] },
+    { name: 'xi', values: ['48'] },
+    { name: 'd1', values: [realD1] },
+    { name: 'd2', values: REAL_D2 },
+  ])
+  const realFn = (name) => realMetadata?.functions.find((fn) => fn.name === name)
+  check(
+    'a real kotlinc 2.4.10 kotlin.Metadata decodes (k element, raw d1 bytes, d2 indices)',
+    realMetadata !== undefined && realMetadata.decoded && realMetadata.kind === 'class'
+      && realMetadata.functions.map((fn) => fn.name).join(',') === 'greet,onlySecond,plain,overloaded',
+    realMetadata === undefined ? 'undefined' : realMetadata.functions.map((fn) => fn.name).join(','),
+  )
+  check(
+    'a real function with omitted flags defaults to public, ValueParameter flags decode per parameter',
+    realFn('greet')?.visibility === 'public'
+      && realFn('greet')?.flags === 6
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'greet')) === '[true,true]'
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'onlySecond')) === '[false,true]'
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'plain')) === '[false]'
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'overloaded')) === '[true,true]',
+    JSON.stringify({
+      greet: kotlinDefaultMaskOfMetadata(realMetadata, 'greet'),
+      onlySecond: kotlinDefaultMaskOfMetadata(realMetadata, 'onlySecond'),
+      plain: kotlinDefaultMaskOfMetadata(realMetadata, 'plain'),
+      overloaded: kotlinDefaultMaskOfMetadata(realMetadata, 'overloaded'),
+    }),
+  )
+  check(
+    'real value parameter names and flags are kept: only the second parameter declares a default',
+    (() => {
+      const params = realFn('onlySecond')?.valueParameters
+      return params !== undefined && params.length === 2
+        && params[0].name === 'a' && params[0].flags === 0 && !params[0].declaresDefaultValue
+        && params[1].name === 'b' && params[1].flags === 2 && params[1].declaresDefaultValue
+    })(),
+  )
+  check(
+    'the source-text heuristic stays available when metadata carries no parameters',
+    kotlinDefaultMaskOfMetadata(metadata, 'create') === undefined
+      && kotlinDefaultMaskOfMetadata(undefined, 'create') === undefined,
+  )
 
   // -- the fixture jar, built by `test/build-fixtures.mjs` ------------------
   const kotlinJar = path.join(here, 'fixtures', 'demo-kotlin.jar')
@@ -83571,7 +88378,20 @@ async function main() {
   check('neoforge 26.1 is a target', neoforge26 !== undefined)
   check('fabric 26.1 is a target', fabric26 !== undefined)
   check('a 26.1 target is marked unobfuscated', neoforge26?.obfuscated === false && fabric26?.obfuscated === false)
-  check('a 26.1 target asks for Java 21', neoforge26?.javaVersion === 21 && fabric26?.javaVersion === 21)
+  check('a 26.1 target asks for Java 25', neoforge26?.javaVersion === 25 && fabric26?.javaVersion === 25)
+  check('the forward 26.1 profiles ask for Java 25', profileFor('neoforge 26.1').javaVersion === 25 && profileFor('fabric 26.1').javaVersion === 25)
+  check(
+    'neoforge 26.1 pins ModDevGradle 2.0.148 and Gradle 9.4.0',
+    neoforge26?.gradlePluginId === 'net.neoforged.moddev' && neoforge26?.gradlePluginVersion === '2.0.148' && neoforge26?.gradleWrapperVersion === '9.4.0',
+  )
+  check(
+    'fabric 26.1 pins the unobfuscated toolchain',
+    fabric26?.gradlePluginId === 'net.fabricmc.fabric-loom' &&
+      fabric26?.gradlePluginVersion === '1.15-SNAPSHOT' &&
+      fabric26?.loaderVersion === '0.18.4' &&
+      fabric26?.fabricApiVersion === '0.144.1+26.1' &&
+      fabric26?.gradleWrapperVersion === '9.4.0',
+  )
   check(
     'a pre-26 target is still obfuscated',
     resolveAuthorTarget('neoforge', '1.20.4')?.obfuscated === true && resolveAuthorTarget('neoforge', '1.21.1')?.obfuscated === true,
@@ -83585,6 +88405,140 @@ async function main() {
   check('a 26.1 forward run parses with the same target vocabulary', parseForwardArgs({ mode: 'release-check', target: 'neoforge 26.1', root: here }, { cwd: here, enabled: true, engineering: true }).target === 'neoforge 26.1')
   check('verifyBuild is off unless asked for', parseForwardArgs({ mode: 'release-check', root: here }, { cwd: here, enabled: true, engineering: true }).verifyBuild === false)
   check('verifyBuild is a documented parameter of both tools', 'verifyBuild' in forwardParameters.properties && 'verifyBuild' in authorParameters.properties)
+
+  const calWork = await mkdtemp(path.join(tmpdir(), 'v300-calibrate-'))
+  try {
+    const scaffoldOptions = (target, modId) => ({
+      target,
+      modId,
+      modName: 'Calibrate',
+      packageName: `com.example.${modId}`,
+      className: 'CalibrateMod',
+      version: '0.1.0',
+      group: 'com.example',
+      license: 'MIT',
+      style: defaultStyle(),
+      includeDocs: true,
+      outputDir: path.join(calWork, modId),
+    })
+    const fabricScaffold = await scaffoldProject(scaffoldOptions(fabric26, 'fabric26'))
+    const fBuild = await readFile(path.join(calWork, 'fabric26', 'build.gradle'), 'utf8')
+    const fProps = await readFile(path.join(calWork, 'fabric26', 'gradle.properties'), 'utf8')
+    const fMeta = await readFile(path.join(calWork, 'fabric26', 'src/main/resources/fabric.mod.json'), 'utf8')
+    const fWrapper = await readFile(path.join(calWork, 'fabric26', 'gradle/wrapper/gradle-wrapper.properties'), 'utf8')
+    check(
+      'the fabric 26.1 build uses the non-remapping Loom plugin id',
+      fBuild.includes("id 'net.fabricmc.fabric-loom' version '1.15-SNAPSHOT'") && !fBuild.includes('fabric-loom-remap'),
+    )
+    check(
+      'the fabric 26.1 build has no mappings, modImplementation or remapJar',
+      !/loom\.officialMojangMappings|net\.fabricmc:yarn|modImplementation|remapJar/.test(fBuild),
+      fBuild,
+    )
+    check(
+      'the fabric 26.1 build uses standard implementation and the jar task with Java 25',
+      fBuild.includes('implementation "net.fabricmc:fabric-loader:${loader_version}"') &&
+        fBuild.includes('implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"') &&
+        /tasks\.jar\s*\{/.test(fBuild) &&
+        fBuild.includes('JavaLanguageVersion.of(25)'),
+    )
+    check(
+      'the fabric 26.1 gradle.properties carry the calibrated versions and no yarn mappings',
+      fProps.includes('loader_version=0.18.4') &&
+        fProps.includes('fabric_api_version=0.144.1+26.1') &&
+        fProps.includes('java_version=25') &&
+        !fProps.includes('yarn_mappings'),
+      fProps,
+    )
+    check(
+      'the fabric 26.1 metadata asks for the calibrated loader and Java',
+      fMeta.includes('"fabricloader": ">=0.18.4"') && fMeta.includes('"java": ">=25"') && fMeta.includes('"minecraft": "~26.1"'),
+      fMeta,
+    )
+    check(
+      'the fabric 26.1 scaffold writes the Gradle 9.4.0 wrapper properties',
+      fabricScaffold.files.some((file) => file.path === 'gradle/wrapper/gradle-wrapper.properties') && fWrapper.includes('gradle-9.4.0-bin.zip'),
+      fWrapper,
+    )
+    const neoScaffold = await scaffoldProject(scaffoldOptions(neoforge26, 'neoforge26'))
+    const nBuild = await readFile(path.join(calWork, 'neoforge26', 'build.gradle'), 'utf8')
+    const nMeta = await readFile(path.join(calWork, 'neoforge26', 'src/main/resources/META-INF/neoforge.mods.toml'), 'utf8')
+    check(
+      'the neoforge 26.1 build pins ModDevGradle 2.0.148, Java 25 and the standard jar task',
+      nBuild.includes("id 'net.neoforged.moddev' version '2.0.148'") &&
+        nBuild.includes('JavaLanguageVersion.of(25)') &&
+        /tasks\.jar\s*\{/.test(nBuild) &&
+        !/modImplementation|remapJar|loom\.officialMojangMappings/.test(nBuild),
+      nBuild,
+    )
+    check(
+      'the neoforge 26.1 scaffold writes the Gradle 9.4.0 wrapper properties',
+      neoScaffold.files.some((file) => file.path === 'gradle/wrapper/gradle-wrapper.properties') &&
+        (await readFile(path.join(calWork, 'neoforge26', 'gradle/wrapper/gradle-wrapper.properties'), 'utf8')).includes('gradle-9.4.0-bin.zip'),
+    )
+    check('the neoforge 26.1 metadata targets the 26.1 loader range', nMeta.includes('[26.1,)'), nMeta)
+    const legacyFabric = resolveAuthorTarget('fabric', '1.21.1')
+    await scaffoldProject(scaffoldOptions(legacyFabric, 'fabric1211'))
+    const lBuild = await readFile(path.join(calWork, 'fabric1211', 'build.gradle'), 'utf8')
+    const lProps = await readFile(path.join(calWork, 'fabric1211', 'gradle.properties'), 'utf8')
+    check(
+      'the pre-26.1 fabric scaffold still uses yarn mappings and modImplementation',
+      lBuild.includes("id 'fabric-loom' version '1.9.2'") &&
+        lBuild.includes('mappings "net.fabricmc:yarn:') &&
+        lBuild.includes('modImplementation "net.fabricmc:fabric-loader:') &&
+        lProps.includes('fabric_api_version=0.110.0+1.21.1') &&
+        lProps.includes('yarn_mappings=1.21.1+build.1'),
+      `${lBuild}\n${lProps}`,
+    )
+    let legacyWrapperExists = true
+    try {
+      await readFile(path.join(calWork, 'fabric1211', 'gradle/wrapper/gradle-wrapper.properties'), 'utf8')
+    } catch {
+      legacyWrapperExists = false
+    }
+    check('pre-26.1 scaffolds do not write a Gradle wrapper properties file', !legacyWrapperExists)
+
+    const matrixRoot = path.join(calWork, 'matrix')
+    await mkdir(matrixRoot, { recursive: true })
+    const matrixReport = await runForward(
+      parseForwardArgs(
+        { mode: 'build-matrix', root: matrixRoot, targets: ['neoforge 26.1', 'fabric 26.1'], dryRun: false, overwrite: true },
+        { cwd: calWork, enabled: true, engineering: true },
+      ),
+      { cwd: calWork },
+    )
+    const neoPlatform = await readFile(path.join(matrixRoot, 'platforms', '26.1-neoforge', 'build.gradle.kts'), 'utf8')
+    const fabricPlatform = await readFile(path.join(matrixRoot, 'platforms', '26.1-fabric', 'build.gradle.kts'), 'utf8')
+    const matrixCommon = await readFile(path.join(matrixRoot, 'common', 'build.gradle.kts'), 'utf8')
+    check('the 26.1 build matrix generates', matrixReport.ok === true, JSON.stringify(matrixReport.findings.map((finding) => finding.code)))
+    check(
+      'the 26.1 build matrix has no unpinned NeoForge loader warning',
+      !matrixReport.findings.some((finding) => finding.code === 'MATRIX_UNPINNED_LOADER'),
+      JSON.stringify(matrixReport.findings.map((finding) => finding.code)),
+    )
+    check(
+      'the neoforge 26.1 platform script pins ModDevGradle 2.0.148, loader 26.1.0 and Java 25',
+      neoPlatform.includes('id("net.neoforged.moddev") version "2.0.148"') &&
+        neoPlatform.includes('26.1.0') &&
+        neoPlatform.includes('JavaLanguageVersion.of(25)'),
+      neoPlatform,
+    )
+    check(
+      'the fabric 26.1 platform script is unobfuscated: Loom 1.15-SNAPSHOT, loader 0.18.4, API 0.144.1+26.1, standard implementation',
+      fabricPlatform.includes('id("net.fabricmc.fabric-loom") version "1.15-SNAPSHOT"') &&
+        fabricPlatform.includes('implementation("net.fabricmc:fabric-loader:${loaderVersion}")') &&
+        fabricPlatform.includes('implementation("net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}")') &&
+        fabricPlatform.includes('0.18.4') &&
+        fabricPlatform.includes('0.144.1+26.1') &&
+        !/modImplementation|remapJar|net\.fabricmc:yarn|loom\.officialMojangMappings/.test(fabricPlatform),
+      fabricPlatform,
+    )
+    check('the 26.1 matrix common module targets Java 25', matrixCommon.includes('JavaLanguageVersion.of(25)'), matrixCommon)
+    const matrixWrapper = await readFile(path.join(matrixRoot, 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8')
+    check('the 26.1 build matrix writes the Gradle 9.4.0 wrapper properties', matrixWrapper.includes('gradle-9.4.0-bin.zip'), matrixWrapper)
+  } finally {
+    await rm(calWork, { recursive: true, force: true })
+  }
 
   const nativeWork = await mkdtemp(path.join(tmpdir(), 'v300-native-'))
   try {
@@ -85069,7 +90023,9 @@ await check('toolkit tool registers next to the other two', async () => {
   assert(names.length === 7, `expected 7 tools, got ${names.join(',')}`)
   assert(names.includes(TOOLKIT_TOOL_NAME), 'toolkit tool not registered')
   assert(names.includes('mc_mod_audit') && names.includes('mc_mod_forward') && names.includes('mc_mod_bridge') && names.includes('mc_mod_workspace'), 'extension tools not registered')
-  assert(sections.length === 7, `expected 7 system prompt sections, got ${sections.length}`)
+  // 7 tool guides + the v4.0.0 intent-routing guide (order 122).
+  assert(sections.length === 8, `expected 8 system prompt sections, got ${sections.length}`)
+  assert(sections.includes('tool:v4-intent-routing'), 'v4 intent-routing guide not registered')
 })
 
 await check('enableToolkit false leaves the other two tools', async () => {
@@ -86644,16 +91600,16 @@ check('tool has a description', (registered[0]?.description ?? '').includes('COP
 check('tool has parameters', registered[0]?.parameters?.type === 'object')
 check('tool has an output schema + render', typeof registered[0]?.output?.render === 'function' && registered[0]?.output?.schema?.type === 'object')
 check('tool has a positive timeout', (registered[0]?.timeoutMs ?? 0) > 0)
-check('registers seven system-prompt sections', sections.length === 7 && sections[0].name === 'tool:decompile-mc-mod-jar' && sections[1].name === 'tool:author_mc_mod_code' && sections[2].name === 'tool:mc_mod_toolkit' && sections[3].name === 'tool:mc_mod_audit' && sections[4].name === 'tool:mc_mod_forward' && sections[5].name === 'tool:mc_mod_bridge' && sections[6].name === 'tool:mc_mod_workspace', JSON.stringify(sections.map((s) => s.name)))
+check('registers seven system-prompt sections plus the v4 routing guide', sections.length === 8 && sections[0].name === 'tool:decompile-mc-mod-jar' && sections[1].name === 'tool:author_mc_mod_code' && sections[2].name === 'tool:mc_mod_toolkit' && sections[3].name === 'tool:mc_mod_audit' && sections[4].name === 'tool:mc_mod_forward' && sections[5].name === 'tool:mc_mod_bridge' && sections[6].name === 'tool:mc_mod_workspace' && sections[7].name === 'tool:v4-intent-routing' && sections[7].order === 122, JSON.stringify(sections.map((s) => s.name)))
 check('section text carries the reminder', (sections[0]?.text ?? '').includes('copyright') || (sections[0]?.text ?? '').includes('copyrighted'), (sections[0]?.text ?? '').slice(0, 60))
-check('fourteen effects are installed', effects.length === 14, JSON.stringify(effects))
+check('fifteen effects are installed', effects.length === 15, JSON.stringify(effects))
 check('disposers are wired', typeof ctx.tools.register === 'function')
 
 process.stdout.write('\n[2b] optional modules can be turned off\n')
 const off = makeContext()
 apply(off.ctx, { enableAuthoring: false })
 check('only the decompiler and extensions register', off.registered.length === 6 && off.registered[0]?.name === TOOL_NAME, off.registered.map((tool) => tool.name).join(','))
-check('authoring section is gone', off.sections.length === 6 && off.sections[0].name === 'tool:decompile-mc-mod-jar', JSON.stringify(off.sections.map((s) => s.name)))
+check('authoring section is gone', off.sections.length === 7 && off.sections[0].name === 'tool:decompile-mc-mod-jar' && off.sections[6].name === 'tool:v4-intent-routing', JSON.stringify(off.sections.map((s) => s.name)))
 
 const noToolkit = makeContext()
 apply(noToolkit.ctx, { enableToolkit: false })
@@ -86684,7 +91640,7 @@ const fake = {
   ok: true,
   mode: 'inspect',
   copyrightNotice: '版权提示：仅限自有模组。',
-  jar: { path: 'demo.jar', sizeBytes: 1024, sha256: 'a'.repeat(64), entryCount: 3, classCount: 1, resourceCount: 2, nestedJars: [], roots: ['com/example'] },
+  jar: { path: 'demo.jar', sizeBytes: 1024, sha256: 'a'.repeat(64), entryCount: 3, classCount: 1, resourceCount: 2, nestedJarCount: 0, nestedJars: [], roots: ['com/example'] },
   loader: { type: 'fabric', confidence: 'high', evidence: ['found fabric.mod.json'], alsoDetected: [] },
   mixins: { configurations: [], totalMixinClasses: 0, targets: [], targetClasses: [], mixinClasses: [], refmaps: [], warnings: [] },
   environment: { issues: [] },
@@ -86953,6 +91909,110 @@ try {
     'two hundred concurrent writes to one state file all settle',
     failures.length === 0,
     failures.length > 0 ? `${failures.length} failed, first ${failures[0].code}: ${failures[0].message}` : undefined,
+  )
+
+  /* ----------------------------------------------------------- JiJ-only host -- */
+  process.stdout.write('\n[11] a jar whose classes all live in nested payloads\n')
+  // Fabric API shape: no top-level .class entries, everything inside
+  // META-INF/jars/*.jar. The payload count used to stop at the 25-name sample,
+  // so a 45-payload host was reported as 25.
+  const jijDir = path.join(work, 'jij-host')
+  await mkdir(path.join(jijDir, 'META-INF', 'jars'), { recursive: true })
+  await writeFile(
+    path.join(jijDir, 'fabric.mod.json'),
+    JSON.stringify({ schemaVersion: 1, id: 'jij_host', version: '1.0.0', depends: {} }),
+  )
+  for (let index = 1; index <= 27; index += 1) {
+    await writeFile(path.join(jijDir, 'META-INF', 'jars', `payload-${index}.jar`), `payload ${index}`)
+  }
+  const jijJar = jarFrom(jijDir, path.join(work, 'jij-host.jar'))
+  const jijTool = makeTool(normalizeConfig({}), pluginRoot)
+  const jijReport = await jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'inspect' }, { cwd: pluginRoot })
+  check('every payload is counted, not just the sample', jijReport.jar?.nestedJarCount === 27, String(jijReport.jar?.nestedJarCount))
+  check('the name sample stays bounded at 25', (jijReport.jar?.nestedJars ?? []).length === 25)
+  check(
+    'the no-classes warning quotes the true count',
+    jijReport.warnings.some((warning) => /27 nested jar\(s\) were found/.test(warning)),
+    JSON.stringify(jijReport.warnings),
+  )
+  check('the no-classes warning names includeNestedJars', jijReport.warnings.some((warning) => /includeNestedJars: true/.test(warning)))
+  check(
+    'next steps quote the true count',
+    (jijReport.nextSteps ?? []).some((step) => /27 nested jar\(s\) hold them/.test(step)),
+    JSON.stringify(jijReport.nextSteps),
+  )
+
+  const jijStructure = await jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'structure' }, { cwd: pluginRoot })
+  check(
+    'structure on a class-free host stays ok and outlines zero classes',
+    jijStructure.ok === true && jijStructure.mode === 'structure' && (jijStructure.structure?.classes ?? []).length === 0,
+    JSON.stringify({ ok: jijStructure.ok, mode: jijStructure.mode, classes: jijStructure.structure?.classes?.length }),
+  )
+  check(
+    'structure notes explain the JiJ-only shape and name includeNestedJars',
+    (jijStructure.notes ?? []).some((note) => /27 Jar-in-Jar payload\(s\)/.test(note) && /includeNestedJars: true/.test(note)),
+    JSON.stringify(jijStructure.notes),
+  )
+  check(
+    'structure nextSteps name includeNestedJars and quote the payload count',
+    (jijStructure.nextSteps ?? []).some((step) => /27 nested jar\(s\)/.test(step) && /includeNestedJars: true/.test(step)),
+    JSON.stringify(jijStructure.nextSteps),
+  )
+
+  const jijBytecode = await captureError(() =>
+    jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'bytecode' }, { cwd: pluginRoot }),
+  )
+  check('bytecode on a class-free host stays E_BAD_ARGUMENT', jijBytecode?.code === 'E_BAD_ARGUMENT', String(jijBytecode?.code))
+  check(
+    'bytecode hint names includeNestedJars instead of className',
+    /includeNestedJars/.test(jijBytecode?.message ?? '') && !/Pass className/.test(jijBytecode?.message ?? ''),
+    jijBytecode?.message,
+  )
+
+  const jijUml = await captureError(() =>
+    jijTool.execute(
+      { iOwnTheRights: true, jarPath: jijJar, mode: 'uml', outputDir: path.join(work, 'jij-uml') },
+      { cwd: pluginRoot },
+    ),
+  )
+  check('uml on a class-free host stays E_JAR_INVALID', jijUml?.code === 'E_JAR_INVALID', String(jijUml?.code))
+  check('uml hint names includeNestedJars', /includeNestedJars/.test(jijUml?.message ?? ''), jijUml?.message)
+
+  const jijDecompile = await captureError(() =>
+    jijTool.execute(
+      {
+        iOwnTheRights: true,
+        jarPath: jijJar,
+        mode: 'decompile',
+        outputDir: path.join(work, 'jij-decompile'),
+        overwrite: true,
+        useCache: false,
+      },
+      { cwd: pluginRoot },
+    ),
+  )
+  check(
+    'decompile on a class-free host still fails',
+    jijDecompile?.code === 'E_DECOMPILE_FAILED',
+    String(jijDecompile?.code ?? 'no error'),
+  )
+  check(
+    'decompile hint names includeNestedJars and keeps the backend hint',
+    /includeNestedJars/.test(jijDecompile?.message ?? '') && /`only`/.test(jijDecompile?.message ?? ''),
+    jijDecompile?.message,
+  )
+
+  // `outputDir` used to be ignored here, so the zip landed in <cwd>/packages
+  // even though the schema promises <outputRoot>/packages.
+  const jijPackageDir = path.join(work, 'jij-package')
+  await jijTool.execute(
+    { iOwnTheRights: true, jarPath: jijJar, mode: 'package', outputDir: jijPackageDir },
+    { cwd: pluginRoot },
+  )
+  check(
+    'package honours outputDir',
+    await exists(path.join(jijPackageDir, 'packages', 'jij-host.zip')),
+    jijPackageDir,
   )
 
   const litter = (await readdir(queueDir)).filter((name) => name.endsWith('.tmp'))
@@ -87804,6 +92864,1404 @@ async function main() {
 main().catch((error) => {
   process.stderr.write(`smoke test crashed: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`)
   process.exitCode = 1
+})
+```
+
+## test/v400-features.mjs
+
+```javascript
+/**
+ * v4.0.0 — intent routing, declarative DAG workflows, conditions and the
+ * alias compatibility contract. Everything used here is written by this suite
+ * from plain strings; no third-party jar is opened.
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined ? path.join(here, '..', 'lib') : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v400-features-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const conditions = await load('workspace/conditions.js')
+const workflows = await load('workspace/workflows.js')
+const intent = await load('registry/intent.js')
+const schema = await load('workspace/schema.js')
+const run = await load('workspace/run.js')
+const configLib = await load('config.js')
+const indexLib = await load('index.js')
+const registry = await load('registry/modes.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+async function expectCode(fn, code) {
+  try {
+    await fn()
+    throw new Error('expected ' + code + ' but the call succeeded')
+  } catch (error) {
+    if (error && error.code !== code) throw new Error('expected ' + code + ', got ' + String(error && error.code) + ': ' + (error && error.message))
+    return error
+  }
+}
+
+async function write(relative, text) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, text, 'utf8')
+  return target
+}
+
+const codes = (report) => (report.findings ?? []).map((entry) => entry.code)
+const has = (report, code) => codes(report).includes(code)
+const stageEntry = (report, id) => (report.data?.stages ?? []).find((entry) => entry.stage === id)
+const traceEntry = (report, id) => (report.data?.trace ?? []).find((entry) => entry.id === id)
+
+/* ------------------------------------------------- [fixtures] */
+
+function fabricJson(id, minecraft) {
+  const json = { schemaVersion: 1, id, version: '1.0.0', depends: { minecraft, fabricloader: '>=0.15.0' } }
+  return JSON.stringify(json)
+}
+
+const projectDir = path.join(base, 'proj')
+await mkdir(projectDir, { recursive: true })
+await write('proj/gradle.properties', 'minecraft_version=1.21.1\nmod_id=demo_proj\n')
+await write('proj/build.gradle', "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n")
+await write('proj/src/main/resources/fabric.mod.json', fabricJson('demo_proj', '>=1.21.1'))
+await write('proj/src/main/java/com/example/proj/Demo.java', 'package com.example.proj;\n\npublic class Demo {\n}\n')
+
+const fixtureJar = path.join(here, 'fixtures', 'demo-fabric.jar')
+if (!existsSync(fixtureJar)) throw new Error('fixture missing: test/fixtures/demo-fabric.jar (run npm run fixtures)')
+
+const ctx = { auditEnabled: true, forwardEnabled: true, deepEnabled: false, engineeringEnabled: true, bridgeEnabled: true, intentRoutingEnabled: true }
+
+async function runPipelineRaw(raw, context = ctx) {
+  const args = schema.parseWorkspaceArgs({ mode: 'pipeline', write: false, ...raw }, { cwd: base, enabled: true })
+  return run.runWorkspace(args, context)
+}
+
+(async () => {
+  /* ------------------------------------------------- [1] conditions */
+  process.stdout.write('[1] safe condition evaluator\n')
+  const scope = { targetKind: 'workspace', probe: { modId: 'demo_proj', obfuscation: { score: 0.5 } }, stages: { a: { ok: true, skipped: false, findingCount: 2, data: { path: '/tmp/x' } }, b: { ok: false, skipped: true, findingCount: 0 } } }
+  await check('comparison, boolean operators and parentheses', () => {
+    assert(conditions.evaluateCondition('targetKind == "workspace"', scope) === true, 'equality')
+    assert(conditions.evaluateCondition('targetKind != "jar" && probe.modId == "demo_proj"', scope) === true, '&&')
+    assert(conditions.evaluateCondition('targetKind == "jar" || (stages.a.ok && stages.a.findingCount >= 2)', scope) === true, '|| and parentheses')
+    assert(conditions.evaluateCondition('!(stages.b.ok) && stages.b.skipped == true', scope) === true, 'negation')
+    assert(conditions.evaluateCondition('probe.obfuscation.score > 0.4 && probe.obfuscation.score <= 0.5', scope) === true, 'numeric')
+    assert(conditions.evaluateCondition('stages.a.data.path == "/tmp/x"', scope) === true, 'string literal with slash')
+  })
+  await check('missing paths are falsy, not an error', () => {
+    assert(conditions.evaluateCondition('stages.missing.ok', scope) === false, 'missing path falsy')
+    assert(conditions.evaluateCondition('stages.missing.ok == null', scope) === true, 'missing equals null')
+    assert(conditions.evaluateCondition('!stages.missing.data.x', scope) === true, 'negated missing')
+  })
+  await check('syntax errors are rejected as E_BAD_ARGUMENT', async () => {
+    await expectCode(() => conditions.evaluateCondition('targetKind ==', scope), 'E_BAD_ARGUMENT')
+    await expectCode(() => conditions.validateCondition('(a && b'), 'E_BAD_ARGUMENT')
+    await expectCode(() => conditions.validateCondition('a = b'), 'E_BAD_ARGUMENT')
+  })
+  await check('the evaluator never executes JavaScript', async () => {
+    await expectCode(() => conditions.evaluateCondition('process.exit(1)', scope), 'E_BAD_ARGUMENT')
+    await expectCode(() => conditions.evaluateCondition('(function(){return true})()', scope), 'E_BAD_ARGUMENT')
+    let evaluated
+    try { evaluated = conditions.evaluateCondition('constructor.constructor == null', scope) } catch { evaluated = false }
+    assert(evaluated === true, 'dotted property lookup only')
+  })
+  await check('validateCondition accepts a valid expression and returns nothing', () => {
+    assert(conditions.validateCondition('probe.loader == "fabric" && stages.x.ok') === undefined, 'validate returns void')
+  })
+
+  /* ------------------------------------------------- [2] workflow normaliser */
+  process.stdout.write('\n[2] declarative workflow normaliser\n')
+  await check('defaults: id from mode, chained needs, continue policy, custom probe', () => {
+    const def = workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'forward', mode: 'recipe-audit' }, { tool: 'forward', mode: 'perf-scan' }] })
+    assert(def.id === 'custom' && def.custom === true && def.probe === 'auto', 'custom identity')
+    assert(def.stages.length === 2, 'stage count')
+    assert(def.stages[0].id === 'recipe-audit' && def.stages[0].needs.length === 0, 'first stage independent')
+    assert(def.stages[1].id === 'perf-scan' && def.stages[1].needs[0] === 'recipe-audit', 'second chains to previous')
+    assert(def.stages[0].onFailure === 'continue', 'default policy')
+    assert(def.requiresOwnership === false, 'forward-only workflow needs no consent')
+    assert(def.accepts.join(',') === 'jar,workspace', 'default accepts')
+  })
+  await check('any decompiler or audit stage makes the workflow ownership-gated', () => {
+    const viaAudit = workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'audit', mode: 'strings' }] })
+    const viaDecompiler = workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'decompiler', mode: 'preflight' }] })
+    const viaBridge = workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'bridge', mode: 'search' }] })
+    assert(viaAudit.requiresOwnership === true && viaDecompiler.requiresOwnership === true, 'jar layers gated')
+    assert(viaBridge.requiresOwnership === false, 'bridge only is not gated')
+  })
+  await check('a JSON string is accepted', () => {
+    const def = workflows.normalizeWorkflowDefinition(JSON.stringify({ title: 'mine', stages: [{ id: 'x', tool: 'forward', mode: 'recipe-audit', needs: [] }] }))
+    assert(def.title === 'mine' && def.stages[0].id === 'x', 'parsed from string')
+  })
+  await check('unknown tool, unknown mode, duplicate id, unknown need, self need are rejected', async () => {
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'nope', mode: 'x' }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'forward', mode: 'does-not-exist' }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ id: 'a', tool: 'forward', mode: 'recipe-audit' }, { id: 'a', tool: 'forward', mode: 'perf-scan' }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ id: 'a', tool: 'forward', mode: 'recipe-audit', needs: ['ghost'] }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ id: 'a', tool: 'forward', mode: 'recipe-audit', needs: ['a'] }] }), 'E_BAD_ARGUMENT')
+  })
+  await check('cycles, bad policy, bad condition, bad targets, too many stages are rejected', async () => {
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ id: 'a', tool: 'forward', mode: 'recipe-audit', needs: ['b'] }, { id: 'b', tool: 'forward', mode: 'perf-scan', needs: ['a'] }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'forward', mode: 'recipe-audit', onFailure: 'explode' }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'forward', mode: 'recipe-audit', when: 'a ==' }] }), 'E_BAD_ARGUMENT')
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'forward', mode: 'recipe-audit', targets: ['exe'] }] }), 'E_BAD_ARGUMENT')
+    const many = Array.from({ length: 33 }, (_, i) => ({ id: 's' + i, tool: 'forward', mode: 'recipe-audit', needs: [] }))
+    await expectCode(() => workflows.normalizeWorkflowDefinition({ stages: many }), 'E_BAD_ARGUMENT')
+  })
+  await check('bridge is a valid workflow tool backed by the bridge registry', () => {
+    const def = workflows.normalizeWorkflowDefinition({ stages: [{ tool: 'bridge', mode: 'semantic-diff', args: { sourceDir: 'x' } }] })
+    assert(def.stages[0].tool === 'bridge' && def.stages[0].mode === 'semantic-diff', 'bridge stage kept')
+    assert(registry.MODE_BY_REF.has('mc_mod_bridge/semantic-diff'), 'registry has bridge mode')
+  })
+
+  /* ------------------------------------------------- [3] intent routing */
+  process.stdout.write('\n[3] intent routing\n')
+  await check('a licence question on a jar recommends the licence authority with jar preconditions', () => {
+    const result = intent.routeIntent({ text: '帮我检查这个 jar 的许可证和版权风险', target: fixtureJar, cwd: base })
+    assert(result.targetKind === 'jar', 'kind jar, got ' + result.targetKind)
+    assert(result.recommended !== null && result.recommended.ref === 'mc_mod_audit/license-audit', 'recommended ' + String(result.recommended?.ref))
+    assert(result.candidates.length <= 6 && result.candidates[0].score >= 0.6, 'bounded candidates with score')
+    assert(result.missingPreconditions.some((text) => text.includes('iOwnTheRights')), 'ownership listed as a precondition')
+    assert(result.candidates[0].suggestedArgs.iOwnTheRights === undefined, 'router never fabricates consent')
+    assert(result.candidates[0].suggestedArgs.target === fixtureJar, 'suggested target')
+  })
+  await check('a crash sample routes to workspace/explain with the error text suggested', () => {
+    const text = 'java.lang.NullPointerException: Cannot invoke "Foo.bar()" because "x" is null\n\tat com.example.Foo.baz(Foo.java:12)'
+    const result = intent.routeIntent({ text, cwd: base })
+    assert(result.intent === 'crash-triage', 'intent ' + result.intent)
+    assert(result.recommended.ref === 'mc_mod_workspace/explain', 'recommended ' + result.recommended.ref)
+    assert(result.recommended.suggestedArgs.error === text && result.recommended.suggestedArgs.mode === 'explain', 'suggested args')
+    const refs = result.candidates.map((candidate) => candidate.ref)
+    assert(refs.includes('mc_mod_toolkit/logs') && refs.includes('mc_mod_audit/locate'), 'secondary triage candidates present')
+  })
+  await check('a jar goal mentioning obfuscation suggests the security-audit preset', () => {
+    const result = intent.routeIntent({ text: '这个 jar 混淆很重，做一次安全审计', target: fixtureJar, cwd: base })
+    const pipeline = result.candidates.find((candidate) => candidate.ref === 'mc_mod_workspace/pipeline')
+    assert(pipeline !== undefined, 'pipeline candidate present')
+    assert(pipeline.suggestedArgs.preset === 'security-audit', 'preset ' + String(pipeline.suggestedArgs.preset))
+    assert(pipeline.suggestedArgs.target === fixtureJar, 'target passed through')
+  })
+  await check('a project directory goal prefers workspace-layer modes and migration-check', () => {
+    const result = intent.routeIntent({ text: '帮我看看能不能迁移到新版并检查依赖', target: projectDir, cwd: base })
+    assert(result.targetKind === 'workspace', 'kind workspace')
+    const pipeline = result.candidates.find((candidate) => candidate.ref === 'mc_mod_workspace/pipeline')
+    assert(pipeline !== undefined && pipeline.suggestedArgs.preset === 'migration-check', 'migration preset')
+    assert(result.candidates.some((candidate) => candidate.ref === 'mc_mod_forward/semantic-migrate'), 'migration candidate')
+  })
+  await check('an authoring goal resolves the canonical author tool name', () => {
+    const result = intent.routeIntent({ text: '新建模组脚手架', cwd: base })
+    assert(result.recommended.ref === 'author_mc_mod_code/scaffold', 'recommended ' + result.recommended.ref)
+    assert(result.recommended.tool === 'author_mc_mod_code', 'canonical tool')
+    assert(result.recommended.suggestedArgs.mode === 'scaffold', 'suggested mode')
+  })
+  await check('api-compat suggestion lists compareWith as missing and never fills it', () => {
+    const result = intent.routeIntent({ text: '检查 api 兼容和破坏性变更', target: projectDir, cwd: base })
+    const compat = result.candidates.find((candidate) => candidate.ref === 'mc_mod_forward/api-compat')
+    assert(compat !== undefined, 'api-compat candidate')
+    assert(compat.missingPreconditions.some((entry) => entry.includes('compareWith')), 'compareWith precondition')
+    assert(compat.suggestedArgs.compareWith === undefined && compat.suggestedArgs.root === projectDir, 'suggested args')
+  })
+  await check('no keyword and no target falls back to common entry points', () => {
+    const result = intent.routeIntent({ cwd: base })
+    assert(result.intent === 'general', 'intent ' + result.intent)
+    assert(result.targetKind === 'unknown' && result.target === null, 'unknown target')
+    assert(result.candidates.length === 3 && result.recommended.ref === 'mc_mod_workspace/explain', 'fallbacks')
+  })
+  await check('a jar path written in the text is lifted out as the target', () => {
+    const result = intent.routeIntent({ text: `请反编译 ${fixtureJar} 看看结构`, cwd: base })
+    assert(result.targetKind === 'jar', 'kind jar')
+    assert(result.target === fixtureJar, 'target lifted: ' + String(result.target))
+    assert(result.recommended.ref.startsWith('decompile_mc_mod_jar/'), 'decompile family first: ' + result.recommended.ref)
+  })
+
+  /* ------------------------------------------------- [4] workspace action=route */
+  process.stdout.write('\n[4] workspace action="route"\n')
+  await check('route is a workspace action and runs without touching a workspace', async () => {
+    const report = await run.runWorkspace(schema.parseWorkspaceArgs({ mode: 'workspace', action: 'route', text: '检查许可证和版权', target: fixtureJar }, { cwd: base, enabled: true }), ctx)
+    assert(report.ok === true && report.mode === 'workspace', 'ok')
+    assert(report.data.recommended.ref === 'mc_mod_audit/license-audit', 'recommended ' + String(report.data.recommended?.ref))
+    assert(Array.isArray(report.data.candidates) && report.data.candidates.length > 0, 'candidates present')
+    assert(report.data.workspaces === undefined && report.data.active === undefined, 'does not require/read a workspace record')
+    assert(has(report, 'INTENT_ROUTED'), 'INTENT_ROUTED finding')
+  })
+  await check('route with neither text nor target is rejected at parse time', async () => {
+    await expectCode(() => schema.parseWorkspaceArgs({ mode: 'workspace', action: 'route' }, { cwd: base, enabled: true }), 'E_BAD_ARGUMENT')
+  })
+  await check('route respects enableIntentRouting=false', async () => {
+    const args = schema.parseWorkspaceArgs({ mode: 'workspace', action: 'route', text: '检查许可证' }, { cwd: base, enabled: true })
+    await expectCode(() => run.runWorkspace(args, { ...ctx, intentRoutingEnabled: false }), 'E_INTENT_ROUTING_DISABLED')
+  })
+
+  /* ------------------------------------------------- [5] custom DAG execution */
+  process.stdout.write('\n[5] declarative pipeline workflows\n')
+  await check('stages run in dependency order while results stay in declaration order', async () => {
+    const report = await runPipelineRaw({
+      target: projectDir,
+      workflow: {
+        title: 'ordered',
+        stages: [
+          { id: 'second', tool: 'forward', mode: 'recipe-audit', needs: ['first'] },
+          { id: 'withInput', tool: 'forward', mode: 'recipe-audit', needs: ['second'], inputs: { modId: '$probe.modId' } },
+          { id: 'never', tool: 'forward', mode: 'dependency-check', needs: ['first'], when: 'targetKind == "jar"' },
+          { id: 'first', tool: 'forward', mode: 'perf-scan', needs: [], when: 'targetKind == "workspace" && probe.modId == "demo_proj"' },
+        ],
+      },
+    })
+    assert(report.ok === true && report.mode === 'pipeline', 'report ok')
+    assert(report.data.workflow.custom === true && report.data.workflow.id === 'custom', 'custom workflow')
+    assert(report.data.probe.kind === 'workspace' && report.data.probe.modId === 'demo_proj', 'auto probe ran')
+    const order = report.data.trace.map((entry) => entry.id)
+    assert(order.indexOf('first') < order.indexOf('second') && order.indexOf('second') < order.indexOf('withInput'), 'topological order: ' + order.join(' → '))
+    assert(order.indexOf('first') < order.indexOf('never'), 'dependency precedes dependent')
+    const declaration = report.data.stages.map((entry) => entry.stage)
+    assert(declaration.join(',') === 'second,withInput,never,first', 'declaration order: ' + declaration.join(','))
+    assert(stageEntry(report, 'first').skipped !== true && stageEntry(report, 'first').ok === true, 'first ran ok: ' + JSON.stringify(stageEntry(report, 'first')))
+    assert(stageEntry(report, 'second').skipped !== true, 'second ran')
+    assert(stageEntry(report, 'withInput').skipped !== true, 'resolved input stage ran, got ' + JSON.stringify(stageEntry(report, 'withInput')))
+    const never = stageEntry(report, 'never')
+    assert(never.skipped === true && never.reason === 'condition not met: targetKind == "jar"', 'never skipped: ' + JSON.stringify(never))
+    assert(traceEntry(report, 'never').status === 'skipped', 'trace skipped')
+    assert(traceEntry(report, 'never').needs.join(',') === 'first', 'trace needs')
+    assert(report.data.tables.some((table) => table.title === 'Execution trace'), 'trace table present')
+    assert(report.findings.every((entry) => /^\[[^\]]+\] /.test(entry.message)), 'every merged finding carries a [stage] prefix')
+  })
+  await check('an unresolved input skips its stage with a warning instead of running it', async () => {
+    const report = await runPipelineRaw({
+      target: projectDir,
+      workflow: { stages: [{ id: 'needsData', tool: 'forward', mode: 'recipe-audit', needs: [], inputs: { vanillaIdsPath: '$stages.missing.data.path' } }] },
+    })
+    const entry = stageEntry(report, 'needsData')
+    assert(entry.skipped === true && entry.reason.includes('unresolved input(s): vanillaIdsPath'), 'skipped reason: ' + JSON.stringify(entry))
+    assert(has(report, 'PIPELINE_INPUT_UNAVAILABLE'), 'PIPELINE_INPUT_UNAVAILABLE finding')
+    const unavailable = report.findings.find((entry) => entry.code === 'PIPELINE_INPUT_UNAVAILABLE')
+    assert(unavailable.message.startsWith('[needsData] '), 'stage finding is prefixed with the stage id: ' + unavailable.message)
+    assert(report.data.trace[0].status === 'skipped', 'trace skipped')
+  })
+
+  const failing = (onFailure, extraStages = []) => ({
+    stages: [
+      { id: 'bad', tool: 'forward', mode: 'api-compat', needs: [], onFailure },
+      { id: 'after', tool: 'forward', mode: 'recipe-audit', needs: ['bad'] },
+      ...extraStages,
+    ],
+  })
+  await check('default onFailure=continue: the failing stage is reported and dependents still run', async () => {
+    const report = await runPipelineRaw({ target: projectDir, workflow: failing('continue') })
+    assert(stageEntry(report, 'bad').ok === false && stageEntry(report, 'bad').skipped !== true, 'bad failed')
+    assert(stageEntry(report, 'after').skipped !== true, 'after ran')
+    assert(traceEntry(report, 'bad').status === 'failed', 'trace failed')
+    assert(report.summary.includes('1 with issues'), 'summary: ' + report.summary)
+  })
+  await check('onFailure=abort: later stages are skipped and the trace says why', async () => {
+    const report = await runPipelineRaw({ target: projectDir, workflow: failing('abort', [{ id: 'ind', tool: 'forward', mode: 'perf-scan', needs: [] }]) })
+    const after = stageEntry(report, 'after')
+    assert(after.skipped === true && after.reason === 'aborted after stage "bad" failed (onFailure: "abort")', 'after reason: ' + JSON.stringify(after))
+    assert(stageEntry(report, 'bad').ok === false && stageEntry(report, 'bad').skipped !== true, 'bad failed')
+    assert(traceEntry(report, 'bad').status === 'failed', 'bad trace failed')
+    assert(report.data.trace.filter((entry) => entry.status === 'skipped').length >= 1, 'some skipped')
+  })
+  await check('onFailure=skip: dependents are skipped, independent stages still run', async () => {
+    const report = await runPipelineRaw({ target: projectDir, workflow: failing('skip', [{ id: 'ind', tool: 'forward', mode: 'perf-scan', needs: [] }]) })
+    const after = stageEntry(report, 'after')
+    assert(after.skipped === true && after.reason.includes('upstream stage "bad" failed'), 'after reason: ' + JSON.stringify(after))
+    const ind = stageEntry(report, 'ind')
+    assert(ind.skipped !== true, 'independent stage ran: ' + JSON.stringify(ind))
+    assert(report.data.trace.map((entry) => entry.id).includes('ind'), 'ind in trace')
+  })
+  await check('onFailure=degrade: the stage is marked degraded and dependents continue', async () => {
+    const report = await runPipelineRaw({ target: projectDir, workflow: failing('degrade') })
+    const bad = stageEntry(report, 'bad')
+    assert(bad.ok === false && bad.degraded === true, 'bad degraded: ' + JSON.stringify(bad))
+    assert(traceEntry(report, 'bad').status === 'degraded', 'trace degraded')
+    assert(has(report, 'PIPELINE_STAGE_DEGRADED'), 'degraded finding')
+    assert(stageEntry(report, 'after').skipped !== true, 'after continues')
+  })
+  await check('a jar workflow requires ownership and never fabricates consent', async () => {
+    const workflow = { stages: [{ id: 'pre', tool: 'decompiler', mode: 'preflight', needs: [] }] }
+    const refused = await runPipelineRaw({ target: fixtureJar, workflow })
+    assert(refused.summary === 'ownership not confirmed' && has(refused, 'E_OWNERSHIP_NOT_CONFIRMED'), 'refused: ' + refused.summary)
+    assert(refused.data === undefined, 'no data on refusal')
+    const allowed = await runPipelineRaw({ target: fixtureJar, iOwnTheRights: true, workflow })
+    assert(allowed.summary.startsWith('custom: 1/1 stage(s) ran'), 'allowed summary: ' + allowed.summary)
+    assert(allowed.data.probe.kind === 'jar' && allowed.data.probe.target === fixtureJar, 'probe jar')
+    assert(stageEntry(allowed, 'pre').ok === true, 'preflight ran ok')
+  })
+  await check('a workflow JSON string works through the parser', async () => {
+    const report = await runPipelineRaw({ target: projectDir, workflow: JSON.stringify({ stages: [{ id: 'only', tool: 'forward', mode: 'recipe-audit', needs: [] }] }) })
+    assert(report.summary.startsWith('custom: 1/1 stage(s) ran'), 'summary: ' + report.summary)
+    assert(stageEntry(report, 'only').skipped !== true, 'stage ran')
+  })
+  await check('custom workflow target is required at parse time', async () => {
+    await expectCode(() => schema.parseWorkspaceArgs({ mode: 'pipeline', workflow: { stages: [{ tool: 'forward', mode: 'recipe-audit' }] } }, { cwd: base, enabled: true }), 'E_BAD_ARGUMENT')
+  })
+  await check('the foreground tail is gone: old ordered presets still use the same summary shape', async () => {
+    const report = await runPipelineRaw({ target: projectDir, preset: 'migration-check' })
+    assert(report.summary.startsWith('migration-check: 4/4 stage(s) ran'), 'legacy auto preset summary: ' + report.summary)
+    assert(report.data.workflow.id === 'migration-check' && report.data.workflow.custom === false, 'built-in flag')
+  })
+
+  /* ------------------------------------------------- [6] config switch + prompt */
+  process.stdout.write('\n[6] config switch and system prompt injection\n')
+  await check('enableIntentRouting defaults to true and false disables the guide', () => {
+    assert(configLib.normalizeConfig({}).enableIntentRouting === true, 'default true')
+    assert(configLib.normalizeConfig({ enableIntentRouting: false }).enableIntentRouting === false, 'explicit false')
+  })
+  await check('apply injects the routing guide at order 122 only when enabled', () => {
+    const capture = (raw) => {
+      const sections = []
+      const tools = []
+      const fake = {
+        tools: { register: (tool) => { tools.push(tool); return () => {} } },
+        effect: (fn) => fn(),
+        get: (name) => (name === 'systemPrompt' ? { section: (section) => { sections.push(section); return () => {} } } : undefined),
+      }
+      indexLib.apply(fake, raw)
+      return { sections, tools }
+    }
+    const on = capture({})
+    const guide = on.sections.find((section) => section.name === 'tool:v4-intent-routing')
+    assert(guide !== undefined && guide.order === 122, 'guide section present')
+    assert(guide.text.includes('action="route"') && guide.text.includes('workflow') && guide.text.includes('redirectedFrom'), 'guide content')
+    assert(on.tools.length === 7, '7 tools registered')
+    const off = capture({ enableIntentRouting: false })
+    assert(!off.sections.some((section) => section.name === 'tool:v4-intent-routing'), 'guide absent when disabled')
+    assert(off.tools.length === 7, 'tools still registered')
+  })
+
+  /* ------------------------------------------------- [7] contract: aliases still accepted */
+  process.stdout.write('\n[7] v4 contract: deprecated aliases stay accepted\n')
+  await check('legacy target aliases and write inverse still parse', () => {
+    const args = schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, apply: false }, { cwd: base, enabled: true })
+    assert(args.dryRun === true && args.notes.some((note) => note.includes('keeps working through 4.x')), 'note: ' + args.notes.join(' | '))
+    const legacy = schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, dryRun: true }, { cwd: base, enabled: true })
+    assert(legacy.dryRun === true, 'dryRun alias still accepted')
+  })
+  await check('coerce deprecation wording now points at 5.0.0, not 4.0.0', async () => {
+    const coerce = await load('common/coerce.js')
+    assert(coerce.DEPRECATED_ALIAS_DESCRIPTION.includes('5.0.0') && !coerce.DEPRECATED_ALIAS_DESCRIPTION.includes('4.0.0'), 'description: ' + coerce.DEPRECATED_ALIAS_DESCRIPTION)
+  })
+
+  await rm(base, { recursive: true, force: true })
+  process.stdout.write(`\nv4.0.0 features: ${passed} passed, ${failed} failed\n`)
+  process.exit(failed === 0 ? 0 : 1)
+})().catch(async (error) => {
+  process.stdout.write('\nFATAL ' + (error && error.stack ? error.stack : String(error)) + '\n')
+  process.exit(1)
+})
+```
+
+## test/v400-routing.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.0.0 — the unified tool-entry routing middleware.
+ *
+ * Covers the two kinds of automatic route (same-kind convergence redirects /
+ * aliases, and cross-layer kind counterparts), the provenance written to
+ * `meta.redirectedFrom`, the per-tool output schemas accepting `meta`, the
+ * consent rules (never fabricated), the disabled-module error, and pass-through
+ * for calls that already match their declared input kind.
+ *
+ * Self-authored fixture jar (test/fixtures/demo-fabric.jar) + temp source trees;
+ * no network.
+ */
+
+import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { apply, makeTool } from '../lib/index.js'
+import { makeAuthoringTool } from '../lib/author/index.js'
+import { makeToolkitTool } from '../lib/toolkit/index.js'
+import { makeAuditTool } from '../lib/audit/index.js'
+import { makeForwardTool } from '../lib/forward/index.js'
+import { makeBridgeTool } from '../lib/bridge/index.js'
+import { makeWorkspaceTool } from '../lib/workspace/index.js'
+import { normalizeConfig } from '../lib/config.js'
+import { annotateRoutedResult, createRoutedTools } from '../lib/registry/middleware.js'
+import { decideRouting, detectTargetKind } from '../lib/registry/routing.js'
+import { CONVERGENCE_REDIRECTS, KIND_COUNTERPARTS, ROUTING_META_SCHEMA } from '../lib/registry/routes.js'
+import { MODE_BY_REF } from '../lib/registry/modes.js'
+import { moduleReportSchema } from '../lib/common/module.js'
+import { toolkitReportSchema } from '../lib/toolkit/render.js'
+import { reportSchema } from '../lib/tool/render.js'
+import { authorReportSchema } from '../lib/author/render.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(here, '..')
+const fixtureJar = path.join(here, 'fixtures', 'demo-fabric.jar')
+
+let passed = 0
+let failed = 0
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed++
+    console.log(`  ok   ${name}`)
+  } else {
+    failed++
+    console.error(`  FAIL ${name}${detail === undefined ? '' : ` — ${detail}`}`)
+  }
+}
+
+async function expectCode(promise, code) {
+  try {
+    await promise
+    return { threw: false, code: undefined, error: undefined }
+  } catch (error) {
+    return { threw: true, code: error?.code, error }
+  }
+}
+
+const tmp = await mkdtemp(path.join(tmpdir(), 'v400-routing-'))
+const oldTree = path.join(tmp, 'old-src')
+const newTree = path.join(tmp, 'new-src')
+const apiPackage = path.join('src', 'main', 'java', 'com', 'example', 'demo')
+await mkdir(path.join(oldTree, apiPackage), { recursive: true })
+await mkdir(path.join(newTree, apiPackage), { recursive: true })
+await mkdir(path.join(newTree, 'src', 'main', 'java', 'com', 'example', 'demo', 'util'), { recursive: true })
+await writeFile(
+  path.join(oldTree, apiPackage, 'Api.java'),
+  ['package com.example.demo;', '', 'public class Api {', '    public void alpha() {', '    }', '', '    public void beta() {', '    }', '}', ''].join('\n'),
+)
+await writeFile(
+  path.join(newTree, apiPackage, 'Api.java'),
+  ['package com.example.demo;', '', 'public class Api {', '    public void alpha() {', '    }', '}', ''].join('\n'),
+)
+await writeFile(
+  path.join(newTree, apiPackage, 'util', 'Helper.java'),
+  ['package com.example.demo.util;', '', 'public class Helper {', '    public static void help() {', '    }', '}', ''].join('\n'),
+)
+
+const config = normalizeConfig({})
+const definitions = [
+  makeTool(config, pluginRoot),
+  makeAuthoringTool(config),
+  makeToolkitTool(config),
+  makeAuditTool(config),
+  makeForwardTool(config),
+  makeBridgeTool(config),
+  makeWorkspaceTool(config, tmp),
+]
+const routed = createRoutedTools(definitions)
+const byName = Object.fromEntries(routed.map((definition) => [definition.name, definition]))
+const exec = { cwd: tmp }
+
+try {
+  /* [1] classification ---------------------------------------------------- */
+  console.log('[1] target classification')
+  check('directory -> workspace', detectTargetKind(newTree) === 'workspace')
+  check('jar -> jar', detectTargetKind(fixtureJar) === 'jar')
+  check('missing path -> null', detectTargetKind(path.join(tmp, 'missing.jar')) === null)
+  check('ordinary file -> null', detectTargetKind(path.join(newTree, apiPackage, 'Api.java')) === null)
+
+  /* [2] pass-through ------------------------------------------------------ */
+  console.log('[2] pass-through')
+  const inspect = await byName.decompile_mc_mod_jar.execute({ mode: 'inspect', target: fixtureJar, iOwnTheRights: true }, exec)
+  check('decompile inspect on a jar runs unchanged', inspect.mode === 'inspect' && inspect.ok === true)
+  check('pass-through result carries no meta key', !('meta' in inspect), JSON.stringify(Object.keys(inspect)))
+  const auditNative = await byName.mc_mod_audit.execute({ mode: 'native', target: fixtureJar, iOwnTheRights: true }, exec)
+  check('audit native on a jar runs unchanged', auditNative.mode === 'native' && auditNative.ok === true && !('meta' in auditNative))
+  const passMissing = decideRouting('mc_mod_audit', { mode: 'strings', jarPath: path.join(tmp, 'nope.jar'), iOwnTheRights: true }, { cwd: tmp })
+  check('missing target passes to the tool parser', passMissing.kind === 'pass' && passMissing.targetKind === null)
+  const passUnknown = decideRouting('mc_mod_audit', { mode: 'bogus-mode', jarPath: newTree }, { cwd: tmp })
+  check('unknown mode passes to the tool parser', passUnknown.kind === 'pass')
+  const passOtherTool = decideRouting('author_mc_mod_code', { mode: 'check', root: fixtureJar }, { cwd: tmp })
+  check('author modes are never kind-routed', passOtherTool.kind === 'pass')
+
+  /* [3] convergence: decompile.risks -> audit.risk-report ---------------- */
+  console.log('[3] convergence redirect: decompile_mc_mod_jar/risks')
+  const risks = await byName.decompile_mc_mod_jar.execute(
+    { mode: 'risks', target: fixtureJar, iOwnTheRights: true, writeReport: false },
+    exec,
+  )
+  const risksMeta = risks?.meta?.redirectedFrom
+  check('risks runs as mc_mod_audit/risk-report', risks.mode === 'risk-report' && risks.ok === true, JSON.stringify(risks?.summary ?? risks?.error))
+  check(
+    'meta.redirectedFrom records the origin and destination',
+    risksMeta?.from === 'decompile_mc_mod_jar/risks' && risksMeta?.to === 'mc_mod_audit/risk-report' && risksMeta?.reason === 'convergence-redirect',
+    JSON.stringify(risksMeta),
+  )
+  check('meta records cluster, kinds and declared input kind', risksMeta?.cluster === 'jar-risk' && risksMeta?.targetKind === 'jar' && risksMeta?.declaredInputKind === 'jar')
+  check('no argument was renamed for risks', Array.isArray(risksMeta?.parameterAlignment) && risksMeta.parameterAlignment.length === 0)
+  check('a routing note is appended to notes', Array.isArray(risks.notes) && risks.notes.some((line) => line.startsWith('[routing] decompile_mc_mod_jar/risks was routed to mc_mod_audit/risk-report')))
+
+  /* [4] convergence with argument re-spelling: decompile.strings ------- */
+  console.log('[4] convergence redirect: decompile_mc_mod_jar/strings with parameter alignment')
+  const strings = await byName.decompile_mc_mod_jar.execute(
+    { mode: 'strings', target: fixtureJar, iOwnTheRights: true, minLength: 3 },
+    exec,
+  )
+  const stringsMeta = strings?.meta?.redirectedFrom
+  check('strings runs as mc_mod_audit/strings', strings.mode === 'strings' && strings.ok === true)
+  check('minLength is re-spelled as minStringLength', stringsMeta?.parameterAlignment?.some((pair) => pair.from === 'minLength' && pair.to === 'minStringLength'), JSON.stringify(stringsMeta?.parameterAlignment))
+  check('minLength is recorded as dropped from the routed call', Array.isArray(stringsMeta?.droppedArgs) && stringsMeta.droppedArgs.includes('minLength'), JSON.stringify(stringsMeta?.droppedArgs))
+
+  /* [5] convergence: bridge.version-diff -> forward.api-compat ---------- */
+  console.log('[5] convergence redirect: mc_mod_bridge/version-diff -> mc_mod_forward/api-compat')
+  const compat = await byName.mc_mod_bridge.execute(
+    { mode: 'version-diff', root: newTree, sourceDir: oldTree, libraryDir: newTree },
+    exec,
+  )
+  const compatMeta = compat?.meta?.redirectedFrom
+  check('version-diff runs as forward api-compat', compat.mode === 'api-compat' && typeof compat.ok === 'boolean', JSON.stringify(compat?.summary ?? compat?.error))
+  check(
+    'sourceDir becomes compareWith and libraryDir becomes root',
+    compatMeta?.from === 'mc_mod_bridge/version-diff' &&
+      compatMeta?.to === 'mc_mod_forward/api-compat' &&
+      compatMeta?.reason === 'convergence-redirect' &&
+      compatMeta?.cluster === 'api-surface' &&
+      compatMeta?.parameterAlignment?.some((pair) => pair.from === 'sourceDir' && pair.to === 'compareWith') &&
+      compatMeta?.parameterAlignment?.some((pair) => pair.from === 'libraryDir' && pair.to === 'root'),
+    JSON.stringify(compatMeta),
+  )
+  check('aligned-away arguments are listed as dropped', ['sourceDir', 'libraryDir'].every((key) => compatMeta?.droppedArgs?.includes(key)), JSON.stringify(compatMeta?.droppedArgs))
+  check('the comparison actually saw the removed method', JSON.stringify(compat).includes('beta'), 'api-compat report does not mention beta')
+
+  /* [6] convergence alias: toolkit.changelog -> decompile.diff ---------- */
+  console.log('[6] toolkit.changelog routes to decompile.diff when the caller carries iOwnTheRights')
+  const sourcedChangelog = await byName.mc_mod_toolkit.execute(
+    { mode: 'changelog', root: tmp, left: oldTree, right: newTree, iUnderstandOriginality: true, iOwnTheRights: true },
+    exec,
+  )
+  const changelogMeta = sourcedChangelog?.meta?.redirectedFrom
+  check(
+    'toolkit changelog with iOwnTheRights runs as decompile diff',
+    sourcedChangelog.mode === 'diff' && sourcedChangelog.ok === true,
+    JSON.stringify(sourcedChangelog?.summary ?? sourcedChangelog?.error ?? Object.keys(sourcedChangelog ?? {})),
+  )
+  check(
+    'alias provenance names the source-diff cluster and convergence-alias',
+    changelogMeta?.from === 'mc_mod_toolkit/changelog' &&
+      changelogMeta?.to === 'decompile_mc_mod_jar/diff' &&
+      changelogMeta?.reason === 'convergence-alias' &&
+      changelogMeta?.cluster === 'source-diff' &&
+      changelogMeta?.targetKind === 'workspace' &&
+      changelogMeta?.declaredInputKind === 'workspace',
+    JSON.stringify(changelogMeta),
+  )
+  check(
+    'left becomes target and right becomes compareTarget',
+    changelogMeta?.parameterAlignment?.some((pair) => pair.from === 'left' && pair.to === 'target') &&
+      changelogMeta?.parameterAlignment?.some((pair) => pair.from === 'right' && pair.to === 'compareTarget'),
+    JSON.stringify(changelogMeta?.parameterAlignment),
+  )
+  check(
+    'toolkit-only arguments are listed as dropped',
+    ['root', 'left', 'right'].every((key) => changelogMeta?.droppedArgs?.includes(key)),
+    JSON.stringify(changelogMeta?.droppedArgs),
+  )
+  check(
+    'the routed diff saw the changed and added files',
+    sourcedChangelog.diff !== undefined && sourcedChangelog.diff.filesCompared >= 1 && sourcedChangelog.diff.changed >= 1 && sourcedChangelog.diff.added >= 1,
+    JSON.stringify(sourcedChangelog.diff === undefined ? null : { filesCompared: sourcedChangelog.diff.filesCompared, added: sourcedChangelog.diff.added, changed: sourcedChangelog.diff.changed }),
+  )
+  check(
+    'the routed diff wrote its HTML report',
+    typeof sourcedChangelog.diff?.htmlPath === 'string' && existsSync(sourcedChangelog.diff.htmlPath),
+    String(sourcedChangelog.diff?.htmlPath),
+  )
+  check(
+    'a directory target carries no jar / loader / metadata summary',
+    sourcedChangelog.jar === undefined && sourcedChangelog.loader === undefined && sourcedChangelog.metadata === undefined,
+    JSON.stringify({ jar: sourcedChangelog.jar !== undefined, loader: sourcedChangelog.loader !== undefined }),
+  )
+  check(
+    'the routing note is appended to the diff envelope',
+    Array.isArray(sourcedChangelog.notes) && sourcedChangelog.notes.some((note) => typeof note === 'string' && note.startsWith('[routing] mc_mod_toolkit/changelog was routed to decompile_mc_mod_jar/diff')),
+    JSON.stringify(sourcedChangelog.notes),
+  )
+  const legacyChangelog = await byName.mc_mod_toolkit.execute(
+    { mode: 'changelog', root: tmp, left: oldTree, right: newTree, iUnderstandOriginality: true },
+    exec,
+  )
+  check('toolkit changelog without iOwnTheRights stays on the legacy path', legacyChangelog.mode === 'changelog' && legacyChangelog.ok === true && !('meta' in legacyChangelog), JSON.stringify(Object.keys(legacyChangelog ?? {})))
+
+  /* [6b] direct decompile diff on two source directories ---------------- */
+  console.log('[6b] decompile_mc_mod_jar diff accepts two source directories as target')
+  const directDiff = await byName.decompile_mc_mod_jar.execute(
+    { mode: 'diff', target: oldTree, compareTarget: newTree, iOwnTheRights: true },
+    exec,
+  )
+  check(
+    'diff runs without a jar target and reports ok',
+    directDiff.ok === true && directDiff.mode === 'diff' && directDiff.tool === 'decompile_mc_mod_jar',
+    JSON.stringify(directDiff?.summary ?? directDiff?.error ?? Object.keys(directDiff ?? {})),
+  )
+  check('directory-target diff has no jar summary', directDiff.jar === undefined && directDiff.loader === undefined && directDiff.metadata === undefined, JSON.stringify(Object.keys(directDiff ?? {})))
+  check(
+    'directory-target diff compares both trees and records the added and changed files',
+    directDiff.diff !== undefined && directDiff.diff.filesCompared >= 2 && directDiff.diff.changed >= 1 && directDiff.diff.added >= 1,
+    JSON.stringify(directDiff.diff === undefined ? null : { filesCompared: directDiff.diff.filesCompared, added: directDiff.diff.added, changed: directDiff.diff.changed }),
+  )
+  check('directory-target diff writes the HTML report', typeof directDiff.diff?.htmlPath === 'string' && existsSync(directDiff.diff.htmlPath), String(directDiff.diff?.htmlPath))
+  check('directory-target diff carries the ownership compliance block', directDiff.compliance?.policy === 'own-work-only' && directDiff.compliance?.confirmed === true, JSON.stringify(directDiff.compliance))
+  const diffNoConsent = await expectCode(byName.decompile_mc_mod_jar.execute({ mode: 'diff', target: oldTree, compareTarget: newTree }, exec))
+  check('directory-target diff without iOwnTheRights is refused', diffNoConsent.threw && diffNoConsent.code === 'E_OWNERSHIP_NOT_CONFIRMED', `${diffNoConsent.code}: ${diffNoConsent.error?.message}`)
+
+  /* [7] kind counterpart: toolkit.arch on a jar -------------------------- */
+  console.log('[7] kind mismatch: mc_mod_toolkit/arch handed a jar')
+  const archNeedsConsent = await expectCode(
+    byName.mc_mod_toolkit.execute({ mode: 'arch', root: fixtureJar, iUnderstandOriginality: true }, exec),
+  )
+  check('jar target without iOwnTheRights is refused', archNeedsConsent.threw && archNeedsConsent.code === 'E_TARGET_KIND_MISMATCH', `${archNeedsConsent.code}: ${archNeedsConsent.error?.message}`)
+  check(
+    'the error names expected kind, actual kind and the counterpart + consent',
+    /expects a project \/ source directory/.test(archNeedsConsent.error?.message ?? '') &&
+      /mod jar \(\.jar\)/.test(archNeedsConsent.error?.message ?? '') &&
+      /mc_mod_audit\/arch-map/.test(archNeedsConsent.error?.hint ?? '') &&
+      /iOwnTheRights: true/.test(archNeedsConsent.error?.hint ?? ''),
+    `${archNeedsConsent.error?.message} | ${archNeedsConsent.error?.hint}`,
+  )
+  const archFromToolkit = await byName.mc_mod_toolkit.execute(
+    { mode: 'arch', root: fixtureJar, iUnderstandOriginality: true, iOwnTheRights: true },
+    exec,
+  )
+  const archFromToolkitMeta = archFromToolkit?.meta?.redirectedFrom
+  check('with consent the call runs as mc_mod_audit/arch-map', archFromToolkit.mode === 'arch-map' && archFromToolkit.ok === true, JSON.stringify(archFromToolkit?.summary ?? archFromToolkit?.error))
+  check(
+    'meta records input-kind-mismatch, cluster architecture, root -> target',
+    archFromToolkitMeta?.from === 'mc_mod_toolkit/arch' &&
+      archFromToolkitMeta?.to === 'mc_mod_audit/arch-map' &&
+      archFromToolkitMeta?.reason === 'input-kind-mismatch' &&
+      archFromToolkitMeta?.cluster === 'architecture' &&
+      archFromToolkitMeta?.targetKind === 'jar' &&
+      archFromToolkitMeta?.declaredInputKind === 'workspace' &&
+      archFromToolkitMeta?.parameterAlignment?.some((pair) => pair.from === 'root' && pair.to === 'target') &&
+      archFromToolkitMeta?.droppedArgs?.includes('root'),
+    JSON.stringify(archFromToolkitMeta),
+  )
+
+  /* [8] kind counterpart: audit.arch-map on a source directory ---------- */
+  console.log('[8] kind mismatch: mc_mod_audit/arch-map handed a source directory')
+  const archNoOriginality = await expectCode(
+    byName.mc_mod_audit.execute({ mode: 'arch-map', jarPath: newTree, iOwnTheRights: true }, exec),
+  )
+  check('routing into the toolkit does not fabricate iUnderstandOriginality', archNoOriginality.threw && archNoOriginality.code === 'E_TARGET_KIND_MISMATCH', `${archNoOriginality.code}: ${archNoOriginality.error?.message}`)
+  check(
+    'the hint names the toolkit flag and the counterpart',
+    /mc_mod_toolkit\/arch/.test(archNoOriginality.error?.hint ?? '') && /iUnderstandOriginality: true/.test(archNoOriginality.error?.hint ?? ''),
+    archNoOriginality.error?.hint,
+  )
+  const archFromAudit = await byName.mc_mod_audit.execute(
+    { mode: 'arch-map', jarPath: 'new-src', iOwnTheRights: true, iUnderstandOriginality: true },
+    exec,
+  )
+  const archFromAuditMeta = archFromAudit?.meta?.redirectedFrom
+  check('relative directory path is classified and routed to mc_mod_toolkit/arch', archFromAudit.mode === 'arch' && archFromAudit.ok === true, JSON.stringify(archFromAudit?.summary ?? archFromAudit?.error))
+  check(
+    'meta records workspace target, jarPath -> root',
+    archFromAuditMeta?.from === 'mc_mod_audit/arch-map' &&
+      archFromAuditMeta?.to === 'mc_mod_toolkit/arch' &&
+      archFromAuditMeta?.reason === 'input-kind-mismatch' &&
+      archFromAuditMeta?.targetKind === 'workspace' &&
+      archFromAuditMeta?.declaredInputKind === 'jar' &&
+      archFromAuditMeta?.parameterAlignment?.some((pair) => pair.from === 'jarPath' && pair.to === 'root') &&
+      archFromAuditMeta?.droppedArgs?.includes('jarPath'),
+    JSON.stringify(archFromAuditMeta),
+  )
+
+  /* [9] kind counterpart: audit.bytecode-diff on source directories ----- */
+  /* [9] kind counterpart: mc_mod_bridge/version-diff handed jars -------- */
+  console.log('[9] kind mismatch: mc_mod_bridge/version-diff handed jars')
+  const secondJar = path.join(here, 'fixtures', 'demo-forge.jar')
+  const versionDiffNoConsent = await expectCode(
+    byName.mc_mod_bridge.execute({ mode: 'version-diff', sourceDir: fixtureJar, libraryDir: secondJar }, exec),
+  )
+  check('jar target without iOwnTheRights is refused', versionDiffNoConsent.threw && versionDiffNoConsent.code === 'E_TARGET_KIND_MISMATCH', `${versionDiffNoConsent.code}: ${versionDiffNoConsent.error?.message}`)
+  check(
+    'the hint names bytecode-diff and consent',
+    /mc_mod_audit\/bytecode-diff/.test(versionDiffNoConsent.error?.hint ?? '') && /iOwnTheRights: true/.test(versionDiffNoConsent.error?.hint ?? ''),
+    versionDiffNoConsent.error?.hint,
+  )
+  const bytecodeFromVersionDiff = await byName.mc_mod_bridge.execute(
+    { mode: 'version-diff', sourceDir: fixtureJar, libraryDir: secondJar, iOwnTheRights: true },
+    exec,
+  )
+  const bytecodeMeta = bytecodeFromVersionDiff?.meta?.redirectedFrom
+  check('with consent the call runs as mc_mod_audit/bytecode-diff', bytecodeFromVersionDiff.mode === 'bytecode-diff', JSON.stringify(bytecodeFromVersionDiff?.summary ?? bytecodeFromVersionDiff?.error))
+  check(
+    'meta records compiled-diff cluster, jar target and both re-spellings',
+    bytecodeMeta?.from === 'mc_mod_bridge/version-diff' &&
+      bytecodeMeta?.to === 'mc_mod_audit/bytecode-diff' &&
+      bytecodeMeta?.reason === 'input-kind-mismatch' &&
+      bytecodeMeta?.cluster === 'compiled-diff' &&
+      bytecodeMeta?.targetKind === 'jar' &&
+      bytecodeMeta?.declaredInputKind === 'workspace' &&
+      bytecodeMeta?.parameterAlignment?.some((pair) => pair.from === 'sourceDir' && pair.to === 'compareJarPath') &&
+      bytecodeMeta?.parameterAlignment?.some((pair) => pair.from === 'libraryDir' && pair.to === 'target'),
+    JSON.stringify(bytecodeMeta),
+  )
+  check('sourceDir and libraryDir are dropped from the routed call', ['sourceDir', 'libraryDir'].every((key) => bytecodeMeta?.droppedArgs?.includes(key)), JSON.stringify(bytecodeMeta?.droppedArgs))
+
+  const bytecodeOnDirs = await expectCode(
+    byName.mc_mod_audit.execute({ mode: 'bytecode-diff', jarPath: oldTree, compareJarPath: newTree, iOwnTheRights: true }, exec),
+  )
+  check('audit bytecode-diff handed source directories is refused', bytecodeOnDirs.threw && bytecodeOnDirs.code === 'E_TARGET_KIND_MISMATCH', String(bytecodeOnDirs.code))
+  check('the hint says there is no automatic counterpart for that pair', /no automatic counterpart/.test(bytecodeOnDirs.error?.hint ?? ''), bytecodeOnDirs.error?.hint)
+
+  /* [10] mismatch with no counterpart ------------------------------------ */
+  console.log('[10] mismatch with no automatic counterpart')
+  const noCounterpart = await expectCode(
+    byName.mc_mod_audit.execute({ mode: 'reflection', jarPath: newTree, iOwnTheRights: true }, exec),
+  )
+  check('audit reflection on a source directory is refused', noCounterpart.threw && noCounterpart.code === 'E_TARGET_KIND_MISMATCH')
+  check(
+    'message names tool/mode, expected and actual kind',
+    /mc_mod_audit\/reflection expects a mod jar \(\.jar\)/.test(noCounterpart.error?.message ?? '') && /project \/ source directory/.test(noCounterpart.error?.message ?? ''),
+    noCounterpart.error?.message,
+  )
+  check('hint says no automatic counterpart', /no automatic counterpart/.test(noCounterpart.error?.hint ?? ''), noCounterpart.error?.hint)
+  const workspaceDirAsJar = await expectCode(
+    byName.mc_mod_bridge.execute({ mode: 'guard', root: fixtureJar }, exec),
+  )
+  check('bridge guard on a jar is refused', workspaceDirAsJar.threw && workspaceDirAsJar.code === 'E_TARGET_KIND_MISMATCH', String(workspaceDirAsJar.code))
+
+  /* [11] disabled destination module ------------------------------------- */
+  console.log('[11] destination module disabled in the profile')
+  const decompileOnly = createRoutedTools([definitions[0]])
+  const unavailable = await expectCode(
+    decompileOnly[0].execute({ mode: 'risks', target: fixtureJar, iOwnTheRights: true }, exec),
+  )
+  check('risks in a decompile-only profile fails with E_AUDIT_DISABLED', unavailable.threw && unavailable.code === 'E_AUDIT_DISABLED', `${unavailable.code}: ${unavailable.error?.message}`)
+  check('the error hint names the enabling flag', /enableAudit/.test(unavailable.error?.hint ?? ''), unavailable.error?.hint)
+  const auditOnly = createRoutedTools([definitions[3]])
+  const unavailableToolkit = await expectCode(
+    auditOnly[0].execute({ mode: 'arch-map', jarPath: newTree, iOwnTheRights: true, iUnderstandOriginality: true }, exec),
+  )
+  check('arch-map on a dir in an audit-only profile fails with E_TOOLKIT_DISABLED', unavailableToolkit.threw && unavailableToolkit.code === 'E_TOOLKIT_DISABLED', String(unavailableToolkit.code))
+
+  /* [12] apply() registers wrapped tools through the middleware ---------- */
+  console.log('[12] apply() integration')
+  const registered = []
+  const fakeCtx = {
+    tools: {
+      register(tool) {
+        registered.push(tool)
+        return () => {}
+      },
+    },
+    effect(fn) {
+      return fn()
+    },
+    get() {
+      return undefined
+    },
+  }
+  apply(fakeCtx, {})
+  check(
+    'all seven tools are registered in the documented order',
+    JSON.stringify(registered.map((tool) => tool.name)) ===
+      JSON.stringify(['decompile_mc_mod_jar', 'author_mc_mod_code', 'mc_mod_toolkit', 'mc_mod_audit', 'mc_mod_forward', 'mc_mod_bridge', 'mc_mod_workspace']),
+    JSON.stringify(registered.map((tool) => tool.name)),
+  )
+  const registeredDecompile = registered.find((tool) => tool.name === 'decompile_mc_mod_jar')
+  const viaApply = await registeredDecompile.execute({ mode: 'strings', target: fixtureJar, iOwnTheRights: true, minLength: 2 }, exec)
+  check('a tool registered through apply() is routed', viaApply.mode === 'strings' && viaApply.meta?.redirectedFrom?.to === 'mc_mod_audit/strings', JSON.stringify(viaApply?.meta?.redirectedFrom))
+
+  const partial = []
+  apply(
+    {
+      tools: {
+        register(tool) {
+          partial.push(tool)
+          return () => {}
+        },
+      },
+      effect(fn) {
+        return fn()
+      },
+      get() {
+        return undefined
+      },
+    },
+    { enableAudit: true, enableToolkit: true, enableAuthoring: false, enableForward: false, enableBridge: false, enableWorkspace: false },
+  )
+  check('disabled modules are not registered', JSON.stringify(partial.map((tool) => tool.name)) === JSON.stringify(['decompile_mc_mod_jar', 'mc_mod_toolkit', 'mc_mod_audit']), JSON.stringify(partial.map((tool) => tool.name)))
+  const partialDecompile = partial.find((tool) => tool.name === 'decompile_mc_mod_jar')
+  const partialRisks = await partialDecompile.execute({ mode: 'risks', target: fixtureJar, iOwnTheRights: true, writeReport: false }, exec)
+  check('apply() with the audit module enabled routes risks', partialRisks.mode === 'risk-report' && partialRisks.meta?.redirectedFrom?.to === 'mc_mod_audit/risk-report', JSON.stringify(partialRisks?.meta?.redirectedFrom ?? partialRisks?.error))
+
+  /* [13] schemas accept meta; annotateRoutedResult is conservative -------- */
+  console.log('[13] output schemas and annotation')
+  check('moduleReportSchema declares meta', moduleReportSchema(['inspect']).properties.meta?.properties?.redirectedFrom !== undefined)
+  check('toolkitReportSchema declares meta', toolkitReportSchema.properties.meta?.properties?.redirectedFrom !== undefined)
+  check('decompile reportSchema declares meta', reportSchema.properties.meta?.properties?.redirectedFrom !== undefined)
+  check('authorReportSchema declares meta', authorReportSchema.properties.meta?.properties?.redirectedFrom !== undefined)
+  // DSH's tool registry validates every schema against a strict subset: `type`
+  // must be one string, never an array (nullable values use `oneOf` instead).
+  const collectTypeArrays = (node, at, found) => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => collectTypeArrays(item, `${at}[${index}]`, found))
+      return found
+    }
+    if (node === null || typeof node !== 'object') return found
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'type' && Array.isArray(value)) found.push(at)
+      collectTypeArrays(value, `${at}.${key}`, found)
+    }
+    return found
+  }
+  const dshSchemas = [
+    ['ROUTING_META_SCHEMA', ROUTING_META_SCHEMA],
+    ['moduleReportSchema', moduleReportSchema(['inspect'])],
+    ['toolkitReportSchema', toolkitReportSchema],
+    ['reportSchema', reportSchema],
+    ['authorReportSchema', authorReportSchema],
+    ...registered.flatMap((tool) => [
+      [`${tool.name}.parameters`, tool.parameters],
+      [`${tool.name}.output`, tool.output?.schema],
+    ]),
+  ]
+  const typeArrayOffenders = dshSchemas.flatMap(([label, schema]) => collectTypeArrays(schema, label, []))
+  check('no tool or report schema uses a union type array', typeArrayOffenders.length === 0, typeArrayOffenders.join(', '))
+  const nullableKinds = ROUTING_META_SCHEMA.properties.redirectedFrom.properties.targetKind
+  check(
+    'targetKind stays nullable through a single-type oneOf',
+    nullableKinds.oneOf?.length === 2 &&
+      nullableKinds.oneOf[0]?.type === 'string' &&
+      JSON.stringify(nullableKinds.oneOf[0]?.enum) === JSON.stringify(['jar', 'workspace']) &&
+      nullableKinds.oneOf[1]?.type === 'null',
+    JSON.stringify(nullableKinds),
+  )
+  const annotated = annotateRoutedResult({ ok: true, notes: ['existing'], meta: { keep: 1 } }, { from: 'a/b', to: 'c/d', reason: 'convergence-redirect', cluster: 'x', targetKind: 'jar', declaredInputKind: 'jar', parameterAlignment: [], droppedArgs: [], note: 'n' })
+  check('annotateRoutedResult keeps prior notes and meta keys', annotated.notes.length === 2 && annotated.notes[0] === 'existing' && annotated.meta.keep === 1 && annotated.meta.redirectedFrom.to === 'c/d')
+  check('annotateRoutedResult leaves non-objects alone', annotateRoutedResult(null, {}) === null && annotateRoutedResult('text', {}) === 'text')
+
+  /* [14] route table invariants ------------------------------------------ */
+  console.log('[14] route table invariants')
+  for (const rule of CONVERGENCE_REDIRECTS) {
+    const source = MODE_BY_REF.get(rule.from)
+    const dest = MODE_BY_REF.get(rule.to)
+    check(`${rule.from} -> ${rule.to} resolves and the destination accepts the source kind`, source !== undefined && dest !== undefined && (dest.inputKind === 'both' || dest.inputKind === source.inputKind))
+  }
+  for (const rule of KIND_COUNTERPARTS) {
+    const source = MODE_BY_REF.get(rule.from)
+    const dest = MODE_BY_REF.get(rule.to)
+    check(`${rule.from} [${rule.when}] -> ${rule.to} resolves with a real kind mismatch`, source !== undefined && dest !== undefined && source.inputKind !== 'both' && source.inputKind !== rule.when && (dest.inputKind === 'both' || dest.inputKind === rule.when))
+  }
+} finally {
+  await rm(tmp, { recursive: true, force: true }).catch(() => {})
+}
+
+console.log(`\nv4.0.0 routing: ${passed} passed, ${failed} failed`)
+process.exit(failed === 0 ? 0 : 1)
+```
+
+## test/v400-workflow.mjs
+
+```javascript
+/**
+ * v4.0.0 alpha.1 — step 3: autoProbe + declarative pipeline workflows.
+ *
+ * Every jar, mapping file and project tree used here is written by this suite
+ * from plain strings. No third-party jar is opened and nothing is redistributed.
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v400-workflow-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const zipper = await load('core/zipper.js')
+const schema = await load('workspace/schema.js')
+const run = await load('workspace/run.js')
+const probeLib = await load('workspace/autoprobe.js')
+const workflows = await load('workspace/workflows.js')
+const registry = await load('registry/modes.js')
+
+const workspaceArgs = (raw) => schema.parseWorkspaceArgs({ ...raw }, { cwd: base, enabled: true })
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+async function expectCode(promise, code) {
+  try {
+    await promise
+    throw new Error('expected ' + code + ' but the call succeeded')
+  } catch (error) {
+    if (error && error.code !== code) throw new Error('expected ' + code + ', got ' + String(error && error.code) + ': ' + (error && error.message))
+    return error
+  }
+}
+
+const codes = (report) => (report.findings ?? []).map((entry) => entry.code)
+const has = (report, code) => codes(report).includes(code)
+const stage = (report, mode) => (report.data?.stages ?? []).find((entry) => entry.mode === mode)
+
+async function write(relative, text) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, text, 'utf8')
+  return target
+}
+
+const CLASS_HEADER = Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x41, 0x00, 0x10, 0x0a, 0x00, 0x03, 0x00, 0x0c, 0x07])
+
+async function writeJar(relative, entries) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await zipper.writeZip(target, entries)
+  return target
+}
+
+function fabricJson(id, minecraft) {
+  const json = { schemaVersion: 1, id, version: '1.0.0' }
+  if (minecraft !== undefined) json.depends = { minecraft, fabricloader: '>=0.15.0' }
+  return JSON.stringify(json)
+}
+
+/* ------------------------------------------------- [fixtures] */
+
+const obfJar = await writeJar('jars/obf-mod.jar', [
+  { name: 'fabric.mod.json', data: fabricJson('obf_mod', '>=1.21.1') },
+  { name: 'a.class', data: CLASS_HEADER },
+  { name: 'b.class', data: CLASS_HEADER },
+  { name: 'c.class', data: CLASS_HEADER },
+  { name: 'd.class', data: CLASS_HEADER },
+])
+
+const obfUnknownVersionJar = await writeJar('jars/obf-unknown.jar', [
+  { name: 'fabric.mod.json', data: fabricJson('obf_unknown') },
+  { name: 'a.class', data: CLASS_HEADER },
+  { name: 'b.class', data: CLASS_HEADER },
+  { name: 'c.class', data: CLASS_HEADER },
+  { name: 'd.class', data: CLASS_HEADER },
+])
+
+const nativeJar = await writeJar('jars/native-mod.jar', [
+  { name: 'fabric.mod.json', data: fabricJson('native_mod', '>=26.1') },
+  { name: 'net/minecraft/server/level/ServerPlayer.class', data: CLASS_HEADER },
+  { name: 'net/minecraft/world/entity/player/Player.class', data: CLASS_HEADER },
+  { name: 'net/minecraft/client/Minecraft.class', data: CLASS_HEADER },
+  { name: 'net/minecraft/util/RandomSource.class', data: CLASS_HEADER },
+  { name: 'net/minecraft/core/Registry.class', data: CLASS_HEADER },
+])
+
+const cleanJar = path.join(here, 'fixtures', 'demo-fabric.jar')
+if (!existsSync(cleanJar)) throw new Error('fixture missing: test/fixtures/demo-fabric.jar (run npm run fixtures)')
+
+const TINY = [
+  'tiny\t2\t0\tofficial\tnamed',
+  'c\ta\tcom/example/ReadableA',
+  'c\tb\tcom/example/ReadableB',
+  'c\tc\tcom/example/ReadableC',
+  'c\td\tcom/example/ReadableD',
+  '',
+].join('\n')
+const tinyFile = await write('mappings/tiny-mapping.tiny', TINY)
+
+const projectDir = path.join(base, 'proj-1211')
+await mkdir(projectDir, { recursive: true })
+await write('proj-1211/gradle.properties', 'minecraft_version=1.21.1\nmod_id=demo_proj\n')
+await write('proj-1211/build.gradle', "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n")
+await write('proj-1211/src/main/resources/fabric.mod.json', fabricJson('demo_proj', '>=1.21.1'))
+await write('proj-1211/src/main/java/com/example/proj/Demo.java', 'package com.example.proj;\n\npublic class Demo {\n}\n');
+
+(async () => {
+  /* ------------------------------------------------- [1] autoProbe */
+
+  process.stdout.write('\n[1] autoProbe classification\n')
+
+  await check('a clean fabric jar is classified from its metadata', async () => {
+    const probe = await probeLib.autoProbe(cleanJar, { cwd: base })
+    assert(probe.kind === 'jar', 'kind ' + probe.kind)
+    assert(probe.loader === 'fabric', 'loader ' + probe.loader)
+    assert(probe.mcVersion === '1.20', 'mcVersion ' + probe.mcVersion)
+    assert(probe.mcVersionSource === 'metadata', 'source ' + probe.mcVersionSource)
+    assert(probe.modId === 'demo_decompiler_fixture', 'modId ' + probe.modId)
+    assert(probe.obfuscation.status === 'clean', 'status ' + probe.obfuscation.status)
+    assert(probe.obfuscation.needsMapping === false, 'clean jar must not need mappings')
+    assert(probe.suggestedMappingSource === null, 'suggested source ' + probe.suggestedMappingSource)
+    assert(path.isAbsolute(probe.target) && probe.target.endsWith('demo-fabric.jar'), 'target ' + probe.target)
+  })
+
+  await check('short-named classes flag an obfuscated jar and suggest a mapping source', async () => {
+    const probe = await probeLib.autoProbe(obfJar, { cwd: base })
+    assert(probe.kind === 'jar', 'kind ' + probe.kind)
+    assert(probe.loader === 'fabric', 'loader ' + probe.loader)
+    assert(probe.mcVersion === '1.21.1', 'mcVersion ' + probe.mcVersion)
+    assert(probe.modId === 'obf_mod', 'modId ' + probe.modId)
+    assert(probe.obfuscation.status === 'heavily-obfuscated', 'status ' + probe.obfuscation.status)
+    assert(probe.obfuscation.needsMapping === true, 'obfuscated jar must need mappings')
+    assert(probe.obfuscation.nativeEra === false, 'not a native-era jar')
+    assert(probe.suggestedMappingSource === 'yarn', 'suggested source ' + probe.suggestedMappingSource)
+    assert(Array.isArray(probe.evidence) && probe.evidence.length > 0, 'no evidence recorded')
+  })
+
+  await check('readable net/minecraft classes with 26.1 metadata are the unobfuscated era', async () => {
+    const probe = await probeLib.autoProbe(nativeJar, { cwd: base })
+    assert(probe.kind === 'jar', 'kind ' + probe.kind)
+    assert(probe.mcVersion === '26.1', 'mcVersion ' + probe.mcVersion)
+    assert(probe.obfuscation.nativeEra === true, 'nativeEra false: ' + JSON.stringify(probe.obfuscation))
+    assert(probe.obfuscation.status === 'unobfuscated-era', 'status ' + probe.obfuscation.status)
+    assert(probe.obfuscation.needsMapping === false, 'native-era jar must not need mappings')
+    assert(probe.suggestedMappingSource === null, 'suggested source ' + probe.suggestedMappingSource)
+  })
+
+  await check('a project directory is probed from gradle.properties and mod metadata', async () => {
+    const probe = await probeLib.autoProbe(projectDir, { cwd: base })
+    assert(probe.kind === 'workspace', 'kind ' + probe.kind)
+    assert(probe.loader === 'fabric', 'loader ' + probe.loader)
+    assert(probe.mcVersion === '1.21.1', 'mcVersion ' + probe.mcVersion)
+    assert(probe.mcVersionSource === 'gradle.properties', 'source ' + probe.mcVersionSource)
+    assert(probe.modId === 'demo_proj', 'modId ' + probe.modId)
+    assert(probe.obfuscation.status === 'not-applicable', 'status ' + probe.obfuscation.status)
+    assert(probe.obfuscation.needsMapping === false, 'project must not need mappings')
+    assert(probe.suggestedMappingSource === null, 'suggested source ' + probe.suggestedMappingSource)
+  })
+
+  await check('a relative target resolves against the cwd option', async () => {
+    const probe = await probeLib.autoProbe('jars/obf-mod.jar', { cwd: base })
+    assert(probe.target === obfJar, 'target ' + probe.target)
+  })
+
+  await check('caller overrides win over detection', async () => {
+    const probe = await probeLib.autoProbe(obfJar, { cwd: base, mcVersion: '1.20.1', loader: 'forge' })
+    assert(probe.mcVersion === '1.20.1', 'mcVersion ' + probe.mcVersion)
+    assert(probe.mcVersionSource === 'override', 'source ' + probe.mcVersionSource)
+    assert(probe.loader === 'forge', 'loader ' + probe.loader)
+    assert(probe.suggestedMappingSource === 'srg', 'suggested ' + probe.suggestedMappingSource)
+  })
+
+  await check('a missing path or non-jar file is rejected as E_BAD_ARGUMENT', async () => {
+    await expectCode(probeLib.autoProbe(path.join(base, 'does-not-exist'), { cwd: base }), 'E_BAD_ARGUMENT')
+    const txt = await write('notes.txt', 'not a mod')
+    await expectCode(probeLib.autoProbe(txt, { cwd: base }), 'E_BAD_ARGUMENT')
+  })
+
+  await check('publicProbe strips the internal preflight report', async () => {
+    const probe = await probeLib.autoProbe(obfJar, { cwd: base })
+    assert(probe.preflight !== undefined && typeof probe.preflight.zipOk === 'boolean', 'internal preflight missing')
+    const pub = probeLib.publicProbe(probe)
+    assert(pub.preflight === undefined, 'publicProbe leaked preflight')
+    assert(pub.kind === 'jar' && pub.obfuscation.needsMapping === true, 'publicProbe lost fields')
+  })
+
+  /* ------------------------------------------------- [2] workflow registry */
+
+  process.stdout.write('\n[2] workflow registry\n')
+
+  await check('six presets are registered, three of them auto-probed', () => {
+    assert(workflows.PIPELINE_PRESETS.length === 6, 'presets ' + workflows.PIPELINE_PRESETS.join(','))
+    assert(workflows.AUTO_PROBED_PRESETS.join(',') === 'reverse-inspect,migration-check,security-audit', 'auto presets ' + workflows.AUTO_PROBED_PRESETS.join(','))
+    for (const id of workflows.PIPELINE_PRESETS) {
+      const definition = workflows.WORKFLOWS[id]
+      assert(definition !== undefined, 'missing definition ' + id)
+      assert(definition.id === id, 'id mismatch ' + id)
+      assert(definition.stages.length > 0, 'no stages in ' + id)
+      assert(definition.accepts.length > 0, 'no accepted kind in ' + id)
+    }
+  })
+
+  await check('every declared stage names an existing mode of the right tool', () => {
+    const toolFor = { decompiler: 'decompile_mc_mod_jar', audit: 'mc_mod_audit', forward: 'mc_mod_forward' }
+    for (const id of workflows.PIPELINE_PRESETS) {
+      const definition = workflows.WORKFLOWS[id]
+      for (const stage of definition.stages) {
+        const tool = toolFor[stage.tool]
+        assert(tool !== undefined, 'unknown stage tool ' + stage.tool + ' in ' + id)
+        assert(registry.MODE_BY_REF.has(tool + '/' + stage.mode), `${id}: unknown mode ${tool}/${stage.mode}`)
+      }
+    }
+  })
+
+  await check('the three new presets declare the intended shape', () => {
+    const reverse = workflows.WORKFLOWS['reverse-inspect']
+    assert(reverse.probe === 'auto' && reverse.accepts.join(',') === 'jar' && reverse.requiresOwnership === true, 'reverse-inspect shape')
+    assert(reverse.stages.some((s) => s.tool === 'decompiler' && s.mode === 'decompile' && s.usesMapping === true), 'reverse-inspect must wire a mapping-aware decompile stage')
+    const security = workflows.WORKFLOWS['security-audit']
+    assert(security.probe === 'auto' && security.accepts.join(',') === 'jar' && security.requiresOwnership === true, 'security-audit shape')
+    assert(security.stages.some((s) => s.tool === 'audit' && s.mode === 'taint-flow' && s.deep === true), 'security-audit must gate taint-flow behind deep analysis')
+    const migration = workflows.WORKFLOWS['migration-check']
+    assert(migration.probe === 'auto' && migration.accepts.join(',') === 'workspace' && migration.requiresOwnership === false, 'migration-check shape')
+    assert(migration.stages.some((s) => s.mode === 'cross-platform-precheck' && s.usesForwardTarget === true), 'migration-check must pass the probed forward target')
+  })
+
+  await check('presetsForKind lists the presets that accept each target kind', () => {
+    const jarPresets = workflows.presetsForKind('jar')
+    const workspacePresets = workflows.presetsForKind('workspace')
+    assert(jarPresets.includes('reverse-inspect') && jarPresets.includes('security-audit') && jarPresets.includes('audit-full'), 'jar list ' + jarPresets.join(','))
+    assert(workspacePresets.includes('migration-check') && workspacePresets.includes('release-full'), 'workspace list ' + workspacePresets.join(','))
+    assert(!jarPresets.includes('migration-check') && !workspacePresets.includes('reverse-inspect'), 'a preset landed on the wrong kind list')
+  })
+
+  await check('the public schema advertises the new presets and arguments', () => {
+    const props = schema.workspaceParameters.properties
+    assert(props.preset.enum.length === 6 && props.preset.enum.includes('reverse-inspect') && props.preset.enum.includes('migration-check') && props.preset.enum.includes('security-audit'), 'enum ' + props.preset.enum.join(','))
+    assert(props.target !== undefined && props.mappingsPath !== undefined && props.mappingsSource !== undefined, 'new arguments missing from schema')
+  })
+
+  /* ------------------------------------------------- [3] reverse-inspect */
+
+  process.stdout.write('\n[3] reverse-inspect (jar, auto-probed, mapping mount)\n')
+
+  await run.runWorkspace(workspaceArgs({ mode: 'workspace', action: 'create', name: 'wf', root: projectDir }))
+
+  await check('an obfuscated jar mounts the local mapping table before decompiling', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'reverse-inspect', target: obfJar, iOwnTheRights: true, mappingsPath: tinyFile,
+    }))
+    assert(report.data?.preset === 'reverse-inspect', 'preset ' + report.data?.preset)
+    const probe = report.data.probe
+    assert(probe !== undefined && probe.kind === 'jar' && probe.loader === 'fabric', 'probe ' + JSON.stringify(probe))
+    assert(probe.mcVersion === '1.21.1' && probe.obfuscation.needsMapping === true, 'probe fields ' + JSON.stringify(probe.obfuscation))
+    assert(probe.preflight === undefined, 'preflight leaked into the report')
+    const mapping = report.data.mapping
+    assert(mapping !== undefined && mapping.needed === true, 'mapping state ' + JSON.stringify(mapping))
+    assert(mapping.attempted === true && mapping.mounted === true, 'mapping did not mount: ' + JSON.stringify(mapping))
+    assert(mapping.source === 'file', 'source ' + mapping.source)
+    assert(mapping.stats !== undefined && mapping.stats.classes >= 4, 'mapping stats ' + JSON.stringify(mapping.stats))
+    assert(has(report, 'PIPELINE_MAPPING_MOUNTED'), 'no PIPELINE_MAPPING_MOUNTED finding: ' + codes(report).join(','))
+    assert(!has(report, 'PIPELINE_MAPPING_UNAVAILABLE'), 'unexpected PIPELINE_MAPPING_UNAVAILABLE')
+    const modes = report.data.stages.map((entry) => entry.mode)
+    assert(modes.join(',') === 'preflight,obfuscation-pipeline,decompile,strings', 'stage order ' + modes.join(','))
+    assert(report.data.stages[0].ok === true && report.data.stages[0].skipped !== true, 'preflight did not run')
+    const decompile = stage(report, 'decompile')
+    assert(decompile !== undefined && decompile.skipped !== true && decompile.tool === 'decompiler', 'decompile stage missing or skipped')
+    assert(report.data.workflow?.probe === 'auto' && report.data.workflow?.id === 'reverse-inspect', 'workflow meta ' + JSON.stringify(report.data.workflow))
+    assert(report.notes.some((note) => note.startsWith('autoProbe:')), 'no autoProbe note')
+    assert(report.notes.some((note) => note.includes('[routing]') === false && note.toLowerCase().includes('mapping')), 'no mapping note')
+    assert(report.data.attached !== null && report.data.attached !== undefined, 'report not attached to the active workspace')
+  })
+
+  await check('an obfuscated jar with unknown MC version reports why the mapping was not mounted', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'reverse-inspect', target: obfUnknownVersionJar, iOwnTheRights: true,
+    }))
+    assert(report.data?.preset === 'reverse-inspect', 'preset ' + report.data?.preset)
+    assert(report.data.probe.mcVersion === null, 'mcVersion should be unknown, got ' + report.data.probe.mcVersion)
+    const mapping = report.data.mapping
+    assert(mapping.needed === true && mapping.mounted === false && mapping.attempted === false, 'mapping state ' + JSON.stringify(mapping))
+    assert(typeof mapping.reason === 'string' && mapping.reason.includes('Minecraft version is unknown'), 'reason ' + mapping.reason)
+    assert(has(report, 'PIPELINE_MAPPING_UNAVAILABLE'), 'no PIPELINE_MAPPING_UNAVAILABLE finding: ' + codes(report).join(','))
+    assert(!has(report, 'PIPELINE_MAPPING_MOUNTED'), 'unexpected PIPELINE_MAPPING_MOUNTED')
+    const unavailable = report.findings.find((entry) => entry.code === 'PIPELINE_MAPPING_UNAVAILABLE')
+    assert(unavailable.severity === 'warning', 'severity ' + unavailable.severity)
+    const decompile = stage(report, 'decompile')
+    assert(decompile !== undefined && decompile.skipped !== true, 'decompile stage should still be attempted after a failed mount')
+  })
+
+  await check('a clean jar needs no mapping table and decompiles directly', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'reverse-inspect', target: cleanJar, iOwnTheRights: true,
+    }))
+    assert(report.data?.preset === 'reverse-inspect', 'preset ' + report.data?.preset)
+    assert(report.data.probe.obfuscation.needsMapping === false, 'clean jar needsMapping')
+    const mapping = report.data.mapping
+    assert(mapping === undefined || mapping.needed === false, 'clean jar mapping state ' + JSON.stringify(mapping))
+    assert(!has(report, 'PIPELINE_MAPPING_UNAVAILABLE') && !has(report, 'PIPELINE_MAPPING_MOUNTED'), 'mapping finding on a clean jar: ' + codes(report).join(','))
+    const modes = report.data.stages.map((entry) => entry.mode)
+    assert(modes.join(',') === 'preflight,obfuscation-pipeline,decompile,strings', 'stage order ' + modes.join(','))
+    assert(report.data.stages.every((entry) => entry.skipped !== true && entry.ok === true), 'stages: ' + JSON.stringify(report.data.stages.map((s) => ({ mode: s.mode, ok: s.ok, summary: s.summary }))))
+  })
+
+  /* ------------------------------------------------- [4] security-audit */
+
+  process.stdout.write('\n[4] security-audit (jar, auto-probed, deep gate)\n')
+
+  await check('security-audit runs its stages and skips taint-flow when deep analysis is off', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'security-audit', target: cleanJar, iOwnTheRights: true, write: false,
+    }))
+    assert(report.data?.preset === 'security-audit', 'preset ' + report.data?.preset)
+    assert(report.data.probe.kind === 'jar' && report.data.probe.loader === 'fabric', 'probe ' + JSON.stringify(report.data.probe))
+    const modes = report.data.stages.map((entry) => entry.mode)
+    assert(modes.join(',') === 'preflight,obfuscation-pipeline,risk-report,strings,taint-flow,license-audit', 'stage order ' + modes.join(','))
+    const taint = stage(report, 'taint-flow')
+    assert(taint.skipped === true && taint.summary.includes('deep static analysis is disabled'), 'taint-flow: ' + JSON.stringify(taint))
+    for (const mode of ['preflight', 'obfuscation-pipeline', 'risk-report', 'strings', 'license-audit']) {
+      const entry = stage(report, mode)
+      assert(entry.skipped !== true, mode + ' was skipped: ' + entry.summary)
+    }
+    assert(report.data.attached?.dryRun === true || report.data.attached?.ok === true || report.data.attached === null || report.data.attached === undefined, 'attached ' + JSON.stringify(report.data.attached))
+  })
+
+  await check('security-audit runs taint-flow when deep analysis is enabled', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'security-audit', target: cleanJar, iOwnTheRights: true, write: false,
+    }), { deepEnabled: true })
+    const taint = stage(report, 'taint-flow')
+    assert(taint !== undefined && taint.skipped !== true, 'taint-flow was skipped: ' + JSON.stringify(taint))
+    assert(typeof taint.summary === 'string' && taint.summary.length > 0, 'taint-flow has no summary')
+  })
+
+  await check('a jar preset refuses to run without iOwnTheRights', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'security-audit', target: cleanJar, write: false,
+    }))
+    assert(report.summary === 'ownership not confirmed', 'summary ' + report.summary)
+    assert(has(report, 'E_OWNERSHIP_NOT_CONFIRMED'), 'codes ' + codes(report).join(','))
+    assert(report.data === undefined, 'no stages should be reported when ownership is missing')
+  })
+
+  /* ------------------------------------------------- [5] migration-check */
+
+  process.stdout.write('\n[5] migration-check (project directory, auto-probed)\n')
+
+  await check('migration-check probes the project and runs the four forward stages', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: projectDir, write: false,
+    }))
+    assert(report.data?.preset === 'migration-check', 'preset ' + report.data?.preset)
+    assert(report.summary.startsWith('migration-check: 4/4 stage(s) ran'), 'summary ' + report.summary)
+    const probe = report.data.probe
+    assert(probe.kind === 'workspace' && probe.loader === 'fabric' && probe.mcVersion === '1.21.1', 'probe ' + JSON.stringify(probe))
+    assert(probe.obfuscation.status === 'not-applicable' && probe.obfuscation.needsMapping === false, 'probe obfuscation ' + JSON.stringify(probe.obfuscation))
+    const modes = report.data.stages.map((entry) => entry.mode)
+    assert(modes.join(',') === 'dependency-check,recipe-audit,semantic-migrate,cross-platform-precheck', 'stage order ' + modes.join(','))
+    for (const entry of report.data.stages) {
+      assert(entry.skipped !== true && typeof entry.summary === 'string' && entry.summary.length > 0, entry.mode + ': ' + JSON.stringify(entry))
+      assert(entry.ok === true, entry.mode + ' did not finish cleanly: ' + entry.summary)
+    }
+    assert(report.root === projectDir, 'report root ' + report.root)
+    assert(report.data.mapping === undefined, 'a project directory must not carry mapping state')
+    assert(report.notes.some((note) => note.startsWith('autoProbe:')), 'no autoProbe note')
+  })
+
+  await check('migration-check skips engineering stages when engineering is disabled', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: projectDir, write: false,
+    }), { engineeringEnabled: false })
+    // semantic-migrate is a safe forward mode (not in ENGINEERING_MODES); only the engineering-gated stage is skipped.
+    assert(stage(report, 'cross-platform-precheck').skipped === true, 'cross-platform-precheck should be skipped')
+    assert(stage(report, 'cross-platform-precheck').summary.includes('the engineering module is disabled'), 'reason ' + stage(report, 'cross-platform-precheck').summary)
+    assert(stage(report, 'semantic-migrate').skipped !== true, 'semantic-migrate is not engineering-gated and should still run')
+    assert(stage(report, 'dependency-check').skipped !== true && stage(report, 'recipe-audit').skipped !== true, 'non-engineering stages should still run')
+  })
+
+  /* ------------------------------------------------- [6] wrong target kind + arguments */
+
+  process.stdout.write('\n[6] wrong target kind and argument errors\n')
+
+  await check('reverse-inspect on a project directory reports a kind mismatch and points at workspace presets', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'reverse-inspect', target: projectDir, iOwnTheRights: true, write: false,
+    }))
+    assert(report.summary === 'target kind mismatch', 'summary ' + report.summary)
+    assert(has(report, 'PIPELINE_PRESET_TARGET_KIND'), 'codes ' + codes(report).join(','))
+    const finding = report.findings.find((entry) => entry.code === 'PIPELINE_PRESET_TARGET_KIND')
+    assert(finding.suggestion.includes('migration-check'), 'suggestion ' + finding.suggestion)
+    assert(report.data === undefined, 'stages must not run on a kind mismatch')
+  })
+
+  await check('migration-check on a jar reports a kind mismatch and points at jar presets', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: obfJar, write: false,
+    }))
+    assert(report.summary === 'target kind mismatch', 'summary ' + report.summary)
+    const finding = report.findings.find((entry) => entry.code === 'PIPELINE_PRESET_TARGET_KIND')
+    assert(finding !== undefined && finding.suggestion.includes('reverse-inspect') && finding.suggestion.includes('security-audit'), 'suggestion ' + finding?.suggestion)
+    assert(report.data === undefined, 'stages must not run on a kind mismatch')
+  })
+
+  await check('auto-probed presets require a target argument', async () => {
+    for (const preset of ['reverse-inspect', 'migration-check', 'security-audit']) {
+      await expectCode(Promise.resolve().then(() => workspaceArgs({ mode: 'pipeline', preset })), 'E_BAD_ARGUMENT')
+    }
+    const error = await expectCode(Promise.resolve().then(() => workspaceArgs({ mode: 'pipeline', preset: 'migration-check' })), 'E_BAD_ARGUMENT')
+    assert(error.message.includes('target'), 'message ' + error.message)
+  })
+
+  await check('an unsupported mappingsSource is rejected at parse time', async () => {
+    await expectCode(Promise.resolve().then(() => workspaceArgs({
+      mode: 'pipeline', preset: 'reverse-inspect', target: obfJar, mappingsSource: 'nonsense',
+    })), 'E_BAD_ARGUMENT')
+  })
+
+  await check('an unreadable target is reported as a probe failure, not a crash', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'security-audit', target: path.join(base, 'missing.jar'), iOwnTheRights: true, write: false,
+    }))
+    assert(report.summary === 'probe failed', 'summary ' + report.summary)
+    assert(has(report, 'PIPELINE_PROBE_FAILED'), 'codes ' + codes(report).join(','))
+    assert(report.data === undefined, 'stages must not run after a failed probe')
+  })
+
+  /* ------------------------------------------------- [7] disabled modules */
+
+  process.stdout.write('\n[7] disabled modules are skipped, not failed\n')
+
+  await check('reverse-inspect skips audit stages when the audit module is disabled', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'reverse-inspect', target: cleanJar, iOwnTheRights: true, write: false,
+    }), { auditEnabled: false })
+    assert(stage(report, 'obfuscation-pipeline').skipped === true, 'obfuscation-pipeline should be skipped')
+    assert(stage(report, 'strings').skipped === true, 'strings should be skipped')
+    assert(stage(report, 'obfuscation-pipeline').summary.includes('the audit module is disabled'), 'reason ' + stage(report, 'obfuscation-pipeline').summary)
+    assert(stage(report, 'preflight').skipped !== true && stage(report, 'decompile').skipped !== true, 'decompiler stages should still run')
+  })
+
+  await check('a skipped stage is listed in the notes', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'security-audit', target: cleanJar, iOwnTheRights: true, write: false,
+    }), { deepEnabled: false })
+    assert(report.notes.some((note) => note.startsWith('Stage taint-flow did not run:')), 'notes: ' + report.notes.join(' | '))
+  })
+
+  await rm(base, { recursive: true, force: true })
+
+  process.stdout.write(`\nv4.0.0 workflow: ${passed} passed, ${failed} failed\n`)
+  process.exit(failed === 0 ? 0 : 1)
+})().catch(async (error) => {
+  process.stdout.write('\nUNCAUGHT: ' + (error && error.stack ? error.stack : String(error)) + '\n')
+  await rm(base, { recursive: true, force: true }).catch(() => {})
+  process.exit(1)
 })
 ```
 

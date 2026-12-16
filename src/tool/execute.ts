@@ -229,8 +229,20 @@ async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Prom
       },
     )
     const nested = outcome.nestedJarResults ?? []
-    for (const skip of outcome.selection.skipped) {
-      report.warnings.push(`nested: ${skip.entry} skipped — ${skip.reason}`)
+    // A filter that excludes 44 of 45 payloads is a choice, not 44 problems: one
+    // line says what happened. Size and count limits keep per-entry detail,
+    // because each of those entries was picked and then dropped.
+    const skipped = outcome.selection.skipped
+    const filtered = skipped.filter((skip) => /filtered out by nestedJarFilter/.test(skip.reason))
+    const limited = skipped.filter((skip) => !/filtered out by nestedJarFilter/.test(skip.reason))
+    if (filtered.length > 0) {
+      report.warnings.push(
+        `nested: ${filtered.length} payload(s) skipped — filtered out by nestedJarFilter (${outcome.selection.payloads.length} selected).`,
+      )
+    }
+    for (const skip of limited.slice(0, 3)) report.warnings.push(`nested: ${skip.entry} skipped — ${skip.reason}`)
+    if (limited.length > 3) {
+      report.warnings.push(`nested: ${limited.length - 3} more payload(s) skipped by the size or count limit.`)
     }
     for (const warning of outcome.selection.warnings) report.warnings.push(`nested: ${warning}`)
     if (nested.length === 0) return report
@@ -244,6 +256,10 @@ async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Prom
         !warning.includes('Extract one and decompile it separately') &&
         !warning.startsWith('The jar contains no .class entries;'),
     )
+    // The payloads were analysed, so the parent-only "pass includeNestedJars: true"
+    // advice is stale as well.
+    if (report.notes !== undefined) report.notes = report.notes.filter((note) => !note.includes('includeNestedJars: true'))
+    report.nextSteps = report.nextSteps.filter((step) => !step.includes('includeNestedJars: true'))
     const analysed = nested.filter((item) => item.ok).length
     const failed = nested.length - analysed
     const details = nested
@@ -345,6 +361,15 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     })
   }
 
+  // ---- 0b. source-tree diff (the primary target may be a directory) -------
+  // `diff` compares two source trees; neither side has to be a jar. When the
+  // primary target is already a source directory there is nothing to inspect
+  // and no decompiler to run, so bypass the jar gate and go straight to the
+  // two-tree comparison. Jar targets keep the original path below.
+  if (args.mode === 'diff' && (await directoryExists(args.jarPath))) {
+    return runDiffMode(args, context, warnings, auditPath)
+  }
+
   // ---- 1. jar checks -----------------------------------------------------
   let jarStat
   try {
@@ -408,10 +433,10 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
   }
 
   if (inspected.summary.classCount === 0) {
-    const nested = inspected.summary.nestedJars.length
+    const nested = inspected.summary.nestedJarCount
     warnings.push(
       nested > 0
-        ? `The jar contains no .class entries of its own, but ${nested} nested jar(s) were found (JiJ payload). Extract one and decompile it separately.`
+        ? `The jar contains no .class entries of its own, but ${nested} nested jar(s) were found (JiJ payload). Extract one and decompile it separately, or pass includeNestedJars: true to run this mode over every payload.`
         : 'The jar contains no .class entries; there is nothing to decompile (resources-only jar or a source jar).',
     )
   }
@@ -596,7 +621,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         : classes.find((name) => name.toLowerCase().includes(String(args.className).toLowerCase().replace(/\./g, '/')))
       if (wanted === undefined) {
         throw new DecompileError('E_BAD_ARGUMENT', 'mode="bytecode" needs a class that exists in the jar.', {
-          hint: args.className === undefined ? 'Pass className (dot or slash form).' : `No class matched "${args.className}".`,
+          hint: describeMissingClass(inspected.summary, args.className),
           detail: { className: args.className, classes: classes.slice(0, 20) },
         })
       }
@@ -853,7 +878,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         signal: context.signal,
       })
     } catch (error) {
-      throw enriched(error, inspected, warnings)
+      throw enriched(withJijHint(error, inspected), inspected, warnings)
     }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
@@ -880,7 +905,9 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     const jarBase = path.basename(args.jarPath, '.jar')
     const candidateSources = args.outputDir !== undefined && args.outputDir !== '' ? args.outputDir : path.join(context.cwd, 'decompiled', jarBase)
     const sourcesDir = await directoryExists(candidateSources) ? candidateSources : undefined
-    const zipPath = args.packagePath ?? path.join(context.cwd, 'packages', `${jarBase}.zip`)
+    // The schema promises `<outputRoot>/packages/<jar-name>.zip`, so `outputDir`
+    // decides where it lands; only an absent outputDir falls back to the cwd.
+    const zipPath = args.packagePath ?? path.join(args.outputDir ?? context.cwd, 'packages', `${jarBase}.zip`)
     let packaged: PackageReport
     try {
       packaged = await packageMod({
@@ -918,48 +945,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   // ---- 2d. diff (reads two source trees) --------------------------------
   if (args.mode === 'diff') {
-    if (args.compareWith === undefined) {
-      throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" needs compareWith (a decompiled tree or a second jar).')
-    }
-    const jarBase = path.basename(args.jarPath, '.jar')
-    const leftCandidate = args.outputDir !== undefined && !/\.html?$/i.test(args.outputDir) ? args.outputDir : path.join(context.cwd, 'decompiled', jarBase)
-    const rightCandidate = args.compareWith
-
-    // Both sides may be raw jars: decompile them if no source tree exists yet.
-    const left = (await directoryExists(leftCandidate))
-      ? leftCandidate
-      : await materialiseSources(context, args.jarPath, leftCandidate, warnings)
-    const right = (await directoryExists(rightCandidate))
-      ? rightCandidate
-      : await materialiseSources(context, rightCandidate, `${leftCandidate}-other`, warnings)
-
-    const htmlTarget = args.outputDir !== undefined && /\.html?$/i.test(args.outputDir)
-      ? args.outputDir
-      : path.join(context.cwd, 'diff', `${jarBase}-vs-${path.basename(rightCandidate, path.extname(rightCandidate))}.html`)
-
-    const diff = await diffSources(left, right, {
-      maxFiles: args.diffMaxFiles,
-      contextLines: args.diffContext,
-      htmlPath: htmlTarget,
-      signal: context.signal,
-    })
-    await recordAudit(auditPath, {
-      ts: new Date().toISOString(),
-      tool: 'decompile_mc_mod_jar',
-      mode: 'diff',
-      decision: 'allowed',
-      jarPath: inspected.summary.path,
-      sha256: inspected.summary.sha256,
-    }, warnings)
-    return toLossless({
-      ok: true,
-      ...baseReport,
-      mixins: inspected.mixins,
-      diff,
-      warnings,
-      compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      nextSteps: buildDiffNextSteps(diff),
-    })
+    return runDiffMode(args, context, warnings, auditPath, inspected)
   }
 
   // ---- 3. environment ----------------------------------------------------
@@ -1052,6 +1038,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       mapping: mappingTable,
       signal: context.signal,
     })
+    const jijOnly = structure.classes.length === 0 && inspected.summary.classCount === 0 && inspected.summary.nestedJarCount > 0
     return toLossless({
       ok: true,
       ...baseReport,
@@ -1062,6 +1049,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       warnings: [...warnings, ...structure.warnings],
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
       nextSteps: buildStructureNextSteps(inspected, structure, args),
+      ...(jijOnly ? { notes: [jijStructureNote(inspected.summary.nestedJarCount)] } : {}),
     })
   }
 
@@ -1311,7 +1299,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       signal: context.signal,
     }))
   } catch (error) {
-    throw enriched(error, inspected, warnings)
+    throw enriched(withJijHint(error, inspected), inspected, warnings)
   }
 
   // ---- 5. deobfuscate the output ----------------------------------------
@@ -1787,6 +1775,43 @@ async function prepareOutputTarget(target: string, format: 'directory' | 'jar', 
 /* -------------------------------------------------------------------------- */
 
 /**
+ * The hint a "class not found" error carries. A JiJ-only host (Fabric API has 0
+ * top-level classes and 45 payloads) has no class to name at all, so telling the
+ * caller to "pass className" hides the only move that works.
+ */
+function describeMissingClass(summary: JarSummary, className: string | undefined): string {
+  if (summary.classCount > 0) {
+    return className === undefined ? 'Pass className (dot or slash form).' : `No class matched "${className}".`
+  }
+  if (summary.nestedJarCount > 0) {
+    return (
+      `This jar holds no classes of its own: ${summary.nestedJarCount} Jar-in-Jar payload(s) hold the code. ` +
+      'Extract one payload and run the tool on that file, or pass includeNestedJars: true.'
+    )
+  }
+  return 'This jar holds no .class entries at all (resources-only jar or a source jar).'
+}
+
+/**
+ * Give a class-free JiJ host the one hint that explains its error. A hint that
+ * was already there keeps its place and the JiJ sentence follows it; cancellation
+ * and timeout stay untouched, because they say nothing about the jar's shape.
+ */
+function withJijHint(error: unknown, inspected: InspectedJar): unknown {
+  if (!(error instanceof DecompileError)) return error
+  if (error.code === 'E_CANCELLED' || error.code === 'E_DECOMPILE_TIMEOUT') return error
+  if (inspected.summary.classCount !== 0 || inspected.summary.nestedJarCount === 0) return error
+  const jij =
+    `This jar holds no classes of its own: ${inspected.summary.nestedJarCount} Jar-in-Jar payload(s) hold the code. ` +
+    'Pass includeNestedJars: true, or extract one payload and run the tool on it.'
+  // A backend hint written for ordinary jars ("check that `only` matches a class")
+  // is not wrong, just beside the point here, so it keeps its place and the JiJ
+  // sentence follows it.
+  const hint = error.hint === undefined ? jij : `${error.hint} ${jij}`
+  return new DecompileError(error.code, error.message, { hint, detail: error.detail, cause: error })
+}
+
+/**
  * Add the already-collected jar/environment facts to a failure.
  *
  * The model sees one error string; making it carry "which jar, which java,
@@ -1855,11 +1880,11 @@ function buildInspectNextSteps(inspected: InspectedJar, environment: EnvProbe, a
 
   // A JiJ / multi-version jar keeps its classes inside `<name>.jar` entries, so
   // a plain inspect shows 0 classes and looks broken unless we say why.
-  if (inspected.summary.classCount === 0 && inspected.summary.nestedJars.length > 0) {
+  if (inspected.summary.classCount === 0 && inspected.summary.nestedJarCount > 0) {
     const listed = inspected.summary.nestedJars.slice(0, 3).join(', ')
-    const more = inspected.summary.nestedJars.length > 3 ? `, +${inspected.summary.nestedJars.length - 3} more` : ''
+    const more = inspected.summary.nestedJarCount > 3 ? `, +${inspected.summary.nestedJarCount - 3} more` : ''
     steps.push(
-      `No top-level classes: ${inspected.summary.nestedJars.length} nested jar(s) hold them (${listed}${more}). Extract one and run the tool on that file.`,
+      `No top-level classes: ${inspected.summary.nestedJarCount} nested jar(s) hold them (${listed}${more}). Extract one and run the tool on that file.`,
     )
   }
 
@@ -1926,8 +1951,18 @@ function buildDecompileNextSteps(
   return steps
 }
 
-function buildStructureNextSteps(_inspected: InspectedJar, structure: StructureReport, args: DecompileToolArgs): string[] {
+function jijStructureNote(nestedCount: number): string {
+  return `The jar holds no top-level classes: ${nestedCount} Jar-in-Jar payload(s) contain the code. Pass includeNestedJars: true to run structure over every payload, or extract one payload and run the tool on that file.`
+}
+
+function buildStructureNextSteps(inspected: InspectedJar, structure: StructureReport, args: DecompileToolArgs): string[] {
   const steps: string[] = []
+  if (structure.classes.length === 0 && inspected.summary.classCount === 0 && inspected.summary.nestedJarCount > 0) {
+    steps.push(
+      `No top-level classes to outline: ${inspected.summary.nestedJarCount} nested jar(s) hold the code. Pass includeNestedJars: true to outline every payload, or extract one payload and run the tool on it.`,
+    )
+    return steps
+  }
   steps.push(`Outlined ${structure.classes.length}/${structure.matched} matching class(es)${args.className ? ` for "${args.className}"` : ''}.`)
   const withMixins = structure.classes.filter((cls) => cls.mixinTargets.length > 0)
   if (withMixins.length > 0) {
@@ -1964,6 +1999,80 @@ async function scanJarEncryption(context: ExecuteContext, jarPath: string): Prom
   } finally {
     await close()
   }
+}
+
+/**
+ * Compare two source trees (`mode: "diff"`).
+ *
+ * Either side may be an existing source directory or a `.jar` that is
+ * decompiled on demand into a scratch tree. The primary target may be a
+ * directory: in that case there is no jar to inspect and `inspected` is
+ * undefined, so the report carries only the diff sections instead of
+ * jar/loader/metadata. Jar targets keep passing the inspected jar so the
+ * report shape stays what it was before.
+ */
+async function runDiffMode(
+  args: DecompileToolArgs,
+  context: ExecuteContext,
+  warnings: string[],
+  auditPath: string,
+  inspected?: InspectedJar,
+): Promise<DecompileReport> {
+  if (args.compareWith === undefined) {
+    throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" needs compareWith (a decompiled tree or a second jar).', {
+      hint: 'Pass compareWith as the right-hand tree, and target (or outputDir) as the left-hand tree.',
+    })
+  }
+  const targetIsDirectory = await directoryExists(args.jarPath)
+  const jarBase = path.basename(args.jarPath).replace(/\.jar$/i, '') || 'mod'
+  // A directory target is itself the left tree. A jar target keeps the old
+  // resolution: an explicit directory outputDir is the left tree, otherwise
+  // the jar is decompiled into <cwd>/decompiled/<jarBase>.
+  const leftCandidate = targetIsDirectory
+    ? args.jarPath
+    : args.outputDir !== undefined && !/\.html?$/i.test(args.outputDir)
+      ? args.outputDir
+      : path.join(context.cwd, 'decompiled', jarBase)
+  const rightCandidate = args.compareWith
+
+  // Both sides may be raw jars: decompile them if no source tree exists yet.
+  const left = (await directoryExists(leftCandidate))
+    ? leftCandidate
+    : await materialiseSources(context, args.jarPath, leftCandidate, warnings)
+  const right = (await directoryExists(rightCandidate))
+    ? rightCandidate
+    : await materialiseSources(context, rightCandidate, `${leftCandidate}-other`, warnings)
+
+  const htmlTarget = args.outputDir !== undefined && /\.html?$/i.test(args.outputDir)
+    ? args.outputDir
+    : path.join(context.cwd, 'diff', `${jarBase}-vs-${path.basename(rightCandidate, path.extname(rightCandidate))}.html`)
+
+  const diff = await diffSources(left, right, {
+    maxFiles: args.diffMaxFiles,
+    contextLines: args.diffContext,
+    htmlPath: htmlTarget,
+    signal: context.signal,
+  })
+  await recordAudit(auditPath, {
+    ts: new Date().toISOString(),
+    tool: 'decompile_mc_mod_jar',
+    mode: 'diff',
+    decision: 'allowed',
+    jarPath: inspected !== undefined ? inspected.summary.path : left,
+    ...(inspected !== undefined ? { sha256: inspected.summary.sha256 } : { note: 'source-tree diff (directory target)' }),
+  }, warnings)
+  return toLossless({
+    ok: true,
+    mode: 'diff',
+    copyrightNotice: COPYRIGHT_NOTICE,
+    ...(inspected !== undefined
+      ? { jar: inspected.summary, loader: inspected.loader, metadata: inspected.metadata, mixins: inspected.mixins }
+      : {}),
+    diff,
+    warnings,
+    compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
+    nextSteps: buildDiffNextSteps(diff),
+  })
 }
 
 /** Decompile a jar into `target` when the caller diffed two jars instead of two trees. */

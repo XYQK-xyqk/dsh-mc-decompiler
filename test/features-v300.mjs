@@ -39,10 +39,22 @@ import { runApiCompat } from '../lib/forward/engineering/apicompat.js'
 import { runRegistryGraph } from '../lib/forward/registry.js'
 import { renameInProject } from '../lib/toolkit/rename.js'
 import { buildSymbolIndex } from '../lib/toolkit/symbols.js'
-import { decodeKotlinMetadata, isInternalOnly, readProtoFields, unpackBitEncoding } from '../lib/core/kotlin-metadata.js'
+import {
+  HAS_DEFAULT_VALUE_MASK,
+  HAS_DEFAULT_VALUE_SHIFT,
+  decodeKotlinMetadata,
+  isInternalOnly,
+  ktDeclaresDefaultValue,
+  readProtoFields,
+  unpackBitEncoding,
+} from '../lib/core/kotlin-metadata.js'
+import { kotlinDefaultMaskOfMetadata } from '../lib/forward/engineering/apisurface.js'
 import { authorParameters } from '../lib/author/schema.js'
 import { resolveTarget as resolveAuthorTarget, usesSingularDataFolders } from '../lib/author/targets.js'
+import { scaffoldProject } from '../lib/author/scaffold.js'
+import { defaultStyle } from '../lib/author/style.js'
 import { FORWARD_TARGETS, profileFor } from '../lib/forward/types.js'
+import { runForward } from '../lib/forward/run.js'
 import { closeScan, openJar, scanJar } from '../lib/audit/scan.js'
 import { detectLoader, summarizeJar } from '../lib/core/loader.js'
 import { scanPreflight } from '../lib/core/preflight.js'
@@ -87,7 +99,11 @@ async function main() {
   for (const field of ['toolVersion', 'ok', 'mode', 'summary', 'findings', 'data', 'nextSteps']) {
     check(`the module schema declares ${field}`, (schema.properties ?? {})[field] !== undefined)
   }
-  check('the plugin version is the one this release declares', PLUGIN_VERSION === '3.0.0', PLUGIN_VERSION)
+  // Read the version instead of pinning it: a literal here would have to be
+  // edited on every release, and `version.ts` already promises `package.json`
+  // is the single source of truth.
+  const pkgVersion = JSON.parse(await readFile(path.join(here, '..', 'package.json'), 'utf8')).version
+  check('the plugin version is the one this release declares', PLUGIN_VERSION === pkgVersion, `${PLUGIN_VERSION} vs ${pkgVersion}`)
   check('SARIF reads the same version as the plugin', SARIF_DRIVER_VERSION === PLUGIN_VERSION)
 
   const report = makeReport('translate', '/tmp/example', 'one line', 'notice')
@@ -261,6 +277,93 @@ async function main() {
     const empty = decodeKotlinMetadata([{ name: 'kind', values: ['2'] }, { name: 'd1', values: [packBitEncoding([])] }])
     return empty !== undefined && !isInternalOnly(empty)
   })())
+
+  // ----------------------------------------------------------------------
+  // HAS_DEFAULT_VALUE: bit 1 of ProtoBuf.ValueParameter.flags.
+  //
+  // Verified against kotlinc 2.4.10: `fun greet(name: String = "world",
+  // times: Int = 1)` stores flags = 2 (bit 1) on each defaulted parameter;
+  // `fun onlySecond(a: Int, b: String = "x")` stores flags = 0 on `a` and 2
+  // on `b`; `@JvmOverloads fun overloaded(a: Int = 1, b: String = "x")`
+  // stores 2 on both. The two checks below pin the bit and decode a real
+  // 2.4.10 payload (base64 of the raw d1 code units plus its d2 table).
+  // ----------------------------------------------------------------------
+  check(
+    'HAS_DEFAULT_VALUE is bit 1 (mask 0b10) of ValueParameter.flags',
+    HAS_DEFAULT_VALUE_SHIFT === 1 && HAS_DEFAULT_VALUE_MASK === 2
+      && ktDeclaresDefaultValue(0) === false
+      && ktDeclaresDefaultValue(1) === false
+      && ktDeclaresDefaultValue(2) === true
+      && ktDeclaresDefaultValue(3) === true,
+    `shift=${HAS_DEFAULT_VALUE_SHIFT} mask=${HAS_DEFAULT_VALUE_MASK}`,
+  )
+  check('the legacy packed layout decodes value-parameter default flags too', (() => {
+    const valueParam = (name, declaresDefault) => [
+      ...varint(8), ...varint(declaresDefault ? 2 : 0), ...field(2, text(name)),
+    ]
+    const fn = [
+      ...varint(8), ...varint(6),
+      ...field(2, text('mix')),
+      ...field(6, valueParam('a', false)),
+      ...field(6, valueParam('b', true)),
+    ]
+    const decoded = decodeKotlinMetadata([
+      { name: 'kind', values: ['2'] },
+      { name: 'd1', values: [packBitEncoding([...field(3, fn)])] },
+    ])
+    const params = decoded?.functions[0]?.valueParameters
+    return decoded?.functions[0]?.name === 'mix'
+      && decoded.functions[0].visibility === 'public'
+      && params !== undefined && params.length === 2
+      && params[0].name === 'a' && params[0].flags === 0 && !params[0].declaresDefaultValue
+      && params[1].name === 'b' && params[1].flags === 2 && params[1].declaresDefaultValue
+  })())
+  const REAL_D1_BASE64 = 'ACAKAhgCCgIQAAoCCAMKAhAOCgIIAgoCEAgKAggGCgIYAhgAMgIwAUIHogYECAIQA0oaEAQaAjAFMggIAhAGGgIwBTIICAIQBxoCMAhKGBAJGgIwBTIGEAoaAjAIMggIAhALGgIwBUoOEAwaAjAIMgYQDRoCMAhKIBAOGgIwBTIICAIQChoCMAgyCAgCEAsaAjAFSAdiAggP'
+  const REAL_D2 = ['Ldemo/Greeter;', '', '<init>', '()V', 'greet', '', 'name', 'times', '', 'onlySecond', 'a', 'b', 'plain', 'x', 'overloaded', 'Lkotlin/jvm/JvmOverloads;']
+  const realD1 = [...Buffer.from(REAL_D1_BASE64, 'base64')].map((byte) => String.fromCharCode(byte)).join('')
+  const realMetadata = decodeKotlinMetadata([
+    { name: 'mv', values: ['2', '4', '0'] },
+    { name: 'k', values: ['1'] },
+    { name: 'xi', values: ['48'] },
+    { name: 'd1', values: [realD1] },
+    { name: 'd2', values: REAL_D2 },
+  ])
+  const realFn = (name) => realMetadata?.functions.find((fn) => fn.name === name)
+  check(
+    'a real kotlinc 2.4.10 kotlin.Metadata decodes (k element, raw d1 bytes, d2 indices)',
+    realMetadata !== undefined && realMetadata.decoded && realMetadata.kind === 'class'
+      && realMetadata.functions.map((fn) => fn.name).join(',') === 'greet,onlySecond,plain,overloaded',
+    realMetadata === undefined ? 'undefined' : realMetadata.functions.map((fn) => fn.name).join(','),
+  )
+  check(
+    'a real function with omitted flags defaults to public, ValueParameter flags decode per parameter',
+    realFn('greet')?.visibility === 'public'
+      && realFn('greet')?.flags === 6
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'greet')) === '[true,true]'
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'onlySecond')) === '[false,true]'
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'plain')) === '[false]'
+      && JSON.stringify(kotlinDefaultMaskOfMetadata(realMetadata, 'overloaded')) === '[true,true]',
+    JSON.stringify({
+      greet: kotlinDefaultMaskOfMetadata(realMetadata, 'greet'),
+      onlySecond: kotlinDefaultMaskOfMetadata(realMetadata, 'onlySecond'),
+      plain: kotlinDefaultMaskOfMetadata(realMetadata, 'plain'),
+      overloaded: kotlinDefaultMaskOfMetadata(realMetadata, 'overloaded'),
+    }),
+  )
+  check(
+    'real value parameter names and flags are kept: only the second parameter declares a default',
+    (() => {
+      const params = realFn('onlySecond')?.valueParameters
+      return params !== undefined && params.length === 2
+        && params[0].name === 'a' && params[0].flags === 0 && !params[0].declaresDefaultValue
+        && params[1].name === 'b' && params[1].flags === 2 && params[1].declaresDefaultValue
+    })(),
+  )
+  check(
+    'the source-text heuristic stays available when metadata carries no parameters',
+    kotlinDefaultMaskOfMetadata(metadata, 'create') === undefined
+      && kotlinDefaultMaskOfMetadata(undefined, 'create') === undefined,
+  )
 
   // -- the fixture jar, built by `test/build-fixtures.mjs` ------------------
   const kotlinJar = path.join(here, 'fixtures', 'demo-kotlin.jar')
@@ -597,7 +700,20 @@ async function main() {
   check('neoforge 26.1 is a target', neoforge26 !== undefined)
   check('fabric 26.1 is a target', fabric26 !== undefined)
   check('a 26.1 target is marked unobfuscated', neoforge26?.obfuscated === false && fabric26?.obfuscated === false)
-  check('a 26.1 target asks for Java 21', neoforge26?.javaVersion === 21 && fabric26?.javaVersion === 21)
+  check('a 26.1 target asks for Java 25', neoforge26?.javaVersion === 25 && fabric26?.javaVersion === 25)
+  check('the forward 26.1 profiles ask for Java 25', profileFor('neoforge 26.1').javaVersion === 25 && profileFor('fabric 26.1').javaVersion === 25)
+  check(
+    'neoforge 26.1 pins ModDevGradle 2.0.148 and Gradle 9.4.0',
+    neoforge26?.gradlePluginId === 'net.neoforged.moddev' && neoforge26?.gradlePluginVersion === '2.0.148' && neoforge26?.gradleWrapperVersion === '9.4.0',
+  )
+  check(
+    'fabric 26.1 pins the unobfuscated toolchain',
+    fabric26?.gradlePluginId === 'net.fabricmc.fabric-loom' &&
+      fabric26?.gradlePluginVersion === '1.15-SNAPSHOT' &&
+      fabric26?.loaderVersion === '0.18.4' &&
+      fabric26?.fabricApiVersion === '0.144.1+26.1' &&
+      fabric26?.gradleWrapperVersion === '9.4.0',
+  )
   check(
     'a pre-26 target is still obfuscated',
     resolveAuthorTarget('neoforge', '1.20.4')?.obfuscated === true && resolveAuthorTarget('neoforge', '1.21.1')?.obfuscated === true,
@@ -611,6 +727,140 @@ async function main() {
   check('a 26.1 forward run parses with the same target vocabulary', parseForwardArgs({ mode: 'release-check', target: 'neoforge 26.1', root: here }, { cwd: here, enabled: true, engineering: true }).target === 'neoforge 26.1')
   check('verifyBuild is off unless asked for', parseForwardArgs({ mode: 'release-check', root: here }, { cwd: here, enabled: true, engineering: true }).verifyBuild === false)
   check('verifyBuild is a documented parameter of both tools', 'verifyBuild' in forwardParameters.properties && 'verifyBuild' in authorParameters.properties)
+
+  const calWork = await mkdtemp(path.join(tmpdir(), 'v300-calibrate-'))
+  try {
+    const scaffoldOptions = (target, modId) => ({
+      target,
+      modId,
+      modName: 'Calibrate',
+      packageName: `com.example.${modId}`,
+      className: 'CalibrateMod',
+      version: '0.1.0',
+      group: 'com.example',
+      license: 'MIT',
+      style: defaultStyle(),
+      includeDocs: true,
+      outputDir: path.join(calWork, modId),
+    })
+    const fabricScaffold = await scaffoldProject(scaffoldOptions(fabric26, 'fabric26'))
+    const fBuild = await readFile(path.join(calWork, 'fabric26', 'build.gradle'), 'utf8')
+    const fProps = await readFile(path.join(calWork, 'fabric26', 'gradle.properties'), 'utf8')
+    const fMeta = await readFile(path.join(calWork, 'fabric26', 'src/main/resources/fabric.mod.json'), 'utf8')
+    const fWrapper = await readFile(path.join(calWork, 'fabric26', 'gradle/wrapper/gradle-wrapper.properties'), 'utf8')
+    check(
+      'the fabric 26.1 build uses the non-remapping Loom plugin id',
+      fBuild.includes("id 'net.fabricmc.fabric-loom' version '1.15-SNAPSHOT'") && !fBuild.includes('fabric-loom-remap'),
+    )
+    check(
+      'the fabric 26.1 build has no mappings, modImplementation or remapJar',
+      !/loom\.officialMojangMappings|net\.fabricmc:yarn|modImplementation|remapJar/.test(fBuild),
+      fBuild,
+    )
+    check(
+      'the fabric 26.1 build uses standard implementation and the jar task with Java 25',
+      fBuild.includes('implementation "net.fabricmc:fabric-loader:${loader_version}"') &&
+        fBuild.includes('implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"') &&
+        /tasks\.jar\s*\{/.test(fBuild) &&
+        fBuild.includes('JavaLanguageVersion.of(25)'),
+    )
+    check(
+      'the fabric 26.1 gradle.properties carry the calibrated versions and no yarn mappings',
+      fProps.includes('loader_version=0.18.4') &&
+        fProps.includes('fabric_api_version=0.144.1+26.1') &&
+        fProps.includes('java_version=25') &&
+        !fProps.includes('yarn_mappings'),
+      fProps,
+    )
+    check(
+      'the fabric 26.1 metadata asks for the calibrated loader and Java',
+      fMeta.includes('"fabricloader": ">=0.18.4"') && fMeta.includes('"java": ">=25"') && fMeta.includes('"minecraft": "~26.1"'),
+      fMeta,
+    )
+    check(
+      'the fabric 26.1 scaffold writes the Gradle 9.4.0 wrapper properties',
+      fabricScaffold.files.some((file) => file.path === 'gradle/wrapper/gradle-wrapper.properties') && fWrapper.includes('gradle-9.4.0-bin.zip'),
+      fWrapper,
+    )
+    const neoScaffold = await scaffoldProject(scaffoldOptions(neoforge26, 'neoforge26'))
+    const nBuild = await readFile(path.join(calWork, 'neoforge26', 'build.gradle'), 'utf8')
+    const nMeta = await readFile(path.join(calWork, 'neoforge26', 'src/main/resources/META-INF/neoforge.mods.toml'), 'utf8')
+    check(
+      'the neoforge 26.1 build pins ModDevGradle 2.0.148, Java 25 and the standard jar task',
+      nBuild.includes("id 'net.neoforged.moddev' version '2.0.148'") &&
+        nBuild.includes('JavaLanguageVersion.of(25)') &&
+        /tasks\.jar\s*\{/.test(nBuild) &&
+        !/modImplementation|remapJar|loom\.officialMojangMappings/.test(nBuild),
+      nBuild,
+    )
+    check(
+      'the neoforge 26.1 scaffold writes the Gradle 9.4.0 wrapper properties',
+      neoScaffold.files.some((file) => file.path === 'gradle/wrapper/gradle-wrapper.properties') &&
+        (await readFile(path.join(calWork, 'neoforge26', 'gradle/wrapper/gradle-wrapper.properties'), 'utf8')).includes('gradle-9.4.0-bin.zip'),
+    )
+    check('the neoforge 26.1 metadata targets the 26.1 loader range', nMeta.includes('[26.1,)'), nMeta)
+    const legacyFabric = resolveAuthorTarget('fabric', '1.21.1')
+    await scaffoldProject(scaffoldOptions(legacyFabric, 'fabric1211'))
+    const lBuild = await readFile(path.join(calWork, 'fabric1211', 'build.gradle'), 'utf8')
+    const lProps = await readFile(path.join(calWork, 'fabric1211', 'gradle.properties'), 'utf8')
+    check(
+      'the pre-26.1 fabric scaffold still uses yarn mappings and modImplementation',
+      lBuild.includes("id 'fabric-loom' version '1.9.2'") &&
+        lBuild.includes('mappings "net.fabricmc:yarn:') &&
+        lBuild.includes('modImplementation "net.fabricmc:fabric-loader:') &&
+        lProps.includes('fabric_api_version=0.110.0+1.21.1') &&
+        lProps.includes('yarn_mappings=1.21.1+build.1'),
+      `${lBuild}\n${lProps}`,
+    )
+    let legacyWrapperExists = true
+    try {
+      await readFile(path.join(calWork, 'fabric1211', 'gradle/wrapper/gradle-wrapper.properties'), 'utf8')
+    } catch {
+      legacyWrapperExists = false
+    }
+    check('pre-26.1 scaffolds do not write a Gradle wrapper properties file', !legacyWrapperExists)
+
+    const matrixRoot = path.join(calWork, 'matrix')
+    await mkdir(matrixRoot, { recursive: true })
+    const matrixReport = await runForward(
+      parseForwardArgs(
+        { mode: 'build-matrix', root: matrixRoot, targets: ['neoforge 26.1', 'fabric 26.1'], dryRun: false, overwrite: true },
+        { cwd: calWork, enabled: true, engineering: true },
+      ),
+      { cwd: calWork },
+    )
+    const neoPlatform = await readFile(path.join(matrixRoot, 'platforms', '26.1-neoforge', 'build.gradle.kts'), 'utf8')
+    const fabricPlatform = await readFile(path.join(matrixRoot, 'platforms', '26.1-fabric', 'build.gradle.kts'), 'utf8')
+    const matrixCommon = await readFile(path.join(matrixRoot, 'common', 'build.gradle.kts'), 'utf8')
+    check('the 26.1 build matrix generates', matrixReport.ok === true, JSON.stringify(matrixReport.findings.map((finding) => finding.code)))
+    check(
+      'the 26.1 build matrix has no unpinned NeoForge loader warning',
+      !matrixReport.findings.some((finding) => finding.code === 'MATRIX_UNPINNED_LOADER'),
+      JSON.stringify(matrixReport.findings.map((finding) => finding.code)),
+    )
+    check(
+      'the neoforge 26.1 platform script pins ModDevGradle 2.0.148, loader 26.1.0 and Java 25',
+      neoPlatform.includes('id("net.neoforged.moddev") version "2.0.148"') &&
+        neoPlatform.includes('26.1.0') &&
+        neoPlatform.includes('JavaLanguageVersion.of(25)'),
+      neoPlatform,
+    )
+    check(
+      'the fabric 26.1 platform script is unobfuscated: Loom 1.15-SNAPSHOT, loader 0.18.4, API 0.144.1+26.1, standard implementation',
+      fabricPlatform.includes('id("net.fabricmc.fabric-loom") version "1.15-SNAPSHOT"') &&
+        fabricPlatform.includes('implementation("net.fabricmc:fabric-loader:${loaderVersion}")') &&
+        fabricPlatform.includes('implementation("net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}")') &&
+        fabricPlatform.includes('0.18.4') &&
+        fabricPlatform.includes('0.144.1+26.1') &&
+        !/modImplementation|remapJar|net\.fabricmc:yarn|loom\.officialMojangMappings/.test(fabricPlatform),
+      fabricPlatform,
+    )
+    check('the 26.1 matrix common module targets Java 25', matrixCommon.includes('JavaLanguageVersion.of(25)'), matrixCommon)
+    const matrixWrapper = await readFile(path.join(matrixRoot, 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8')
+    check('the 26.1 build matrix writes the Gradle 9.4.0 wrapper properties', matrixWrapper.includes('gradle-9.4.0-bin.zip'), matrixWrapper)
+  } finally {
+    await rm(calWork, { recursive: true, force: true })
+  }
 
   const nativeWork = await mkdtemp(path.join(tmpdir(), 'v300-native-'))
   try {

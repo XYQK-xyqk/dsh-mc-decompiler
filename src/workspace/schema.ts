@@ -12,8 +12,11 @@ import {
   resolveWrite,
 } from '../common/coerce.js'
 import { WORKSPACE_ACTIONS, WORKSPACE_MODES, type WorkspaceAction, type WorkspaceMode } from './types.js'
+import { normalizeWorkflowDefinition, PIPELINE_PRESETS, type PipelinePreset, type WorkflowDefinition } from './workflows.js'
 
 export const WORKSPACE_TOOL_NAME = 'mc_mod_workspace'
+
+const MAPPING_SOURCES = ['auto', 'mojang', 'srg', 'intermediary', 'yarn', 'file'] as const
 
 export interface WorkspaceToolArgs {
   mode: WorkspaceMode
@@ -42,11 +45,21 @@ export interface WorkspaceToolArgs {
   /** reports export: where the three tier files go (default: next to the source report). */
   outputDir?: string
   /** pipeline: which preset chain to run. */
-  preset: 'audit-full' | 'release-full' | 'fix-loop'
+  preset: PipelinePreset
+  /** pipeline: a custom declarative DAG (v4.0.0); takes precedence over `preset`. */
+  workflow?: WorkflowDefinition | string | Record<string, unknown>
+  /** pipeline auto-probed presets: the jar file or the mod project directory to probe. */
+  target?: string
   /** pipeline audit-full: the jar to audit. */
   jarPath?: string
+  /** pipeline: local mapping file, used as-is when a jar turns out to be obfuscated. */
+  mappingsPath?: string
+  /** pipeline: mapping source for an obfuscated jar (default: suggested by the probe for the detected loader). */
+  mappingsSource?: string
   /** pipeline audit-full: ownership confirmation, required by the audit stages. */
   iOwnTheRights?: boolean
+  /** workspace action=route: the natural-language goal to classify. */
+  text?: string
   dryRun: boolean
   /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
   notes: string[]
@@ -90,14 +103,23 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     question: asString(raw.question),
     key: asString(raw.key),
     outputDir: asString(raw.outputDir),
-    preset: oneOf(raw, 'preset', ['audit-full', 'release-full', 'fix-loop'] as const, 'audit-full'),
+    preset: oneOf(raw, 'preset', PIPELINE_PRESETS, 'audit-full'),
+    target: asString(raw.target),
     jarPath: asString(raw.jarPath),
+    mappingsPath: asString(raw.mappingsPath),
+    mappingsSource: asString(raw.mappingsSource),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
+    text: asString(raw.text),
     dryRun: !write.value,
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
 
   if (mode === 'workspace') {
+    if (action === 'route' && (args.text ?? '').trim() === '' && (args.target ?? args.path ?? '').trim() === '') {
+      throw new DecompileError('E_BAD_ARGUMENT', 'workspace action="route" needs `text` (the goal) and/or `target` (a jar or project path)', {
+        hint: 'Pass a goal such as text="把这个 jar 反编译并检查混淆", optionally with target="build/libs/my-mod.jar".',
+      })
+    }
     if ((action === 'create' || action === 'delete' || action === 'switch') && (args.name ?? '').trim() === '') {
       throw new DecompileError('E_BAD_ARGUMENT', `workspace ${action} needs \`name\``, {
         hint: 'Pass a short name such as "my-mod" — it becomes the directory name under the store root.',
@@ -126,7 +148,18 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   }
 
   if (mode === 'pipeline') {
-    if (args.preset === 'audit-full') {
+    if (raw.workflow !== undefined) {
+      // v4.0.0: a custom declarative DAG takes precedence over `preset`.
+      // Normalise (and validate) it here so a malformed workflow fails before any stage runs.
+      args.workflow = normalizeWorkflowDefinition(raw.workflow)
+      const target = (args.target ?? args.jarPath ?? args.root ?? '').trim()
+      if (target === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', 'pipeline with a custom workflow needs `target` (a .jar file or a mod project directory)', {
+          hint: 'Pass target pointing at the mod jar or the mod project root — the workflow runs on that target.',
+        })
+      }
+      args.target = target
+    } else if (args.preset === 'audit-full') {
       if ((args.jarPath ?? '').trim() === '') {
         throw new DecompileError('E_BAD_ARGUMENT', 'pipeline audit-full needs `jarPath` (the jar to audit)', {
           hint: 'Pass the mod jar, e.g. jarPath="build/libs/my-mod-1.0.0.jar". release-full takes `root` instead.',
@@ -137,9 +170,24 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
           hint: 'Pass iOwnTheRights: true only for jars you wrote or are licensed to analyse.',
         })
       }
-    } else if ((args.root ?? '').trim() === '') {
-      throw new DecompileError('E_BAD_ARGUMENT', 'pipeline release-full needs `root` (the mod project directory)', {
-        hint: 'Pass the project root, e.g. root="D:/mods/my-mod".',
+    } else if (args.preset === 'release-full' || args.preset === 'fix-loop') {
+      if ((args.root ?? '').trim() === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', 'pipeline release-full needs `root` (the mod project directory)', {
+          hint: 'Pass the project root, e.g. root="D:/mods/my-mod".',
+        })
+      }
+    } else {
+      const target = (args.target ?? args.jarPath ?? args.root ?? '').trim()
+      if (target === '') {
+        throw new DecompileError('E_BAD_ARGUMENT', `pipeline ${args.preset} needs \`target\` (a .jar file or a mod project directory)`, {
+          hint: 'Pass target pointing at the mod jar or the mod project root — autoProbe detects which one it is and rejects the wrong kind before any stage runs.',
+        })
+      }
+      args.target = target
+    }
+    if (args.mappingsSource !== undefined && !(MAPPING_SOURCES as readonly string[]).includes(args.mappingsSource)) {
+      throw new DecompileError('E_BAD_ARGUMENT', `pipeline mappingsSource "${args.mappingsSource}" is not supported`, {
+        hint: `Use one of: ${MAPPING_SOURCES.join(', ')}.`,
       })
     }
   }
@@ -186,8 +234,8 @@ export const workspaceParameters = {
   additionalProperties: false,
   required: ['mode'],
   properties: {
-    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces; context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers or as one SARIF log; pipeline = run a preset chain of stages and merge the overview.' },
-    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget. checkpoint: list | show | clear. reports: list | export | sarif.' },
+    mode: { type: 'string', enum: [...WORKSPACE_MODES], description: 'workspace = manage saved workspaces (or action="route" to classify a goal); context = read the active project context back; explain = root-cause chain for an error sample; checkpoint = inspect or clear resumable-analysis state; reports = list attached reports and re-export them as tiers or as one SARIF log; pipeline = run a preset or custom declarative workflow and merge the overview.' },
+    action: { type: 'string', enum: [...WORKSPACE_ACTIONS], description: 'workspace mode: list | create | switch | show | delete | add-report | add-draft | remember | forget | route. checkpoint: list | show | clear. reports: list | export | sarif.' },
     name: { type: 'string', description: 'Workspace name or slug. Defaults to the active workspace.' },
     root: { type: 'string', description: 'create: the project (or jar library) directory this workspace points at.' },
     kind: { type: 'string', enum: ['project', 'library'], description: 'create: is this a mod project or a directory of jars?' },
@@ -201,9 +249,14 @@ export const workspaceParameters = {
     question: { type: 'string', description: 'explain: what you were trying to do, to focus the chain.' },
     key: { type: 'string', description: 'checkpoint: the saved sweep key, as printed by action="list".' },
     outputDir: { type: 'string', description: 'reports export: directory for the three tier files (default: next to the source report).' },
-    preset: { type: 'string', enum: ['audit-full', 'release-full', 'fix-loop'], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar; release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. Default audit-full.' },
+    preset: { type: 'string', enum: [...PIPELINE_PRESETS], description: 'pipeline: audit-full chains preflight → obfuscation-pipeline → risk-report → license-audit over a jar (jarPath); release-full chains dependency-check → recipe-audit → cross-platform-precheck → release-check over a project root; fix-loop chains cross-platform-precheck → recipe-audit → perf-scan and then runs refactor-patch in autofix mode over the findings, leaving a patch in patches/refactor-suggestions.patch. The auto-probed presets take `target`: reverse-inspect (jar: probe → preflight → obfuscation-pipeline → decompile with auto-mounted mappings → strings); security-audit (jar: probe → preflight → obfuscation-pipeline → risk-report → strings → taint-flow when deep analysis is enabled → license-audit); migration-check (project directory: probe → dependency-check → recipe-audit → semantic-migrate → cross-platform-precheck). Default audit-full.' },
+    workflow: { oneOf: [{ type: 'object' }, { type: 'string' }], description: 'pipeline (v4.0.0): a custom declarative DAG, as an object or a JSON string. Shape: { id?, title?, description?, accepts?: ["jar"|"workspace"], stages: [{ id?, tool: decompiler|audit|forward|bridge, mode, needs?: [stageId], when?: "<safe expression>", onFailure?: continue|degrade|skip|abort, inputs?: { arg: "$stages.<id>.data.<field>" | literal }, args?: {...}, deep?, usesMapping?, usesForwardTarget?, patchFromFindings?, targets? }] }. Stage ids default to the mode; `needs` defaults to the previous stage. Inputs resolve against { target, targetKind, probe, mapping, preset, stages.<id>.{ok,skipped,degraded,reason,summary,findings,findingCount,data} } — prefix a literal with "$$". A custom workflow auto-probes the target and sets custom=true. Takes precedence over preset.' },
+    target: { type: 'string', description: 'pipeline auto-probed presets (reverse-inspect, migration-check, security-audit): the path to the mod jar or the mod project directory. autoProbe detects kind, loader, Minecraft version and obfuscation; a wrong kind is reported before any stage runs.' },
     jarPath: { type: 'string', description: 'pipeline audit-full: the jar to audit (required for that preset).' },
-    iOwnTheRights: { type: 'boolean', description: 'pipeline audit-full: confirms you wrote the jar or hold a licence that permits analysing it. Required for that preset.' },
+    mappingsPath: { type: 'string', description: 'pipeline: path to a local mapping table (ProGuard / TSRG / TINY / CSV). When an obfuscated jar is detected it is mounted before the decompile stage; without it the probe-suggested source for the detected loader is used.' },
+    mappingsSource: { type: 'string', enum: [...MAPPING_SOURCES], description: 'pipeline: mapping source to mount for an obfuscated jar. Omit or "auto" to use the probe suggestion (srg for forge/neoforge, yarn for fabric/quilt, mojang otherwise); "file" needs mappingsPath.' },
+    iOwnTheRights: { type: 'boolean', description: 'pipeline: confirms you wrote the jar or hold a licence that permits analysing it. Required for the jar presets: audit-full, reverse-inspect and security-audit.' },
+    text: { type: 'string', description: 'workspace action="route": a natural-language goal, a jar path, a project path or a crash sample. Returns ranked tool/mode candidates with suggested args and missing preconditions; it never calls a tool and never fills a consent flag.' },
     write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },

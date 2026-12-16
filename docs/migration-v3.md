@@ -95,7 +95,7 @@ v2 的 class 改名是**全项目文本替换**：项目里有两个 `Helper` �
 
 ## 4. 新能力（不迁移也能用）
 
-- **26.1 目标**：`neoforge 26.1` / `fabric 26.1`，Java 21，`obfuscated: false`。26.1 起产物不再混淆，`preflight` 给 `NATIVE_UNOBFUSCATED` 而不是让你去找 client mappings，`obfuscation-pipeline` 给 `PIPELINE_NATIVE_UNOBFUSCATED`。
+- **26.1 目标**：`neoforge 26.1` / `fabric 26.1`，Java 25，`obfuscated: false`；v3.1.0 起工具链校准为 NeoForge ModDevGradle `2.0.148`（loader `26.1.0`）、Fabric Loom `net.fabricmc.fabric-loom` `1.15-SNAPSHOT`（loader `0.18.4`、Fabric API `0.144.1+26.1`）、Gradle wrapper `9.4.0`。26.1 起产物不再混淆，`preflight` 给 `NATIVE_UNOBFUSCATED` 而不是让你去找 client mappings，`obfuscation-pipeline` 给 `PIPELINE_NATIVE_UNOBFUSCATED`。
 - **`verifyBuild`**：`author_mc_mod_code`（scaffold·check）与 `mc_mod_forward`（refactor-patch·semantic-migrate）的可选参数，默认 false。开它且确实写了盘时，用本机 `javac` 编一遍，**只报解析器诊断**（`BUILD_COMPILE_ERROR` 带 `file:line`），`cannot find symbol` 只计数进 notes；没有 JDK 是 `BUILD_CHECK_SKIPPED`（info），不是失败。
 
 ---

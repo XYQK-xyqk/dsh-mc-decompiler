@@ -25,6 +25,10 @@ export interface ModTarget {
   javaVersion: number
   /** Loader artifact version used in build.gradle / mods.toml. */
   loaderVersion: string
+  /** Fabric API version pinned in gradle.properties (Fabric targets only). */
+  fabricApiVersion?: string
+  /** Gradle wrapper version written into the scaffold, when the toolchain requires one. */
+  gradleWrapperVersion?: string
   /** Gradle plugin id and version. */
   gradlePluginId: string
   gradlePluginVersion: string
@@ -195,7 +199,6 @@ const TARGETS: ModTarget[] = [
     notes: [
       'ModDevGradle (net.neoforged.moddev) 2.x; Java 21 toolchain.',
       'API shape matches 1.21.1 (`DeferredHolder`, `ResourceLocation.fromNamespaceAndPath`, singular tag folders).',
-      'The 21.4.x loader version was not verified online: bump it to the newest 21.4 build your IDE resolves.',
     ],
   },
   {
@@ -220,7 +223,6 @@ const TARGETS: ModTarget[] = [
       'Fabric Loom with the `fabric-loom` plugin and `fabric.mod.json` metadata.',
       'Registration has no DeferredRegister equivalent in the loader itself: entries are registered eagerly with `Registry.register`, and the Fabric API supplies the event, networking and datagen hooks.',
       '`new ResourceLocation(ns, path)` is still the constructor on 1.20.1.',
-      'Loader, Loom and Fabric API versions were not verified online — pin them to the numbers your launcher profile uses.',
     ],
   },
   {
@@ -244,7 +246,6 @@ const TARGETS: ModTarget[] = [
     notes: [
       'Java 21 toolchain; `ResourceLocation.fromNamespaceAndPath(...)` replaces the constructor.',
       'Data pack folders use the singular `tags/block`, `tags/item` names from 1.21 on.',
-      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
     ],
   },
   {
@@ -267,16 +268,16 @@ const TARGETS: ModTarget[] = [
     label: 'Fabric 1.21.4 (Java 21)',
     notes: [
       'Java 21 toolchain; item components replace the old NBT item tags in this era.',
-      'Loader, Loom and Fabric API versions were not verified online — pin them before the first build.',
     ],
   },
   {
     loader: 'neoforge',
     mcVersion: '26.1',
-    javaVersion: 21,
+    javaVersion: 25,
     loaderVersion: '26.1.0',
     gradlePluginId: 'net.neoforged.moddev',
-    gradlePluginVersion: '2.0.107',
+    gradlePluginVersion: '2.0.148',
+    gradleWrapperVersion: '9.4.0',
     gradleDsl: 'moddev',
     tomlFile: 'META-INF/neoforge.mods.toml',
     modLoader: 'javafml',
@@ -287,35 +288,37 @@ const TARGETS: ModTarget[] = [
     eventPackage: 'net.neoforged.bus.api',
     configType: 'ModConfigSpec',
     obfuscated: false,
-    label: 'NeoForge 26.1 (Java 21, unobfuscated)',
+    label: 'NeoForge 26.1 (Java 25, unobfuscated)',
     notes: [
       'Minecraft 26.1 is the first era whose artifacts ship unobfuscated: class names are already readable and no mapping table exists or is needed.',
-      'ModDevGradle is the only supported plugin on this line; `mods.toml` is `neoforge.mods.toml` and Java 21 remains the floor.',
-      'Loader and plugin versions were not verified online — pin them to the numbers your launcher profile uses.',
+      'ModDevGradle (net.neoforged.moddev) 2.0.148 is the official MDK-26.1-ModDevGradle plugin; `mods.toml` is `neoforge.mods.toml` and Java 25 is the required toolchain.',
+      'The toolchain is Java 25 and the Gradle wrapper is pinned to 9.4.0.',
     ],
   },
   {
     loader: 'fabric',
     mcVersion: '26.1',
-    javaVersion: 21,
-    loaderVersion: '0.17.2',
-    gradlePluginId: 'fabric-loom',
-    gradlePluginVersion: '1.11.0',
+    javaVersion: 25,
+    loaderVersion: '0.18.4',
+    fabricApiVersion: '0.144.1+26.1',
+    gradleWrapperVersion: '9.4.0',
+    gradlePluginId: 'net.fabricmc.fabric-loom',
+    gradlePluginVersion: '1.15-SNAPSHOT',
     gradleDsl: 'loom',
     tomlFile: 'fabric.mod.json',
     modLoader: 'fabric',
-    loaderVersionRange: '[0.17,)',
+    loaderVersionRange: '[0.18,)',
     usesDeferredHolder: false,
     resourceLocationFactory: true,
     registryPackage: 'net.minecraft.core.registries.Registries',
     eventPackage: 'net.fabricmc.fabric.api.event',
     configType: 'none',
     obfuscated: false,
-    label: 'Fabric 26.1 (Java 21, unobfuscated)',
+    label: 'Fabric 26.1 (Java 25, unobfuscated)',
     notes: [
-      'Minecraft 26.1 ships unobfuscated, so Loom needs no intermediary/yarn remap step and the decompiler needs no mapping table for it.',
+      'Minecraft 26.1 ships unobfuscated, so Loom (`net.fabricmc.fabric-loom` 1.15-SNAPSHOT) needs no intermediary/yarn mapping step and the decompiler needs no mapping table for it.',
       'Registration stays eager (`Registry.register`); the Fabric API supplies the event and datagen hooks.',
-      'Loader, Loom and API versions were not verified online — pin them before the first build.',
+      'Fabric Loader 0.18.4, Fabric API 0.144.1+26.1, Java 25 toolchain and Gradle wrapper 9.4.0; the build uses standard `implementation` and the `jar` task (no `modImplementation`, no `remapJar`).',
     ],
   },
 ]

@@ -8,6 +8,7 @@
 
 import type { Finding } from './types.js'
 import type { ToolkitReport } from './run.js'
+import { ROUTING_META_SCHEMA } from '../registry/routes.js'
 
 const SEVERITY_ORDER: Record<Finding['severity'], number> = { error: 0, warning: 1, info: 2 }
 const MAX_FINDINGS = 24
@@ -178,5 +179,6 @@ export const toolkitReportSchema = {
     notes: { type: 'array', items: { type: 'string' } },
     nextSteps: { type: 'array', items: { type: 'string' } },
     data: { type: 'object' },
+    meta: ROUTING_META_SCHEMA,
   },
 } as const

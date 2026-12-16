@@ -10,6 +10,7 @@
 import { isDirectory } from '../toolkit/javasource.js'
 import { DecompileError } from '../core/errors.js'
 import { PLUGIN_VERSION } from './version.js'
+import { ROUTING_META_SCHEMA, type RoutingMeta } from '../registry/routes.js'
 
 export type ModuleSeverity = 'error' | 'warning' | 'info'
 
@@ -46,6 +47,8 @@ export interface ModuleReport {
   notes: string[]
   nextSteps: string[]
   data?: Record<string, unknown>
+  /** Present only when the v4.0.0 routing middleware auto-forwarded this call. */
+  meta?: RoutingMeta
 }
 
 const SEVERITY_ORDER: Record<ModuleSeverity, number> = { error: 0, warning: 1, info: 2 }
@@ -243,6 +246,7 @@ export function moduleReportSchema(modes: readonly string[]): Record<string, unk
       notes: { type: 'array', items: { type: 'string' } },
       nextSteps: { type: 'array', items: { type: 'string' } },
       data: { type: 'object' },
+      meta: ROUTING_META_SCHEMA,
     },
   }
 }

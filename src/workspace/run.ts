@@ -24,6 +24,8 @@ import {
 } from './store.js'
 import { runPipeline, type PipelineContext } from './pipeline.js'
 import type { WorkspaceToolArgs } from './schema.js'
+import { routeIntent } from '../registry/intent.js'
+import { DecompileError } from '../core/errors.js'
 
 function finding(
   severity: ModuleFinding['severity'],
@@ -826,13 +828,80 @@ async function dispatchWorkspace(args: WorkspaceToolArgs, context: Partial<Pipel
       signal: context.signal,
       auditEnabled: context.auditEnabled ?? true,
       forwardEnabled: context.forwardEnabled ?? true,
+      deepEnabled: context.deepEnabled,
+      engineeringEnabled: context.engineeringEnabled,
+      bridgeEnabled: context.bridgeEnabled,
+      intentRoutingEnabled: context.intentRoutingEnabled,
+      config: context.config,
+      pluginRoot: context.pluginRoot,
     })
   }
+  if (args.mode === 'workspace' && args.action === 'route') return runIntentRoute(args, context)
   if (args.mode === 'workspace') return runWorkspaceMode(args)
   if (args.mode === 'context') return runContextMode(args)
   if (args.mode === 'checkpoint') return runCheckpointMode(args)
   if (args.mode === 'reports') return runReportsMode(args)
   return runExplainMode(args)
+}
+
+/**
+ * v4.0.0 intent routing: classify a goal / path / crash sample into ranked
+ * tool+mode candidates. Read-only: it never invokes a tool and never fills a
+ * consent flag such as iOwnTheRights on the caller's behalf.
+ */
+async function runIntentRoute(args: WorkspaceToolArgs, context: Partial<PipelineContext>): Promise<ModuleReport> {
+  if (context.intentRoutingEnabled === false) {
+    throw new DecompileError('E_INTENT_ROUTING_DISABLED', 'intent routing is disabled in the plugin config', {
+      hint: 'Set `enableIntentRouting: true` in the dsh-mc-decompiler plugin config and reload the plugin.',
+    })
+  }
+  const targetInput = args.target ?? args.path
+  const result = routeIntent({
+    ...(args.text === undefined ? {} : { text: args.text }),
+    ...(targetInput === undefined ? {} : { target: targetInput }),
+    cwd: args.cwd,
+  })
+  const report = makeReport('workspace', args.cwd, '', NOTICE)
+  if (result.recommended === null) {
+    report.findings.push(
+      finding('info', 'INTENT_NO_MATCH', 'no built-in mode matched this goal', {
+        suggestion: 'Describe the goal with a few more words (or name the tool / mode), or pass the target path.',
+      }),
+    )
+    report.summary = `no route candidate (intent: ${result.intent})`
+  } else {
+    const top = result.recommended
+    report.findings.push(
+      finding('info', 'INTENT_ROUTED', `recommended ${top.ref} (score ${top.score}, intent ${result.intent})`, {
+        ...(top.missingPreconditions.length === 0 ? {} : { suggestion: `Before calling, satisfy: ${top.missingPreconditions.join('; ')}.` }),
+      }),
+    )
+    report.summary = `${top.ref} (score ${top.score}); ${result.candidates.length} candidate(s), intent ${result.intent}`
+  }
+  report.nextSteps.push(...result.nextSteps)
+  report.data = {
+    intent: result.intent,
+    targetKind: result.targetKind,
+    target: result.target,
+    recommended: result.recommended,
+    candidates: result.candidates,
+    missingPreconditions: result.missingPreconditions,
+    tables: [
+      {
+        title: 'Route candidates',
+        headers: ['#', 'tool/mode', 'score', 'input kind', 'why', 'missing preconditions'],
+        rows: result.candidates.map((candidate, index) => [
+          String(index + 1),
+          candidate.ref,
+          String(candidate.score),
+          candidate.inputKind,
+          candidate.reasons.join('; '),
+          candidate.missingPreconditions.length === 0 ? '—' : candidate.missingPreconditions.join('; '),
+        ]),
+      },
+    ],
+  }
+  return finishReport(report)
 }
 
 /** Exported for tests: the raw store directory listing. */

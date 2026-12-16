@@ -29,7 +29,9 @@ export interface JarSummary {
   classCount: number
   /** Non-class, non-directory entries. */
   resourceCount: number
-  /** Nested jars, e.g. Fabric jar-in-jar payloads under META-INF/jars. */
+  /** Every `.jar` entry in the archive: the true Jar-in-Jar payload count. */
+  nestedJarCount: number
+  /** Up to 25 nested jar names, e.g. Fabric payloads under META-INF/jars. */
   nestedJars: string[]
   hasManifest: boolean
   /** Resolved root package prefixes, e.g. `com/example/mymod`. */
@@ -549,6 +551,8 @@ export interface DecompileReport {
   }
   warnings: string[]
   nextSteps: string[]
+  /** Mode-specific caveats that explain the report (merged with caller notes in the envelope). */
+  notes?: string[]
 }
 
 /** Cordis Context surface this plugin touches. */

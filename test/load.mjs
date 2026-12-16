@@ -67,16 +67,16 @@ check('tool has a description', (registered[0]?.description ?? '').includes('COP
 check('tool has parameters', registered[0]?.parameters?.type === 'object')
 check('tool has an output schema + render', typeof registered[0]?.output?.render === 'function' && registered[0]?.output?.schema?.type === 'object')
 check('tool has a positive timeout', (registered[0]?.timeoutMs ?? 0) > 0)
-check('registers seven system-prompt sections', sections.length === 7 && sections[0].name === 'tool:decompile-mc-mod-jar' && sections[1].name === 'tool:author_mc_mod_code' && sections[2].name === 'tool:mc_mod_toolkit' && sections[3].name === 'tool:mc_mod_audit' && sections[4].name === 'tool:mc_mod_forward' && sections[5].name === 'tool:mc_mod_bridge' && sections[6].name === 'tool:mc_mod_workspace', JSON.stringify(sections.map((s) => s.name)))
+check('registers seven system-prompt sections plus the v4 routing guide', sections.length === 8 && sections[0].name === 'tool:decompile-mc-mod-jar' && sections[1].name === 'tool:author_mc_mod_code' && sections[2].name === 'tool:mc_mod_toolkit' && sections[3].name === 'tool:mc_mod_audit' && sections[4].name === 'tool:mc_mod_forward' && sections[5].name === 'tool:mc_mod_bridge' && sections[6].name === 'tool:mc_mod_workspace' && sections[7].name === 'tool:v4-intent-routing' && sections[7].order === 122, JSON.stringify(sections.map((s) => s.name)))
 check('section text carries the reminder', (sections[0]?.text ?? '').includes('copyright') || (sections[0]?.text ?? '').includes('copyrighted'), (sections[0]?.text ?? '').slice(0, 60))
-check('fourteen effects are installed', effects.length === 14, JSON.stringify(effects))
+check('fifteen effects are installed', effects.length === 15, JSON.stringify(effects))
 check('disposers are wired', typeof ctx.tools.register === 'function')
 
 process.stdout.write('\n[2b] optional modules can be turned off\n')
 const off = makeContext()
 apply(off.ctx, { enableAuthoring: false })
 check('only the decompiler and extensions register', off.registered.length === 6 && off.registered[0]?.name === TOOL_NAME, off.registered.map((tool) => tool.name).join(','))
-check('authoring section is gone', off.sections.length === 6 && off.sections[0].name === 'tool:decompile-mc-mod-jar', JSON.stringify(off.sections.map((s) => s.name)))
+check('authoring section is gone', off.sections.length === 7 && off.sections[0].name === 'tool:decompile-mc-mod-jar' && off.sections[6].name === 'tool:v4-intent-routing', JSON.stringify(off.sections.map((s) => s.name)))
 
 const noToolkit = makeContext()
 apply(noToolkit.ctx, { enableToolkit: false })
@@ -107,7 +107,7 @@ const fake = {
   ok: true,
   mode: 'inspect',
   copyrightNotice: '版权提示：仅限自有模组。',
-  jar: { path: 'demo.jar', sizeBytes: 1024, sha256: 'a'.repeat(64), entryCount: 3, classCount: 1, resourceCount: 2, nestedJars: [], roots: ['com/example'] },
+  jar: { path: 'demo.jar', sizeBytes: 1024, sha256: 'a'.repeat(64), entryCount: 3, classCount: 1, resourceCount: 2, nestedJarCount: 0, nestedJars: [], roots: ['com/example'] },
   loader: { type: 'fabric', confidence: 'high', evidence: ['found fabric.mod.json'], alsoDetected: [] },
   mixins: { configurations: [], totalMixinClasses: 0, targets: [], targetClasses: [], mixinClasses: [], refmaps: [], warnings: [] },
   environment: { issues: [] },

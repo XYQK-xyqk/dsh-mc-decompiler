@@ -79,6 +79,8 @@ export interface PluginConfig {
   enableDeepAnalysis: boolean
   /** Engineering modes inside the forward tool (build/CI/API/docs group) toggle. */
   enableEngineering: boolean
+  /** v4.0.0: inject the intent-routing guide into the system prompt and enable the workspace route action. */
+  enableIntentRouting: boolean
   /** Glob-ish patterns for classes/resources that must be skipped (com/example/**, *.accesswidener). */
   excludePatterns: string[]
   /** Refuse to read a single archive entry larger than this many MB (0 disables the guard). */
@@ -125,6 +127,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   enableWorkspace: true,
   enableDeepAnalysis: true,
   enableEngineering: true,
+  enableIntentRouting: true,
   excludePatterns: [],
   maxEntryMb: 64,
   maxConcurrentTasks: 2,
@@ -256,6 +259,9 @@ export const Config = Schema.object({
   enableEngineering: Schema.boolean()
     .default(true)
     .description('Enable the engineering modes of mc_mod_forward (build-matrix, ci-pipeline, semver, split-modules, api-compat, mkdocs, refactor-patch, cross-platform-precheck). Set false to keep only the original forward modes.'),
+  enableIntentRouting: Schema.boolean()
+    .default(true)
+    .description('v4.0.0: inject the intent-routing guide into the system prompt and enable the mc_mod_workspace action="route" intent router. Set false to turn the router off.'),
   historyLogPath: Schema.string()
     .default('')
     .description('JSONL run history used by mode="history". Empty = ~/.dsh/cache/dsh-mc-decompiler/history.jsonl.'),
@@ -353,6 +359,7 @@ export function normalizeConfig(raw: unknown): PluginConfig {
     enableWorkspace: asBoolean(source.enableWorkspace, DEFAULT_CONFIG.enableWorkspace),
     enableDeepAnalysis: asBoolean(source.enableDeepAnalysis, DEFAULT_CONFIG.enableDeepAnalysis),
     enableEngineering: asBoolean(source.enableEngineering, DEFAULT_CONFIG.enableEngineering),
+    enableIntentRouting: asBoolean(source.enableIntentRouting, DEFAULT_CONFIG.enableIntentRouting),
     excludePatterns: asStringArray(source.excludePatterns, DEFAULT_CONFIG.excludePatterns),
     maxEntryMb: asNumber(source.maxEntryMb, DEFAULT_CONFIG.maxEntryMb, 0, 4096),
     maxConcurrentTasks: asNumber(source.maxConcurrentTasks, DEFAULT_CONFIG.maxConcurrentTasks, 1, 8),

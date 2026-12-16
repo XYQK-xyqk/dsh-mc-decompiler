@@ -46,6 +46,7 @@ export const authorReportSchema = {
     gradleCommands: { type: 'array' },
     warnings: { type: 'array' },
     nextSteps: { type: 'array' },
+    meta: ROUTING_META_SCHEMA,
   },
 } as const
 
@@ -110,3 +111,4 @@ export function renderAuthorReport(_args: Record<string, any>, value: AuthoringR
   lines.push('', `> ${value.copyrightNotice}`)
   return [{ type: 'text', text: lines.join('\n') }]
 }
+import { ROUTING_META_SCHEMA } from '../registry/routes.js'

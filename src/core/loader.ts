@@ -40,6 +40,13 @@ export async function readManifest(archive: ZipArchive): Promise<Record<string, 
   return parseManifest(text).main
 }
 
+/**
+ * How many nested jar names the summary keeps. The count is kept separately and
+ * covers every payload: Fabric API ships 45 of them, and stopping the count at
+ * the sample made the report say "25 nested jar(s) were found".
+ */
+const NESTED_JAR_SAMPLE = 25
+
 /** Structural facts about the jar, no metadata interpretation. */
 export async function summarizeJar(
   archive: ZipArchive,
@@ -50,6 +57,7 @@ export async function summarizeJar(
   const classEntries: string[] = []
   let resourceCount = 0
   const nestedJars: string[] = []
+  let nestedJarCount = 0
 
   for (const entry of archive.entries) {
     if (entry.isDirectory) continue
@@ -58,7 +66,10 @@ export async function summarizeJar(
       continue
     }
     resourceCount += 1
-    if (/\.jar$/i.test(entry.name) && nestedJars.length < 25) nestedJars.push(entry.name)
+    if (/\.jar$/i.test(entry.name)) {
+      nestedJarCount += 1
+      if (nestedJars.length < NESTED_JAR_SAMPLE) nestedJars.push(entry.name)
+    }
   }
 
   const rootCounts = new Map<string, number>()
@@ -80,6 +91,7 @@ export async function summarizeJar(
     entryCount: archive.size,
     classCount: classEntries.length,
     resourceCount,
+    nestedJarCount,
     nestedJars,
     hasManifest: archive.has(MANIFEST_PATH),
     roots,

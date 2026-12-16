@@ -1,22 +1,36 @@
 /**
- * `mode: "pipeline"` — run several read-only stages and merge them into one
- * overview.
+ * `mode: "pipeline"` — the declarative workflow engine.
  *
- * Each stage is an ordinary tool call made through the same parsers and
- * runners the dedicated tools use, so a pipeline can never drift from what
- * `mc_mod_audit` or `mc_mod_forward` would report for the same input. The
- * overview keeps every stage summary, merges the findings (prefixed with the
- * stage that produced them) and, when a workspace is active, attaches the
- * whole run as a report so the next session can pick it up.
+ * A workflow is data (see `workflows.ts`): accepted target kinds, whether the
+ * target is probed first, whether a jar needs ownership consent, and the ordered
+ * stage list. This file is the interpreter:
+ *
+ *   1. resolve the target and, for auto-probed presets, run `autoProbe` on it;
+ *   2. reject a target of the wrong kind or a missing ownership confirmation
+ *      before any stage runs;
+ *   3. when a jar is obfuscated, mount the mapping table (local `mappingsPath`,
+ *      or the probe-suggested source for the detected loader) and record whether
+ *      it mounted — a failed mount never fabricates success, it becomes a warning
+ *      finding and the downstream stages run unmapped;
+ *   4. run every stage through the same parser and runner the dedicated tool uses,
+ *      so a pipeline can never drift from what `mc_mod_decompile`,
+ *      `mc_mod_audit` or `mc_mod_forward` would report for the same input.
+ *
+ * The overview keeps every stage summary, merges the findings (prefixed with the
+ * stage that produced them) and attaches the whole run as a report when a
+ * workspace is active.
  */
 
 import { mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
+import { normalizeConfig, type PluginConfig } from '../config.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
+import { loadMappings, type MappingSource } from '../core/mappings.js'
 import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
@@ -24,31 +38,78 @@ import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from 
 import { runAudit } from '../audit/run.js'
 import { parseAuditArgs } from '../audit/schema.js'
 import type { AuditMode } from '../audit/types.js'
+import { FORWARD_TARGETS, isEngineeringMode, type ForwardMode } from '../forward/types.js'
 import { runForward } from '../forward/run.js'
 import { parseForwardArgs } from '../forward/schema.js'
-import type { ForwardMode } from '../forward/types.js'
+import { runBridge } from '../bridge/run.js'
+import { parseBridgeArgs } from '../bridge/schema.js'
+import type { BridgeMode } from '../bridge/types.js'
+import { executeDecompileTool } from '../tool/execute.js'
+import type { PreflightReport } from '../types.js'
 import { findWorkspace, readIndex, storeText, writeIndex, type WorkspaceRecord } from './store.js'
 import type { WorkspaceToolArgs } from './schema.js'
+import { autoProbe, publicProbe, resolveProbePath, type AutoProbeResult, type ProbeTargetKind } from './autoprobe.js'
+import { evaluateCondition } from './conditions.js'
+import {
+  normalizeWorkflowDefinition,
+  presetsForKind,
+  workflowFor,
+  type PipelinePreset,
+  type WorkflowDefinition,
+  type WorkflowStageSpec,
+} from './workflows.js'
 
-export type PipelinePreset = 'audit-full' | 'release-full' | 'fix-loop'
+export type { PipelinePreset } from './workflows.js'
 
 export interface PipelineContext {
   signal?: AbortSignal
   auditEnabled: boolean
   forwardEnabled: boolean
+  /** `enableDeepAnalysis` — deep audit stages (e.g. taint-flow) are skipped when not true. */
+  deepEnabled?: boolean
+  /** `enableEngineering` — engineering forward stages are skipped when explicitly false. */
+  engineeringEnabled?: boolean
+  /** `enableBridge` — bridge stages are skipped when false. */
+  bridgeEnabled?: boolean
+  /** `enableIntentRouting` — reserved for the workspace dispatcher's intent route action. */
+  intentRoutingEnabled?: boolean
+  /** The plugin config, handed to the decompiler stage so both share the same cache and Gradle settings. */
+  config?: PluginConfig
+  /** Package root (holds vendor/vineflower.jar); derived from this module's location when omitted. */
+  pluginRoot?: string
 }
 
 export interface PipelineStageResult {
   stage: string
-  tool: 'decompiler' | 'audit' | 'forward'
+  tool: 'decompiler' | 'audit' | 'forward' | 'bridge'
   mode: string
   ok: boolean
   skipped?: boolean
+  /** v4.0.0: the stage failed but onFailure="degrade" let its dependents continue. */
+  degraded?: boolean
+  /** Why a stage was skipped (gate, unmet condition, unresolved input, upstream policy). */
+  reason?: string
   summary: string
   findings: ModuleFinding[]
   durationMs: number
   /** Extra detail a later stage or the overview wants (a patch path, a written report, ...). */
   data?: Record<string, unknown>
+}
+
+/** Outcome of trying to mount a mapping table for an obfuscated jar target. */
+export interface PipelineMappingState {
+  needed: boolean
+  attempted: boolean
+  mounted: boolean
+  source?: string
+  format?: string
+  mcVersion?: string
+  origin?: string
+  stats?: { classes: number; fields: number; methods: number }
+  /** Why no mount was attempted (no version, no path, ...). */
+  reason?: string
+  /** Why the attempted mount failed. */
+  error?: string
 }
 
 function finding(
@@ -64,6 +125,14 @@ function touch(record: WorkspaceRecord): void {
   record.updatedAt = new Date().toISOString()
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof DecompileError
+    ? error.code + ': ' + error.message
+    : error instanceof Error
+      ? error.message
+      : String(error)
+}
+
 /** Map a preflight risk level onto the module finding scale. */
 function riskSeverity(level: 'low' | 'medium' | 'high'): ModuleFinding['severity'] {
   if (level === 'high') return 'error'
@@ -71,9 +140,43 @@ function riskSeverity(level: 'low' | 'medium' | 'high'): ModuleFinding['severity
   return 'info'
 }
 
-async function preflightStage(jarPath: string, signal?: AbortSignal): Promise<PipelineStageResult> {
+function preflightResult(preflight: PreflightReport, started: number): PipelineStageResult {
+  const findings = preflight.risks.map((risk) =>
+    finding(riskSeverity(risk.level), risk.code, risk.message, {
+      suggestion: preflight.recommendation[0],
+    }),
+  )
+  const verdict = preflight.zipOk ? 'zip ok' : 'zip damaged'
+  return {
+    stage: 'preflight',
+    tool: 'decompiler',
+    mode: 'preflight',
+    ok: preflight.zipOk,
+    summary:
+      String(preflight.classCount) +
+      ' class(es), ' +
+      String(preflight.resourceCount) +
+      ' resource(s), loader ' +
+      preflight.loader +
+      ', ' +
+      verdict +
+      ', ' +
+      String(preflight.risks.length) +
+      ' risk(s)',
+    findings,
+    durationMs: Date.now() - started,
+    data: { preflight },
+  }
+}
+
+async function preflightStage(
+  jarPath: string,
+  signal?: AbortSignal,
+  prebuilt?: PreflightReport,
+): Promise<PipelineStageResult> {
   const started = Date.now()
   throwIfAborted(signal, 'The preflight stage')
+  if (prebuilt !== undefined) return preflightResult(prebuilt, started)
   const info = await stat(jarPath)
   const sha256 = await hashFile(jarPath)
   const archive = await ZipArchive.open(jarPath)
@@ -84,21 +187,7 @@ async function preflightStage(jarPath: string, signal?: AbortSignal): Promise<Pi
     const metadata = await readModMetadata(archive, loader.type)
     const mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
     const preflight = await scanPreflight({ summary, loader, metadata, mixins, archive })
-    const findings = preflight.risks.map((risk) =>
-      finding(riskSeverity(risk.level), risk.code, risk.message, {
-        suggestion: preflight.recommendation[0],
-      }),
-    )
-    const verdict = preflight.zipOk ? 'zip ok' : 'zip damaged'
-    return {
-      stage: 'preflight',
-      tool: 'decompiler',
-      mode: 'preflight',
-      ok: preflight.zipOk,
-      summary: String(preflight.classCount) + ' class(es), ' + String(preflight.resourceCount) + ' resource(s), loader ' + loader.type + ', ' + verdict + ', ' + String(preflight.risks.length) + ' risk(s)',
-      findings,
-      durationMs: Date.now() - started,
-    }
+    return preflightResult(preflight, started)
   } finally {
     await archive.close()
   }
@@ -109,13 +198,15 @@ async function auditStage(
   jarPath: string,
   cwd: string,
   signal?: AbortSignal,
+  deep = false,
+  extra: Readonly<Record<string, unknown>> = {},
 ): Promise<PipelineStageResult> {
   const started = Date.now()
   const auditArgs = parseAuditArgs(
     // writeReport stays off: a pipeline must not drop <jar>-audit.md next to the
     // user's jar — everything the pipeline produces lives in the merged overview.
-    { mode, jarPath, cwd, iOwnTheRights: true, reportTier: 'summary', writeReport: false },
-    { cwd, enabled: true, deep: false },
+    { ...extra, mode, jarPath, cwd, iOwnTheRights: true, reportTier: 'summary', writeReport: false },
+    { cwd, enabled: true, deep: deep === true },
   )
   const stage = await runAudit(auditArgs, { signal })
   return {
@@ -135,11 +226,20 @@ async function forwardStage(
   cwd: string,
   modId: string | undefined,
   signal?: AbortSignal,
+  extra: { target?: string; engineering?: boolean; args?: Readonly<Record<string, unknown>> } = {},
 ): Promise<PipelineStageResult> {
   const started = Date.now()
   const forwardArgs = parseForwardArgs(
-    { mode, cwd, root, modId, reportTier: 'summary' },
-    { cwd, enabled: true, engineering: true },
+    {
+      ...(extra.args ?? {}),
+      mode,
+      cwd,
+      root,
+      ...(modId === undefined ? {} : { modId }),
+      reportTier: 'summary',
+      ...(extra.target === undefined ? {} : { target: extra.target }),
+    },
+    { cwd, enabled: true, engineering: extra.engineering ?? true },
   )
   const stage = await runForward(forwardArgs, { signal })
   return {
@@ -154,6 +254,147 @@ async function forwardStage(
   }
 }
 
+async function bridgeStage(
+  mode: BridgeMode,
+  root: string,
+  cwd: string,
+  signal?: AbortSignal,
+  extra: Readonly<Record<string, unknown>> = {},
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  const bridgeArgs = parseBridgeArgs(
+    { ...extra, mode, cwd, root },
+    { cwd, enabled: true },
+  )
+  const stage = await runBridge(bridgeArgs, { signal })
+  return {
+    stage: mode,
+    tool: 'bridge',
+    mode,
+    ok: stage.ok,
+    summary: stage.summary,
+    findings: stage.findings,
+    durationMs: Date.now() - started,
+    ...(stage.data === undefined ? {} : { data: stage.data }),
+  }
+}
+
+function defaultPluginRoot(): string {
+  // Compiled layout: <root>/lib/workspace/pipeline.js → <root>.
+  return resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+}
+
+/**
+ * Decompile stage: runs the same `executeDecompileTool` the decompile tool runs,
+ * with the mounted mapping arguments passed through. Used by `reverse-inspect`
+ * (and any future workflow whose `stages` include `{ tool: 'decompiler', mode: 'decompile' }`).
+ */
+async function decompileStage(
+  spec: WorkflowStageSpec,
+  jarPath: string,
+  args: WorkspaceToolArgs,
+  context: PipelineContext,
+  mappingArgs: Readonly<Record<string, unknown>>,
+  inputs: Readonly<Record<string, unknown>> = {},
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  throwIfAborted(context.signal, 'The decompile stage')
+  const cwd = args.cwd
+  const inputOutput = typeof inputs.outputDir === 'string' ? inputs.outputDir : undefined
+  const requestedOutput = (args.outputDir ?? inputOutput ?? '').trim()
+  const outputDir = requestedOutput !== '' ? resolve(cwd, requestedOutput) : join(cwd, 'decompiled', basename(jarPath.replace(/\.jar$/i, '')))
+  const config = context.config ?? normalizeConfig({})
+  const raw: Record<string, unknown> = {
+    ...inputs,
+    mode: 'decompile',
+    jarPath,
+    outputDir,
+    iOwnTheRights: true,
+    ...(spec.usesMapping === true ? mappingArgs : {}),
+    ...(spec.args ?? {}),
+  }
+  const report = await executeDecompileTool(raw, {
+    cwd,
+    pluginRoot: context.pluginRoot ?? defaultPluginRoot(),
+    config,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  const findings: ModuleFinding[] = report.warnings.map((message) => finding('warning', 'DECOMPILE_WARNING', message))
+  const files = report.output?.filesWritten ?? 0
+  const directory = report.output?.directory ?? outputDir
+  const mappingText =
+    report.mappings === undefined
+      ? ''
+      : ', mappings ' + report.mappings.source + ' (' + String(report.mappings.classes) + ' class(es) named)'
+  return {
+    stage: spec.id ?? spec.mode,
+    tool: 'decompiler',
+    mode: spec.mode,
+    ok: report.ok,
+    summary:
+      'decompiled ' +
+      String(files) +
+      ' file(s) into ' +
+      directory +
+      mappingText +
+      (report.warnings.length > 0 ? ', ' + String(report.warnings.length) + ' warning(s)' : ''),
+    findings,
+    durationMs: Date.now() - started,
+    data: {
+      outputDir: directory,
+      filesWritten: files,
+      ...(report.mappings === undefined ? {} : { mappings: report.mappings }),
+    },
+  }
+}
+
+/**
+ * Any other decompiler mode (structure, mixin, resources, …) run through the
+ * same `executeDecompileTool` entry; used by custom workflows.
+ */
+async function decompilerModeStage(
+  spec: WorkflowStageSpec,
+  jarPath: string,
+  args: WorkspaceToolArgs,
+  context: PipelineContext,
+  mappingArgs: Readonly<Record<string, unknown>>,
+  inputs: Readonly<Record<string, unknown>>,
+): Promise<PipelineStageResult> {
+  const started = Date.now()
+  throwIfAborted(context.signal, 'The decompiler stage')
+  const config = context.config ?? normalizeConfig({})
+  const raw: Record<string, unknown> = {
+    ...inputs,
+    mode: spec.mode,
+    jarPath,
+    iOwnTheRights: true,
+    ...(spec.usesMapping === true ? mappingArgs : {}),
+    ...(spec.args ?? {}),
+  }
+  const report = await executeDecompileTool(raw, {
+    cwd: args.cwd,
+    pluginRoot: context.pluginRoot ?? defaultPluginRoot(),
+    config,
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+  })
+  const warnings = Array.isArray(report.warnings) ? report.warnings : []
+  const findings: ModuleFinding[] = warnings.map((message) => finding('warning', 'DECOMPILE_WARNING', message))
+  const files = report.output?.filesWritten
+  return {
+    stage: spec.id ?? spec.mode,
+    tool: 'decompiler',
+    mode: spec.mode,
+    ok: report.ok,
+    summary:
+      'mode "' + spec.mode + '" ' + (report.ok ? 'finished' : 'reported issues') +
+      (files === undefined ? '' : ' (' + String(files) + ' file(s) written)') +
+      (warnings.length > 0 ? ', ' + String(warnings.length) + ' warning(s)' : ''),
+    findings,
+    durationMs: Date.now() - started,
+    ...(report.output === undefined ? {} : { data: { output: report.output } }),
+  }
+}
+
 /**
  * fix-loop: the read-only stages above only describe what is wrong. This stage
  * turns their findings into reviewable hunks - it writes them to a temp report
@@ -161,8 +402,6 @@ async function forwardStage(
  * `refactor-patch` in `autofix` mode, so the patch lands in the project and the
  * overview can point at it.
  */
-const FIX_LOOP_MODES = ['cross-platform-precheck', 'recipe-audit', 'perf-scan'] as const
-
 async function fixLoopStage(
   root: string,
   cwd: string,
@@ -201,7 +440,7 @@ async function fixLoopStage(
 }
 
 function skippedStage(stage: string, tool: PipelineStageResult['tool'], mode: string, reason: string): PipelineStageResult {
-  return { stage, tool, mode, ok: true, skipped: true, summary: 'skipped: ' + reason, findings: [], durationMs: 0 }
+  return { stage, tool, mode, ok: true, skipped: true, reason, summary: 'skipped: ' + reason, findings: [], durationMs: 0 }
 }
 
 async function guardStage(
@@ -214,12 +453,7 @@ async function guardStage(
   try {
     return await run()
   } catch (error) {
-    const message =
-      error instanceof DecompileError
-        ? error.code + ': ' + error.message
-        : error instanceof Error
-          ? error.message
-          : String(error)
+    const message = errorMessage(error)
     return {
       stage,
       tool,
@@ -233,6 +467,86 @@ async function guardStage(
       ],
       durationMs: Date.now() - started,
     }
+  }
+}
+
+/**
+ * Mount the mapping table an obfuscated jar needs, before any downstream stage.
+ *
+ * Honest outcomes only: when no mount was attempted or the mount failed, the
+ * state says so (`reason` / `error`) and nothing is injected into stage args —
+ * the engine never invents a mapping table or claims one is mounted.
+ */
+async function mountMapping(
+  probe: AutoProbeResult,
+  args: WorkspaceToolArgs,
+  context: PipelineContext,
+): Promise<{ state: PipelineMappingState | undefined; stageArgs: Record<string, unknown> }> {
+  if (probe.kind !== 'jar') return { state: undefined, stageArgs: {} }
+  if (!probe.obfuscation.needsMapping) {
+    return {
+      state: { needed: false, attempted: false, mounted: false, ...(probe.suggestedMappingSource === null ? {} : { source: probe.suggestedMappingSource }) },
+      stageArgs: {},
+    }
+  }
+
+  const cwd = args.cwd
+  const requestedPath = (args.mappingsPath ?? '').trim()
+  const chosenSource = (args.mappingsSource ?? '').trim()
+  let source: MappingSource
+  let path: string | undefined
+  if (requestedPath !== '') {
+    source = 'file'
+    path = resolveProbePath(requestedPath, cwd)
+  } else if (chosenSource !== '' && chosenSource !== 'auto') {
+    source = chosenSource as MappingSource
+  } else {
+    source = probe.suggestedMappingSource ?? 'mojang'
+  }
+  const requestedVersion = (args.mcVersion ?? '').trim()
+  const mcVersion = requestedVersion !== '' ? requestedVersion : probe.mcVersion ?? undefined
+
+  const baseState: PipelineMappingState = { needed: true, attempted: false, mounted: false, source }
+  if (source !== 'file' && (mcVersion === undefined || mcVersion === '')) {
+    return { state: { ...baseState, reason: 'Minecraft version is unknown; pass mcVersion or mappingsPath' }, stageArgs: {} }
+  }
+  if (source === 'file' && path === undefined) {
+    return { state: { ...baseState, reason: 'mappingsSource "file" needs mappingsPath' }, stageArgs: {} }
+  }
+  throwIfAborted(context.signal, 'The mapping mount')
+  const config = context.config
+  try {
+    const table = await loadMappings({
+      source,
+      ...(mcVersion === undefined || mcVersion === '' ? {} : { mcVersion }),
+      ...(path === undefined ? {} : { path }),
+      ...(config === undefined
+        ? {}
+        : {
+            cacheDir: config.cacheDir.trim() === '' ? undefined : config.cacheDir,
+            cacheMaxAgeDays: config.cacheMaxAgeDays,
+            cacheMaxBytes: config.cacheMaxMb > 0 ? config.cacheMaxMb * 1024 * 1024 : 0,
+          }),
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    })
+    const state: PipelineMappingState = {
+      needed: true,
+      attempted: true,
+      mounted: true,
+      source: table.source,
+      format: table.format,
+      origin: table.origin,
+      ...(table.mcVersion ?? mcVersion ? { mcVersion: table.mcVersion ?? mcVersion } : {}),
+      stats: { classes: table.stats.classes, fields: table.stats.fields, methods: table.stats.methods },
+    }
+    const stageArgs: Record<string, unknown> = {
+      mappingsSource: table.source === 'file' ? 'file' : table.source,
+      ...(path === undefined ? {} : { mappingsPath: path }),
+      ...(mcVersion === undefined || mcVersion === '' ? {} : { mcVersion }),
+    }
+    return { state, stageArgs }
+  } catch (error) {
+    return { state: { ...baseState, attempted: true, error: errorMessage(error) }, stageArgs: {} }
   }
 }
 
@@ -267,74 +581,400 @@ async function attachReport(
   return { ok: true, slug: target.slug, file: stored.name, bytes: stored.bytes }
 }
 
-export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
-  const preset: PipelinePreset = args.preset === 'release-full' ? 'release-full' : args.preset === 'fix-loop' ? 'fix-loop' : 'audit-full'
-  const target = preset === 'audit-full' ? (args.jarPath ?? '') : (args.root ?? args.cwd)
-  const report = makeReport('pipeline', preset === 'audit-full' ? dirname(target) : target, '', COPYRIGHT_NOTICE)
+function lookupScopePath(scope: Record<string, unknown>, path: string): unknown {
+  let cursor: unknown = scope
+  for (const part of path.split('.')) {
+    if (cursor === null || cursor === undefined || typeof cursor !== 'object') return undefined
+    cursor = (cursor as Record<string, unknown>)[part]
+  }
+  return cursor
+}
 
-  if (preset === 'audit-full' && target.trim() === '') {
-    report.findings.push(finding('error', 'PIPELINE_TARGET_MISSING', 'audit-full needs the jarPath argument'))
+interface TraceEntry {
+  step: number
+  id: string
+  tool: string
+  mode: string
+  status: 'ran' | 'failed' | 'degraded' | 'skipped'
+  ok: boolean
+  skipped: boolean
+  degraded: boolean
+  reason?: string
+  needs: string[]
+  onFailure: string
+  when?: string
+  durationMs: number
+  summary: string
+  startedAt: string
+}
+
+export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
+  const custom = args.workflow !== undefined
+  const definition: WorkflowDefinition = custom ? normalizeWorkflowDefinition(args.workflow) : workflowFor(args.preset)
+  const preset = definition.id
+  const auto = definition.probe === 'auto'
+  const cwd = args.cwd
+
+  // Resolve the target the way the definition expects: legacy presets keep their
+  // historical arguments; auto-probed presets and custom workflows take `target`
+  // (with jarPath / root accepted as fallbacks for callers reusing a legacy shape).
+  const target = custom
+    ? (args.target ?? args.jarPath ?? args.root ?? '').trim()
+    : auto
+      ? (args.target ?? args.jarPath ?? args.root ?? '').trim()
+      : preset === 'audit-full'
+        ? (args.jarPath ?? '')
+        : (args.root ?? args.cwd)
+
+  const missingMessage = custom
+    ? 'pipeline with a custom workflow needs the target argument (a .jar file or a mod project directory)'
+    : preset === 'audit-full'
+      ? 'audit-full needs the jarPath argument'
+      : auto
+        ? `pipeline ${preset} needs the target argument (a .jar file or a mod project directory)`
+        : 'release-full needs the root argument (the mod project)'
+  let report = makeReport('pipeline', auto ? target : preset === 'audit-full' ? dirname(target) : target, '', COPYRIGHT_NOTICE)
+
+  if (target.trim() === '') {
+    report.findings.push(finding('error', 'PIPELINE_TARGET_MISSING', missingMessage))
     report.summary = 'missing target'
     return finishReport(report)
   }
 
-  const stages: PipelineStageResult[] = []
-  if (preset === 'audit-full') {
-    if (args.iOwnTheRights !== true) {
+  // 1. Probe (auto presets and every custom workflow).
+  let probe: AutoProbeResult | undefined
+  if (auto) {
+    try {
+      probe = await autoProbe(target, {
+        cwd,
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+        ...(args.mcVersion === undefined ? {} : { mcVersion: args.mcVersion }),
+        ...(args.loader === undefined ? {} : { loader: args.loader }),
+      })
+    } catch (error) {
       report.findings.push(
-        finding('error', 'E_OWNERSHIP_NOT_CONFIRMED', 'the audit stages need iOwnTheRights: true', {
-          suggestion: 'Pass iOwnTheRights: true only for jars you wrote or hold a licence to analyse.',
+        finding('error', 'PIPELINE_PROBE_FAILED', `autoProbe could not classify ${target}: ${errorMessage(error)}`, {
+          suggestion: 'Pass target pointing at a mod jar (.jar) or a mod project directory whose metadata can be read.',
         }),
       )
-      report.summary = 'ownership not confirmed'
+      report.summary = 'probe failed'
       return finishReport(report)
     }
-    stages.push(await guardStage(() => preflightStage(target, context.signal), 'preflight', 'decompiler', 'preflight'))
-    const audits: AuditMode[] = ['obfuscation-pipeline', 'risk-report', 'license-audit']
-    for (const mode of audits) {
-      if (!context.auditEnabled) {
-        stages.push(skippedStage(mode, 'audit', mode, 'the audit module is disabled in the plugin config'))
-        continue
-      }
-      stages.push(await guardStage(() => auditStage(mode, target, args.cwd, context.signal), mode, 'audit', mode))
-    }
-  } else {
-    if (target.trim() === '') {
-      report.findings.push(finding('error', 'PIPELINE_TARGET_MISSING', 'release-full needs the root argument (the mod project)'))
-      report.summary = 'missing target'
+    report.root = probe.kind === 'jar' ? dirname(probe.target) : probe.target
+    if (!definition.accepts.includes(probe.kind)) {
+      const kindText = probe.kind === 'jar' ? 'a jar' : 'a project directory'
+      const expectedText = definition.accepts.includes('jar') ? 'a jar' : 'a mod project directory'
+      const accepted = presetsForKind(probe.kind)
+      report.findings.push(
+        finding('error', 'PIPELINE_PRESET_TARGET_KIND', `preset "${preset}" works on ${expectedText}, but ${target} is ${kindText}`, {
+          suggestion:
+            accepted.length > 0
+              ? `Presets for ${kindText}: ${accepted.join(', ')}.`
+              : `No built-in preset accepts ${kindText}.`,
+        }),
+      )
+      report.summary = 'target kind mismatch'
       return finishReport(report)
-    }
-    const forwards: ForwardMode[] = preset === 'fix-loop'
-      ? [...FIX_LOOP_MODES]
-      : ['dependency-check', 'recipe-audit', 'cross-platform-precheck', 'release-check']
-    for (const mode of forwards) {
-      if (!context.forwardEnabled) {
-        stages.push(skippedStage(mode, 'forward', mode, 'the forward module is disabled in the plugin config'))
-        continue
-      }
-      stages.push(await guardStage(() => forwardStage(mode, target, args.cwd, args.modId, context.signal), mode, 'forward', mode))
-    }
-    if (preset === 'fix-loop') {
-      if (!context.forwardEnabled) {
-        stages.push(skippedStage('refactor-patch', 'forward', 'refactor-patch', 'the forward module is disabled in the plugin config'))
-      } else {
-        const fixable = stages.flatMap((stage) => stage.findings).filter((entry) => entry.severity !== 'info')
-        stages.push(
-          await guardStage(
-            () => fixLoopStage(target, args.cwd, args.modId, fixable, context.signal),
-            'refactor-patch',
-            'forward',
-            'refactor-patch',
-          ),
-        )
-      }
     }
   }
+
+  // 2. Ownership: a jar workflow may only run when the caller confirmed consent.
+  const kind: ProbeTargetKind | null = probe !== undefined ? probe.kind : preset === 'audit-full' && !custom ? 'jar' : null
+  if (definition.requiresOwnership && kind === 'jar' && args.iOwnTheRights !== true) {
+    report.findings.push(
+      finding(
+        'error',
+        'E_OWNERSHIP_NOT_CONFIRMED',
+        custom
+          ? 'this workflow analyses a jar and needs iOwnTheRights: true'
+          : preset === 'audit-full'
+            ? 'the audit stages need iOwnTheRights: true'
+            : 'this preset analyses a jar and needs iOwnTheRights: true',
+        {
+          suggestion: 'Pass iOwnTheRights: true only for jars you wrote or hold a licence to analyse.',
+        },
+      ),
+    )
+    report.summary = 'ownership not confirmed'
+    return finishReport(report)
+  }
+
+  // 3. Mapping mount for an obfuscated jar, before any downstream stage runs.
+  const mounted = probe !== undefined ? await mountMapping(probe, args, context) : { state: undefined, stageArgs: {} }
+  const mappingState = mounted.state
+  const probePublic = probe === undefined ? undefined : publicProbe(probe)
+  if (probe !== undefined && mappingState !== undefined) {
+    if (mappingState.mounted) {
+      report.findings.push(
+        finding(
+          'info',
+          'PIPELINE_MAPPING_MOUNTED',
+          `obfuscated jar detected (${probe.obfuscation.status}); mounted ${String(mappingState.source ?? 'mapping')} mapping table (${String(mappingState.stats?.classes ?? 0)} class(es), ${String(mappingState.stats?.fields ?? 0)} field(s), ${String(mappingState.stats?.methods ?? 0)} method(s)) before the downstream stages`,
+        ),
+      )
+    } else if (mappingState.needed) {
+      report.findings.push(
+        finding(
+          'warning',
+          'PIPELINE_MAPPING_UNAVAILABLE',
+          `obfuscated jar detected (${probe.obfuscation.status}), but no mapping table could be mounted: ${mappingState.error ?? mappingState.reason ?? 'unavailable'}`,
+          {
+            suggestion: 'Pass mappingsPath (a local ProGuard / TSRG / TINY / CSV file) or mappingsSource + mcVersion; downstream analysis runs unmapped without it.',
+          },
+        ),
+      )
+    }
+  }
+
+  // Forward target resolved from the probe: only when the pair is a supported target.
+  let forwardTarget: string | undefined
+  if (probe !== undefined && probe.kind === 'workspace' && probe.loader !== null && probe.mcVersion !== null) {
+    const candidate = `${probe.loader} ${probe.mcVersion}`
+    if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
+  }
+
+  const stageTarget = probe !== undefined ? probe.target : target
+  const modId = args.modId ?? probe?.modId ?? undefined
+
+  // 4. Build the stage graph (normalised definitions always carry ids + needs).
+  const specs = definition.stages.map((spec) => ({ ...spec, id: spec.id ?? spec.mode }))
+  const specById = new Map(specs.map((spec) => [spec.id, spec]))
+  const dependents = new Map<string, string[]>(specs.map((spec) => [spec.id, []]))
+  const indegree = new Map<string, number>()
+  for (const spec of specs) {
+    const needs = spec.needs ?? []
+    indegree.set(spec.id, needs.length)
+    for (const need of needs) {
+      const list = dependents.get(need)
+      if (list === undefined) {
+        throw new DecompileError('E_BAD_ARGUMENT', `workflow stage "${spec.id}" needs unknown stage "${need}"`)
+      }
+      list.push(spec.id)
+    }
+  }
+  const order: string[] = []
+  const queue = specs.filter((spec) => indegree.get(spec.id) === 0).map((spec) => spec.id)
+  while (queue.length > 0) {
+    const id = queue.shift()!
+    order.push(id)
+    for (const dependent of dependents.get(id) ?? []) {
+      const left = (indegree.get(dependent) ?? 0) - 1
+      indegree.set(dependent, left)
+      if (left === 0) queue.push(dependent)
+    }
+  }
+  if (order.length !== specs.length) {
+    throw new DecompileError('E_BAD_ARGUMENT', 'workflow stages contain a dependency cycle')
+  }
+
+  // 5. Execute in dependency order, recording every decision in the trace.
+  const resultsById = new Map<string, PipelineStageResult>()
+  const blocked = new Map<string, string>()
+  const state: { abortedBy: string | null } = { abortedBy: null }
+  const trace: TraceEntry[] = []
+  const buildScope = (): Record<string, unknown> => {
+    const stageScope: Record<string, unknown> = {}
+    for (const [id, result] of resultsById) {
+      stageScope[id] = {
+        ok: result.ok,
+        skipped: result.skipped === true,
+        degraded: result.degraded === true,
+        reason: result.reason ?? null,
+        summary: result.summary,
+        findings: result.findings,
+        findingCount: result.findings.length,
+        data: result.data ?? {},
+      }
+    }
+    return {
+      target: stageTarget,
+      targetKind: kind ?? 'unknown',
+      probe: probePublic ?? null,
+      mapping: mappingState ?? null,
+      preset,
+      stages: stageScope,
+    }
+  }
+  const resolveInput = (value: unknown): { ok: true; value: unknown } | { ok: false; ref: string } => {
+    if (typeof value === 'string' && value.startsWith('$')) {
+      if (value.startsWith('$$')) return { ok: true, value: value.slice(1) }
+      const ref = value.slice(1)
+      const resolved = lookupScopePath(buildScope(), ref)
+      if (resolved === undefined) return { ok: false, ref }
+      return { ok: true, value: resolved }
+    }
+    return { ok: true, value }
+  }
+
+  let step = 0
+  for (const id of order) {
+    const spec = specById.get(id)!
+    step += 1
+    const startedAt = new Date().toISOString()
+    let result: PipelineStageResult | undefined
+    const gateReason = (): string | null => {
+      if (spec.targets !== undefined && (kind === null || !spec.targets.includes(kind))) {
+        return `not applicable to target kind ${kind ?? 'unknown'}`
+      }
+      if (spec.tool === 'audit' && !context.auditEnabled) return 'the audit module is disabled in the plugin config'
+      if (spec.tool === 'forward' && !context.forwardEnabled) return 'the forward module is disabled in the plugin config'
+      if (spec.tool === 'bridge' && context.bridgeEnabled === false) return 'the bridge module is disabled in the plugin config'
+      if (spec.tool === 'forward' && isEngineeringMode(spec.mode as ForwardMode) && context.engineeringEnabled === false) {
+        return 'the engineering module is disabled in the plugin config (enableEngineering)'
+      }
+      if (spec.deep === true && context.deepEnabled !== true) {
+        return 'deep static analysis is disabled in the plugin config (enableDeepAnalysis)'
+      }
+      return null
+    }
+
+    if (state.abortedBy !== null) {
+      result = skippedStage(id, spec.tool, spec.mode, `aborted after stage "${state.abortedBy}" failed (onFailure: "abort")`)
+    } else if (blocked.has(id)) {
+      result = skippedStage(id, spec.tool, spec.mode, blocked.get(id)!)
+    } else {
+      const gate = gateReason()
+      if (gate !== null) {
+        result = skippedStage(id, spec.tool, spec.mode, gate)
+      }
+    }
+
+    if (result === undefined && spec.when !== undefined) {
+      let conditionMet: boolean | undefined
+      try {
+        conditionMet = evaluateCondition(spec.when, buildScope())
+      } catch (error) {
+        const message = errorMessage(error)
+        result = {
+          stage: id,
+          tool: spec.tool,
+          mode: spec.mode,
+          ok: false,
+          summary: 'stage failed: ' + message,
+          findings: [
+            finding('error', 'PIPELINE_STAGE_FAILED', `the ${id} stage condition could not be evaluated: ${message}`, {
+              suggestion: 'Check the `when` expression against the runtime scope (probe, mapping, targetKind, stages.<id>).',
+            }),
+          ],
+          durationMs: 0,
+        }
+      }
+      if (result === undefined && conditionMet === false) {
+        result = skippedStage(id, spec.tool, spec.mode, `condition not met: ${spec.when}`)
+        result.data = { condition: spec.when, conditionResult: false }
+      }
+    }
+
+    if (result === undefined) {
+      const inputs: Record<string, unknown> = {}
+      const missing: Array<{ arg: string; ref: string }> = []
+      for (const [argName, rawValue] of Object.entries(spec.inputs ?? {})) {
+        const resolved = resolveInput(rawValue)
+        if (resolved.ok) inputs[argName] = resolved.value
+        else missing.push({ arg: argName, ref: resolved.ref })
+      }
+      if (missing.length > 0) {
+        result = skippedStage(
+          id,
+          spec.tool,
+          spec.mode,
+          `unresolved input(s): ${missing.map((entry) => `${entry.arg} ← $${entry.ref}`).join(', ')}`,
+        )
+        result.data = { missingInputs: missing }
+        result.findings.push(
+          finding('warning', 'PIPELINE_INPUT_UNAVAILABLE', `the ${id} stage was skipped because an input it declares was not produced by an earlier stage`, {
+            suggestion: `Check the reference against $stages.<stageId>.data.<field> or $stages.<stageId>.findings (available: ${[...resultsById.keys()].join(', ') || 'none yet'}).`,
+          }),
+        )
+      } else {
+        const runner = async (): Promise<PipelineStageResult> => {
+          if (spec.patchFromFindings === true) {
+            const fixable = [...resultsById.values()].flatMap((stage) => stage.findings).filter((entry) => entry.severity !== 'info')
+            return fixLoopStage(stageTarget, cwd, modId, fixable, context.signal)
+          }
+          if (spec.tool === 'decompiler') {
+            if (spec.mode === 'preflight') return preflightStage(stageTarget, context.signal, probe?.preflight)
+            if (spec.mode === 'decompile') return decompileStage(spec, stageTarget, args, context, mounted.stageArgs, inputs)
+            return decompilerModeStage(spec, stageTarget, args, context, mounted.stageArgs, inputs)
+          }
+          if (spec.tool === 'audit') {
+            return auditStage(spec.mode as AuditMode, stageTarget, cwd, context.signal, spec.deep === true, { ...(spec.args ?? {}), ...inputs })
+          }
+          if (spec.tool === 'bridge') {
+            return bridgeStage(spec.mode as BridgeMode, stageTarget, cwd, context.signal, { ...(spec.args ?? {}), ...inputs })
+          }
+          return forwardStage(spec.mode as ForwardMode, stageTarget, cwd, modId, context.signal, {
+            ...(forwardTarget !== undefined && spec.usesForwardTarget === true ? { target: forwardTarget } : {}),
+            engineering: context.engineeringEnabled ?? true,
+            args: { ...(spec.args ?? {}), ...inputs },
+          })
+        }
+        result = await guardStage(runner, id, spec.tool, spec.mode)
+      }
+    }
+
+    // 6. Failure policy. `continue` (default) leaves dependents running, which is
+    //    the historical preset behaviour; `skip` blocks transitive dependents;
+    //    `degrade` marks this stage degraded and lets dependents run; `abort`
+    //    stops everything still pending.
+    const policy = spec.onFailure ?? 'continue'
+    if (result.ok !== true && result.skipped !== true) {
+      if (policy === 'degrade') {
+        result.degraded = true
+        result.findings.push(
+          finding('warning', 'PIPELINE_STAGE_DEGRADED', `stage "${id}" failed and was degraded (onFailure="degrade"); its dependents continue without its output: ${result.summary}`),
+        )
+      } else if (policy === 'skip') {
+        const seen = new Set<string>()
+        const bfs: string[] = [id]
+        while (bfs.length > 0) {
+          const current = bfs.shift()!
+          for (const dependent of dependents.get(current) ?? []) {
+            if (seen.has(dependent)) continue
+            seen.add(dependent)
+            bfs.push(dependent)
+          }
+        }
+        for (const dependent of seen) {
+          if (!resultsById.has(dependent) && !blocked.has(dependent)) {
+            blocked.set(dependent, `upstream stage "${id}" failed and asked to skip dependents (onFailure: "skip")`)
+          }
+        }
+      } else if (policy === 'abort') {
+        state.abortedBy = id
+      }
+    }
+
+    // Stage results are reported under the stage id, which equals the mode for
+    // every built-in preset but is caller-chosen for custom workflows. The
+    // underlying runners know only the mode, so re-label once, here.
+    result.stage = id
+    resultsById.set(id, result)
+    trace.push({
+      step,
+      id,
+      tool: spec.tool,
+      mode: spec.mode,
+      status: result.skipped === true ? 'skipped' : result.degraded === true ? 'degraded' : result.ok ? 'ran' : 'failed',
+      ok: result.ok,
+      skipped: result.skipped === true,
+      degraded: result.degraded === true,
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
+      needs: [...(spec.needs ?? [])],
+      onFailure: policy,
+      ...(spec.when === undefined ? {} : { when: spec.when }),
+      durationMs: result.durationMs,
+      summary: result.summary,
+      startedAt,
+    })
+  }
+
+  // Emit results in declaration order (the topological order only decides *when* they run).
+  const stages = specs.map((spec) => resultsById.get(spec.id)!)
 
   for (const stage of stages) {
     if (stage.skipped === true) {
       report.notes.push('Stage ' + stage.stage + ' did not run: ' + stage.summary.replace(/^skipped: /, '') + '.')
-      continue
     }
     for (const entry of stage.findings) {
       report.findings.push({ ...entry, message: '[' + stage.stage + '] ' + entry.message })
@@ -345,18 +985,24 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   const failed = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
   const attach = await attachReport(args, {
     preset,
-    target,
+    target: probePublic?.target ?? target,
     generatedAt: new Date().toISOString(),
+    workflow: { id: definition.id, title: definition.title, custom: definition.custom === true },
+    ...(probePublic === undefined ? {} : { probe: probePublic }),
+    ...(mappingState === undefined ? {} : { mapping: mappingState }),
     stages: stages.map((stage) => ({
       stage: stage.stage,
       tool: stage.tool,
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       durationMs: stage.durationMs,
     })),
     findings: report.findings,
+    trace,
   })
   // `attached` stays a plain record (or undefined) in the report so the shape of
   // `data.attached` does not grow a discriminator; the failure reason travels separately.
@@ -378,38 +1024,115 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   report.summary =
     preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
     (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
+    (mappingState?.mounted === true ? ', mapping ' + String(mappingState.source ?? 'mounted') : '') +
     (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
     (attached === undefined ? '' : ', attached to ' + String(attached.slug))
+
+  const tables: Array<{ title: string; headers: string[]; rows: string[][] }> = [
+    {
+      title: 'Stages',
+      headers: ['stage', 'tool', 'mode', 'result', 'findings', 'ms', 'summary'],
+      rows: stages.map((stage) => [
+        stage.stage,
+        stage.tool,
+        stage.mode,
+        stage.skipped === true ? 'skipped' : stage.degraded === true ? 'degraded' : stage.ok ? 'ok' : 'issues',
+        String(stage.findings.length),
+        String(stage.durationMs),
+        stage.summary,
+      ]),
+    },
+  ]
+  if (probePublic !== undefined) {
+    tables.push({
+      title: 'Probe',
+      headers: ['property', 'value'],
+      rows: [
+        ['kind', probePublic.kind],
+        ['loader', probePublic.loader ?? 'unknown'],
+        ['minecraft version', probePublic.mcVersion ?? 'unknown'],
+        ['mod id', probePublic.modId ?? 'unknown'],
+        ['obfuscation', probePublic.obfuscation.status],
+        ['native era', probePublic.obfuscation.nativeEra ? 'yes' : 'no'],
+        ['mapping needed', probePublic.obfuscation.needsMapping ? 'yes' : 'no'],
+        ['suggested mapping source', probePublic.suggestedMappingSource ?? '—'],
+      ],
+    })
+  }
+  if (mappingState !== undefined) {
+    tables.push({
+      title: 'Mapping',
+      headers: ['property', 'value'],
+      rows: [
+        ['needed', mappingState.needed ? 'yes' : 'no'],
+        ['attempted', mappingState.attempted ? 'yes' : 'no'],
+        ['mounted', mappingState.mounted ? 'yes' : 'no'],
+        ['source', mappingState.source ?? '—'],
+        ['mcVersion', mappingState.mcVersion ?? '—'],
+        ['origin', mappingState.origin ?? '—'],
+        ['classes', String(mappingState.stats?.classes ?? 0)],
+        ['reason', mappingState.reason ?? mappingState.error ?? '—'],
+      ],
+    })
+  }
+  if (definition.custom === true) {
+    tables.push({
+      title: 'Execution trace',
+      headers: ['step', 'stage', 'status', 'needs', 'onFailure', 'ms', 'summary'],
+      rows: trace.map((entry) => [
+        String(entry.step),
+        entry.id,
+        entry.status,
+        entry.needs.join(', ') || '—',
+        entry.onFailure,
+        String(entry.durationMs),
+        entry.summary,
+      ]),
+    })
+  }
+
   report.data = {
     preset,
-    target,
+    target: probePublic?.target ?? target,
     ...(fixLoop === undefined ? {} : { fixLoop }),
+    ...(probePublic === undefined ? {} : { probe: probePublic }),
+    ...(mappingState === undefined ? {} : { mapping: mappingState }),
+    workflow: {
+      id: definition.id,
+      title: definition.title,
+      description: definition.description,
+      custom: definition.custom === true,
+      probe: definition.probe,
+      accepts: [...definition.accepts],
+      requiresOwnership: definition.requiresOwnership,
+      stages: specs.map((spec) => ({
+        id: spec.id,
+        tool: spec.tool,
+        mode: spec.mode,
+        needs: [...(spec.needs ?? [])],
+        onFailure: spec.onFailure ?? 'continue',
+        ...(spec.when === undefined ? {} : { when: spec.when }),
+        ...(spec.inputs === undefined ? {} : { inputs: spec.inputs }),
+        ...(spec.deep === true ? { deep: true } : {}),
+        ...(spec.usesMapping === true ? { usesMapping: true } : {}),
+        ...(spec.usesForwardTarget === true ? { usesForwardTarget: true } : {}),
+      })),
+    },
+    trace,
     stages: stages.map((stage) => ({
       stage: stage.stage,
       tool: stage.tool,
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       findings: stage.findings.length,
       durationMs: stage.durationMs,
     })),
     attached,
-    tables: [
-      {
-        title: 'Stages',
-        headers: ['stage', 'tool', 'mode', 'result', 'findings', 'ms', 'summary'],
-        rows: stages.map((stage) => [
-          stage.stage,
-          stage.tool,
-          stage.mode,
-          stage.skipped === true ? 'skipped' : stage.ok ? 'ok' : 'issues',
-          String(stage.findings.length),
-          String(stage.durationMs),
-          stage.summary,
-        ]),
-      },
-    ],
+    tables,
     highlights: stages.map((stage) => ({
       label: stage.stage,
       detail: stage.summary,
@@ -417,6 +1140,49 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     })),
   }
 
+  if (probePublic !== undefined) {
+    report.notes.push(
+      'autoProbe: ' +
+        probePublic.target +
+        ' is ' +
+        (probePublic.kind === 'jar' ? 'a jar' : 'a project directory') +
+        ' — loader ' +
+        (probePublic.loader ?? 'unknown') +
+        ', Minecraft ' +
+        (probePublic.mcVersion ?? 'unknown') +
+        ', obfuscation ' +
+        probePublic.obfuscation.status +
+        '.',
+    )
+  }
+  if (probePublic !== undefined && mappingState !== undefined) {
+    if (mappingState.mounted) {
+      report.notes.push(
+        'Mapping mounted before downstream stages: ' +
+          String(mappingState.source ?? '') +
+          ' (' +
+          String(mappingState.mcVersion ?? 'version unknown') +
+          ', ' +
+          String(mappingState.stats?.classes ?? 0) +
+          ' class(es), ' +
+          String(mappingState.stats?.fields ?? 0) +
+          ' field(s), ' +
+          String(mappingState.stats?.methods ?? 0) +
+          ' method(s)); decompile stages receive mappingsSource / mappingsPath / mcVersion.',
+      )
+    } else if (mappingState.needed && probePublic.obfuscation.needsMapping) {
+      report.notes.push(
+        'No mapping table was mounted (' +
+          String(mappingState.reason ?? mappingState.error ?? 'unavailable') +
+          '); the decompile stage ran without mappings.',
+      )
+    }
+  }
+  if (definition.custom === true) {
+    report.notes.push(
+      'Custom workflow: ' + String(stages.length) + ' stage(s), ' + String(trace.filter((entry) => entry.status === 'skipped').length) + ' skipped; execution order ' + order.join(' → ') + '.',
+    )
+  }
   if (fixLoop !== undefined) {
     report.notes.push(
       'fix-loop wrote the merged findings to ' + String(fixLoop.reportPath) + ' and ran refactor-patch over them, so nothing here is applied automatically: the patch is a set of hunks to review.',
@@ -444,3 +1210,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   report.nextSteps.push('Read one stage in full: run that stage on its own with the same target.')
   return finishReport(report)
 }
+
+// Referenced to keep the kind helper's import meaningful for callers that only
+// import the types from this module.
+export type { ProbeTargetKind }

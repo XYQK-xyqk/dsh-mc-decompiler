@@ -100,7 +100,7 @@ export interface TargetProfile {
   target: ForwardTarget
   loader: ForwardLoader
   mcVersion: string
-  javaVersion: 17 | 21
+  javaVersion: 17 | 21 | 25
   /** Package of the loader's event bus / mod entry interfaces. */
   modAnnotation: 'Mod' | 'ModEventBus'
   /** `Mod` for Forge / NeoForge, `ModInitializer` for Fabric. */
@@ -108,6 +108,15 @@ export interface TargetProfile {
   gradleDsl: ForwardGradleDsl
   /** Minecraft 26.x-era artifacts ship unobfuscated: no mapping table is involved. */
   obfuscated: boolean
+  /** Gradle plugin id / version pinned for the build-matrix platform script. */
+  gradlePluginId?: string
+  gradlePluginVersion?: string
+  /** Loader artifact version pinned for the build-matrix platform script. */
+  loaderVersion?: string
+  /** Fabric API version pinned for the build-matrix platform script (Fabric only). */
+  fabricApiVersion?: string
+  /** Gradle wrapper version the toolchain requires (26.1+). */
+  gradleWrapperVersion?: string
 }
 
 const PROFILES: Record<ForwardTarget, TargetProfile> = {
@@ -120,8 +129,8 @@ const PROFILES: Record<ForwardTarget, TargetProfile> = {
   'fabric 1.20.1': { target: 'fabric 1.20.1', loader: 'fabric', mcVersion: '1.20.1', javaVersion: 17, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
   'fabric 1.21.1': { target: 'fabric 1.21.1', loader: 'fabric', mcVersion: '1.21.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
   'fabric 1.21.4': { target: 'fabric 1.21.4', loader: 'fabric', mcVersion: '1.21.4', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: true },
-  'neoforge 26.1': { target: 'neoforge 26.1', loader: 'neoforge', mcVersion: '26.1', javaVersion: 21, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: false },
-  'fabric 26.1': { target: 'fabric 26.1', loader: 'fabric', mcVersion: '26.1', javaVersion: 21, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: false },
+  'neoforge 26.1': { target: 'neoforge 26.1', loader: 'neoforge', mcVersion: '26.1', javaVersion: 25, modAnnotation: 'Mod', entrypoint: 'Mod', gradleDsl: 'moddev', obfuscated: false, gradlePluginId: 'net.neoforged.moddev', gradlePluginVersion: '2.0.148', loaderVersion: '26.1.0', gradleWrapperVersion: '9.4.0' },
+  'fabric 26.1': { target: 'fabric 26.1', loader: 'fabric', mcVersion: '26.1', javaVersion: 25, modAnnotation: 'ModEventBus', entrypoint: 'ModInitializer', gradleDsl: 'loom', obfuscated: false, gradlePluginId: 'net.fabricmc.fabric-loom', gradlePluginVersion: '1.15-SNAPSHOT', loaderVersion: '0.18.4', fabricApiVersion: '0.144.1+26.1', gradleWrapperVersion: '9.4.0' },
 }
 
 export function profileFor(target: ForwardTarget): TargetProfile {

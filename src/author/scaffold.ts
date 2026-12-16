@@ -278,7 +278,17 @@ ${dependencyBlock}
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
-`
+${target.obfuscated ? '' : `
+// Minecraft 26.1 ships unobfuscated: standard jar task, no remapping.
+tasks.jar {
+    manifest {
+        attributes(
+            'Specification-Title': mod_id,
+            'Implementation-Version': project.version,
+        )
+    }
+}
+`}`
   return { path: 'build.gradle', content: subs(content, options) }
 }
 
@@ -327,9 +337,8 @@ mod_description=A mod scaffolded for ${target.label}
 # Minecraft / loader
 minecraft_version=${target.mcVersion}
 loader_version=${target.loaderVersion}
-fabric_api_version=0.110.0+${target.mcVersion}
-yarn_mappings=${target.mcVersion}+build.1
-java_version=${target.javaVersion}
+fabric_api_version=${target.fabricApiVersion ?? `0.110.0+${target.mcVersion}`}
+${target.obfuscated ? `yarn_mappings=${target.mcVersion}+build.1\n` : ''}java_version=${target.javaVersion}
 `
     return { path: 'gradle.properties', content: subs(fabric, options) }
   }
@@ -393,7 +402,11 @@ Generated for **${options.target.label}**.
 ## Requirements (not installed by this tool)
 
 - JDK ${options.target.javaVersion}
-- Gradle is pulled by the wrapper you generate in your IDE (IntelliJ IDEA: "Import Gradle project")
+${
+  options.target.gradleWrapperVersion === undefined
+    ? '- Gradle is pulled by the wrapper you generate in your IDE (IntelliJ IDEA: "Import Gradle project")'
+    : `- Gradle ${options.target.gradleWrapperVersion} — wrapper properties are written to \`gradle/wrapper/gradle-wrapper.properties\`; generate \`gradlew\` with your IDE or \`gradle wrapper\``
+}
 - Internet access for the loader/Minecraft artefacts on the first build
 
 ## Commands
@@ -546,7 +559,7 @@ function fabricMetadata(options: ScaffoldOptions): { path: string; content: stri
   },
   "mixins": [],
   "depends": {
-    "fabricloader": ">=0.16.0",
+    "fabricloader": ">=${target.obfuscated ? '0.16.0' : target.loaderVersion}",
     "minecraft": "~${target.mcVersion}",
     "java": ">=${target.javaVersion}",
     "fabric-api": "*"
@@ -558,8 +571,9 @@ function fabricMetadata(options: ScaffoldOptions): { path: string; content: stri
 
 function fabricGradleBuild(options: ScaffoldOptions): { path: string; content: string } {
   const target = options.target
+  const unobfuscated = target.obfuscated === false
   const content = `plugins {
-    id 'fabric-loom' version '${target.gradlePluginVersion}'
+    id '${target.gradlePluginId}' version '${target.gradlePluginVersion}'
     id 'maven-publish'
 }
 
@@ -584,10 +598,15 @@ repositories {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:\${minecraft_version}"
+${
+  unobfuscated
+    ? `    implementation "net.fabricmc:fabric-loader:\${loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"`
+    : `    minecraft "com.mojang:minecraft:\${minecraft_version}"
     mappings "net.fabricmc:yarn:\${yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:\${loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:\${fabric_api_version}"`
+}
 }
 
 processResources {
@@ -600,7 +619,17 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
-`
+${unobfuscated ? `
+// Minecraft 26.1 ships unobfuscated: no mappings, no remapping — the standard jar task is the mod jar.
+tasks.jar {
+    manifest {
+        attributes(
+            'Specification-Title': mod_id,
+            'Implementation-Version': project.version,
+        )
+    }
+}
+` : ''}`
   return { path: 'build.gradle', content: subs(content, options) }
 }
 
@@ -755,6 +784,19 @@ public final class FabricDatagen implements DataGeneratorEntrypoint {
   return javaFile(`${options.packageName}.datagen`, 'FabricDatagen', body, options)
 }
 
+function gradleWrapperProperties(target: ModTarget): { path: string; content: string } | undefined {
+  if (target.gradleWrapperVersion === undefined) return undefined
+  const content = `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-${target.gradleWrapperVersion}-bin.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+`
+  return { path: 'gradle/wrapper/gradle-wrapper.properties', content }
+}
+
 export async function scaffoldProject(options: ScaffoldOptions): Promise<ScaffoldResult> {
   const files: Array<{ path: string; content: string }> = [
     mainClass(options),
@@ -765,6 +807,8 @@ export async function scaffoldProject(options: ScaffoldOptions): Promise<Scaffol
     gradleProperties(options),
     gitignore(),
   ]
+  const wrapperProperties = gradleWrapperProperties(options.target)
+  if (wrapperProperties !== undefined) files.push(wrapperProperties)
   if (options.target.loader === 'fabric') {
     files.push(fabricEvents(options), fabricNetwork(options), fabricDatagen(options))
   }

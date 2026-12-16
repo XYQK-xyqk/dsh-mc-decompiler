@@ -23,6 +23,7 @@
 import type { DecompileReport } from '../types.js'
 import type { ModuleFinding, ModuleReport, ModuleSeverity } from './module.js'
 import { PLUGIN_VERSION } from './version.js'
+import type { RoutingMeta } from '../registry/routes.js'
 
 export const TOOL_NAMES = [
   'decompile_mc_mod_jar',
@@ -49,6 +50,8 @@ export interface ReportEnvelope {
   nextSteps: string[]
   copyrightNotice: string
   notes: string[]
+  /** Present only when the v4.0.0 routing middleware auto-forwarded this call. */
+  meta?: RoutingMeta
 }
 
 function isModuleReport(report: ModuleReport | DecompileReport): report is ModuleReport {
@@ -193,7 +196,7 @@ export function toEnvelope(
     findings: findingsOfDecompileReport(report),
     // `data` must not alias `report`; an envelope is a snapshot.
     data: {},
-    notes: [...notes],
+    notes: [...(report.notes ?? []), ...notes],
   }
 }
 /**

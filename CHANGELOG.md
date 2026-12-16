@@ -2,6 +2,162 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.0.0] — 2026-12-16
+
+主题：**跨工具路由与声明式工作流引擎**。在 v3.1.0 之上把入口路由（kind 校验 + 收敛转发 + 意图路由）、可编排的 DAG 工作流引擎与 4.x 契约边界收成正式版。7 个工具、105 个模式不变。
+
+### 1. 入口路由中间件（第 2 步资产转正）
+
+- `src/registry/routes.ts`、`routing.ts`、`middleware.ts`：`createRoutedTools()` 把 7 个工具的 `execute` 各包一层。主目标的真实 kind（`.jar` / 目录）与 `MODE_BY_REF` 声明的 `inputKind` 不符，或命中已收敛的旧模式时，自动转发到目的地**原始** `execute`（单跳，不递归），并把出处写入响应 `meta.redirectedFrom`（`from` / `to` / `reason` / `cluster` / `targetKind` / `declaredInputKind` / `parameterAlignment` / `droppedArgs` / `note`），同时在 `notes` 追加 `[routing] …`。
+- 3 条收敛重定向 + 1 条收敛别名：`decompile_mc_mod_jar/risks` → `mc_mod_audit/risk-report`；`decompile_mc_mod_jar/strings` → `mc_mod_audit/strings`（`minLength` → `minStringLength`）；`mc_mod_bridge/version-diff` → `mc_mod_forward/api-compat`（`sourceDir` → `compareWith`，`libraryDir` → `root`）；`mc_mod_toolkit/changelog` → `decompile_mc_mod_jar/diff`（`alias`，需调用方已带 `iOwnTheRights: true`；`left` / `leftPath` → `target`，`right` / `rightPath` → `compareTarget`）。
+- 3 条跨层对口：`mc_mod_audit/arch-map`（目标为目录）→ `mc_mod_toolkit/arch`（需 `iUnderstandOriginality: true`）；`mc_mod_toolkit/arch`（目标为 jar）→ `mc_mod_audit/arch-map`（需 `iOwnTheRights: true`）；`mc_mod_bridge/version-diff`（两侧为 jar）→ `mc_mod_audit/bytecode-diff`（需 `iOwnTheRights: true`）。
+- 新增错误码 `E_TARGET_KIND_MISMATCH`；目的地工具未启用时返回该工具的禁用码（`E_AUDIT_DISABLED` 等）与开启 `enableXXX: true` 的提示。中间件从不代填 `iOwnTheRights` / `iUnderstandOriginality`。
+- 四个报告 schema（decompile / authoring / module / toolkit）与 `DecompileReport` / `ModuleReport` / `ReportEnvelope` 声明可选 `meta`（`ROUTING_META_SCHEMA`）。
+- `ROUTING_META_SCHEMA` 的可空 `targetKind` 用 `oneOf: [{ type: "string", enum: ["jar", "workspace"] }, { type: "null" }]` 表达：真实 DSH 0.3.0-rc.2 的工具注册表只接受单一 `type` 字符串，`type: ["string", "null"]` 会让插件整条挂载失败（`JsonSchemaError`）；`test/v400-routing.mjs` 增加 2 项回归检查，扫描 7 个工具的参数 / 输出 schema 与四份报告 schema 不得再出现 `type` 数组。
+- 为了接上收敛别名，`decompile_mc_mod_jar` 的 `diff` 模式现在接受**源码目录**作为主目标 `target`：目录直接作为左树（不再过 jar 门，报告不含 `jar` / `loader` / `metadata`），右侧仍由 `compareWith` / `compareTarget` 给源码树或 jar；两份源码树直接走同一套 diff 引擎与 HTML 输出，jar 作目标时的旧行为与报告形状保持不变。未带 `iOwnTheRights: true` 的 `changelog` 调用保持原样在 `mc_mod_toolkit` 内执行，不转发。
+
+### 2. 意图路由层（`mc_mod_workspace` action="route"）
+
+- 新模块 `src/registry/intent.ts`：`routeIntent({ text?, target?, cwd? })` 按用户输入（JAR 路径、工程目录、崩溃日志、自然语言目标）与关键词/崩溃栈规则打分，结合目标 kind 调整候选，返回 `intent`、`targetKind`、`target`、最多 6 个 `candidates`（含 `score` / `reasons` / `inputKind` / `missingPreconditions` / `suggestedArgs`）、`recommended`、`missingPreconditions`、`nextSteps`。从不把 `iOwnTheRights` / `iUnderstandOriginality` 写进建议参数。
+- 规则对 `安全审计` / `迁移` 等目标给出 `pipeline` 预设建议：JAR 安全/混淆类 → `security-audit`，其它 JAR → `reverse-inspect`，工程目录 → `migration-check`；崩溃文本建议 `explain` 并回填 `error`。
+- `mc_mod_workspace` 新增第 13 个 action `route`（mode 仍为 `workspace`）：报告 `summary` / `data`（`intent` / `targetKind` / `target` / `recommended` / `candidates` / `missingPreconditions` / `Route candidates` 表）与 `INTENT_ROUTED` / `INTENT_NO_MATCH` finding；`workspaceParameters` 新增 `text`。
+- 配置新增 `enableIntentRouting`（默认 `true`）：开启时 `apply()` 注册 system prompt 段 `tool:v4-intent-routing`（order **122**，排在 7 个工具段 115–121 之后）；关闭时不注册该段，且 `action="route"` 抛新错误码 `E_INTENT_ROUTING_DISABLED`。
+
+### 3. 声明式 DAG 工作流引擎
+
+- `src/workspace/workflows.ts`：6 条内置预设不变（`audit-full` / `release-full` / `fix-loop` / `reverse-inspect` / `migration-check` / `security-audit`）；stage 的 `tool` 扩为 `decompiler | audit | forward | bridge`；新导出 `FAILURE_POLICIES`、`MAX_WORKFLOW_STAGES = 32`、`normalizeWorkflowDefinition()`。
+- `pipeline` 新增 `workflow` 参数（对象或 JSON 字符串）：最多 32 个 stage；每步 `{ id?, tool, mode, needs?, when?, onFailure?, targets?, deep?, usesMapping?, usesForwardTarget?, patchFromFindings?, args?, inputs? }`。`id` 缺省为 mode，重复拒绝；`needs` 缺省为上一个 stage，显式 `[]` 为根；未知依赖与环报 `E_BAD_ARGUMENT`。`accepts` 缺省 `["jar","workspace"]`；含 decompiler/audit stage 或显式 `requiresOwnership: true` 时按 JAR 所有权闸门校验 `iOwnTheRights`。
+- 新模块 `src/workspace/conditions.ts`：不依赖 `eval` 的递归下降条件求值器，`when` 支持 `||` `&&` `!` `==` `!=` `>=` `<=` `>` `<`、括号、字符串/数字/布尔/null 与点路径；作用域为 `target`、`targetKind`、`probe`、`mapping`、`preset`、`stages.<id>.{ok,skipped,degraded,reason,summary,findings,findingCount,data}`。
+- 跨阶段输入 `inputs`：值以 `$$` 开头为字面量（去掉一个 `$`），以 `$` 开头按作用域解析（如 `"$probe.modId"`、`"$stages.<id>.data.<field>"`）；解析不到的输入使该 stage 跳过并记 warning `PIPELINE_INPUT_UNAVAILABLE`（`data.missingInputs`）。
+- 失败策略 `onFailure`：`continue`（默认，记 `PIPELINE_STAGE_FAILED` 后继续）、`skip`（传递性跳过下游并注明原因）、`degrade`（stage 标 `degraded: true` 并记 `PIPELINE_STAGE_DEGRADED`，下游照常运行）、`abort`（其余 stage 以 `skipped` 记录原因 `aborted after stage "<id>" failed`）。
+- 执行轨迹 `trace`：每步记录 `step`、`id`、`tool`、`mode`、`status`（`ran` / `failed` / `degraded` / `skipped`）、`ok`、`skipped`、`degraded`、`reason`、`needs`、`onFailure`、`when`、`durationMs`、`summary`、`startedAt`；写入 `data.trace`、挂接报告 payload，并在自定义工作流的 `data.tables` 中追加 `Execution trace` 表（内置预设的表结构保持兼容）。`data.workflow` 记录定义快照，`data.stages` 按声明顺序、`stage` 字段为 stage id，findings 前缀为 `[<id>] `。
+- 开关闸门：audit/forward/bridge 阶段分别受 `enableAudit` / `enableForward` / `enableBridge` 控制；深度阶段需 `enableDeepAnalysis`；工程化 forward 阶段需 `enableEngineering`；不满足时以 skipped 记录原因。`autoProbe` 探测与混淆 JAR 的映射自动挂载保持第 3 步行为，并在下游 `usesMapping` 阶段注入挂载结果。
+
+### 4. 契约与兼容性（4.x）
+
+- 新增 `docs/migration-v4.md`：一页列清 v3 → v4 的新增能力、别名政策与升级检查表。
+- v4.0.0 对 v3 调用保持向后兼容：`jarPath` / `root` / `sourceDir` / `path`、`compareWith` / `compareJarPath` / `libraryDir`、`apply` 与反向 `dryRun` 等弃用别名在整个 4.x 继续接受，计划到 **5.0.0** 才移除（`src/common/coerce.ts` 的提示文案同步改写）。
+- 一个最小破坏性边界：`mc_mod_workspace` 的 prompt/描述与 action 集合扩充（新增 `route`），`package.json`、`PLUGIN_VERSION`、SARIF driver version 统一升到 `4.0.0`；`meta.redirectedFrom` 与 `data.probe` / `data.mapping` / `data.workflow` / `data.trace` 均为增量字段。
+
+### 测试
+
+71 套件 / 2328 checks，全绿（`npm test`）。新增 `test/v400-features.mjs`（36 项：条件求值器、工作流规范化、意图路由、`action="route"`、四种失败策略、跨阶段输入、所有权闸门、配置开关与 prompt 段、别名政策）；`test/v400-routing.mjs` 62 → 78 项（收敛别名转发、`diff` 源码目录 target、无授权回落与授权缺失边界 14 项，真实 DSH 暴露的 `type` 数组 schema 回归 2 项）、`test/v400-workflow.mjs` 28 项保持全绿；`test/features-v7.mjs` 与 `test/load.mjs` 的 system prompt 段数（8 段，含 order 122 引导）与 effect 数（15）断言同步更新。`test/features-v300.mjs` 136 项不变。
+
+### 真实 DSH 验收（0.3.0-rc.2，headless 隔离 profile `headless`，链接本仓库 4.0.0）
+
+- 修复 schema 后 `dsh --profile headless` 启动无 `warning: entry did not activate`，7 个工具注册成功。
+- Prompt 段：新会话零工具调用下，模型原样复述 `v4.0.0 routing guide` 的 6 个内置预设、`action="route"`、`meta.redirectedFrom`、`needs/when/onFailure/inputs` 与两条 consent 禁令，证明 `tool:v4-intent-routing`（order 122）已进入真实系统提示。
+- `action="route"`：对 `demo-fabric.jar` + 「许可证/开源协议风险」推荐 `mc_mod_audit/license-audit`（0.77，缺 `iOwnTheRights: true`，2 个候选）；对工程目录 + 「迁移到 NeoForge 1.21.1」推荐 `mc_mod_forward/semantic-migrate`（0.65，与 `dependency-check` 同分，3 个候选），顶层均无 `meta`（未发生转发）。
+- 自定义 DAG（`perf-check → dep-check → recipe-check → never-jar`，`when` 分别判 workspace/jar，`needs` 显式声明）：真实会话只调用一次 `mc_mod_workspace`，报告 `custom: 3/4 stage(s) ran`，`never-jar` 因 `condition not met: targetKind == 'jar'` 被跳过；`Execution trace` 表 4 行状态依次 `ran/ran/ran/skipped`，`autoProbe` 识别 `fabric / 1.21.1 / demo_proj`。
+
+## [3.1.0] — 2026-12-16
+
+维护轮 + 工具链校准：**遗留边界修补与 26.1 工具链校准**。四件事：`structure` 在「类全在嵌套 jar 里」的包上与 `bytecode` / `uml` / `decompile` 对齐了引导；26.1 的目标常量与脚手架模板换成校准后的 Java 25 / ModDevGradle 2.0.148 / `net.fabricmc.fabric-loom` 1.15-SNAPSHOT 工具链；Kotlin `@Metadata` `d1` 解码从合成格式扩到真实 Kotlin 2.4.10 字节，并按真机字节验证 `HAS_DEFAULT_VALUE` 位；全量测试与文档计数收尾。
+
+### 1. `structure`：JiJ-only 包的引导与 `notes`
+
+- `structure` 在命中 0 个顶层类且 `nestedJarCount > 0` 时，现在返回 `notes`（说明 jar 自身没有顶层类、代码在 N 个 JiJ payload 里，并给出两条出口：`includeNestedJars: true` 或解出一个 payload）和一致的 `nextSteps`。`ok: true` 与「matched 0」的返回形态不变。
+- `DecompileReport` 新增可选 `notes`，`reportSchema` 声明该键；envelope 的解压分支改为合并报告自带的 `notes` 与调用方附注（此前会覆盖掉报告侧 `notes`）。
+- 带 `includeNestedJars: true` 实际展开 payload 时，`notes` / `nextSteps` 中指向 `includeNestedJars` 的提示会被过滤掉，避免已经展开还叫人去开关。
+- 测试：`test/maintenance.mjs` `[11]` 新增 3 项断言（41 passed）。
+
+### 2. MC 26.1 工具链校准
+
+| 项 | 校准后 |
+| --- | --- |
+| Java Toolchain | `25`（NeoForge 26.1 与 Fabric 26.1 均为 25） |
+| NeoForge 26.1 | `net.neoforged.moddev` `2.0.148`（原 `2.0.107`），Loader `26.1.0` |
+| Fabric 26.1 插件 | `net.fabricmc.fabric-loom` `1.15-SNAPSHOT`（非混淆版，不是 `fabric-loom-remap`） |
+| Fabric 26.1 Loader / API | `0.18.4` / `0.144.1+26.1`（原 `0.17.2` / 旧模板） |
+| Gradle Wrapper | `9.4.0`（`gradle/wrapper/gradle-wrapper.properties`） |
+
+- `src/author/targets.ts`：`ModTarget` 新增可选 `fabricApiVersion`、`gradleWrapperVersion`；26.1 常量与 `label` / `notes` 更新；移除「版本未联网核实」类备注。
+- `src/author/scaffold.ts`：Fabric 26.1 脚手架使用 `net.fabricmc.fabric-loom` 与标准 `implementation` / `compileOnly` 依赖和标准 `jar` 任务；不生成 `mappings loom.officialMojangMappings()`、`modImplementation`、`remapJar`，不写 `yarn_mappings`。NeoForge 26.1 脚手架使用 `moddev 2.0.148`、Java 25 与标准 `jar` 任务。两个 26.1 目标都写出 `gradle/wrapper/gradle-wrapper.properties`（Gradle 9.4.0）。旧版本目标模板保持不变。
+- `src/forward/types.ts`：`TargetProfile.javaVersion` 扩为 `17 | 21 | 25`，26.1 profile 带上校准后的插件、Loader、API 与 Wrapper 常量。
+- `src/forward/engineering/matrix.ts`：`NEOFORGE_PLUGIN` / `NEOFORGE_LOADER` 新增 `26.1`；平台脚本不再硬编码旧版本；26.1 Fabric 平台脚本走无混淆模板（`implementation` + `jar`）；`common` 的 Java toolchain 取矩阵内最大版本；写出根 `gradle/wrapper/gradle-wrapper.properties`。
+- `src/forward/engineering/compat.ts`：`applies` 的 `javaVersion` 参数类型同步放宽。
+- 文档：`README.md` 目标矩阵与限制说明、`docs/migration-v3.md` 的 26.1 行更新；`src/workspace/explain.ts` 的提示提到 26.1 需要 Java 25。历史 `CHANGELOG.md` 的 v3.0.0 段落与旧交接记录作为历史原样保留。
+- 测试：`test/features-v300.mjs` `[4]` 更新 Java 25 断言，并新增两套 26.1 脚手架与 build-matrix 的校准断言（无 `officialMojangMappings` / `modImplementation` / `remapJar`，版本号逐项核对）。
+
+### 3. Kotlin `@Metadata` `d1` 与 `HAS_DEFAULT_VALUE`
+
+- 在真机样本（IntelliJ 自带 `kotlinc-jvm 2.4.10`，JRE 25）上对照编译器 `JvmProtoBufUtil.readClassDataFrom` / `readPackageDataFrom` 的规范解码验证：`ProtoBuf.ValueParameter.flags` 的 **`HAS_DEFAULT_VALUE` 位是 bit 1（`flags & 2`，即 `(flags >>> 1) & 1`）**。样本：`greet(name: String = "world", times: Int = 1)` 两个参数 flags 均为 2；`onlySecond(a: Int, b: String = "x")` 的 `a` 为 0、`b` 为 2；普通参数为 0。
+- `src/core/kotlin-metadata.ts` 现在先按真实 Kotlin 2.x 布局解码（`d1` 为单字符串原始字节：`0` + varint 头长度 + JVM string-table 头 + `Class`/`Package` protobuf；名字是 `d2` 的索引；注解元素 `k/mv/xi/d1/d2`），失败再回退旧的 7-bit 合成布局（`kind/pn/d1`）。函数/属性/类型别名 flags 缺省按旧 flags 规则取 6；函数 flags 有字段 9 时优先。
+- 新增导出：`KotlinValueParameter { name, flags, declaresDefaultValue }`、`KotlinDeclaration.valueParameters`、`KOTLIN_PROTO_FIELDS`、`HAS_DEFAULT_VALUE_SHIFT = 1`、`HAS_DEFAULT_VALUE_MASK = 2`、`ktDeclaresDefaultValue(flags)`、`unwrapModernD1`；旧合成布局也解码函数字段 6 的 `ValueParameter`。
+- `src/forward/engineering/apisurface.ts`：新增 `kotlinDefaultMaskOfMetadata(metadata, functionName)`；源码侧 `kotlinDefaultMask` 保留为无元数据时的兜底（`@JvmOverloads` 源码启发式行为不变）。
+- 测试：`test/features-v300.mjs` 新增 6 项，覆盖 bit 位、旧布局函数参数、真实 kotlinc 2.4.10 载荷（153 字节 base64 固定样本）、`kotlinDefaultMaskOfMetadata` 与源码兜底；`test/features-v1200.mjs` 32 passed。
+
+### 测试
+
+70 套件 / 2276 checks，全绿（`npm test`）。`test/features-v300.mjs` 110 → 136 项，`test/maintenance.mjs` 38 → 41 项；工作树里的 `test/v400-routing.mjs`（62 项）与 `test/v400-workflow.mjs`（28 项）首次计入本版总账。
+
+## [3.0.1] — 2026-12-15
+
+维护轮。四个缺陷都在**报告说的话与实际做的事之间**：一个把采样上限当成了总数，三个在「类全在嵌套 jar 里」的包上让人去找一个不存在的类，还有一个把 `outputDir` 忘了。另有一处测试断言把版本号写死，这一版顺手改掉。
+
+### 病根
+
+`src/core/loader.ts` 的循环里，`nestedJars` 同时充当**采样**与**计数**：
+
+```ts
+if (/\.jar$/i.test(entry.name) && nestedJars.length < 25) nestedJars.push(entry.name)
+```
+
+第 25 个名字之后不再 push，于是 `length` 永远停在 25。Fabric API 这种把代码全放进 `META-INF/jars/` 的包有 45 个 payload，报告里写的是 `25 nested jar(s) were found` —— 一个没有任何东西能校验、而 jar 自己直接否掉的数。这个数被四处引用：`inspect` 的警告、`nextSteps`、`preflight.integrity.nestedJars`、以及文本渲染的 `**Nested jars**` 行。同一份报告里 `entryCount` 是准的，只有这一处不对，因为那一个走的是独立计数器。
+
+第二个缺陷是上一轮遗留的第一优先级：`bytecode` 在 jar 里找不到类时抛 `E_BAD_ARGUMENT`，hint 只有 `Pass className (dot or slash form).`；`uml` 抛 `E_JAR_INVALID: No parseable class entries were found; nothing to export as a UML diagram.`；`decompile` 抛 `E_DECOMPILE_FAILED: Vineflower reported success but produced no files.`，hint 只有「如果设了 `only`，检查它匹配到类」。对一个顶层 0 类的包，这三句话都指向一个不存在的动作 —— 它没有类可选，真正该做的是 `includeNestedJars: true` 或先解出一个 payload。
+
+第三个是噪音：`includeNestedJars` + `nestedJarFilter` 只选 1 个 payload 时，另外 44 个各推一条 `nested: … skipped — filtered out by nestedJarFilter`。选择是一次决定，不是 44 个问题。
+
+第四个顺手撞上的：`mode="package"` 的默认落点是 `path.join(context.cwd, 'packages', …)`，而 schema 那句写的是「Default `<outputRoot>/packages/<jar-name>.zip`」。传了 `outputDir` 也不看 —— 探针把它写进了插件仓库根，才发现的。
+
+### 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/core/loader.ts:48`、`:60`、`:70-71`、`:94` | 新增 `NESTED_JAR_SAMPLE = 25` 与 `nestedJarCount` 计数器：采样停在 25，计数走满 |
+| `src/types.ts`（`JarSummary`） | 新增 `nestedJarCount: number`；`nestedJars` 的注释写明「最多 25 个名字」 |
+| `src/core/preflight.ts:190`、`:194`、`:227`、`:251` | 风险行、建议行与 `integrity.nestedJars` 都改用 `nestedJarCount` |
+| `src/tool/render.ts:185-187` | jar 段渲染 `**Nested jars** N payload(s) — …`，N 取 `nestedJarCount`（schema 同步加这个键） |
+| `src/tool/execute.ts:423-426` | 顶层 0 类的警告补上出口：「… or pass includeNestedJars: true to run this mode over every payload」 |
+| `src/tool/execute.ts:1913` | `buildInspectNextSteps` 的计数与 `+N more` 按真数算，名字仍取前 3 个 |
+| `src/tool/execute.ts:611`、`:1808` `describeMissingClass()` | `bytecode` 的 hint 按 jar 形状分三种：普通 jar 仍是 `Pass className`，JiJ-only 包直说「45 个 payload 装着代码」 |
+| `src/tool/execute.ts:868`、`:1826` `withJijHint()` | `uml` 等路径的错误在「0 类 + 有 payload」时补一条 JiJ 提示（见下），`E_CANCELLED` 与 `E_DECOMPILE_TIMEOUT` 原样穿过 |
+| `src/tool/execute.ts:1328` | `decompile` 的后端错误也过 `withJijHint`；原本有 hint 的（如 `only` 那条）保留在前，JiJ 那句接在后面 |
+| `src/tool/execute.ts:238-247` | 被 filter 跳过的 payload 合成一条；size/count 上限仍逐条，但最多 3 条 + 一条合计 |
+| `src/tool/execute.ts:897` | `package` 的默认落点改为 `path.join(args.outputDir ?? context.cwd, 'packages', …)`，与 schema 那句话对齐 |
+| `test/maintenance.mjs` | 新增 `[11]`：27 个 payload 的假宿主，钉住计数、采样上限、警告、`nextSteps`，以及 `bytecode` / `uml` / `decompile` 的 code 与 hint、`package` 的落点 |
+| `test/features-v300.mjs:90` | 版本断言不再写死 `'3.0.0'`，改读 `package.json` —— 这正是 `version.ts` 注释里说的那句「asserts this constant equals package.json」 |
+| `test/load.mjs:110` | 测试夹具的 `JarSummary` 补 `nestedJarCount` |
+
+### 行为变化
+
+| 改前 | 改后 |
+| --- | --- |
+| Fabric API：`25 nested jar(s) were found` | `45 nested jar(s) were found` |
+| `bytecode`：`Pass className` / `No class matched "x"` | JiJ-only 包：`This jar holds no classes of its own: 45 Jar-in-Jar payload(s) hold the code…` |
+| `uml`：只有 `No parseable class entries were found…` | 同一句，另附 `Hint: … includeNestedJars: true …` |
+| `decompile`：`Vineflower reported success but produced no files.` + 「检查 `only`」 | 同一句，hint 变成「检查 `only`」+「这个 jar 自己没有类，45 个 payload 装着代码」 |
+| 选 1 个 payload → 44 条 skip 警告 | 1 条 `nested: 44 payload(s) skipped — filtered out by nestedJarFilter (1 selected).` |
+| `package` 传 `outputDir` 仍写到 `<cwd>/packages/` | 写到 `<outputDir>/packages/`；不传 `outputDir` 才回落到 cwd |
+
+`jar.nestedJarCount` 是新增字段；`jar.nestedJars` 的语义从「全部（其实最多 25）」收紧为「最多 25 个名字」。依赖报告、mixin 计数、`entryCount`、`preflight.integrity` 里其余字段一个都没动。
+
+### 没有新增
+
+没有新工具、没有新模式、没有新参数、没有新依赖。`includeNestedJars` 仍是显式开关，默认行为不变。
+
+### 边界
+
+- 25 这个数字仍在，它现在是纯采样上限，不影响任何计数。
+- `withJijHint` 只动 hint，不改错误码与 message；自带 hint 的错误保留原句，JiJ 那句接在后面。
+- `structure` 在同一类包上返回 `ok: true, matched 0`，与 `bytecode` 抛错不对称。这一版没动它 —— 它不报错，也就没有误导性的 hint 要改。
+- 本轮真机样本是 10 个 Modrinth 开源模组（Jade / AppleSkin / GeckoLib / JEI / ModMenu / Fabric API，Forge + NeoForge + Fabric，1.20.1 与 26.x）：119 次只读调用里只有 `fabric-api` 的 `bytecode` 一条 ERR，正是这里第一个缺陷；`decompile`（Forge 1.20.1，srg，200 文件 / 17.6s）与 `decompile` + `includeNestedJars`（fabric-api-base，30 类）都成功；mixin 类数与 `mixins.json` 声明逐条一致（geckolib 的「refmap 声明了但缺失」是真话）；依赖报告与 `mods.toml` / `fabric.mod.json` / `neoforge.mods.toml` 的地面真值逐条一致。
+
+### 测试
+
+68 套件 / 2157 checks，全绿（`npm test`）。`test/maintenance.mjs` 26 → 38 项，新增的 12 项覆盖上表最后几行。
+
 ## [3.0.0] — 2026-12-08
 
 主版本一轮，四件事：**七个工具说同一种话，两条路径各有一个名字**（契约层）；**Kotlin 的名字活在注解里，不在常量池里**（模块一）；**改名看作用域，注册看常量**（模块二）；**26.1 无混淆，编译校验只听解析器**（模块四）。

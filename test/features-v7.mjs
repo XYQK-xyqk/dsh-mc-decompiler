@@ -353,7 +353,9 @@ await check('toolkit tool registers next to the other two', async () => {
   assert(names.length === 7, `expected 7 tools, got ${names.join(',')}`)
   assert(names.includes(TOOLKIT_TOOL_NAME), 'toolkit tool not registered')
   assert(names.includes('mc_mod_audit') && names.includes('mc_mod_forward') && names.includes('mc_mod_bridge') && names.includes('mc_mod_workspace'), 'extension tools not registered')
-  assert(sections.length === 7, `expected 7 system prompt sections, got ${sections.length}`)
+  // 7 tool guides + the v4.0.0 intent-routing guide (order 122).
+  assert(sections.length === 8, `expected 8 system prompt sections, got ${sections.length}`)
+  assert(sections.includes('tool:v4-intent-routing'), 'v4 intent-routing guide not registered')
 })
 
 await check('enableToolkit false leaves the other two tools', async () => {

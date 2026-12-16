@@ -1780,9 +1780,15 @@ function constantLiteral(text: string): string | undefined {
 }
 
 /**
- * Which declared parameters carry a default value. `@JvmOverloads` turns each
- * trailing default into an extra Java entry point, so the mask decides how many
- * overloads the compiler emits.
+ * Which declared parameters carry a default value, read from the parameter-list
+ * text. `@JvmOverloads` turns each trailing default into an extra Java entry
+ * point, so the mask decides how many overloads the compiler emits.
+ *
+ * This is the no-metadata fallback: a source tree has no `kotlin.Metadata`. A
+ * compiled class carries it, and the decoder exposes each function's default
+ * flags as {@link KotlinDeclaration.valueParameters} (see
+ * {@link kotlinDefaultMaskOfMetadata} and `ktDeclaresDefaultValue` in
+ * `core/kotlin-metadata.ts`).
  */
 function kotlinDefaultMask(list: string): boolean[] {
   const inner = list.trim()
@@ -1802,6 +1808,21 @@ function kotlinDefaultMask(list: string): boolean[] {
     }
     return false
   })
+}
+
+/**
+ * Default-value mask for one Kotlin function from its decoded `kotlin.Metadata`:
+ * bit 1 of each `ValueParameter.flags` word (`HAS_DEFAULT_VALUE`, value 2).
+ * Returns `undefined` when the metadata is absent or records no parameters, so
+ * the caller can fall back to the source-text heuristic above.
+ */
+export function kotlinDefaultMaskOfMetadata(
+  metadata: KotlinMetadata | undefined,
+  functionName: string,
+): boolean[] | undefined {
+  const entry = metadata?.functions.find((fn) => fn.name === functionName)
+  if (entry?.valueParameters === undefined) return undefined
+  return entry.valueParameters.map((parameter) => parameter.declaresDefaultValue)
 }
 
 /**

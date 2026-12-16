@@ -96,7 +96,7 @@ export const EXPLANATIONS: readonly Explanation[] = [
     patterns: [/UnsupportedClassVersionError/i, /class file version (\d+)/i, /requires Java (\d+)/i, /has been compiled by a more recent version/i],
     why: 'the class was compiled for a newer JDK than the one running the game',
     steps: [
-      { observation: 'The JVM rejected a class version.', hypothesis: 'Toolchain mismatch: e.g. built with Java 21, launched on Java 17.', check: '`class file version 65` is Java 21, `61` is 17, `55` is 11. Compare with the launcher\'s Java.', fix: 'Set the Gradle toolchain and the launcher to the same major version; every supported target here states its Java version (17 for Forge 1.20.1, 21 for NeoForge 1.20.6+).' },
+      { observation: 'The JVM rejected a class version.', hypothesis: 'Toolchain mismatch: e.g. built with Java 21, launched on Java 17.', check: '`class file version 65` is Java 21, `61` is 17, `55` is 11. Compare with the launcher\'s Java.', fix: 'Set the Gradle toolchain and the launcher to the same major version; every supported target here states its Java version (17 for Forge 1.20.1, 21 for the older NeoForge/Fabric line, 25 for the 26.1 targets).' },
     ],
   },
   {

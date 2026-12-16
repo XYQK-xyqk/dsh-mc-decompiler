@@ -56,6 +56,7 @@ export const reportSchema: Record<string, unknown> = {
       ],
     },
     copyrightNotice: { type: 'string' },
+    meta: ROUTING_META_SCHEMA,
     nestedJarResults: {
       type: 'array',
       description: 'Jar-in-Jar payloads analysed under includeNestedJars.',
@@ -87,6 +88,7 @@ export const reportSchema: Record<string, unknown> = {
         entryCount: { type: 'number' },
         classCount: { type: 'number' },
         resourceCount: { type: 'number' },
+        nestedJarCount: { type: 'number' },
         nestedJars: { type: 'array', items: { type: 'string' } },
         roots: { type: 'array', items: { type: 'string' } },
       },
@@ -134,6 +136,7 @@ export const reportSchema: Record<string, unknown> = {
     output: { type: 'object', additionalProperties: true },
     warnings: { type: 'array', items: { type: 'string' } },
     nextSteps: { type: 'array', items: { type: 'string' } },
+    notes: { type: 'array', items: { type: 'string' } },
   },
   required: ['ok', 'mode', 'warnings', 'nextSteps'],
 }
@@ -181,7 +184,10 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
         `${jar.classCount} classes, ${jar.resourceCount} resources, sha256 ${jar.sha256.slice(0, 12)}…`,
     )
     if (jar.roots.length > 0) lines.push(`**Packages** ${truncateList(jar.roots, 6, 'roots')}`)
-    if (jar.nestedJars.length > 0) lines.push(`**Nested jars** ${truncateList(jar.nestedJars, 6, 'jars')}`)
+    const nestedCount = jar.nestedJarCount ?? jar.nestedJars.length
+    if (nestedCount > 0) {
+      lines.push(`**Nested jars** ${nestedCount} payload(s) — ${truncateList(jar.nestedJars, 6, 'jars')}`)
+    }
   }
 
   const nestedRuns = report.nestedJarResults
@@ -603,3 +609,4 @@ export function renderReport(_args: unknown, value: unknown): Array<{ type: stri
 
   return [{ type: 'text', text: lines.join('\n') }]
 }
+import { ROUTING_META_SCHEMA } from '../registry/routes.js'

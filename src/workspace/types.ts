@@ -10,7 +10,7 @@ export const WORKSPACE_MODE_SUMMARY: Record<WorkspaceMode, string> = {
   explain: 'turn an error sample into a ranked, step-by-step root-cause chain with a check and a fix per step',
   checkpoint: 'list, inspect or clear the resumable-analysis checkpoints a long deep sweep left behind',
   reports: 'list the reports attached to the active workspace, and re-export one as summary / detailed / raw tiers',
-  pipeline: 'run a preset chain of read-only stages (audit-full, release-full or fix-loop), merge them into one overview and attach it',
+  pipeline: 'run a declared workflow: legacy audit-full, release-full, fix-loop, auto-probed reverse-inspect, migration-check, security-audit, or a custom declarative DAG (needs/when/onFailure/inputs) with an execution trace; autoProbe detects jar vs project, loader, MC version and obfuscation, and obfuscated jars get their mapping table mounted first',
 }
 
 export const WORKSPACE_ACTIONS = [
@@ -26,6 +26,7 @@ export const WORKSPACE_ACTIONS = [
   'clear',
   'export',
   'sarif',
+  'route',
 ] as const
 
 export type WorkspaceAction = (typeof WORKSPACE_ACTIONS)[number]
