@@ -2,6 +2,36 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.1.0] — 2026-12-18
+
+主题：**pipeline 断点续跑与 SARIF 导出、剩余收敛处置落地、真实开源样本回归**。7 个工具、105 个模式不变；`mc_mod_workspace` 的 `pipeline` 新增可落盘的阶段级检查点与结果导出。
+
+### 1. pipeline 断点续跑（`checkpoint` / `resume`）
+
+- 运行 `mode="pipeline"` 时传入 `checkpoint="<key>"`：每个阶段结束后把已完成阶段的结果与执行轨迹写入 `<storeRoot>/checkpoints/<key>.json`（`mode:"pipeline"`，`payload` 含版本、fingerprint、target、workflow 摘要、`results` 与 `trace`）；`write:false` / dryRun 不落盘。
+- 再次调用同一 `checkpoint` 并设 `resume:true`：只恢复成功且未跳过、仍属当前定义的阶段（`ok===true && !skipped`），标记 `resumed:true`、`durationMs:0`，trace 状态为 `resumed`，下游 `inputs` 可从恢复后的 `$stages.<id>.data` 取值；成功后继续执行其余阶段。
+- 身份校验：fingerprint 覆盖规范化工作流定义、目标身份（路径 / 类型 / loader / mcVersion / modId / sha256）与运行选项（cwd、mappingsPath、mappingsSource、mcVersion、loader、modId、outputDir）；不同工作流或目标 resume 时返回 `PIPELINE_CHECKPOINT_MISMATCH`（summary `checkpoint not reusable`）且**不覆盖**原检查点。缺键 resume → 警告 `PIPELINE_CHECKPOINT_MISSING` 从头跑；`resume:true` 缺 `checkpoint` → `E_BAD_ARGUMENT`；写盘失败 → `PIPELINE_CHECKPOINT_WRITE_FAILED`（不致命）。
+- `mc_mod_workspace` 的 `checkpoint` 动作（list/show/clear）识别 pipeline 检查点：`show` 报告剩余阶段并提示 `mode="pipeline", checkpoint=..., resume=true`；原有 taint-flow sweep 检查点语义不变。
+
+### 2. workflow findings 导出 SARIF（`sarifPath`）
+
+- `pipeline` 接受 `sarifPath`（相对 cwd 或绝对路径）：在合并各阶段 findings 后、追加导出 finding 之前调用 `toSarifLog(report)` 生成 SARIF 2.1.0（driver `dsh-mc-decompiler`，版本取 `PLUGIN_VERSION`），写入文件并记入 `report.files`（action `created`）；finding `PIPELINE_SARIF_WRITTEN`，`data.sarif` 给出 `{requested,path,written,dryRun,results,rules}` 与计数。
+- `write:false` / dryRun 不写文件，只报告 `PIPELINE_SARIF_DRY_RUN` 与将写入的结果/规则数；目标不可写时 `PIPELINE_SARIF_WRITE_FAILED`，阶段结果与报告状态不受影响；`sarifPath` 仅 pipeline 模式可用。
+
+### 3. 剩余 absorb / narrow 处置落地（兼容保留）
+
+- `decompile` 的 `graph` 视图在 Mermaid 图之外同时输出 `uml`（可由 `umlFormat` 选 `plantuml` / `markdown` / `both`），旧 `uml` 模式作为兼容别名保留；`audit` 的 `dataflow` 新增 `view:"usages"`，旧 `constants` 模式行为与输出保持不变；`rules` / `bytecode-rules` 收归 `semantic-rules` 的 `pattern` / `sequence` 方言（旧模式仍可用，报告附 `data.dialect` 与 `absorbedMode`）。
+- `toolkit.api` 复用 forward engineering 的 `apisurface` 提取器（仍输出 `API.md`）；`toolkit.junittest` 定位为 `@GameTest` 骨架（JUnit 用例交由 `branch-tests`），`toolkit.packcheck` 将重复注册 / lang / model 类检查分别指向 `dependency-check` / `langcheck` / `registry-graph`；`author.check` 收窄为结构检查，`scope:"structural"`，陈旧 API / loader import 检查复用 `cross-platform-precheck`。
+- 新增 `test/v410-convergence.mjs`（11 项兼容与行为检查），并重新生成 `docs/design/v400-mode-convergence.md`。
+
+### 4. 真实开源样本回归（任务 3）
+
+- 用 **7 个公开开源 JAR**（6 个洁净对照 + 1 个真正混淆的 Inventory Profiles Next Forge 1.20.1，AGPL-3.0-or-later）与 **3 个真实开源 Gradle 工程**（ModMenu MIT、Cloth Config LGPL-3.0-only、JEI MIT），实跑 `autoProbe`、`mc_mod_workspace` 的 `action:"route"` 与 `reverse-inspect` / `security-audit` / `migration-check` 三个自动预设。本轮只测量并记录误判，不改产品代码。报告：[docs/reports/2026-12-18-v410-real-sample-regression.md](reports/2026-12-18-v410-real-sample-regression.md)。
+- 主要误判：混淆 JAR 探测得分 0.22 低于 `lightly-obfuscated` 阈值 0.25 被判 `clean`、`needsMapping:false`（后续 `obfuscation-pipeline` 阶段却判 3 层 / moderate 26/100），未挂映射导致 932 个反编译文件仍是混淆名；JAR 的 `mcVersion` 粗粒度（1.21 / 1.20）或为空；ModMenu 工程 `modId` 为 null，Cloth Config 多加载器根目录 `loader` / `modId` 均为 null；`route` 对“反混淆 / 反编译”类目标不推荐 `reverse-inspect`，对短迁移目标偏向 `semantic-migrate`，且已给工程目录时仍误报缺少 target 前提；`migration-check` 三个工程全部回退到 `neoforge 1.21.1`（`recipe-audit` 未标 `usesForwardTarget`，不在 `FORWARD_TARGETS` 的探测组合不传 target、forward 默认 `neoforge 1.21.1`），出现 `RECIPE_LOADER_MISMATCH` / `COMPAT_NO_SOURCES`。
+- 正向读数：`security-audit` 在 FerriteCore（约 71 ms，6/6 阶段）与 ModMenu（约 178 ms，6/6 阶段）通过；`route` 对安全、许可证、污点、配方目标命中正确，且缺失 `iOwnTheRights` 时从不代填。
+**测试**：新增 `test/v400-resume.mjs`（19 项：schema 校验、失败后保存、恢复续跑、fingerprint 不匹配保护、缺键/干跑、checkpoint show/list/clear、SARIF 结构/干跑/写入失败）与 `test/v410-convergence.mjs`（11 项）。版本升到 `4.1.0`；`package.json` 增 `features-v400-resume`、`features-v410-convergence` 并接入 `npm test`。73 套件 / 2358 checks，全绿（`npm test`）。
+
+
 ## [4.0.0] — 2026-12-16
 
 主题：**跨工具路由与声明式工作流引擎**。在 v3.1.0 之上把入口路由（kind 校验 + 收敛转发 + 意图路由）、可编排的 DAG 工作流引擎与 4.x 契约边界收成正式版。7 个工具、105 个模式不变。

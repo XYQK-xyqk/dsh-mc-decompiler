@@ -7,4 +7,4 @@
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.0.0'
+export const PLUGIN_VERSION = '4.1.0'

@@ -6,8 +6,6 @@
  * two scans because it needs both sides.
  */
 
-import { readFile } from 'node:fs/promises'
-
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { scanEncryption } from '../core/encryption.js'
 import { scanRisks } from '../core/risks.js'
@@ -15,7 +13,7 @@ import type { ModuleReport } from '../common/module.js'
 import { applyReportTier, tierBasePath, writeSarifFile, writeTierFiles } from '../common/tiers.js'
 import { closeScan, scanJar, type AuditScan } from './scan.js'
 import { analyzeObfuscation, adjustVerdictForProtector, runNative, runObfuscation, runReflection, runStrings } from './modes-core.js'
-import { exportRuleLibrary, parseRuleLibrary, runBytecodeDiff, runClassLoader, runRiskReport, runRules, BUILTIN_RULES } from './modes-extra.js'
+import { runBytecodeDiff, runClassLoader, runRiskReport } from './modes-extra.js'
 import { runCallChain, runConstants, runControlFlow } from './modes-flow.js'
 import { runLocate } from './locate.js'
 import { runMixinConflict } from './mixin-conflict.js'
@@ -28,7 +26,6 @@ import { runTaintFlow } from './deep/taint.js'
 import { runFlattenRecover } from './deep/flatten.js'
 import { runReachability } from './deep/reach.js'
 import { runImplGraph } from './deep/implgraph.js'
-import { runBytecodeRules } from './deep/rulesdsl.js'
 import { runEncryptedConstants } from './deep/encrypted.js'
 import { runLicenseAudit } from './license.js'
 import { collectNestedAudit, type NestedAuditMerge } from './nested.js'
@@ -67,25 +64,6 @@ async function withScan(
   } finally {
     await closeScan(scan)
   }
-}
-
-async function loadRuleLibrary(args: AuditToolArgs) {
-  if (args.rulesPath === undefined) return BUILTIN_RULES
-  let text: string
-  try {
-    text = await readFile(args.rulesPath, 'utf8')
-  } catch {
-    throw new DecompileError('E_JAR_NOT_FOUND', `rule file does not exist: ${args.rulesPath}`, {
-      hint: 'Pass rulesPath to a JSON rule file, or omit it to scan with the builtin baseline.',
-    })
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch (error) {
-    throw new DecompileError('E_BAD_ARGUMENT', `rule file is not valid JSON: ${(error as Error).message}`)
-  }
-  return parseRuleLibrary(parsed)
 }
 
 /**
@@ -217,16 +195,10 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runReflection(scan, args))
     case 'classloader':
       return await withScan(args, signal, (scan) => runClassLoader(scan, args))
-    case 'rules': {
-      const library = await loadRuleLibrary(args)
-      const report = await withScan(args, signal, (scan) => runRules(scan, args, library))
-      if (args.exportRules) {
-        const written = await exportRuleLibrary(args, library)
-        report.files.push({ path: written.path, bytes: written.bytes, action: 'created' })
-        report.notes.push(`rule library exported to ${written.path}`)
-      }
-      return report
-    }
+    case 'rules':
+    case 'bytecode-rules':
+    case 'semantic-rules':
+      return await withScan(args, signal, (scan) => runSemanticRules(scan, args, signal))
     case 'bytecode-diff':
       return await runBytecodeDiff(args)
     case 'cfg':
@@ -240,7 +212,7 @@ async function dispatchAudit(
     case 'mixin-conflict':
       return await withScan(args, signal, (scan) => runMixinConflict(scan, args, signal))
     case 'dataflow':
-      return await withScan(args, signal, (scan) => runDataflow(scan, args))
+      return await withScan(args, signal, (scan) => args.view === 'usages' ? runConstants(scan, { ...args, mode: 'dataflow', view: 'usages' }) : runDataflow(scan, args))
     case 'obfuscation-pipeline':
       return await withScan(args, signal, (scan) => runObfuscationPipeline(scan, args))
     case 'mixin-trace':
@@ -249,8 +221,6 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runInterpret(scan, args))
     case 'arch-map':
       return await withScan(args, signal, (scan) => runArchMap(scan, args))
-    case 'semantic-rules':
-      return await withScan(args, signal, (scan) => runSemanticRules(scan, args, signal))
     case 'taint-flow':
       return await withScan(args, signal, (scan) => runTaintFlow(scan, args, signal))
     case 'flatten-recover':
@@ -259,8 +229,6 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runReachability(scan, args, signal))
     case 'impl-graph':
       return await withScan(args, signal, (scan) => runImplGraph(scan, args, signal))
-    case 'bytecode-rules':
-      return await withScan(args, signal, (scan) => runBytecodeRules(scan, args, signal))
     case 'encrypted-constants':
       return await withScan(args, signal, (scan) => runEncryptedConstants(scan, args, signal))
     case 'license-audit':

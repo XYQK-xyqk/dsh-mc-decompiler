@@ -26,6 +26,8 @@ export interface CheckFinding {
 }
 
 export interface CheckReport {
+  /** v4.1: authoring `check` is the structural scaffold checker only. */
+  scope: 'structural'
   filesChecked: number
   errors: number
   warnings: number
@@ -370,6 +372,7 @@ export async function checkProject(root: string, target: ModTarget, options: Che
   const findings: CheckFinding[] = []
   const skipped: string[] = []
   const notes: string[] = []
+  notes.push('structural scope: stale loader/API import and version checks are advisories here; forward `cross-platform-precheck` is the compatible-target authority.')
   const checked = readTarget(target)
 
   const files = await walkJava(root, maxFiles, options.signal)
@@ -438,6 +441,7 @@ export async function checkProject(root: string, target: ModTarget, options: Che
   findings.sort((left, right) => left.severity === right.severity ? `${left.file}:${left.line}`.localeCompare(`${right.file}:${right.line}`) : left.severity.localeCompare(right.severity))
 
   return {
+    scope: 'structural',
     filesChecked: files.length - skipped.length,
     errors: findings.filter((finding) => finding.severity === 'error').length,
     warnings: findings.filter((finding) => finding.severity === 'warning').length,

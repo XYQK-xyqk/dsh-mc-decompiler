@@ -162,7 +162,7 @@ v4.0.0 是主版本，但为了不破坏 v3.x 的调用方，本版**没有删�
 
 ## 5. 报告信封
 
-- 顶层字段不变：`toolVersion`（现为 `4.0.0`）、`tool`、`ok`、`mode`、`summary`、`findings`、`data`、`nextSteps`、`notes`、`copyrightNotice`。
+- 顶层字段不变：`toolVersion`（4.1.0 起为 `4.1.0`）、`tool`、`ok`、`mode`、`summary`、`findings`、`data`、`nextSteps`、`notes`、`copyrightNotice`。
 - 可选 `meta.redirectedFrom`，形状与判定见 [docs/design/v400-routing.md](design/v400-routing.md) §4。
 - `mc_mod_workspace` 的 `reports` / SARIF 导出照常工作；`meta` 不参与 SARIF 映射。
 

@@ -11,7 +11,9 @@
 
 import path from 'node:path'
 
-import { javaClassName, parseJava, readTextFile, walkFiles } from './javasource.js'
+import { javaClassName, readTextFile, walkFiles } from './javasource.js'
+import { extractApi as extractApiSurface } from '../forward/engineering/apisurface.js'
+import type { ProjectSource } from '../forward/engineering/shared.js'
 import type { Finding } from './types.js'
 
 export interface ApiMember {
@@ -74,68 +76,64 @@ function javadocAbove(lines: string[], index: number): string | undefined {
     .trim()
 }
 
+/** The file's package declaration, with comments removed first. */
+function packageNameOf(text: string): string {
+  const withoutComments = text.replace(/\/\*[\s\S]*?\*\//g, '')
+  const match = /^\s*package\s+([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*;/m.exec(withoutComments)
+  return match?.[1]?.replace(/\s+/g, '') ?? ''
+}
+
 /** Extract the public surface of every class under `root`. */
 export async function extractApi(options: ApiExtractionOptions): Promise<ApiExtractionResult> {
   const files = await walkFiles(options.root, (relative) => relative.endsWith('.java'), { maxFiles: options.maxFiles, signal: options.signal })
   const types: ApiType[] = []
   const findings: Finding[] = []
   const warnings: string[] = []
-
+  // v4.1 convergence: toolkit.api narrows to the forward engineering API
+  // surface extractor; this module only renders its type list as API.md.
+  const sources: ProjectSource[] = []
+  const linesByFile = new Map<string, string[]>()
+  const packageByFile = new Map<string, string>()
   for (const relative of files) {
     const text = await readTextFile(path.join(options.root, relative))
     if (text === undefined) continue
-    const parsed = parseJava(relative, text)
+    sources.push({ relative, absolute: path.join(options.root, relative), text, language: 'java' })
+    linesByFile.set(relative, text.split(/\r?\n/))
+    packageByFile.set(relative, packageNameOf(text))
+  }
+  for (const surfaceType of extractApiSurface(sources)) {
+    if (surfaceType.visibility !== 'public') continue
+    // `fqn` includes enclosing types (`pkg.Outer.Inner`), so the package comes
+    // from the source's package declaration rather than the last fqn segment.
+    const packageName = packageByFile.get(surfaceType.relative) ?? ''
     if (options.packageFilter !== undefined && options.packageFilter.length > 0) {
-      const keep = options.packageFilter.some((pkg) => parsed.packageName === pkg || parsed.packageName.startsWith(`${pkg}.`))
+      const keep = options.packageFilter.some((pkg) => packageName === pkg || packageName.startsWith(`${pkg}.`))
       if (!keep) continue
     }
-    const declared = parsed.types.find((type) => /public/.test(type.modifiers))
-    if (declared === undefined) continue
-
-    const lines = text.split(/\r?\n/)
-    const members: ApiMember[] = []
-    const supertypes: string[] = []
-    const typeLine = lines[declared.line - 1] ?? ''
-    const extendsMatch = /\bextends\s+([A-Za-z0-9_$.,\s<>]+)/.exec(typeLine)
-    if (extendsMatch?.[1] !== undefined) {
-      supertypes.push(...extendsMatch[1].split(',').map((entry) => entry.trim()).filter((entry) => entry !== ''))
-    }
-    const implementsMatch = /\bimplements\s+([A-Za-z0-9_$.,\s<>]+)/.exec(typeLine)
-    if (implementsMatch?.[1] !== undefined) {
-      supertypes.push(...implementsMatch[1].split(',').map((entry) => entry.trim()).filter((entry) => entry !== ''))
-    }
-
-    for (let index = declared.line; index < lines.length; index += 1) {
-      const line = lines[index] as string
-      if (/^\s*}\s*$/.test(line)) break
-      MEMBER_LINE.lastIndex = 0
-      const match = MEMBER_LINE.exec(line)
-      if (match === null) continue
-      const visibility = match[1] ?? 'public'
-      if (visibility === 'protected' && options.includeProtected !== true) continue
-      const name = match[3] ?? ''
-      const params = match[4]
-      const signature = params !== undefined
-        ? `${name}${params.replace(/\s+/g, ' ')}`
-        : `${name} ${(match[2] ?? '').trim()}`
-      members.push({
-        signature,
-        kind: params !== undefined ? 'method' : 'field',
-        modifiers: visibility,
-        javadoc: javadocAbove(lines, index),
-        line: index + 1,
+    const lines = linesByFile.get(surfaceType.relative) ?? []
+    const members: ApiMember[] = surfaceType.members
+      .filter((member) => member.visibility === 'public' || (options.includeProtected === true && member.visibility === 'protected'))
+      .map((member) => {
+        // apisurface records member.line one past the declaration for Java, so
+        // step back to the declaration line the toolkit API has always exposed.
+        const line = member.line - 1
+        return {
+          signature: member.kind === 'method' ? `${member.name}(${member.params.join(', ')})` : `${member.name} ${member.type}`,
+          kind: member.kind,
+          modifiers: member.visibility,
+          javadoc: javadocAbove(lines, line - 1),
+          line,
+        }
       })
-    }
-
     types.push({
-      packageName: parsed.packageName,
-      name: declared.name,
-      kind: declared.kind,
-      modifiers: declared.modifiers,
-      javadoc: javadocAbove(lines, declared.line - 1),
-      supertypes,
+      packageName,
+      name: surfaceType.name,
+      kind: surfaceType.kind === 'typealias' ? 'class' : surfaceType.kind,
+      modifiers: [surfaceType.visibility, ...surfaceType.modifiers].filter((part, index, all) => part !== '' && all.indexOf(part) === index).join(' '),
+      javadoc: javadocAbove(lines, surfaceType.line - 1),
+      supertypes: [...surfaceType.supertypes],
       members,
-      file: relative,
+      file: surfaceType.relative,
     })
   }
 

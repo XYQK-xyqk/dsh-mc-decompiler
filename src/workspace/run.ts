@@ -457,7 +457,8 @@ async function runExplainMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
   return finishReport(report)
 }
 
-const CHECKPOINT_NOTICE = 'Checkpoints record only which archive entries a sweep already finished — no bytecode, no findings, no source text. Deleting one costs time, never evidence.'
+const CHECKPOINT_NOTICE =
+  'Checkpoints record progress and the results a resume needs — for taint sweeps the archive entries already finished, for pipelines the completed stages with their findings and execution trace. No source text is stored. Deleting one costs time, never evidence.'
 
 function progressLabel(done: number, total: number): string {
   if (total <= 0) return `${done} entries`
@@ -483,7 +484,7 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
   if (args.action === 'list') {
     if (summaries.length === 0) {
       report.findings.push(finding('info', 'CHECKPOINT_EMPTY', 'no checkpoint saved yet', {
-        suggestion: 'Long sweeps write one when you pass `checkpoint` (plus `resume` to continue a previous run) to mc_mod_audit.',
+        suggestion: 'Long sweeps and pipeline runs write one when you pass `checkpoint` (plus `resume: true` to continue a previous run).',
       }))
     } else {
       report.findings.push(finding('info', 'CHECKPOINT_LISTED', `${summaries.length} checkpoint(s) under ${checkpointDir()}`))
@@ -496,7 +497,12 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
       tables: [listTable],
     }
     if (summaries.length > 0) {
-      report.nextSteps.push('Resume one: mc_mod_audit mode="taint-flow" checkpoint="<key>" resume=true — same jar and mode only.')
+      if (summaries.some((entry) => entry.mode === 'pipeline')) {
+        report.nextSteps.push('Resume a pipeline: mc_mod_workspace mode="pipeline" checkpoint="<key>" resume=true — same workflow, target and options only.')
+      }
+      if (summaries.some((entry) => entry.mode !== 'pipeline')) {
+        report.nextSteps.push('Resume a sweep: mc_mod_audit mode="taint-flow" checkpoint="<key>" resume=true — same jar and mode only.')
+      }
     }
     return finishReport(report)
   }
@@ -534,16 +540,22 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
   }
 
   const remaining = state.total > state.done.length ? state.total - state.done.length : 0
+  const isPipeline = state.mode === 'pipeline'
   report.findings.push(finding('info', 'CHECKPOINT_SHOWN', `${key}: ${progressLabel(state.done.length, state.total)} of mode ${state.mode}`, {
     suggestion: remaining > 0
-      ? `Resume with checkpoint="${key}" resume=true on the same mode and target — ${remaining} entry(s) still open.`
-      : 'This sweep finished; the checkpoint can be cleared.',
+      ? isPipeline
+        ? `Resume with mc_mod_workspace mode="pipeline", checkpoint="${key}", resume=true on the same workflow, target and options — ${remaining} stage(s) still open.`
+        : `Resume with checkpoint="${key}" resume=true on the same mode and target — ${remaining} entry(s) still open.`
+      : isPipeline
+        ? 'All stages finished; the checkpoint can be cleared.'
+        : 'This sweep finished; the checkpoint can be cleared.',
   }))
   report.summary = `${key} — ${progressLabel(state.done.length, state.total)}, ${state.mode}`
   report.data = {
     store: storeRoot(),
     key,
     mode: state.mode,
+    kind: isPipeline ? 'pipeline' : 'sweep',
     target: state.target,
     done: state.done.length,
     total: state.total,
@@ -553,8 +565,8 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
     note: state.note ?? null,
     tables: [
       {
-        title: 'Finished entries',
-        headers: ['#', 'entry'],
+        title: isPipeline ? 'Finished stages' : 'Finished entries',
+        headers: ['#', isPipeline ? 'stage' : 'entry'],
         rows: state.done.slice(0, 12).map((entry, index) => [String(index + 1), entry]),
       },
       listTable,

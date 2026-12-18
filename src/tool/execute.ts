@@ -733,6 +733,20 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       exclude: excludePatterns,
       signal: context.signal,
     })
+    // v4.1 convergence: `uml` is absorbed into graph. The PlantUML/Markdown
+    // inheritance view is emitted alongside the Mermaid class graph.
+    const umlDir = args.outputDir ?? path.join(context.cwd, 'uml', path.basename(args.jarPath, '.jar'))
+    let uml: UmlReport | undefined
+    try {
+      uml = await exportUml(args.jarPath, {
+        outputDir: umlDir,
+        format: args.umlFormat ?? 'both',
+        title: inspected.metadata?.name ?? path.basename(args.jarPath, '.jar'),
+        signal: context.signal,
+      })
+    } catch (error) {
+      warnings.push(`UML view skipped: ${error instanceof Error ? error.message : String(error)}`)
+    }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
       tool: 'decompile_mc_mod_jar',
@@ -747,9 +761,14 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       ...baseReport,
       mixins: inspected.mixins,
       graph,
+      ...(uml === undefined ? {} : { uml }),
       warnings,
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      nextSteps: [describeGraph(graph), 'Paste the .mmd file into any Mermaid viewer, or open the .md outline.'],
+      nextSteps: [
+        describeGraph(graph),
+        'Paste the .mmd file into any Mermaid viewer, or open the .md outline.',
+        ...(uml === undefined ? [] : buildUmlNextSteps(uml)),
+      ],
     })
   }
 

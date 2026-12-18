@@ -1,15 +1,15 @@
-# FULL SOURCE — dsh-mc-decompiler v4.0.0
+# FULL SOURCE — dsh-mc-decompiler v4.1.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（262 files，共 92882 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（264 files，共 93873 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3490 |
+| CHANGELOG.md | 3520 |
 | LICENSE | 28 |
-| README.md | 2372 |
+| README.md | 2376 |
 | cordis.patch.yml | 60 |
-| package.json | 131 |
+| package.json | 133 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -32,16 +32,16 @@
 | src/audit/mixin-trace.ts | 464 |
 | src/audit/modes-core.ts | 619 |
 | src/audit/modes-deep.ts | 298 |
-| src/audit/modes-extra.ts | 512 |
-| src/audit/modes-flow.ts | 707 |
+| src/audit/modes-extra.ts | 550 |
+| src/audit/modes-flow.ts | 711 |
 | src/audit/nested.ts | 128 |
 | src/audit/pipeline.ts | 295 |
-| src/audit/run.ts | 279 |
+| src/audit/run.ts | 248 |
 | src/audit/scan.ts | 238 |
-| src/audit/schema.ts | 287 |
-| src/audit/semantic.ts | 354 |
+| src/audit/schema.ts | 317 |
+| src/audit/semantic.ts | 367 |
 | src/audit/types.ts | 90 |
-| src/author/checker.ts | 457 |
+| src/author/checker.ts | 461 |
 | src/author/index.ts | 64 |
 | src/author/render.ts | 115 |
 | src/author/run.ts | 413 |
@@ -74,7 +74,7 @@
 | src/core/bytecode-sim.ts | 809 |
 | src/core/bytecode.ts | 340 |
 | src/core/changelog.ts | 173 |
-| src/core/checkpoint.ts | 183 |
+| src/core/checkpoint.ts | 196 |
 | src/core/classfile.ts | 834 |
 | src/core/code-reader.ts | 418 |
 | src/core/decompile.ts | 492 |
@@ -148,10 +148,10 @@
 | src/registry/routes.ts | 227 |
 | src/registry/routing.ts | 310 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 2228 |
+| src/tool/execute.ts | 2247 |
 | src/tool/render.ts | 613 |
 | src/tool/schema.ts | 771 |
-| src/toolkit/api.ts | 199 |
+| src/toolkit/api.ts | 176 |
 | src/toolkit/arch.ts | 258 |
 | src/toolkit/assets.ts | 222 |
 | src/toolkit/changelogmd.ts | 169 |
@@ -167,7 +167,7 @@
 | src/toolkit/packcheck.ts | 248 |
 | src/toolkit/rename.ts | 668 |
 | src/toolkit/render.ts | 185 |
-| src/toolkit/run.ts | 585 |
+| src/toolkit/run.ts | 591 |
 | src/toolkit/scan.ts | 250 |
 | src/toolkit/schema.ts | 329 |
 | src/toolkit/spans.ts | 157 |
@@ -187,9 +187,9 @@
 | src/workspace/conditions.ts | 198 |
 | src/workspace/explain.ts | 186 |
 | src/workspace/index.ts | 95 |
-| src/workspace/pipeline.ts | 1217 |
-| src/workspace/run.ts | 911 |
-| src/workspace/schema.ts | 265 |
+| src/workspace/pipeline.ts | 1554 |
+| src/workspace/run.ts | 923 |
+| src/workspace/schema.ts | 286 |
 | src/workspace/store.ts | 168 |
 | src/workspace/types.ts | 33 |
 | src/workspace/workflows.ts | 389 |
@@ -263,8 +263,10 @@
 | test/regressions-v110.mjs | 405 |
 | test/smoke.mjs | 149 |
 | test/v400-features.mjs | 405 |
+| test/v400-resume.mjs | 339 |
 | test/v400-routing.mjs | 497 |
 | test/v400-workflow.mjs | 484 |
+| test/v410-convergence.mjs | 173 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -289,6 +291,36 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.1.0] — 2026-12-18
+
+主题：**pipeline 断点续跑与 SARIF 导出、剩余收敛处置落地、真实开源样本回归**。7 个工具、105 个模式不变；`mc_mod_workspace` 的 `pipeline` 新增可落盘的阶段级检查点与结果导出。
+
+### 1. pipeline 断点续跑（`checkpoint` / `resume`）
+
+- 运行 `mode="pipeline"` 时传入 `checkpoint="<key>"`：每个阶段结束后把已完成阶段的结果与执行轨迹写入 `<storeRoot>/checkpoints/<key>.json`（`mode:"pipeline"`，`payload` 含版本、fingerprint、target、workflow 摘要、`results` 与 `trace`）；`write:false` / dryRun 不落盘。
+- 再次调用同一 `checkpoint` 并设 `resume:true`：只恢复成功且未跳过、仍属当前定义的阶段（`ok===true && !skipped`），标记 `resumed:true`、`durationMs:0`，trace 状态为 `resumed`，下游 `inputs` 可从恢复后的 `$stages.<id>.data` 取值；成功后继续执行其余阶段。
+- 身份校验：fingerprint 覆盖规范化工作流定义、目标身份（路径 / 类型 / loader / mcVersion / modId / sha256）与运行选项（cwd、mappingsPath、mappingsSource、mcVersion、loader、modId、outputDir）；不同工作流或目标 resume 时返回 `PIPELINE_CHECKPOINT_MISMATCH`（summary `checkpoint not reusable`）且**不覆盖**原检查点。缺键 resume → 警告 `PIPELINE_CHECKPOINT_MISSING` 从头跑；`resume:true` 缺 `checkpoint` → `E_BAD_ARGUMENT`；写盘失败 → `PIPELINE_CHECKPOINT_WRITE_FAILED`（不致命）。
+- `mc_mod_workspace` 的 `checkpoint` 动作（list/show/clear）识别 pipeline 检查点：`show` 报告剩余阶段并提示 `mode="pipeline", checkpoint=..., resume=true`；原有 taint-flow sweep 检查点语义不变。
+
+### 2. workflow findings 导出 SARIF（`sarifPath`）
+
+- `pipeline` 接受 `sarifPath`（相对 cwd 或绝对路径）：在合并各阶段 findings 后、追加导出 finding 之前调用 `toSarifLog(report)` 生成 SARIF 2.1.0（driver `dsh-mc-decompiler`，版本取 `PLUGIN_VERSION`），写入文件并记入 `report.files`（action `created`）；finding `PIPELINE_SARIF_WRITTEN`，`data.sarif` 给出 `{requested,path,written,dryRun,results,rules}` 与计数。
+- `write:false` / dryRun 不写文件，只报告 `PIPELINE_SARIF_DRY_RUN` 与将写入的结果/规则数；目标不可写时 `PIPELINE_SARIF_WRITE_FAILED`，阶段结果与报告状态不受影响；`sarifPath` 仅 pipeline 模式可用。
+
+### 3. 剩余 absorb / narrow 处置落地（兼容保留）
+
+- `decompile` 的 `graph` 视图在 Mermaid 图之外同时输出 `uml`（可由 `umlFormat` 选 `plantuml` / `markdown` / `both`），旧 `uml` 模式作为兼容别名保留；`audit` 的 `dataflow` 新增 `view:"usages"`，旧 `constants` 模式行为与输出保持不变；`rules` / `bytecode-rules` 收归 `semantic-rules` 的 `pattern` / `sequence` 方言（旧模式仍可用，报告附 `data.dialect` 与 `absorbedMode`）。
+- `toolkit.api` 复用 forward engineering 的 `apisurface` 提取器（仍输出 `API.md`）；`toolkit.junittest` 定位为 `@GameTest` 骨架（JUnit 用例交由 `branch-tests`），`toolkit.packcheck` 将重复注册 / lang / model 类检查分别指向 `dependency-check` / `langcheck` / `registry-graph`；`author.check` 收窄为结构检查，`scope:"structural"`，陈旧 API / loader import 检查复用 `cross-platform-precheck`。
+- 新增 `test/v410-convergence.mjs`（11 项兼容与行为检查），并重新生成 `docs/design/v400-mode-convergence.md`。
+
+### 4. 真实开源样本回归（任务 3）
+
+- 用 **7 个公开开源 JAR**（6 个洁净对照 + 1 个真正混淆的 Inventory Profiles Next Forge 1.20.1，AGPL-3.0-or-later）与 **3 个真实开源 Gradle 工程**（ModMenu MIT、Cloth Config LGPL-3.0-only、JEI MIT），实跑 `autoProbe`、`mc_mod_workspace` 的 `action:"route"` 与 `reverse-inspect` / `security-audit` / `migration-check` 三个自动预设。本轮只测量并记录误判，不改产品代码。报告：[docs/reports/2026-12-18-v410-real-sample-regression.md](reports/2026-12-18-v410-real-sample-regression.md)。
+- 主要误判：混淆 JAR 探测得分 0.22 低于 `lightly-obfuscated` 阈值 0.25 被判 `clean`、`needsMapping:false`（后续 `obfuscation-pipeline` 阶段却判 3 层 / moderate 26/100），未挂映射导致 932 个反编译文件仍是混淆名；JAR 的 `mcVersion` 粗粒度（1.21 / 1.20）或为空；ModMenu 工程 `modId` 为 null，Cloth Config 多加载器根目录 `loader` / `modId` 均为 null；`route` 对“反混淆 / 反编译”类目标不推荐 `reverse-inspect`，对短迁移目标偏向 `semantic-migrate`，且已给工程目录时仍误报缺少 target 前提；`migration-check` 三个工程全部回退到 `neoforge 1.21.1`（`recipe-audit` 未标 `usesForwardTarget`，不在 `FORWARD_TARGETS` 的探测组合不传 target、forward 默认 `neoforge 1.21.1`），出现 `RECIPE_LOADER_MISMATCH` / `COMPAT_NO_SOURCES`。
+- 正向读数：`security-audit` 在 FerriteCore（约 71 ms，6/6 阶段）与 ModMenu（约 178 ms，6/6 阶段）通过；`route` 对安全、许可证、污点、配方目标命中正确，且缺失 `iOwnTheRights` 时从不代填。
+**测试**：新增 `test/v400-resume.mjs`（19 项：schema 校验、失败后保存、恢复续跑、fingerprint 不匹配保护、缺键/干跑、checkpoint show/list/clear、SARIF 结构/干跑/写入失败）与 `test/v410-convergence.mjs`（11 项）。版本升到 `4.1.0`；`package.json` 增 `features-v400-resume`、`features-v410-convergence` 并接入 `npm test`。73 套件 / 2358 checks，全绿（`npm test`）。
+
 
 ## [4.0.0] — 2026-12-16
 
@@ -4140,6 +4172,8 @@ dsh-mc-decompiler/
 │   ├── v400-routing.mjs   # 78 项检查（v4.0.0 路由中间件：kind 路由、参数对齐、meta.redirectedFrom、源码目录 target 的 diff、changelog→diff 收敛别名）
 │   ├── v400-workflow.mjs  # 28 项检查（v4.0.0 工作流引擎：autoProbe、声明式工作流、映射自动挂载）
 │   ├── v400-features.mjs  # 36 项检查（v4.0.0：意图路由 routeIntent / action="route"、DAG 工作流 needs·when·onFailure·inputs、执行轨迹 trace、enableIntentRouting 与系统提示词引导、别名兼容政策）
+│   ├── v400-resume.mjs    # 19 项检查（v4.1.0：pipeline 断点续跑、checkpoint 工作区查询、workflow findings 导出 SARIF 2.1.0）
+│   ├── v410-convergence.mjs # 11 项检查（v4.1.0：uml→graph、constants→dataflow、规则方言、toolkit.api/junittest/packcheck 与 author.check 收窄）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -4337,9 +4371,11 @@ node test/maintenance.mjs         # 41 项边界与诊断检查
 node test/v400-routing.mjs        # 78 项路由中间件检查
 node test/v400-workflow.mjs       # 28 项工作流引擎检查
 node test/v400-features.mjs       # 36 项（v4.0.0：意图路由 / DAG 工作流 / 执行轨迹 / 配置开关与提示词引导）
+node test/v400-resume.mjs         # 19 项（v4.1.0：pipeline checkpoint/resume + SARIF 导出）
+node test/v410-convergence.mjs    # 11 项（v4.1.0：剩余 absorb/narrow 处置落地）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2328 项检查
-本机实测结果：**2328 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 28 + 36 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2358 项检查
+本机实测结果：**2358 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 28 + 36 + 19 + 11 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -6254,7 +6290,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6283,7 +6319,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6354,7 +6390,9 @@ livedemo/
     "features-v300": "node test/features-v300.mjs",
     "features-v400": "node test/v400-routing.mjs",
     "features-v400-workflow": "node test/v400-workflow.mjs",
-    "features-v400-features": "node test/v400-features.mjs"
+    "features-v400-features": "node test/v400-features.mjs",
+    "features-v400-resume": "node test/v400-resume.mjs",
+    "features-v410-convergence": "node test/v410-convergence.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -14336,7 +14374,7 @@ export function looksLikeDecryptor(method: MethodCode, clazz: ClassCode): boolea
 
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { writeFile, mkdir } from 'node:fs/promises'
+import { writeFile, mkdir, readFile } from 'node:fs/promises'
 
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { DecompileError } from '../core/errors.js'
@@ -14504,6 +14542,44 @@ export async function exportRuleLibrary(args: AuditToolArgs, library: RuleLibrar
   const target = path.join(outputRootFor(args), 'mc-mod-audit-rules.json')
   const bytes = await writeText(target, `${JSON.stringify(library, null, 2)}\n`)
   return { path: target, bytes }
+}
+
+/** Resolve the pattern-dialect ruleset (`rulesPath` or the builtin baseline). */
+export async function loadRuleLibrary(args: AuditToolArgs): Promise<RuleLibrary> {
+  if (args.rulesPath === undefined) return BUILTIN_RULES
+  let text: string
+  try {
+    text = await readFile(args.rulesPath, 'utf8')
+  } catch {
+    throw new DecompileError('E_JAR_NOT_FOUND', `rule file does not exist: ${args.rulesPath}`, {
+      hint: 'Pass rulesPath to a JSON rule file, or omit it to scan with the builtin baseline.',
+    })
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw new DecompileError('E_BAD_ARGUMENT', `rule file is not valid JSON: ${(error as Error).message}`)
+  }
+  return parseRuleLibrary(parsed)
+}
+
+/**
+ * Pattern dialect of `semantic-rules` (the absorbed `rules` mode). The legacy
+ * report shape and its export filename are kept for 4.x compatibility.
+ */
+export async function runPatternRulesDialect(scan: AuditScan, args: AuditToolArgs): Promise<ModuleReport> {
+  const library = await loadRuleLibrary(args)
+  const report = runRules(scan, args, library)
+  if (args.mode === 'semantic-rules') report.mode = 'semantic-rules'
+  report.data = { ...(report.data as object | undefined), dialect: 'pattern', absorbedMode: 'rules' }
+  report.notes = [...report.notes, 'pattern dialect: absorbed `rules` mode; kept compatible through 4.x']
+  if (args.exportRules === true) {
+    const written = await exportRuleLibrary(args, library)
+    report.files.push({ path: written.path, bytes: written.bytes, action: 'created' })
+    report.notes.push(`rule library exported to ${written.path}`)
+  }
+  return report
 }
 
 /* -------------------------------------------------------------------------- */
@@ -15234,7 +15310,9 @@ interface ConstantCaller {
 }
 
 export function runConstants(scan: AuditScan, args: AuditToolArgs): ModuleReport {
-  const report = makeReport('constants', scan.jarPath, '', COPYRIGHT_NOTICE)
+  const usagesView = args.view === 'usages'
+  const report = makeReport(usagesView ? 'dataflow' : 'constants', scan.jarPath, '', COPYRIGHT_NOTICE)
+  if (usagesView) report.notes = [...report.notes, 'usages view: absorbed `constants` mode under dataflow']
   const value = args.value ?? ''
   if (value === '') {
     report.findings.push(
@@ -15344,6 +15422,7 @@ export function runConstants(scan: AuditScan, args: AuditToolArgs): ModuleReport
   }
 
   report.data = {
+    ...(usagesView ? { view: 'usages' } : {}),
     value,
     exact: args.exact,
     kind: numericWanted ? 'number' : 'string',
@@ -15994,8 +16073,6 @@ export function runObfuscationPipeline(scan: AuditScan, _args: AuditToolArgs): M
  * two scans because it needs both sides.
  */
 
-import { readFile } from 'node:fs/promises'
-
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { scanEncryption } from '../core/encryption.js'
 import { scanRisks } from '../core/risks.js'
@@ -16003,7 +16080,7 @@ import type { ModuleReport } from '../common/module.js'
 import { applyReportTier, tierBasePath, writeSarifFile, writeTierFiles } from '../common/tiers.js'
 import { closeScan, scanJar, type AuditScan } from './scan.js'
 import { analyzeObfuscation, adjustVerdictForProtector, runNative, runObfuscation, runReflection, runStrings } from './modes-core.js'
-import { exportRuleLibrary, parseRuleLibrary, runBytecodeDiff, runClassLoader, runRiskReport, runRules, BUILTIN_RULES } from './modes-extra.js'
+import { runBytecodeDiff, runClassLoader, runRiskReport } from './modes-extra.js'
 import { runCallChain, runConstants, runControlFlow } from './modes-flow.js'
 import { runLocate } from './locate.js'
 import { runMixinConflict } from './mixin-conflict.js'
@@ -16016,7 +16093,6 @@ import { runTaintFlow } from './deep/taint.js'
 import { runFlattenRecover } from './deep/flatten.js'
 import { runReachability } from './deep/reach.js'
 import { runImplGraph } from './deep/implgraph.js'
-import { runBytecodeRules } from './deep/rulesdsl.js'
 import { runEncryptedConstants } from './deep/encrypted.js'
 import { runLicenseAudit } from './license.js'
 import { collectNestedAudit, type NestedAuditMerge } from './nested.js'
@@ -16055,25 +16131,6 @@ async function withScan(
   } finally {
     await closeScan(scan)
   }
-}
-
-async function loadRuleLibrary(args: AuditToolArgs) {
-  if (args.rulesPath === undefined) return BUILTIN_RULES
-  let text: string
-  try {
-    text = await readFile(args.rulesPath, 'utf8')
-  } catch {
-    throw new DecompileError('E_JAR_NOT_FOUND', `rule file does not exist: ${args.rulesPath}`, {
-      hint: 'Pass rulesPath to a JSON rule file, or omit it to scan with the builtin baseline.',
-    })
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch (error) {
-    throw new DecompileError('E_BAD_ARGUMENT', `rule file is not valid JSON: ${(error as Error).message}`)
-  }
-  return parseRuleLibrary(parsed)
 }
 
 /**
@@ -16205,16 +16262,10 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runReflection(scan, args))
     case 'classloader':
       return await withScan(args, signal, (scan) => runClassLoader(scan, args))
-    case 'rules': {
-      const library = await loadRuleLibrary(args)
-      const report = await withScan(args, signal, (scan) => runRules(scan, args, library))
-      if (args.exportRules) {
-        const written = await exportRuleLibrary(args, library)
-        report.files.push({ path: written.path, bytes: written.bytes, action: 'created' })
-        report.notes.push(`rule library exported to ${written.path}`)
-      }
-      return report
-    }
+    case 'rules':
+    case 'bytecode-rules':
+    case 'semantic-rules':
+      return await withScan(args, signal, (scan) => runSemanticRules(scan, args, signal))
     case 'bytecode-diff':
       return await runBytecodeDiff(args)
     case 'cfg':
@@ -16228,7 +16279,7 @@ async function dispatchAudit(
     case 'mixin-conflict':
       return await withScan(args, signal, (scan) => runMixinConflict(scan, args, signal))
     case 'dataflow':
-      return await withScan(args, signal, (scan) => runDataflow(scan, args))
+      return await withScan(args, signal, (scan) => args.view === 'usages' ? runConstants(scan, { ...args, mode: 'dataflow', view: 'usages' }) : runDataflow(scan, args))
     case 'obfuscation-pipeline':
       return await withScan(args, signal, (scan) => runObfuscationPipeline(scan, args))
     case 'mixin-trace':
@@ -16237,8 +16288,6 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runInterpret(scan, args))
     case 'arch-map':
       return await withScan(args, signal, (scan) => runArchMap(scan, args))
-    case 'semantic-rules':
-      return await withScan(args, signal, (scan) => runSemanticRules(scan, args, signal))
     case 'taint-flow':
       return await withScan(args, signal, (scan) => runTaintFlow(scan, args, signal))
     case 'flatten-recover':
@@ -16247,8 +16296,6 @@ async function dispatchAudit(
       return await withScan(args, signal, (scan) => runReachability(scan, args, signal))
     case 'impl-graph':
       return await withScan(args, signal, (scan) => runImplGraph(scan, args, signal))
-    case 'bytecode-rules':
-      return await withScan(args, signal, (scan) => runBytecodeRules(scan, args, signal))
     case 'encrypted-constants':
       return await withScan(args, signal, (scan) => runEncryptedConstants(scan, args, signal))
     case 'license-audit':
@@ -16548,6 +16595,10 @@ export interface AuditToolArgs {
   method?: string
   /** constants: the literal to trace. */
   value?: string
+  /** dataflow view: `chains` (default) or the absorbed constants `usages` view. */
+  view?: 'chains' | 'usages'
+  /** semantic-rules dialect: semantic (default), pattern (absorbed `rules`) or sequence (absorbed `bytecode-rules`). */
+  dialect?: 'semantic' | 'pattern' | 'sequence'
   /** constants: match the literal exactly instead of as a substring. */
   exact: boolean
   /** callchain: start class (falls back to className). */
@@ -16628,6 +16679,20 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
   const className = asString(raw.className)
   const fromClass = asString(raw.fromClass)
   const value = asString(raw.value)
+  const viewRaw = asString(raw.view)
+  if (viewRaw !== undefined && viewRaw !== 'chains' && viewRaw !== 'usages') {
+    throw new DecompileError('E_BAD_ARGUMENT', 'view must be one of: chains, usages')
+  }
+  const dialectRaw = asString(raw.dialect)
+  if (dialectRaw !== undefined && dialectRaw !== 'semantic' && dialectRaw !== 'pattern' && dialectRaw !== 'sequence') {
+    throw new DecompileError('E_BAD_ARGUMENT', 'dialect must be one of: semantic, pattern, sequence')
+  }
+  const dialect = dialectRaw ?? (mode === 'rules' ? 'pattern' : mode === 'bytecode-rules' ? 'sequence' : mode === 'semantic-rules' ? 'semantic' : undefined)
+  if ((mode === 'semantic-rules' || mode === 'rules' || mode === 'bytecode-rules') && dialect === 'sequence' && options.deep !== true) {
+    throw new DecompileError('E_DEEP_ANALYSIS_DISABLED', 'The sequence rule dialect is disabled in this profile.', {
+      hint: 'Set `enableDeepAnalysis: true` in the plugin config (cordis.patch.yml) and reload the plugin.',
+    })
+  }
   const sample = asString(raw.sample)
   const samplePath = asString(raw.samplePath)
   if (mode === 'cfg' && className === undefined) {
@@ -16673,6 +16738,8 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     className,
     method: asString(raw.method),
     value,
+    view: viewRaw,
+    dialect,
     exact: asBoolean(raw.exact),
     fromClass,
     toClass: asString(raw.toClass),
@@ -16741,7 +16808,17 @@ export const auditParameters = {
     },
     value: {
       type: 'string',
-      description: 'constants (required): the literal to trace — e.g. "minecraft:diamond_sword", "net.example.api", "64".',
+      description: 'constants / dataflow (required): the literal to trace — e.g. "minecraft:diamond_sword", "net.example.api", "64".',
+    },
+    view: {
+      type: 'string',
+      enum: ['chains', 'usages'],
+      description: 'dataflow: `chains` (default) follows a seed across methods; `usages` is the absorbed constants literal-usage view.',
+    },
+    dialect: {
+      type: 'string',
+      enum: ['semantic', 'pattern', 'sequence'],
+      description: 'semantic-rules: `semantic` (default), `pattern` (absorbed rules dictionary dialect) or `sequence` (absorbed bytecode-rules multi-step dialect).',
     },
     exact: {
       type: 'boolean',
@@ -16833,6 +16910,8 @@ import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { scanMethodFlow } from './dataflow.js'
+import { runPatternRulesDialect } from './modes-extra.js'
+import { runBytecodeRules } from './deep/rulesdsl.js'
 import type { AuditScan } from './scan.js'
 import type { AuditToolArgs } from './schema.js'
 
@@ -17084,6 +17163,15 @@ async function loadRules(args: AuditToolArgs, outputDir: string): Promise<{ rule
 }
 
 export async function runSemanticRules(scan: AuditScan, args: AuditToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
+  const dialect = args.dialect ?? (args.mode === 'rules' ? 'pattern' : args.mode === 'bytecode-rules' ? 'sequence' : 'semantic')
+  if (dialect === 'pattern') return await runPatternRulesDialect(scan, args)
+  if (dialect === 'sequence') {
+    const report = await runBytecodeRules(scan, args, signal)
+    if (args.mode === 'semantic-rules') report.mode = 'semantic-rules'
+    report.data = { ...(report.data as object | undefined), dialect: 'sequence', absorbedMode: 'bytecode-rules' }
+    report.notes = [...report.notes, 'sequence dialect: absorbed `bytecode-rules` mode; kept compatible through 4.x']
+    return report
+  }
   const report = makeReport('semantic-rules', scan.jarPath, '', COPYRIGHT_NOTICE)
   const outputDir = args.outputDir === undefined ? args.cwd : resolve(args.cwd, args.outputDir)
   const loaded = await loadRules(args, outputDir)
@@ -17134,6 +17222,7 @@ export async function runSemanticRules(scan: AuditScan, args: AuditToolArgs, sig
 
   report.summary = `${matches.length} match(es) across ${facts.length} method(s) using ${loaded.rules.length} rule(s)`
   report.data = {
+    dialect: 'semantic',
     rules: loaded.rules.length,
     source: loaded.source,
     methods: facts.length,
@@ -17284,6 +17373,8 @@ export interface CheckFinding {
 }
 
 export interface CheckReport {
+  /** v4.1: authoring `check` is the structural scaffold checker only. */
+  scope: 'structural'
   filesChecked: number
   errors: number
   warnings: number
@@ -17628,6 +17719,7 @@ export async function checkProject(root: string, target: ModTarget, options: Che
   const findings: CheckFinding[] = []
   const skipped: string[] = []
   const notes: string[] = []
+  notes.push('structural scope: stale loader/API import and version checks are advisories here; forward `cross-platform-precheck` is the compatible-target authority.')
   const checked = readTarget(target)
 
   const files = await walkJava(root, maxFiles, options.signal)
@@ -17696,6 +17788,7 @@ export async function checkProject(root: string, target: ModTarget, options: Che
   findings.sort((left, right) => left.severity === right.severity ? `${left.file}:${left.line}`.localeCompare(`${right.file}:${right.line}`) : left.severity.localeCompare(right.severity))
 
   return {
+    scope: 'structural',
     filesChecked: files.length - skipped.length,
     errors: findings.filter((finding) => finding.severity === 'error').length,
     warnings: findings.filter((finding) => finding.severity === 'warning').length,
@@ -18275,7 +18368,7 @@ async function appendBuildCheck(report: AuthoringReport, args: AuthorToolArgs, c
     ...(context.signal === undefined ? {} : { signal: context.signal }),
   })
   const checks: CheckReport =
-    report.checks ?? { filesChecked: 0, errors: 0, warnings: 0, infos: 0, findings: [], skipped: [], notes: [] }
+    report.checks ?? { scope: 'structural', filesChecked: 0, errors: 0, warnings: 0, infos: 0, findings: [], skipped: [], notes: [] }
   for (const item of build.findings) {
     checks.findings.push({
       file: item.file ?? '',
@@ -23687,7 +23780,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.0.0'
+export const PLUGIN_VERSION = '4.1.0'
 ```
 
 ## src/config.ts
@@ -26459,6 +26552,13 @@ export interface CheckpointState {
   createdAt: string
   updatedAt: string
   note?: string
+  /**
+   * Optional persisted payload for non-sweep checkpoints (v4.1.0: a pipeline
+   * run's per-stage results and execution trace, so a failed workflow can resume
+   * without re-running the stages that already succeeded). Taint sweeps leave
+   * this unset and keep their tiny entry-set state.
+   */
+  payload?: unknown
 }
 
 export interface CheckpointSummary {
@@ -26487,6 +26587,10 @@ export async function loadCheckpoint(key: string): Promise<CheckpointState | und
     const text = await readFile(checkpointPath(key), 'utf8')
     const parsed = JSON.parse(text) as Partial<CheckpointState>
     if (typeof parsed !== 'object' || parsed === null) return undefined
+    const payload =
+      typeof parsed.payload === 'object' && parsed.payload !== null && !Array.isArray(parsed.payload)
+        ? (parsed.payload as Record<string, unknown>)
+        : undefined
     return {
       version: 1,
       key: typeof parsed.key === 'string' ? parsed.key : key,
@@ -26497,6 +26601,7 @@ export async function loadCheckpoint(key: string): Promise<CheckpointState | und
       createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       note: typeof parsed.note === 'string' ? parsed.note : undefined,
+      ...(payload === undefined ? {} : { payload }),
     }
   } catch {
     return undefined
@@ -51817,7 +51922,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'decompile_mc_mod_jar/graph',
     dispositions: [
       { mode: 'decompile_mc_mod_jar/graph', action: 'authority', note: '整 jar 的继承/实现/调用/构造四类边，Mermaid 输出。' },
-      { mode: 'decompile_mc_mod_jar/uml', action: 'absorb', note: '只画继承/实现边（PlantUML + Markdown）；v4 吸收为 graph 的 umlFormat 输出。' },
+      { mode: 'decompile_mc_mod_jar/uml', action: 'absorb', note: '只画继承/实现边（PlantUML + Markdown）；v4.1 已吸收为 graph 的 umlFormat 输出（graph 同时返回 uml 视图），旧 mode 保留为兼容别名。' },
       { mode: 'mc_mod_audit/callchain', action: 'keep', note: '单类出发的类级调用图（含出 jar 边），是其问题的权威视图。' },
       { mode: 'mc_mod_audit/impl-graph', action: 'keep', note: '接口/抽象类实现契约图（含未实现抽象方法检查），是其问题的权威视图。' },
       { mode: 'mc_mod_audit/arch-map', action: 'keep', note: '按包折叠的多层级架构图，见 architecture 集群。' },
@@ -51850,7 +51955,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
       { mode: 'mc_mod_forward/api-compat', action: 'authority', note: 'API 表面模型与破坏性变更判定的唯一权威，基于共享 apisurface.ts（Java/Kotlin，旧侧可读 jar）。' },
       { mode: 'mc_mod_bridge/version-diff', action: 'redirect', note: '同为跨版本 API 破坏判定，但用自带粗解析器；v4 重定向/别名为 api-compat。' },
       { mode: 'mc_mod_forward/mkdocs', action: 'keep', note: 'API 文档站点（Javadoc→MkDocs，每导出类型一页）的权威，消费 apisurface.extractApi。' },
-      { mode: 'mc_mod_toolkit/api', action: 'narrow', note: '自带 parseJava 的扁平 Markdown 提取；收窄为 apisurface 的输出格式或别名。' },
+      { mode: 'mc_mod_toolkit/api', action: 'narrow', note: 'v4.1 已收窄：改为复用 forward engineering apisurface 提取器，只保留扁平表单 API.md 输出格式；旧 parseJava 路径不再主导。' },
       { mode: 'mc_mod_forward/semver', action: 'keep', note: '下游消费者：按 surface 差异推荐 SemVer 升级并查跨文件版本冲突。' },
     ],
   },
@@ -51880,8 +51985,8 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_audit/semantic-rules',
     dispositions: [
       { mode: 'mc_mod_audit/semantic-rules', action: 'authority', note: '单一规则评估权威：requires/forbids/tainted/sequence + 自定义 rulesPath/exportRules。' },
-      { mode: 'mc_mod_audit/rules', action: 'narrow', note: 'string/member/class 作用域的模式规则，收敛为同一引擎的 dialect。' },
-      { mode: 'mc_mod_audit/bytecode-rules', action: 'narrow', note: '多步调用序列 DSL，收敛为同一引擎的 sequence dialect。' },
+      { mode: 'mc_mod_audit/rules', action: 'narrow', note: 'string/member/class 作用域的模式规则，收敛为 semantic-rules dialect="pattern"（v4.1 已落地，旧 mode 兼容保留）。' },
+      { mode: 'mc_mod_audit/bytecode-rules', action: 'narrow', note: '多步调用序列 DSL，收敛为 semantic-rules dialect="sequence"（v4.1 已落地，旧 mode 兼容保留）。' },
       { mode: 'mc_mod_bridge/guard', action: 'keep', note: '同一规则库的源码侧投影（写 mc-mod-guard-rules.json 并 lint 工程）。' },
     ],
   },
@@ -51891,7 +51996,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_audit/dataflow',
     dispositions: [
       { mode: 'mc_mod_audit/dataflow', action: 'authority', note: '字面量种子跨方法跨类的实参传播图（线性栈效应模型，遇不可建模指令记账不猜）。' },
-      { mode: 'mc_mod_audit/constants', action: 'absorb', note: '字面量全部使用点 + 调用方方法；收敛为 dataflow 的 usages 视图。' },
+      { mode: 'mc_mod_audit/constants', action: 'absorb', note: '字面量全部使用点 + 调用方方法；v4.1 已收敛为 dataflow view="usages"，旧 mode 兼容保留。' },
       { mode: 'mc_mod_audit/taint-flow', action: 'keep', note: 'source→sink 污点链（区分已验证/未验证）的问题权威，与 dataflow 共享线性抽象解释骨架。' },
       { mode: 'mc_mod_audit/semantic-rules', action: 'keep', note: '规则检测层，复用 scanMethodFlow。' },
     ],
@@ -51927,7 +52032,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
       { mode: 'mc_mod_forward/registry-graph', action: 'authority', note: '注册引用事实权威：节点/引用边/孤立注册/静态初始化环/无模型。' },
       { mode: 'mc_mod_toolkit/assets', action: 'keep', note: '从注册声明生成 blockstate/model/lang/recipe，消费注册事实。' },
       { mode: 'mc_mod_forward/dependency-check', action: 'keep', note: '保留并作为“跨文件重复 registry id”冲突规则的权威。' },
-      { mode: 'mc_mod_toolkit/packcheck', action: 'narrow', note: 'DUPLICATE_REGISTRATION 收敛到 dependency-check；缺失模型/语言收敛到 registry-graph/langcheck。' },
+      { mode: 'mc_mod_toolkit/packcheck', action: 'narrow', note: 'v4.1 已收窄：仍作为合并打包 gate/stage，overlap 委托记录到 data.delegatedOverlaps：DUPLICATE_REGISTRATION→dependency-check、lang→langcheck、model→registry-graph。' },
     ],
   },
   {
@@ -51954,7 +52059,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_forward/branch-tests',
     dispositions: [
       { mode: 'mc_mod_forward/branch-tests', action: 'authority', note: 'JUnit 边界用例生成权威：真实比较/null/switch 分支 → 边界三元组 → 反射调用真实方法，断言留 TODO。' },
-      { mode: 'mc_mod_toolkit/junittest', action: 'narrow', note: 'JUnit5 模板 + @GameTest 骨架；JUnit 用例角色归 branch-tests，junittest 收窄为 @GameTest 骨架或别名。' },
+      { mode: 'mc_mod_toolkit/junittest', action: 'narrow', note: 'v4.1 已收窄为 @GameTest 骨架角色（data.role="game-test-skeleton"）；JUnit 用例角色归 forward branch-tests，旧 JUnit 模板为 4.x 兼容保留。' },
     ],
   },
   {
@@ -51993,7 +52098,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_forward/cross-platform-precheck',
     dispositions: [
       { mode: 'mc_mod_forward/cross-platform-precheck', action: 'authority', note: '多目标共享源码的线级危害权威（loader import 泄漏、moved API、Java 级别）。' },
-      { mode: 'author_mc_mod_code/check', action: 'narrow', note: '专注生成脚手架的结构性问题（括号、类/包/文件不一致、残留 __MOD_ID__、缺失 import）；过期的 API/错 loader import 规则应复用 cross-platform-precheck。' },
+      { mode: 'author_mc_mod_code/check', action: 'narrow', note: 'v4.1 已收窄：报告 scope="structural"，专注脚手架结构问题（括号、类/包/文件不一致、残留 __MOD_ID__、缺失 import）；过期 API/错 loader import 以 cross-platform-precheck 为权威，旧检查项保留为兼容提示。' },
     ],
   },
   {
@@ -53885,6 +53990,20 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       exclude: excludePatterns,
       signal: context.signal,
     })
+    // v4.1 convergence: `uml` is absorbed into graph. The PlantUML/Markdown
+    // inheritance view is emitted alongside the Mermaid class graph.
+    const umlDir = args.outputDir ?? path.join(context.cwd, 'uml', path.basename(args.jarPath, '.jar'))
+    let uml: UmlReport | undefined
+    try {
+      uml = await exportUml(args.jarPath, {
+        outputDir: umlDir,
+        format: args.umlFormat ?? 'both',
+        title: inspected.metadata?.name ?? path.basename(args.jarPath, '.jar'),
+        signal: context.signal,
+      })
+    } catch (error) {
+      warnings.push(`UML view skipped: ${error instanceof Error ? error.message : String(error)}`)
+    }
     await recordAudit(auditPath, {
       ts: new Date().toISOString(),
       tool: 'decompile_mc_mod_jar',
@@ -53899,9 +54018,14 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       ...baseReport,
       mixins: inspected.mixins,
       graph,
+      ...(uml === undefined ? {} : { uml }),
       warnings,
       compliance: { policy: 'own-work-only', confirmed: true, auditLog: auditPath },
-      nextSteps: [describeGraph(graph), 'Paste the .mmd file into any Mermaid viewer, or open the .md outline.'],
+      nextSteps: [
+        describeGraph(graph),
+        'Paste the .mmd file into any Mermaid viewer, or open the .md outline.',
+        ...(uml === undefined ? [] : buildUmlNextSteps(uml)),
+      ],
     })
   }
 
@@ -56787,7 +56911,9 @@ export function parseToolArgs(
 
 import path from 'node:path'
 
-import { javaClassName, parseJava, readTextFile, walkFiles } from './javasource.js'
+import { javaClassName, readTextFile, walkFiles } from './javasource.js'
+import { extractApi as extractApiSurface } from '../forward/engineering/apisurface.js'
+import type { ProjectSource } from '../forward/engineering/shared.js'
 import type { Finding } from './types.js'
 
 export interface ApiMember {
@@ -56856,62 +56982,37 @@ export async function extractApi(options: ApiExtractionOptions): Promise<ApiExtr
   const types: ApiType[] = []
   const findings: Finding[] = []
   const warnings: string[] = []
-
+  // v4.1 convergence: toolkit.api narrows to the forward engineering API
+  // surface extractor; this module only renders its type list as API.md.
+  const sources: ProjectSource[] = []
   for (const relative of files) {
     const text = await readTextFile(path.join(options.root, relative))
     if (text === undefined) continue
-    const parsed = parseJava(relative, text)
+    sources.push({ relative, absolute: path.join(options.root, relative), text, language: 'java' })
+  }
+  for (const surfaceType of extractApiSurface(sources)) {
+    if (surfaceType.visibility !== 'public') continue
+    const packageName = surfaceType.fqn.includes('.') ? surfaceType.fqn.slice(0, surfaceType.fqn.lastIndexOf('.')) : ''
     if (options.packageFilter !== undefined && options.packageFilter.length > 0) {
-      const keep = options.packageFilter.some((pkg) => parsed.packageName === pkg || parsed.packageName.startsWith(`${pkg}.`))
+      const keep = options.packageFilter.some((pkg) => packageName === pkg || packageName.startsWith(`${pkg}.`))
       if (!keep) continue
     }
-    const declared = parsed.types.find((type) => /public/.test(type.modifiers))
-    if (declared === undefined) continue
-
-    const lines = text.split(/\r?\n/)
-    const members: ApiMember[] = []
-    const supertypes: string[] = []
-    const typeLine = lines[declared.line - 1] ?? ''
-    const extendsMatch = /\bextends\s+([A-Za-z0-9_$.,\s<>]+)/.exec(typeLine)
-    if (extendsMatch?.[1] !== undefined) {
-      supertypes.push(...extendsMatch[1].split(',').map((entry) => entry.trim()).filter((entry) => entry !== ''))
-    }
-    const implementsMatch = /\bimplements\s+([A-Za-z0-9_$.,\s<>]+)/.exec(typeLine)
-    if (implementsMatch?.[1] !== undefined) {
-      supertypes.push(...implementsMatch[1].split(',').map((entry) => entry.trim()).filter((entry) => entry !== ''))
-    }
-
-    for (let index = declared.line; index < lines.length; index += 1) {
-      const line = lines[index] as string
-      if (/^\s*}\s*$/.test(line)) break
-      MEMBER_LINE.lastIndex = 0
-      const match = MEMBER_LINE.exec(line)
-      if (match === null) continue
-      const visibility = match[1] ?? 'public'
-      if (visibility === 'protected' && options.includeProtected !== true) continue
-      const name = match[3] ?? ''
-      const params = match[4]
-      const signature = params !== undefined
-        ? `${name}${params.replace(/\s+/g, ' ')}`
-        : `${name} ${(match[2] ?? '').trim()}`
-      members.push({
-        signature,
-        kind: params !== undefined ? 'method' : 'field',
-        modifiers: visibility,
-        javadoc: javadocAbove(lines, index),
-        line: index + 1,
-      })
-    }
-
+    const members: ApiMember[] = surfaceType.members
+      .filter((member) => member.visibility === 'public' || (options.includeProtected === true && member.visibility === 'protected'))
+      .map((member) => ({
+        signature: member.kind === 'method' ? `${member.name}(${member.params.join(', ')})` : `${member.name} ${member.type}`,
+        kind: member.kind,
+        modifiers: member.visibility,
+        line: member.line,
+      }))
     types.push({
-      packageName: parsed.packageName,
-      name: declared.name,
-      kind: declared.kind,
-      modifiers: declared.modifiers,
-      javadoc: javadocAbove(lines, declared.line - 1),
-      supertypes,
+      packageName,
+      name: surfaceType.name,
+      kind: surfaceType.kind === 'typealias' ? 'class' : surfaceType.kind,
+      modifiers: [surfaceType.visibility, ...surfaceType.modifiers].filter((part, index, all) => part !== '' && all.indexOf(part) === index).join(' '),
+      supertypes: [...surfaceType.supertypes],
       members,
-      file: relative,
+      file: surfaceType.relative,
     })
   }
 
@@ -61080,6 +61181,8 @@ async function runJunit(args: ToolkitToolArgs): Promise<ToolkitReport> {
   out.files = result.files
   out.findings = result.findings
   out.notes = [...result.warnings, ...(result.skipped.length > 0 ? [`skipped: ${result.skipped.join(', ')}`] : [])]
+  out.notes.push('narrowed role: JUnit test cases belong to forward `branch-tests`; this mode keeps the @GameTest skeleton and the legacy JUnit template for 4.x compatibility.')
+  out.data = { role: 'game-test-skeleton', testKind: args.testKind ?? 'both', delegatedTo: ['branch-tests'] }
   out.nextSteps = [
     'Add the JUnit coordinates printed above to build.gradle, then run `./gradlew test`.',
     'Game tests only run under `./gradlew runGameTestServer`; the template names a structure the mod must ship.',
@@ -61297,8 +61400,12 @@ async function runPackCheck(args: ToolkitToolArgs, signal?: AbortSignal): Promis
   })
   const out = emptyReport('packcheck', args.root, `${result.errors} error(s), ${result.warnings} warning(s) across ${result.checked.classes} class(es)`)
   out.findings = result.findings
-  out.notes = result.warningsText
-  out.data = { checked: result.checked, modIds: result.modIds }
+  out.notes = [...result.warningsText, 'narrowed role: packcheck stays the combined gate/stage; overlapping rules are delegated to dependency-check (DUPLICATE_REGISTRATION), langcheck (lang) and registry-graph (models).']
+  out.data = {
+    checked: result.checked,
+    modIds: result.modIds,
+    delegatedOverlaps: { DUPLICATE_REGISTRATION: 'dependency-check', lang: 'langcheck', model: 'registry-graph' },
+  }
   out.nextSteps = result.errors > 0
     ? ['Fix the errors before `./gradlew build`: duplicate registrations and broken lang files crash at load time.']
     : result.warnings === 0 && result.infos === 0
@@ -66254,13 +66361,15 @@ export function makeWorkspaceTool(config: PluginConfig, cwd = process.cwd(), plu
  * workspace is active.
  */
 
-import { mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { normalizeConfig, type PluginConfig } from '../config.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
+import { loadCheckpoint, saveCheckpoint, type CheckpointState } from '../core/checkpoint.js'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
 import { loadMappings, type MappingSource } from '../core/mappings.js'
@@ -66268,6 +66377,7 @@ import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
+import { toSarifLog } from '../common/tiers.js'
 import { runAudit } from '../audit/run.js'
 import { parseAuditArgs } from '../audit/schema.js'
 import type { AuditMode } from '../audit/types.js'
@@ -66320,6 +66430,8 @@ export interface PipelineStageResult {
   skipped?: boolean
   /** v4.0.0: the stage failed but onFailure="degrade" let its dependents continue. */
   degraded?: boolean
+  /** v4.1.0: restored from a pipeline checkpoint instead of running again. */
+  resumed?: boolean
   /** Why a stage was skipped (gate, unmet condition, unresolved input, upstream policy). */
   reason?: string
   summary: string
@@ -66828,7 +66940,7 @@ interface TraceEntry {
   id: string
   tool: string
   mode: string
-  status: 'ran' | 'failed' | 'degraded' | 'skipped'
+  status: 'ran' | 'failed' | 'degraded' | 'skipped' | 'resumed'
   ok: boolean
   skipped: boolean
   degraded: boolean
@@ -66839,6 +66951,110 @@ interface TraceEntry {
   durationMs: number
   summary: string
   startedAt: string
+}
+
+interface PipelineCheckpointPayload {
+  version: 1
+  fingerprint: string
+  target: string
+  workflow: { id: string; title: string; custom: boolean }
+  results: Record<string, PipelineStageResult>
+  trace: TraceEntry[]
+}
+
+interface SarifExportState {
+  requested: string
+  path: string
+  written: boolean
+  dryRun: boolean
+  results: number
+  rules: number
+  error?: string
+}
+
+/**
+ * Identity of a pipeline run for resume purposes: the normalised workflow
+ * (stages, edges, conditions, policy, inputs and arguments), the probed target
+ * (including the jar hash when one exists) and the options that change what a
+ * stage reads. A checkpoint may only be continued when all of it still matches.
+ */
+function pipelineFingerprint(
+  definition: WorkflowDefinition,
+  specs: ReadonlyArray<WorkflowStageSpec & { id: string }>,
+  args: WorkspaceToolArgs,
+  targetIdentity: Record<string, unknown>,
+  cwd: string,
+): string {
+  const signature = {
+    workflow: {
+      id: definition.id,
+      custom: definition.custom === true,
+      probe: definition.probe,
+      accepts: [...definition.accepts],
+      requiresOwnership: definition.requiresOwnership,
+      stages: specs.map((spec) => ({
+        id: spec.id,
+        tool: spec.tool,
+        mode: spec.mode,
+        needs: [...(spec.needs ?? [])],
+        when: spec.when ?? null,
+        onFailure: spec.onFailure ?? 'continue',
+        targets: spec.targets === undefined ? null : [...spec.targets],
+        deep: spec.deep === true,
+        usesMapping: spec.usesMapping === true,
+        usesForwardTarget: spec.usesForwardTarget === true,
+        patchFromFindings: spec.patchFromFindings === true,
+        args: spec.args ?? null,
+        inputs: spec.inputs ?? null,
+      })),
+    },
+    target: targetIdentity,
+    options: {
+      cwd: resolve(cwd),
+      mappingsPath: args.mappingsPath ?? null,
+      mappingsSource: args.mappingsSource ?? null,
+      mcVersion: args.mcVersion ?? null,
+      loader: args.loader ?? null,
+      modId: args.modId ?? null,
+      outputDir: args.outputDir ?? null,
+    },
+  }
+  return createHash('sha256').update(JSON.stringify(signature)).digest('hex')
+}
+
+function restorePipelineResults(
+  payload: unknown,
+  specs: ReadonlyArray<{ id: string }>,
+): Record<string, PipelineStageResult> {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return {}
+  const results = (payload as Record<string, unknown>).results
+  if (typeof results !== 'object' || results === null || Array.isArray(results)) return {}
+  const known = new Set(specs.map((spec) => spec.id))
+  const restored: Record<string, PipelineStageResult> = {}
+  for (const [id, raw] of Object.entries(results as Record<string, unknown>)) {
+    if (!known.has(id) || typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue
+    const record = raw as Partial<PipelineStageResult>
+    if (record.ok !== true || record.skipped === true) continue
+    if (
+      typeof record.tool !== 'string' ||
+      typeof record.mode !== 'string' ||
+      typeof record.summary !== 'string' ||
+      typeof record.durationMs !== 'number' ||
+      !Array.isArray(record.findings)
+    ) {
+      continue
+    }
+    restored[id] = {
+      ...(record as PipelineStageResult),
+      stage: id,
+      ok: true,
+      skipped: false,
+      degraded: false,
+      resumed: true,
+      durationMs: 0,
+    }
+  }
+  return restored
 }
 
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
@@ -67000,6 +67216,72 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     throw new DecompileError('E_BAD_ARGUMENT', 'workflow stages contain a dependency cycle')
   }
 
+  // 4b. Checkpoint state (v4.1.0). The fingerprint ties a saved run to its exact
+  // workflow, target (with jar hash when there is one) and options; resuming
+  // anything else would silently skip stages that never ran for this input.
+  const checkpointKey = args.checkpoint
+  const checkpointTarget = probe?.target ?? resolve(cwd, target)
+  const fingerprint = pipelineFingerprint(
+    definition,
+    specs,
+    args,
+    {
+      path: checkpointTarget,
+      kind: probe?.kind ?? kind,
+      loader: probe?.loader ?? null,
+      mcVersion: probe?.mcVersion ?? null,
+      modId: probe?.modId ?? null,
+      sha256: probe?.preflight?.sha256 ?? null,
+    },
+    cwd,
+  )
+  const checkpointCreatedAt = new Date().toISOString()
+  let checkpointOriginalCreatedAt: string | undefined
+  let restored: Record<string, PipelineStageResult> = {}
+  const checkpointErrors: string[] = []
+  let checkpointSaved = false
+  if (checkpointKey !== undefined) {
+    const existing = await loadCheckpoint(checkpointKey)
+    if (args.resume) {
+      let mismatch: string | undefined
+      if (existing === undefined) {
+        report.findings.push(
+          finding('warning', 'PIPELINE_CHECKPOINT_MISSING', `no checkpoint named "${checkpointKey}" was found; starting this workflow from the beginning`),
+        )
+        report.notes.push(`Checkpoint "${checkpointKey}" was not found, so this run started from the beginning.`)
+      } else if (existing.mode !== 'pipeline') {
+        mismatch = `checkpoint "${checkpointKey}" belongs to mode "${existing.mode}", not pipeline`
+      } else {
+        const payload = existing.payload
+        const record =
+          typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined
+        if (record === undefined || record.version !== 1 || typeof record.fingerprint !== 'string' || record.fingerprint !== fingerprint) {
+          mismatch = `checkpoint "${checkpointKey}" was saved for a different workflow, target or options (fingerprint does not match)`
+        }
+      }
+      if (mismatch !== undefined) {
+        report.findings.push(
+          finding('error', 'PIPELINE_CHECKPOINT_MISMATCH', mismatch, {
+            suggestion: 'Use the same workflow, target and options, pass a new checkpoint key, or clear the old one with mode="checkpoint", action="clear".',
+          }),
+        )
+        report.summary = 'checkpoint not reusable'
+        return finishReport(report)
+      }
+      if (existing !== undefined) {
+        checkpointOriginalCreatedAt = existing.createdAt
+        restored = restorePipelineResults(existing.payload, specs)
+        if (Object.keys(restored).length > 0) {
+          report.findings.push(
+            finding('info', 'PIPELINE_CHECKPOINT_RESUMED', `resuming from checkpoint "${checkpointKey}": ${String(Object.keys(restored).length)} completed stage(s) restored; the rest run in dependency order`),
+          )
+        }
+      }
+    } else if (existing !== undefined) {
+      report.notes.push(`Checkpoint "${checkpointKey}" already existed; resume was not requested, so its saved progress is replaced by this run.`)
+    }
+  }
+
   // 5. Execute in dependency order, recording every decision in the trace.
   const resultsById = new Map<string, PipelineStageResult>()
   const blocked = new Map<string, string>()
@@ -67045,6 +67327,8 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     step += 1
     const startedAt = new Date().toISOString()
     let result: PipelineStageResult | undefined
+    const saved = restored[id]
+    if (saved !== undefined) result = { ...saved, stage: id, resumed: true, durationMs: 0 }
     const gateReason = (): string | null => {
       if (spec.targets !== undefined && (kind === null || !spec.targets.includes(kind))) {
         return `not applicable to target kind ${kind ?? 'unknown'}`
@@ -67061,11 +67345,11 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       return null
     }
 
-    if (state.abortedBy !== null) {
+    if (result === undefined && state.abortedBy !== null) {
       result = skippedStage(id, spec.tool, spec.mode, `aborted after stage "${state.abortedBy}" failed (onFailure: "abort")`)
-    } else if (blocked.has(id)) {
+    } else if (result === undefined && blocked.has(id)) {
       result = skippedStage(id, spec.tool, spec.mode, blocked.get(id)!)
-    } else {
+    } else if (result === undefined) {
       const gate = gateReason()
       if (gate !== null) {
         result = skippedStage(id, spec.tool, spec.mode, gate)
@@ -67188,7 +67472,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       id,
       tool: spec.tool,
       mode: spec.mode,
-      status: result.skipped === true ? 'skipped' : result.degraded === true ? 'degraded' : result.ok ? 'ran' : 'failed',
+      status: result.resumed === true ? 'resumed' : result.skipped === true ? 'skipped' : result.degraded === true ? 'degraded' : result.ok ? 'ran' : 'failed',
       ok: result.ok,
       skipped: result.skipped === true,
       degraded: result.degraded === true,
@@ -67200,6 +67484,49 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       summary: result.summary,
       startedAt,
     })
+
+    // Persist after every completed stage (except dry runs) so a failure later
+    // in the graph never loses the work already done.
+    if (checkpointKey !== undefined && !args.dryRun) {
+      const completedIds = specs
+        .map((spec) => spec.id)
+        .filter((stageId) => {
+          const stageResult = resultsById.get(stageId)
+          return stageResult !== undefined && stageResult.ok === true && stageResult.skipped !== true
+        })
+      const savedResults: Record<string, PipelineStageResult> = {}
+      for (const stageId of completedIds) {
+        const copy: PipelineStageResult = { ...resultsById.get(stageId)! }
+        delete copy.resumed
+        savedResults[stageId] = copy
+      }
+      const payload: PipelineCheckpointPayload = {
+        version: 1,
+        fingerprint,
+        target: checkpointTarget,
+        workflow: { id: definition.id, title: definition.title, custom: definition.custom === true },
+        results: savedResults,
+        trace,
+      }
+      const state: CheckpointState = {
+        version: 1,
+        key: checkpointKey,
+        mode: 'pipeline',
+        target: checkpointTarget,
+        done: completedIds,
+        total: specs.length,
+        createdAt: checkpointOriginalCreatedAt ?? checkpointCreatedAt,
+        updatedAt: new Date().toISOString(),
+        note: `pipeline ${definition.title}: ${String(completedIds.length)}/${String(specs.length)} stage(s) completed`,
+        payload,
+      }
+      try {
+        await saveCheckpoint(state)
+        checkpointSaved = true
+      } catch (error) {
+        checkpointErrors.push(errorMessage(error))
+      }
+    }
   }
 
   // Emit results in declaration order (the topological order only decides *when* they run).
@@ -67211,6 +67538,64 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
     for (const entry of stage.findings) {
       report.findings.push({ ...entry, message: '[' + stage.stage + '] ' + entry.message })
+    }
+  }
+
+  if (checkpointErrors.length > 0) {
+    report.findings.push(
+      finding('warning', 'PIPELINE_CHECKPOINT_WRITE_FAILED', `checkpoint "${String(checkpointKey)}" could not be saved: ${checkpointErrors[checkpointErrors.length - 1]}`),
+    )
+  }
+  const completedStages = stages.filter((stage) => stage.ok === true && stage.skipped !== true)
+  const incomplete = completedStages.length < stages.length
+  const resumedCount = stages.filter((stage) => stage.resumed === true).length
+  const checkpointInfo =
+    checkpointKey === undefined
+      ? undefined
+      : {
+          key: checkpointKey,
+          mode: 'pipeline',
+          target: checkpointTarget,
+          saved: checkpointSaved,
+          completed: completedStages.length,
+          total: stages.length,
+          resumed: resumedCount,
+          done: completedStages.map((stage) => stage.stage),
+          ...(args.dryRun ? { dryRun: true } : {}),
+          ...(checkpointErrors.length > 0 ? { error: checkpointErrors[checkpointErrors.length - 1] } : {}),
+        }
+
+  // Export the merged stage findings as SARIF 2.1.0 (v4.1.0). The log is built
+  // BEFORE the export's own PIPELINE_SARIF_* finding is added, so the log only
+  // contains results the workflow stages actually produced.
+  let sarifInfo: SarifExportState | undefined
+  if (args.sarifPath !== undefined) {
+    const absolute = resolve(cwd, args.sarifPath)
+    const log = toSarifLog(report)
+    const results = log.runs[0]?.results.length ?? 0
+    const rules = log.runs[0]?.tool.driver.rules?.length ?? 0
+    if (args.dryRun) {
+      report.findings.push(
+        finding('info', 'PIPELINE_SARIF_DRY_RUN', `would write ${absolute} — ${String(results)} result(s) in ${String(rules)} rule(s)`),
+      )
+      sarifInfo = { requested: args.sarifPath, path: absolute, written: false, dryRun: true, results, rules }
+    } else {
+      try {
+        await mkdir(dirname(absolute), { recursive: true })
+        const text = JSON.stringify(log, null, 2) + '\n'
+        await writeFile(absolute, text, 'utf8')
+        report.files.push({ path: absolute, bytes: Buffer.byteLength(text), action: 'created' })
+        report.findings.push(
+          finding('info', 'PIPELINE_SARIF_WRITTEN', `${String(results)} result(s) in ${String(rules)} rule(s) → ${absolute}`, {
+            suggestion: 'Upload the SARIF log to your code scanning dashboard; every result comes from a finding the workflow stages already made.',
+          }),
+        )
+        sarifInfo = { requested: args.sarifPath, path: absolute, written: true, dryRun: false, results, rules }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        report.findings.push(finding('error', 'PIPELINE_SARIF_WRITE_FAILED', `${absolute}: ${message}`))
+        sarifInfo = { requested: args.sarifPath, path: absolute, written: false, dryRun: false, results, rules, error: message }
+      }
     }
   }
 
@@ -67230,6 +67615,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       ok: stage.ok,
       skipped: stage.skipped === true,
       ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.resumed === true ? { resumed: true } : {}),
       ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       durationMs: stage.durationMs,
@@ -67256,9 +67642,17 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
 
   report.summary =
     preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
+    (resumedCount > 0 ? ', ' + String(resumedCount) + ' resumed from checkpoint' : '') +
     (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
     (mappingState?.mounted === true ? ', mapping ' + String(mappingState.source ?? 'mounted') : '') +
     (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
+    (sarifInfo === undefined
+      ? ''
+      : sarifInfo.written
+        ? ', SARIF → ' + basename(sarifInfo.path)
+        : sarifInfo.dryRun
+          ? ', SARIF dry run'
+          : ', SARIF failed') +
     (attached === undefined ? '' : ', attached to ' + String(attached.slug))
 
   const tables: Array<{ title: string; headers: string[]; rows: string[][] }> = [
@@ -67269,7 +67663,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
         stage.stage,
         stage.tool,
         stage.mode,
-        stage.skipped === true ? 'skipped' : stage.degraded === true ? 'degraded' : stage.ok ? 'ok' : 'issues',
+        stage.resumed === true ? 'resumed' : stage.skipped === true ? 'skipped' : stage.degraded === true ? 'degraded' : stage.ok ? 'ok' : 'issues',
         String(stage.findings.length),
         String(stage.durationMs),
         stage.summary,
@@ -67323,6 +67717,19 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       ]),
     })
   }
+  if (sarifInfo !== undefined) {
+    tables.push({
+      title: 'SARIF export',
+      headers: ['property', 'value'],
+      rows: [
+        ['path', sarifInfo.path],
+        ['written', sarifInfo.written ? 'yes' : sarifInfo.dryRun ? 'no (dry run)' : 'no (failed)'],
+        ['results', String(sarifInfo.results)],
+        ['rules', String(sarifInfo.rules)],
+        ...(sarifInfo.error === undefined ? [] : [['error', sarifInfo.error]]),
+      ],
+    })
+  }
 
   report.data = {
     preset,
@@ -67330,6 +67737,8 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     ...(fixLoop === undefined ? {} : { fixLoop }),
     ...(probePublic === undefined ? {} : { probe: probePublic }),
     ...(mappingState === undefined ? {} : { mapping: mappingState }),
+    ...(checkpointInfo === undefined ? {} : { checkpoint: checkpointInfo }),
+    ...(sarifInfo === undefined ? {} : { sarif: sarifInfo }),
     workflow: {
       id: definition.id,
       title: definition.title,
@@ -67359,6 +67768,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       ok: stage.ok,
       skipped: stage.skipped === true,
       ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.resumed === true ? { resumed: true } : {}),
       ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       findings: stage.findings.length,
@@ -67369,7 +67779,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     highlights: stages.map((stage) => ({
       label: stage.stage,
       detail: stage.summary,
-      severity: stage.skipped === true ? 'info' : stage.ok ? 'info' : 'error',
+      severity: stage.skipped === true || stage.resumed === true ? 'info' : stage.ok ? 'info' : 'error',
     })),
   }
 
@@ -67426,6 +67836,26 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       report.nextSteps.push('No patch was written: that usually means none of the findings had a fix recipe, so open one finding and fix it by hand.')
     }
   }
+  if (checkpointKey !== undefined) {
+    if (args.dryRun) {
+      report.notes.push(`dryRun: checkpoint "${checkpointKey}" was not written.`)
+    } else if (checkpointSaved) {
+      report.notes.push(
+        `Checkpoint "${checkpointKey}" saved: ${String(completedStages.length)}/${String(stages.length)} stage(s) completed` +
+          (resumedCount > 0 ? ` (${String(resumedCount)} resumed from a previous run)` : '') +
+          '.',
+      )
+    }
+  }
+  if (sarifInfo !== undefined) {
+    if (sarifInfo.written) {
+      report.notes.push(`SARIF 2.1.0 log written to ${sarifInfo.path} (${String(sarifInfo.results)} result(s), ${String(sarifInfo.rules)} rule(s)).`)
+    } else if (sarifInfo.dryRun) {
+      report.notes.push(`dryRun: SARIF log was not written to ${sarifInfo.path}.`)
+    } else {
+      report.notes.push(`SARIF log was not written to ${sarifInfo.path}: ${sarifInfo.error ?? 'unknown error'}.`)
+    }
+  }
   if (attached === undefined) {
     if (attach.ok === false && attach.reason === 'not-found') {
       report.notes.push(
@@ -67439,6 +67869,20 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   } else if (attached.dryRun === true) {
     report.notes.push('dryRun: the overview was not written to the workspace store.')
+  }
+  if (checkpointKey !== undefined && !args.dryRun && checkpointErrors.length === 0) {
+    if (incomplete) {
+      report.nextSteps.push(
+        `Resume this workflow with mc_mod_workspace mode="pipeline", checkpoint="${checkpointKey}", resume=true and the same workflow/target after fixing the failed stage(s).`,
+      )
+    } else {
+      report.nextSteps.push(
+        `All stages are checkpointed; clear the checkpoint with mc_mod_workspace mode="checkpoint", action="clear", key="${checkpointKey}" when you no longer need it.`,
+      )
+    }
+  }
+  if (sarifInfo?.written === true) {
+    report.nextSteps.push(`Upload ${sarifInfo.path} to your code scanning dashboard.`)
   }
   report.nextSteps.push('Read one stage in full: run that stage on its own with the same target.')
   return finishReport(report)
@@ -67911,7 +68355,8 @@ async function runExplainMode(args: WorkspaceToolArgs): Promise<ModuleReport> {
   return finishReport(report)
 }
 
-const CHECKPOINT_NOTICE = 'Checkpoints record only which archive entries a sweep already finished — no bytecode, no findings, no source text. Deleting one costs time, never evidence.'
+const CHECKPOINT_NOTICE =
+  'Checkpoints record progress and the results a resume needs — for taint sweeps the archive entries already finished, for pipelines the completed stages with their findings and execution trace. No source text is stored. Deleting one costs time, never evidence.'
 
 function progressLabel(done: number, total: number): string {
   if (total <= 0) return `${done} entries`
@@ -67937,7 +68382,7 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
   if (args.action === 'list') {
     if (summaries.length === 0) {
       report.findings.push(finding('info', 'CHECKPOINT_EMPTY', 'no checkpoint saved yet', {
-        suggestion: 'Long sweeps write one when you pass `checkpoint` (plus `resume` to continue a previous run) to mc_mod_audit.',
+        suggestion: 'Long sweeps and pipeline runs write one when you pass `checkpoint` (plus `resume: true` to continue a previous run).',
       }))
     } else {
       report.findings.push(finding('info', 'CHECKPOINT_LISTED', `${summaries.length} checkpoint(s) under ${checkpointDir()}`))
@@ -67950,7 +68395,12 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
       tables: [listTable],
     }
     if (summaries.length > 0) {
-      report.nextSteps.push('Resume one: mc_mod_audit mode="taint-flow" checkpoint="<key>" resume=true — same jar and mode only.')
+      if (summaries.some((entry) => entry.mode === 'pipeline')) {
+        report.nextSteps.push('Resume a pipeline: mc_mod_workspace mode="pipeline" checkpoint="<key>" resume=true — same workflow, target and options only.')
+      }
+      if (summaries.some((entry) => entry.mode !== 'pipeline')) {
+        report.nextSteps.push('Resume a sweep: mc_mod_audit mode="taint-flow" checkpoint="<key>" resume=true — same jar and mode only.')
+      }
     }
     return finishReport(report)
   }
@@ -67988,16 +68438,22 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
   }
 
   const remaining = state.total > state.done.length ? state.total - state.done.length : 0
+  const isPipeline = state.mode === 'pipeline'
   report.findings.push(finding('info', 'CHECKPOINT_SHOWN', `${key}: ${progressLabel(state.done.length, state.total)} of mode ${state.mode}`, {
     suggestion: remaining > 0
-      ? `Resume with checkpoint="${key}" resume=true on the same mode and target — ${remaining} entry(s) still open.`
-      : 'This sweep finished; the checkpoint can be cleared.',
+      ? isPipeline
+        ? `Resume with mc_mod_workspace mode="pipeline", checkpoint="${key}", resume=true on the same workflow, target and options — ${remaining} stage(s) still open.`
+        : `Resume with checkpoint="${key}" resume=true on the same mode and target — ${remaining} entry(s) still open.`
+      : isPipeline
+        ? 'All stages finished; the checkpoint can be cleared.'
+        : 'This sweep finished; the checkpoint can be cleared.',
   }))
   report.summary = `${key} — ${progressLabel(state.done.length, state.total)}, ${state.mode}`
   report.data = {
     store: storeRoot(),
     key,
     mode: state.mode,
+    kind: isPipeline ? 'pipeline' : 'sweep',
     target: state.target,
     done: state.done.length,
     total: state.total,
@@ -68007,8 +68463,8 @@ async function runCheckpointMode(args: WorkspaceToolArgs): Promise<ModuleReport>
     note: state.note ?? null,
     tables: [
       {
-        title: 'Finished entries',
-        headers: ['#', 'entry'],
+        title: isPipeline ? 'Finished stages' : 'Finished entries',
+        headers: ['#', isPipeline ? 'stage' : 'entry'],
         rows: state.done.slice(0, 12).map((entry, index) => [String(index + 1), entry]),
       },
       listTable,
@@ -68429,6 +68885,12 @@ export interface WorkspaceToolArgs {
   iOwnTheRights?: boolean
   /** workspace action=route: the natural-language goal to classify. */
   text?: string
+  /** pipeline (v4.1.0): save stage results + trace under this key for a later resume. */
+  checkpoint?: string
+  /** pipeline: continue from the saved checkpoint with the same key. */
+  resume: boolean
+  /** pipeline: also write the merged workflow findings as a SARIF 2.1.0 log at this path. */
+  sarifPath?: string
   dryRun: boolean
   /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
   notes: string[]
@@ -68479,6 +68941,9 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     mappingsSource: asString(raw.mappingsSource),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
     text: asString(raw.text),
+    checkpoint: asString(raw.checkpoint),
+    resume: asBoolean(raw.resume, false),
+    sarifPath: asString(raw.sarifPath),
     dryRun: !write.value,
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
@@ -68517,6 +68982,11 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   }
 
   if (mode === 'pipeline') {
+    if (args.resume && args.checkpoint === undefined) {
+      throw new DecompileError('E_BAD_ARGUMENT', 'pipeline resume=true needs `checkpoint` (the saved key to continue from)', {
+        hint: 'Pass the same key a previous run saved, e.g. checkpoint="wf-resume" resume=true.',
+      })
+    }
     if (raw.workflow !== undefined) {
       // v4.0.0: a custom declarative DAG takes precedence over `preset`.
       // Normalise (and validate) it here so a malformed workflow fails before any stage runs.
@@ -68559,6 +69029,10 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
         hint: `Use one of: ${MAPPING_SOURCES.join(', ')}.`,
       })
     }
+  } else if (args.resume || args.checkpoint !== undefined || args.sarifPath !== undefined) {
+    throw new DecompileError('E_BAD_ARGUMENT', '`checkpoint`, `resume` and `sarifPath` are only valid with mode="pipeline"', {
+      hint: 'Remove them for other workspace modes; pipeline resume uses mode="pipeline", checkpoint="<key>", resume=true.',
+    })
   }
 
   if (mode === 'explain' && (args.error ?? '').trim() === '' && (args.path ?? '').trim() === '') {
@@ -68626,6 +69100,9 @@ export const workspaceParameters = {
     mappingsSource: { type: 'string', enum: [...MAPPING_SOURCES], description: 'pipeline: mapping source to mount for an obfuscated jar. Omit or "auto" to use the probe suggestion (srg for forge/neoforge, yarn for fabric/quilt, mojang otherwise); "file" needs mappingsPath.' },
     iOwnTheRights: { type: 'boolean', description: 'pipeline: confirms you wrote the jar or hold a licence that permits analysing it. Required for the jar presets: audit-full, reverse-inspect and security-audit.' },
     text: { type: 'string', description: 'workspace action="route": a natural-language goal, a jar path, a project path or a crash sample. Returns ranked tool/mode candidates with suggested args and missing preconditions; it never calls a tool and never fills a consent flag.' },
+    checkpoint: { type: 'string', description: 'pipeline (v4.1.0): save the completed stage results and execution trace under this key. A later run with the same key, workflow and target can pass resume=true to continue after the failed stage.' },
+    resume: { type: 'boolean', description: 'pipeline: continue from the checkpoint named by `checkpoint` (same workflow, target and options). Completed stages are reported with status "resumed" and are not re-run; a mismatched checkpoint is rejected with PIPELINE_CHECKPOINT_MISMATCH.' },
+    sarifPath: { type: 'string', description: 'pipeline: also write the merged workflow findings as a SARIF 2.1.0 log to this path (relative paths resolve against cwd). Honours write:false as a dry run (PIPELINE_SARIF_DRY_RUN).' },
     write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
@@ -93276,6 +93753,350 @@ async function runPipelineRaw(raw, context = ctx) {
 })
 ```
 
+## test/v400-resume.mjs
+
+```javascript
+/**
+ * v4.1.0 — pipeline checkpoint / resume and SARIF export.
+ *
+ * Everything here is generated from plain strings in a temporary directory; no
+ * third-party jar is opened.
+ */
+
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined ? path.join(here, '..', 'lib') : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v400-resume-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+const schema = await load('workspace/schema.js')
+const run = await load('workspace/run.js')
+const checkpoint = await load('core/checkpoint.js')
+const version = await load('common/version.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+async function expectCode(fn, code) {
+  try {
+    await fn()
+    throw new Error('expected ' + code + ' but the call succeeded')
+  } catch (error) {
+    if (error && error.code !== code) throw new Error('expected ' + code + ', got ' + String(error && error.code) + ': ' + (error && error.message))
+    return error
+  }
+}
+
+async function write(relative, text) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, text, 'utf8')
+  return target
+}
+
+const codes = (report) => (report.findings ?? []).map((entry) => entry.code)
+const has = (report, code) => codes(report).includes(code)
+const stageEntry = (report, id) => (report.data?.stages ?? []).find((entry) => entry.stage === id)
+const traceEntry = (report, id) => (report.data?.trace ?? []).find((entry) => entry.id === id)
+
+/* ------------------------------------------------- [fixtures] */
+
+const projectDir = path.join(base, 'proj')
+await mkdir(projectDir, { recursive: true })
+await write('proj/gradle.properties', 'minecraft_version=1.21.1\nmod_id=demo_proj\nloader_version=0.16.10\n')
+await write('proj/build.gradle', "plugins {\n    id 'fabric-loom' version '1.9.2'\n}\n")
+await write(
+  'proj/src/main/resources/fabric.mod.json',
+  JSON.stringify({ schemaVersion: 1, id: 'demo_proj', version: '1.0.0', depends: { minecraft: '>=1.21.1', fabricloader: '>=0.15.0' } }),
+)
+await write('proj/src/main/java/com/example/proj/Demo.java', 'package com.example.proj;\n\npublic class Demo {\n}\n')
+
+const missingSource = path.join(base, 'decompiled-src')
+const cleanedOut = path.join(base, 'cleaned')
+const resumeWorkflow = {
+  title: 'resume-demo',
+  stages: [
+    { id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] },
+    { id: 'clean', tool: 'bridge', mode: 'cleanup', needs: ['perf'], onFailure: 'skip', args: { sourceDir: missingSource, outputDir: cleanedOut } },
+    { id: 'recipe', tool: 'forward', mode: 'recipe-audit', needs: ['clean'] },
+  ],
+}
+
+const ctx = { auditEnabled: true, forwardEnabled: true, deepEnabled: false, engineeringEnabled: true, bridgeEnabled: true, intentRoutingEnabled: true }
+
+async function runWorkspaceRaw(raw, context = ctx) {
+  const args = schema.parseWorkspaceArgs(raw, { cwd: base, enabled: true })
+  return run.runWorkspace(args, context)
+}
+
+async function runPipelineRaw(raw, context = ctx) {
+  return runWorkspaceRaw({ mode: 'pipeline', ...raw }, context)
+}
+
+const checkpointKey = 'wf-resume'
+
+;(async () => {
+  /* ------------------------------------------------- [1] schema */
+  process.stdout.write('[1] pipeline checkpoint / SARIF arguments\n')
+  await check('workspaceParameters exposes checkpoint, resume and sarifPath', () => {
+    const props = schema.workspaceParameters.properties
+    assert(props.checkpoint?.type === 'string', 'checkpoint schema missing')
+    assert(props.resume?.type === 'boolean', 'resume schema missing')
+    assert(props.sarifPath?.type === 'string', 'sarifPath schema missing')
+  })
+  await check('valid pipeline args carry checkpoint, resume and sarifPath', () => {
+    const args = schema.parseWorkspaceArgs(
+      { mode: 'pipeline', preset: 'migration-check', target: projectDir, checkpoint: '  my-key  ', resume: true, sarifPath: 'out/wf.sarif' },
+      { cwd: base, enabled: true },
+    )
+    assert(args.checkpoint === 'my-key', 'checkpoint not trimmed')
+    assert(args.resume === true, 'resume not parsed')
+    assert(args.sarifPath === 'out/wf.sarif', 'sarifPath not parsed')
+  })
+  await check('resume=true without checkpoint is rejected', async () => {
+    await expectCode(
+      () => schema.parseWorkspaceArgs({ mode: 'pipeline', target: projectDir, resume: true }, { cwd: base, enabled: true }),
+      'E_BAD_ARGUMENT',
+    )
+  })
+  await check('checkpoint / resume / sarifPath are pipeline-only', async () => {
+    await expectCode(
+      () => schema.parseWorkspaceArgs({ mode: 'context', checkpoint: 'x' }, { cwd: base, enabled: true }),
+      'E_BAD_ARGUMENT',
+    )
+    await expectCode(
+      () => schema.parseWorkspaceArgs({ mode: 'workspace', action: 'show', sarifPath: 'x.sarif' }, { cwd: base, enabled: true }),
+      'E_BAD_ARGUMENT',
+    )
+  })
+
+  /* ------------------------------------------------- [2] first run */
+  process.stdout.write('\n[2] a failed workflow saves stage results and trace\n')
+  let first
+  await check('first run: perf succeeds, cleanup fails on the missing source dir, downstream is skipped', async () => {
+    first = await runPipelineRaw({ target: projectDir, workflow: resumeWorkflow, checkpoint: checkpointKey, write: true })
+    assert(first.mode === 'pipeline' && first.ok === false, 'report should fail because a stage failed: ' + first.summary)
+    assert(stageEntry(first, 'perf')?.ok === true, 'perf should succeed')
+    assert(stageEntry(first, 'clean')?.ok === false, 'clean should fail while source dir is missing')
+    assert(stageEntry(first, 'recipe')?.skipped === true, 'recipe should be blocked by onFailure=skip')
+    assert(has(first, 'PIPELINE_STAGE_FAILED'), 'stage failure finding missing')
+    assert(first.data?.checkpoint?.key === checkpointKey && first.data.checkpoint.saved === true, 'checkpoint info missing')
+    assert(existsSync(checkpoint.checkpointPath(checkpointKey)), 'checkpoint file was not written')
+  })
+  await check('saved checkpoint records completed stages, results and the execution trace', async () => {
+    const saved = await checkpoint.loadCheckpoint(checkpointKey)
+    assert(saved !== undefined, 'checkpoint unreadable')
+    assert(saved.mode === 'pipeline', 'mode should be pipeline')
+    assert(saved.done.join(',') === 'perf', 'only perf should be done: ' + saved.done.join(','))
+    assert(saved.total === 3, 'total should be 3')
+    const payload = saved.payload
+    assert(payload && payload.version === 1 && typeof payload.fingerprint === 'string', 'payload fingerprint missing')
+    assert(payload.results?.perf?.ok === true && payload.results?.clean === undefined, 'payload should hold only successful stage results')
+    assert(Array.isArray(payload.trace) && payload.trace.length === 3, 'payload trace should cover the three executed/decided stages')
+    assert(payload.trace[1]?.status === 'failed' && payload.trace[2]?.status === 'skipped', 'saved trace statuses')
+  })
+  await check('checkpoint show understands a pipeline checkpoint', async () => {
+    const show = await runWorkspaceRaw({ mode: 'checkpoint', action: 'show', key: checkpointKey })
+    assert(has(show, 'CHECKPOINT_SHOWN'), 'CHECKPOINT_SHOWN missing')
+    assert(show.data?.mode === 'pipeline' && show.data?.kind === 'pipeline', 'show data should identify a pipeline checkpoint')
+    assert(show.data?.done === 1 && show.data?.remaining === 2, 'progress should be 1/3 with two open stages')
+    assert(String(show.findings[0]?.suggestion).includes('mc_mod_workspace mode="pipeline"'), 'suggestion should tell how to resume a pipeline')
+    assert(show.summary.includes('pipeline'), 'summary should name the mode')
+  })
+
+  /* ------------------------------------------------- [3] resume */
+  process.stdout.write('\n[3] resume continues after the failed stage\n')
+  await write('decompiled-src/demo/A.java', 'package demo;\n\npublic class A {\n    public int value() { return 1; }\n}\n')
+  let second
+  await check('second run restores perf and runs cleanup + downstream', async () => {
+    second = await runPipelineRaw({ target: projectDir, workflow: resumeWorkflow, checkpoint: checkpointKey, resume: true, write: true })
+    assert(has(second, 'PIPELINE_CHECKPOINT_RESUMED'), 'resume finding missing: ' + codes(second).join(','))
+    assert(stageEntry(second, 'perf')?.resumed === true, 'perf should be marked resumed')
+    assert(stageEntry(second, 'perf')?.durationMs === 0, 'resumed stage should not claim run time')
+    assert(traceEntry(second, 'perf')?.status === 'resumed', 'trace should say resumed')
+    assert(stageEntry(second, 'clean')?.ok === true && stageEntry(second, 'clean')?.resumed !== true, 'clean should now run and succeed')
+    assert(traceEntry(second, 'clean')?.status === 'ran', 'clean trace status')
+    assert(stageEntry(second, 'recipe')?.ok === true, 'recipe should run after clean succeeds')
+    assert(traceEntry(second, 'recipe')?.status === 'ran', 'recipe trace status')
+    assert(second.summary.includes('1 resumed from checkpoint'), 'summary should mention resumed stage: ' + second.summary)
+    assert(existsSync(cleanedOut), 'cleanup should have written its output directory')
+    assert(second.data?.checkpoint?.resumed === 1 && second.data.checkpoint.completed === 3, 'checkpoint data should report completion')
+  })
+  await check('completed checkpoint lists all three stages and keeps createdAt', async () => {
+    const saved = await checkpoint.loadCheckpoint(checkpointKey)
+    const before = first.data?.checkpoint
+    assert(saved !== undefined && saved.done.length === 3, 'all stages should be checkpointed: ' + String(saved?.done?.join(',')))
+    assert(saved.done.includes('perf') && saved.done.includes('clean') && saved.done.includes('recipe'), 'done ids')
+    assert(typeof saved.payload?.fingerprint === 'string' && saved.payload.fingerprint.length === 64, 'sha256 fingerprint expected')
+    assert(before?.key === checkpointKey, 'first checkpoint info')
+    assert(Array.isArray(saved.payload.trace) && saved.payload.trace.some((entry) => entry.status === 'resumed'), 'saved trace should include the resumed entry')
+  })
+  await check('a resumed run is not counted as a fresh failure and carries stage findings', async () => {
+    assert(second.ok === true, 'all stages succeeded, report should be ok: ' + second.summary)
+    assert(stageEntry(second, 'perf')?.findings !== undefined, 'stage findings count missing')
+    assert(second.data?.checkpoint?.saved === true, 'checkpoint should be saved after the resumed run')
+  })
+
+  /* ------------------------------------------------- [4] guardrails */
+  process.stdout.write('\n[4] checkpoint guardrails and workspace actions\n')
+  await check('resuming with a different workflow is rejected without overwriting the checkpoint', async () => {
+    const fingerprintBefore = (await checkpoint.loadCheckpoint(checkpointKey)).payload.fingerprint
+    const changed = {
+      title: 'different-workflow',
+      stages: [
+        { id: 'perf', tool: 'forward', mode: 'recipe-audit', needs: [] },
+        { id: 'clean', tool: 'bridge', mode: 'cleanup', needs: ['perf'], args: { sourceDir: missingSource, outputDir: cleanedOut } },
+        { id: 'recipe', tool: 'forward', mode: 'recipe-audit', needs: ['clean'] },
+      ],
+    }
+    const mismatch = await runPipelineRaw({ target: projectDir, workflow: changed, checkpoint: checkpointKey, resume: true, write: true })
+    assert(has(mismatch, 'PIPELINE_CHECKPOINT_MISMATCH'), 'mismatch finding missing: ' + codes(mismatch).join(','))
+    assert(mismatch.summary === 'checkpoint not reusable', 'summary: ' + mismatch.summary)
+    assert(mismatch.data === undefined, 'no run data on a rejected resume')
+    const after = await checkpoint.loadCheckpoint(checkpointKey)
+    assert(after.payload.fingerprint === fingerprintBefore && after.done.length === 3, 'existing checkpoint must stay untouched')
+  })
+  await check('resuming a missing key starts fresh with a warning', async () => {
+    const fresh = await runPipelineRaw({
+      target: projectDir,
+      workflow: { title: 'fresh', stages: [{ id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] }] },
+      checkpoint: 'fresh-key',
+      resume: true,
+      write: true,
+    })
+    assert(has(fresh, 'PIPELINE_CHECKPOINT_MISSING'), 'missing checkpoint warning expected: ' + codes(fresh).join(','))
+    assert(stageEntry(fresh, 'perf')?.ok === true && stageEntry(fresh, 'perf')?.resumed !== true, 'stage should run from scratch')
+    assert(fresh.summary.startsWith('custom: 1/1 stage(s) ran'), 'summary: ' + fresh.summary)
+    const saved = await checkpoint.loadCheckpoint('fresh-key')
+    assert(saved?.done.join(',') === 'perf', 'fresh checkpoint should be saved')
+  })
+  await check('checkpoint list, show and clear work for pipeline checkpoints', async () => {
+    const list = await runWorkspaceRaw({ mode: 'checkpoint', action: 'list' })
+    assert(has(list, 'CHECKPOINT_LISTED'), 'CHECKPOINT_LISTED missing')
+    assert(list.data?.checkpoints.some((entry) => entry.key === checkpointKey && entry.mode === 'pipeline'), 'pipeline checkpoint missing from list')
+    assert(list.nextSteps.some((step) => step.includes('Resume a pipeline')), 'list nextSteps should mention pipeline resume')
+    const show = await runWorkspaceRaw({ mode: 'checkpoint', action: 'show', key: checkpointKey })
+    assert(String(show.findings[0]?.suggestion).includes('All stages finished'), 'complete checkpoint should say so: ' + String(show.findings[0]?.suggestion))
+    const cleared = await runWorkspaceRaw({ mode: 'checkpoint', action: 'clear', key: checkpointKey })
+    assert(has(cleared, 'CHECKPOINT_CLEARED'), 'CHECKPOINT_CLEARED missing')
+    assert((await checkpoint.loadCheckpoint(checkpointKey)) === undefined, 'checkpoint survived clear')
+  })
+  await check('dryRun leaves the checkpoint file unwritten', async () => {
+    const report = await runPipelineRaw({
+      target: projectDir,
+      workflow: { title: 'dry', stages: [{ id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] }] },
+      checkpoint: 'dry-key',
+      write: false,
+    })
+    assert(report.data?.checkpoint?.dryRun === true && report.data.checkpoint.saved === false, 'checkpoint data should say dryRun')
+    assert(report.notes.some((note) => note.includes('dryRun: checkpoint "dry-key" was not written')), 'dryRun note missing')
+    assert(!existsSync(checkpoint.checkpointPath('dry-key')), 'dry-run wrote a checkpoint file')
+  })
+
+  /* ------------------------------------------------- [5] SARIF */
+  process.stdout.write('\n[5] workflow findings exported as SARIF 2.1.0\n')
+  const sarifFile = path.join(base, 'out', 'workflow.sarif')
+  let withSarif
+  await check('sarifPath writes a valid SARIF log built from the merged stage findings', async () => {
+    withSarif = await runPipelineRaw({
+      target: projectDir,
+      workflow: { title: 'sarif-demo', stages: [{ id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] }] },
+      sarifPath: sarifFile,
+      write: true,
+    })
+    assert(has(withSarif, 'PIPELINE_SARIF_WRITTEN'), 'PIPELINE_SARIF_WRITTEN missing: ' + codes(withSarif).join(','))
+    assert(existsSync(sarifFile), 'SARIF file not written')
+    const log = JSON.parse(await readFile(sarifFile, 'utf8'))
+    assert(typeof log.$schema === 'string' && log.$schema.includes('sarif'), 'SARIF $schema missing')
+    assert(log.version === '2.1.0', 'SARIF version')
+    const run0 = log.runs?.[0]
+    assert(run0?.tool?.driver?.name === 'dsh-mc-decompiler', 'driver name: ' + String(run0?.tool?.driver?.name))
+    assert(run0.tool.driver.version === version.PLUGIN_VERSION, 'driver version should follow PLUGIN_VERSION')
+    assert(Array.isArray(run0.results) && run0.results.length > 0, 'SARIF should carry the merged stage findings')
+    assert(Array.isArray(run0.tool.driver.rules) && run0.tool.driver.rules.length > 0, 'SARIF rules missing')
+    assert(withSarif.data?.sarif?.written === true, 'data.sarif.written')
+    assert(withSarif.data.sarif.results === run0.results.length && withSarif.data.sarif.rules === run0.tool.driver.rules.length, 'data.sarif counts should match the log')
+    assert(withSarif.data.sarif.path === sarifFile, 'data.sarif.path')
+    assert(withSarif.files.some((file) => file.path === sarifFile && file.action === 'created'), 'report.files should name the created SARIF log')
+    assert(withSarif.summary.includes('SARIF → workflow.sarif'), 'summary should mention SARIF: ' + withSarif.summary)
+    assert(!codes(withSarif).includes('PIPELINE_SARIF_WRITE_FAILED'), 'write should not fail')
+  })
+  await check('SARIF log is built before the export finding is added', async () => {
+    const log = JSON.parse(await readFile(sarifFile, 'utf8'))
+    const serialized = JSON.stringify(log)
+    assert(!serialized.includes('PIPELINE_SARIF_WRITTEN'), 'the export finding must not leak into its own log')
+    assert(serialized.includes('PERF_CLEAN') || serialized.includes('PIPELINE_STAGE'), 'expected a stage finding in the log')
+  })
+  await check('write:false is a SARIF dry run and writes no file', async () => {
+    const dryFile = path.join(base, 'out', 'dry.sarif')
+    const report = await runPipelineRaw({
+      target: projectDir,
+      workflow: { title: 'sarif-dry', stages: [{ id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] }] },
+      sarifPath: dryFile,
+      write: false,
+    })
+    assert(has(report, 'PIPELINE_SARIF_DRY_RUN'), 'PIPELINE_SARIF_DRY_RUN missing: ' + codes(report).join(','))
+    assert(report.data?.sarif?.dryRun === true && report.data.sarif.written === false, 'data.sarif dry run flags')
+    assert(typeof report.data.sarif.results === 'number' && report.data.sarif.results > 0, 'dry run should still count results')
+    assert(report.summary.includes('SARIF dry run'), 'summary: ' + report.summary)
+    assert(!existsSync(dryFile), 'dry run wrote a SARIF file')
+  })
+  await check('an unwritable sarifPath reports an error finding but keeps stage results', async () => {
+    const report = await runPipelineRaw({
+      target: projectDir,
+      workflow: { title: 'sarif-bad', stages: [{ id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] }] },
+      sarifPath: projectDir,
+      write: true,
+    })
+    assert(has(report, 'PIPELINE_SARIF_WRITE_FAILED'), 'PIPELINE_SARIF_WRITE_FAILED missing: ' + codes(report).join(','))
+    assert(report.data?.sarif?.written === false && typeof report.data.sarif.error === 'string', 'data.sarif should carry the error')
+    assert(stageEntry(report, 'perf')?.ok === true, 'stage result must survive an export failure')
+    assert(report.summary.includes('SARIF failed'), 'summary: ' + report.summary)
+  })
+  await check('routing/schema types stay DSH-compatible (no union type arrays)', async () => {
+    const walk = (node, out) => {
+      if (Array.isArray(node)) { for (const item of node) walk(item, out); return }
+      if (node === null || typeof node !== 'object') return
+      if (Array.isArray(node.type)) out.push(node.type.join('|'))
+      for (const value of Object.values(node)) walk(value, out)
+    }
+    const found = []
+    walk(schema.workspaceParameters, found)
+    assert(found.length === 0, 'union type arrays found: ' + found.join(', '))
+  })
+
+  await rm(base, { recursive: true, force: true })
+  process.stdout.write(`\nv4.1.0 resume + sarif: ${passed} passed, ${failed} failed\n`)
+  process.exit(failed === 0 ? 0 : 1)
+})().catch((error) => {
+  process.stdout.write('v400-resume crashed: ' + (error && error.stack ? error.stack : String(error)) + '\n')
+  process.exit(1)
+})
+```
+
 ## test/v400-routing.mjs
 
 ```javascript
@@ -94263,6 +95084,183 @@ await write('proj-1211/src/main/java/com/example/proj/Demo.java', 'package com.e
   await rm(base, { recursive: true, force: true }).catch(() => {})
   process.exit(1)
 })
+```
+
+## test/v410-convergence.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.1.0 convergence compatibility tests.
+ *
+ * Pins the remaining absorb/narrow dispositions from
+ * docs/design/v400-mode-convergence.md while the legacy spellings stay
+ * accepted through 4.x:
+ *   uml -> graph.umlFormat · constants -> dataflow view=usages
+ *   rules / bytecode-rules -> semantic-rules dialects
+ *   toolkit.api -> apisurface · junittest / packcheck / author.check narrowed
+ */
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { normalizeConfig } from '../lib/config.js'
+import { parseAuditArgs } from '../lib/audit/schema.js'
+import { runAudit } from '../lib/audit/run.js'
+import { checkProject } from '../lib/author/checker.js'
+import { scaffoldProject } from '../lib/author/scaffold.js'
+import { defaultStyle } from '../lib/author/style.js'
+import { resolveTarget } from '../lib/author/targets.js'
+import { parseToolkitArgs } from '../lib/toolkit/schema.js'
+import { runToolkit } from '../lib/toolkit/run.js'
+import { executeDecompileTool } from '../lib/tool/execute.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(here, '..')
+const jarPath = path.join(here, 'fixtures', 'demo-deep.jar')
+const forgeJar = path.join(here, 'fixtures', 'demo-forge.jar')
+const base = await mkdtemp(path.join(tmpdir(), 'dsh-v410-conv-'))
+const cwd = base
+process.env.MC_WORKSPACE_HOME = path.join(base, 'ws')
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+const auditArgs = (raw) => parseAuditArgs({ jarPath, iOwnTheRights: true, ...raw }, { cwd, enabled: true, deep: true })
+const toolkitArgs = (raw) => parseToolkitArgs({ iUnderstandOriginality: true, root: base, ...raw }, { cwd, enabled: true })
+const decompile = (args) => executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd, pluginRoot, config: normalizeConfig({}) })
+
+try {
+  await check('graph absorbs UML export and still emits the graph files', async () => {
+    const report = await decompile({ mode: 'graph', jarPath, outputDir: path.join(base, 'graph-uml') })
+    assert.ok(report.graph, 'graph missing')
+    assert.ok(report.uml, 'uml view missing from graph')
+    assert.ok(report.uml.plantUmlPath?.endsWith('.puml'), 'PlantUML output missing')
+    assert.ok(report.uml.markdownPath?.endsWith('.md'), 'UML Markdown output missing')
+  })
+
+  await check('legacy uml mode remains a compatible alias', async () => {
+    const report = await decompile({ mode: 'uml', jarPath, outputDir: path.join(base, 'uml-legacy'), umlFormat: 'plantuml' })
+    assert.ok(report.uml?.plantUmlPath?.endsWith('.puml'), 'legacy PlantUML missing')
+    assert.equal(report.uml.markdownPath, undefined, 'plantuml-only should not write Markdown')
+  })
+
+  await check('dataflow view=usages exposes the absorbed constants scan', async () => {
+    const report = await runAudit(auditArgs({ jarPath: forgeJar, mode: 'dataflow', value: 'zero', view: 'usages' }))
+    assert.equal(report.mode, 'dataflow')
+    assert.equal(report.data.view, 'usages')
+    assert.ok(Array.isArray(report.data.hits), 'constant hits missing')
+    assert.equal(typeof report.data.scannedMethods, 'number')
+    assert.ok(report.notes.some((note) => note.includes('constants')))
+  })
+
+  await check('legacy constants mode keeps its report mode and shape', async () => {
+    const report = await runAudit(auditArgs({ jarPath: forgeJar, mode: 'constants', value: 'zero' }))
+    assert.equal(report.mode, 'constants')
+    assert.ok(Array.isArray(report.data.hits))
+    assert.equal(typeof report.data.scannedMethods, 'number')
+  })
+
+  await check('audit schema rejects an unknown dataflow view', async () => {
+    assert.throws(() => auditArgs({ mode: 'dataflow', value: 'x', view: 'nope' }), (error) => error.code === 'E_BAD_ARGUMENT')
+  })
+
+  await check('semantic-rules pattern dialect equals the legacy rules mode', async () => {
+    const legacy = await runAudit(auditArgs({ mode: 'rules' }))
+    const dialect = await runAudit(auditArgs({ mode: 'semantic-rules', dialect: 'pattern' }))
+    assert.equal(dialect.mode, 'semantic-rules')
+    assert.equal(dialect.data.dialect, 'pattern')
+    assert.equal(dialect.data.absorbedMode, 'rules')
+    assert.deepEqual(dialect.findings.map((entry) => entry.code), legacy.findings.map((entry) => entry.code))
+    assert.ok(Array.isArray(legacy.data.rules) && legacy.data.rules.length >= 7)
+  })
+
+  await check('semantic-rules sequence dialect equals the legacy bytecode-rules mode', async () => {
+    const legacy = await runAudit(auditArgs({ mode: 'bytecode-rules' }))
+    const dialect = await runAudit(auditArgs({ mode: 'semantic-rules', dialect: 'sequence' }))
+    assert.equal(dialect.mode, 'semantic-rules')
+    assert.equal(dialect.data.dialect, 'sequence')
+    assert.equal(dialect.data.absorbedMode, 'bytecode-rules')
+    assert.equal(dialect.data.rules, legacy.data.rules)
+    assert.ok(dialect.findings.every((entry) => entry.code !== 'RULES_PROBLEM'))
+  })
+
+  await check('semantic dialect is explicit and unknown dialects are rejected', async () => {
+    const report = await runAudit(auditArgs({ mode: 'semantic-rules' }))
+    assert.equal(report.data.dialect, 'semantic')
+    assert.throws(() => auditArgs({ mode: 'semantic-rules', dialect: 'nope' }), (error) => error.code === 'E_BAD_ARGUMENT')
+  })
+
+  await check('toolkit api renders from the shared apisurface extractor', async () => {
+    const project = path.join(base, 'api-project')
+    await mkdir(path.join(project, 'src/main/java/com/example/api'), { recursive: true })
+    await writeFile(path.join(project, 'src/main/java/com/example/api/Sample.java'), [
+      'package com.example.api;',
+      'public class Sample extends Object {',
+      '  public int count = 1;',
+      '  public String greet(String name) { return name; }',
+      '  protected void hidden() {}',
+      '  private void secret() {}',
+      '}',
+      '',
+    ].join('\n'))
+    const report = await runToolkit(toolkitArgs({ mode: 'api', root: project, iOwnTheRights: true, outputDir: path.join(base, 'api-out') }))
+    const markdown = String(report.data.markdown ?? '')
+    assert.ok(markdown.includes('Sample'), 'public type missing')
+    assert.ok(markdown.includes('greet(String)'), 'public method missing')
+    assert.ok(markdown.includes('count int'), 'public field missing')
+    assert.ok(!markdown.includes('hidden'), 'protected member should not be in the default surface')
+    assert.ok(!markdown.includes('secret'), 'private member leaked')
+    const written = await readFile(path.join(base, 'api-out', 'API.md'), 'utf8')
+    assert.ok(written.includes('Sample') && written.includes('greet(String)'), 'API.md did not receive the rendered surface')
+  })
+
+  await check('author check declares structural scope and delegates stale API rules', async () => {
+    const project = path.join(base, 'author-check')
+    await mkdir(path.join(project, 'src/main/java/com/example/check'), { recursive: true })
+    await writeFile(path.join(project, 'src/main/java/com/example/check/CheckMod.java'), [
+      'package com.example.check;',
+      'import net.minecraftforge.common.MinecraftForge;',
+      'public class CheckMod {}',
+      '',
+    ].join('\n'))
+    const target = resolveTarget('neoforge', '1.21.1')
+    const report = await checkProject(project, target)
+    assert.equal(report.scope, 'structural')
+    assert.ok(report.notes.some((note) => note.includes('cross-platform-precheck')))
+    assert.ok(report.findings.some((entry) => entry.code === 'LOADER_IMPORT_MISMATCH'), 'legacy advisory finding should remain compatible')
+  })
+
+  await check('junittest and packcheck keep legacy output with narrowed-role notes', async () => {
+    const target = resolveTarget('neoforge', '1.21.1')
+    const project = path.join(base, 'toolkit-demo')
+    await scaffoldProject({ target, modId: 'demo', modName: 'Demo', packageName: 'com.example.demo', className: 'DemoMod', version: '0.1.0', group: 'com.example', license: 'MIT', style: defaultStyle(), includeDocs: false, outputDir: project })
+    const junit = await runToolkit(toolkitArgs({ mode: 'junittest', root: project, loader: 'neoforge', mcVersion: '1.21.1', testKind: 'game' }))
+    assert.equal(junit.data.role, 'game-test-skeleton')
+    assert.ok(junit.notes.some((note) => note.includes('branch-tests')))
+    const pack = await runToolkit(toolkitArgs({ mode: 'packcheck', root: project, loader: 'neoforge', mcVersion: '1.21.1' }))
+    assert.equal(pack.data.delegatedOverlaps.DUPLICATE_REGISTRATION, 'dependency-check')
+    assert.ok(pack.notes.some((note) => note.includes('narrowed role')))
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+process.exit(failed === 0 ? 0 : 1)
 ```
 
 ## tsconfig.json

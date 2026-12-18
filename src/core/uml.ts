@@ -170,6 +170,16 @@ export interface ExportUmlOptions {
   signal?: AbortSignal
 }
 
+/**
+ * Keep a title usable as one file name. `title` can come from untrusted jar
+ * metadata (fabric.mod.json `name`); path separators or `..` must never let it
+ * steer the output outside `outputDir`.
+ */
+function sanitizeFileName(value: string): string {
+  const cleaned = value.replace(/[^A-Za-z0-9_.-]/g, '_')
+  return cleaned === '' || cleaned === '.' || cleaned === '..' ? 'uml' : cleaned
+}
+
 /** Read the jar, build both renderings and write the requested ones. */
 export async function exportUml(jarPath: string, options: ExportUmlOptions): Promise<UmlReport> {
   const archive = await ZipArchive.open(jarPath)
@@ -186,6 +196,7 @@ export async function exportUml(jarPath: string, options: ExportUmlOptions): Pro
   const warnings: string[] = []
   const format = options.format ?? 'both'
   const title = options.title ?? path.basename(jarPath, '.jar')
+  const fileName = sanitizeFileName(title)
   await mkdir(options.outputDir, { recursive: true })
   const report: UmlReport = {
     classes: structures.length,
@@ -207,11 +218,11 @@ export async function exportUml(jarPath: string, options: ExportUmlOptions): Pro
   }
 
   if (format === 'plantuml' || format === 'both') {
-    report.plantUmlPath = path.join(options.outputDir, `${title}.puml`)
+    report.plantUmlPath = path.join(options.outputDir, `${fileName}.puml`)
     await writeFile(report.plantUmlPath, renderPlantUml(structures, title), 'utf8')
   }
   if (format === 'markdown' || format === 'both') {
-    report.markdownPath = path.join(options.outputDir, `${title}.md`)
+    report.markdownPath = path.join(options.outputDir, `${fileName}.md`)
     await writeFile(report.markdownPath, renderMarkdown(structures, title), 'utf8')
   }
   if (structures.length >= (options.maxClasses ?? 4000)) {

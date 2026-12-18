@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { writeFile, mkdir } from 'node:fs/promises'
+import { writeFile, mkdir, readFile } from 'node:fs/promises'
 
 import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { DecompileError } from '../core/errors.js'
@@ -177,6 +177,44 @@ export async function exportRuleLibrary(args: AuditToolArgs, library: RuleLibrar
   const target = path.join(outputRootFor(args), 'mc-mod-audit-rules.json')
   const bytes = await writeText(target, `${JSON.stringify(library, null, 2)}\n`)
   return { path: target, bytes }
+}
+
+/** Resolve the pattern-dialect ruleset (`rulesPath` or the builtin baseline). */
+export async function loadRuleLibrary(args: AuditToolArgs): Promise<RuleLibrary> {
+  if (args.rulesPath === undefined) return BUILTIN_RULES
+  let text: string
+  try {
+    text = await readFile(args.rulesPath, 'utf8')
+  } catch {
+    throw new DecompileError('E_JAR_NOT_FOUND', `rule file does not exist: ${args.rulesPath}`, {
+      hint: 'Pass rulesPath to a JSON rule file, or omit it to scan with the builtin baseline.',
+    })
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch (error) {
+    throw new DecompileError('E_BAD_ARGUMENT', `rule file is not valid JSON: ${(error as Error).message}`)
+  }
+  return parseRuleLibrary(parsed)
+}
+
+/**
+ * Pattern dialect of `semantic-rules` (the absorbed `rules` mode). The legacy
+ * report shape and its export filename are kept for 4.x compatibility.
+ */
+export async function runPatternRulesDialect(scan: AuditScan, args: AuditToolArgs): Promise<ModuleReport> {
+  const library = await loadRuleLibrary(args)
+  const report = runRules(scan, args, library)
+  if (args.mode === 'semantic-rules') report.mode = 'semantic-rules'
+  report.data = { ...(report.data as object | undefined), dialect: 'pattern', absorbedMode: 'rules' }
+  report.notes = [...report.notes, 'pattern dialect: absorbed `rules` mode; kept compatible through 4.x']
+  if (args.exportRules === true) {
+    const written = await exportRuleLibrary(args, library)
+    report.files.push({ path: written.path, bytes: written.bytes, action: 'created' })
+    report.notes.push(`rule library exported to ${written.path}`)
+  }
+  return report
 }
 
 /* -------------------------------------------------------------------------- */

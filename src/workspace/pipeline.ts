@@ -21,13 +21,15 @@
  * workspace is active.
  */
 
-import { mkdtemp, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { normalizeConfig, type PluginConfig } from '../config.js'
 import { COPYRIGHT_NOTICE } from '../copyright.js'
+import { loadCheckpoint, saveCheckpoint, type CheckpointState } from '../core/checkpoint.js'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
 import { loadMappings, type MappingSource } from '../core/mappings.js'
@@ -35,6 +37,7 @@ import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
+import { toSarifLog } from '../common/tiers.js'
 import { runAudit } from '../audit/run.js'
 import { parseAuditArgs } from '../audit/schema.js'
 import type { AuditMode } from '../audit/types.js'
@@ -87,8 +90,17 @@ export interface PipelineStageResult {
   skipped?: boolean
   /** v4.0.0: the stage failed but onFailure="degrade" let its dependents continue. */
   degraded?: boolean
+  /** v4.1.0: restored from a pipeline checkpoint instead of running again. */
+  resumed?: boolean
   /** Why a stage was skipped (gate, unmet condition, unresolved input, upstream policy). */
   reason?: string
+  /**
+   * v4.1.0: a skipped stage is terminal when its own gate or `when` condition
+   * decided not to run it (module disabled, target kind not applicable,
+   * condition false). Skips caused by a failed upstream stage or an unresolved
+   * input are not terminal and may run after the failure is fixed.
+   */
+  skipTerminal?: boolean
   summary: string
   findings: ModuleFinding[]
   durationMs: number
@@ -439,8 +451,25 @@ async function fixLoopStage(
   }
 }
 
-function skippedStage(stage: string, tool: PipelineStageResult['tool'], mode: string, reason: string): PipelineStageResult {
-  return { stage, tool, mode, ok: true, skipped: true, reason, summary: 'skipped: ' + reason, findings: [], durationMs: 0 }
+function skippedStage(
+  stage: string,
+  tool: PipelineStageResult['tool'],
+  mode: string,
+  reason: string,
+  terminal = false,
+): PipelineStageResult {
+  return {
+    stage,
+    tool,
+    mode,
+    ok: true,
+    skipped: true,
+    reason,
+    ...(terminal ? { skipTerminal: true } : {}),
+    summary: 'skipped: ' + reason,
+    findings: [],
+    durationMs: 0,
+  }
 }
 
 async function guardStage(
@@ -595,7 +624,7 @@ interface TraceEntry {
   id: string
   tool: string
   mode: string
-  status: 'ran' | 'failed' | 'degraded' | 'skipped'
+  status: 'ran' | 'failed' | 'degraded' | 'skipped' | 'resumed'
   ok: boolean
   skipped: boolean
   degraded: boolean
@@ -606,6 +635,110 @@ interface TraceEntry {
   durationMs: number
   summary: string
   startedAt: string
+}
+
+interface PipelineCheckpointPayload {
+  version: 1
+  fingerprint: string
+  target: string
+  workflow: { id: string; title: string; custom: boolean }
+  results: Record<string, PipelineStageResult>
+  trace: TraceEntry[]
+}
+
+interface SarifExportState {
+  requested: string
+  path: string
+  written: boolean
+  dryRun: boolean
+  results: number
+  rules: number
+  error?: string
+}
+
+/**
+ * Identity of a pipeline run for resume purposes: the normalised workflow
+ * (stages, edges, conditions, policy, inputs and arguments), the probed target
+ * (including the jar hash when one exists) and the options that change what a
+ * stage reads. A checkpoint may only be continued when all of it still matches.
+ */
+function pipelineFingerprint(
+  definition: WorkflowDefinition,
+  specs: ReadonlyArray<WorkflowStageSpec & { id: string }>,
+  args: WorkspaceToolArgs,
+  targetIdentity: Record<string, unknown>,
+  cwd: string,
+): string {
+  const signature = {
+    workflow: {
+      id: definition.id,
+      custom: definition.custom === true,
+      probe: definition.probe,
+      accepts: [...definition.accepts],
+      requiresOwnership: definition.requiresOwnership,
+      stages: specs.map((spec) => ({
+        id: spec.id,
+        tool: spec.tool,
+        mode: spec.mode,
+        needs: [...(spec.needs ?? [])],
+        when: spec.when ?? null,
+        onFailure: spec.onFailure ?? 'continue',
+        targets: spec.targets === undefined ? null : [...spec.targets],
+        deep: spec.deep === true,
+        usesMapping: spec.usesMapping === true,
+        usesForwardTarget: spec.usesForwardTarget === true,
+        patchFromFindings: spec.patchFromFindings === true,
+        args: spec.args ?? null,
+        inputs: spec.inputs ?? null,
+      })),
+    },
+    target: targetIdentity,
+    options: {
+      cwd: resolve(cwd),
+      mappingsPath: args.mappingsPath ?? null,
+      mappingsSource: args.mappingsSource ?? null,
+      mcVersion: args.mcVersion ?? null,
+      loader: args.loader ?? null,
+      modId: args.modId ?? null,
+      outputDir: args.outputDir ?? null,
+    },
+  }
+  return createHash('sha256').update(JSON.stringify(signature)).digest('hex')
+}
+
+function restorePipelineResults(
+  payload: unknown,
+  specs: ReadonlyArray<{ id: string }>,
+): Record<string, PipelineStageResult> {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return {}
+  const results = (payload as Record<string, unknown>).results
+  if (typeof results !== 'object' || results === null || Array.isArray(results)) return {}
+  const known = new Set(specs.map((spec) => spec.id))
+  const restored: Record<string, PipelineStageResult> = {}
+  for (const [id, raw] of Object.entries(results as Record<string, unknown>)) {
+    if (!known.has(id) || typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue
+    const record = raw as Partial<PipelineStageResult>
+    if (record.ok !== true || record.skipped === true) continue
+    if (
+      typeof record.tool !== 'string' ||
+      typeof record.mode !== 'string' ||
+      typeof record.summary !== 'string' ||
+      typeof record.durationMs !== 'number' ||
+      !Array.isArray(record.findings)
+    ) {
+      continue
+    }
+    restored[id] = {
+      ...(record as PipelineStageResult),
+      stage: id,
+      ok: true,
+      skipped: false,
+      degraded: false,
+      resumed: true,
+      durationMs: 0,
+    }
+  }
+  return restored
 }
 
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
@@ -767,6 +900,72 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     throw new DecompileError('E_BAD_ARGUMENT', 'workflow stages contain a dependency cycle')
   }
 
+  // 4b. Checkpoint state (v4.1.0). The fingerprint ties a saved run to its exact
+  // workflow, target (with jar hash when there is one) and options; resuming
+  // anything else would silently skip stages that never ran for this input.
+  const checkpointKey = args.checkpoint
+  const checkpointTarget = probe?.target ?? resolve(cwd, target)
+  const fingerprint = pipelineFingerprint(
+    definition,
+    specs,
+    args,
+    {
+      path: checkpointTarget,
+      kind: probe?.kind ?? kind,
+      loader: probe?.loader ?? null,
+      mcVersion: probe?.mcVersion ?? null,
+      modId: probe?.modId ?? null,
+      sha256: probe?.preflight?.sha256 ?? null,
+    },
+    cwd,
+  )
+  const checkpointCreatedAt = new Date().toISOString()
+  let checkpointOriginalCreatedAt: string | undefined
+  let restored: Record<string, PipelineStageResult> = {}
+  const checkpointErrors: string[] = []
+  let checkpointSaved = false
+  if (checkpointKey !== undefined) {
+    const existing = await loadCheckpoint(checkpointKey)
+    if (args.resume) {
+      let mismatch: string | undefined
+      if (existing === undefined) {
+        report.findings.push(
+          finding('warning', 'PIPELINE_CHECKPOINT_MISSING', `no checkpoint named "${checkpointKey}" was found; starting this workflow from the beginning`),
+        )
+        report.notes.push(`Checkpoint "${checkpointKey}" was not found, so this run started from the beginning.`)
+      } else if (existing.mode !== 'pipeline') {
+        mismatch = `checkpoint "${checkpointKey}" belongs to mode "${existing.mode}", not pipeline`
+      } else {
+        const payload = existing.payload
+        const record =
+          typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined
+        if (record === undefined || record.version !== 1 || typeof record.fingerprint !== 'string' || record.fingerprint !== fingerprint) {
+          mismatch = `checkpoint "${checkpointKey}" was saved for a different workflow, target or options (fingerprint does not match)`
+        }
+      }
+      if (mismatch !== undefined) {
+        report.findings.push(
+          finding('error', 'PIPELINE_CHECKPOINT_MISMATCH', mismatch, {
+            suggestion: 'Use the same workflow, target and options, pass a new checkpoint key, or clear the old one with mode="checkpoint", action="clear".',
+          }),
+        )
+        report.summary = 'checkpoint not reusable'
+        return finishReport(report)
+      }
+      if (existing !== undefined) {
+        checkpointOriginalCreatedAt = existing.createdAt
+        restored = restorePipelineResults(existing.payload, specs)
+        if (Object.keys(restored).length > 0) {
+          report.findings.push(
+            finding('info', 'PIPELINE_CHECKPOINT_RESUMED', `resuming from checkpoint "${checkpointKey}": ${String(Object.keys(restored).length)} completed stage(s) restored; the rest run in dependency order`),
+          )
+        }
+      }
+    } else if (existing !== undefined) {
+      report.notes.push(`Checkpoint "${checkpointKey}" already existed; resume was not requested, so its saved progress is replaced by this run.`)
+    }
+  }
+
   // 5. Execute in dependency order, recording every decision in the trace.
   const resultsById = new Map<string, PipelineStageResult>()
   const blocked = new Map<string, string>()
@@ -827,16 +1026,18 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       }
       return null
     }
+    // The gate reflects the CURRENT config and target, not the checkpoint: a
+    // stage that ran before its module was disabled (or deep analysis turned
+    // off) must not be restored as if it still applied.
+    const gate = gateReason()
+    const saved = restored[id]
 
-    if (state.abortedBy !== null) {
+    if (result === undefined && state.abortedBy !== null) {
       result = skippedStage(id, spec.tool, spec.mode, `aborted after stage "${state.abortedBy}" failed (onFailure: "abort")`)
-    } else if (blocked.has(id)) {
+    } else if (result === undefined && blocked.has(id)) {
       result = skippedStage(id, spec.tool, spec.mode, blocked.get(id)!)
-    } else {
-      const gate = gateReason()
-      if (gate !== null) {
-        result = skippedStage(id, spec.tool, spec.mode, gate)
-      }
+    } else if (result === undefined && gate !== null) {
+      result = skippedStage(id, spec.tool, spec.mode, gate, true)
     }
 
     if (result === undefined && spec.when !== undefined) {
@@ -860,7 +1061,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
         }
       }
       if (result === undefined && conditionMet === false) {
-        result = skippedStage(id, spec.tool, spec.mode, `condition not met: ${spec.when}`)
+        result = skippedStage(id, spec.tool, spec.mode, `condition not met: ${spec.when}`, true)
         result.data = { condition: spec.when, conditionResult: false }
       }
     }
@@ -886,6 +1087,11 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
             suggestion: `Check the reference against $stages.<stageId>.data.<field> or $stages.<stageId>.findings (available: ${[...resultsById.keys()].join(', ') || 'none yet'}).`,
           }),
         )
+      } else if (saved !== undefined) {
+        // Restore only after every current-run precondition passed: an earlier
+        // success must not bypass an upstream abort/block, a newly-false
+        // `when`, or an input the current run can no longer resolve.
+        result = { ...saved, stage: id, resumed: true, durationMs: 0 }
       } else {
         const runner = async (): Promise<PipelineStageResult> => {
           if (spec.patchFromFindings === true) {
@@ -955,7 +1161,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       id,
       tool: spec.tool,
       mode: spec.mode,
-      status: result.skipped === true ? 'skipped' : result.degraded === true ? 'degraded' : result.ok ? 'ran' : 'failed',
+      status: result.resumed === true ? 'resumed' : result.skipped === true ? 'skipped' : result.degraded === true ? 'degraded' : result.ok ? 'ran' : 'failed',
       ok: result.ok,
       skipped: result.skipped === true,
       degraded: result.degraded === true,
@@ -967,6 +1173,62 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       summary: result.summary,
       startedAt,
     })
+
+    // Persist after every completed stage (except dry runs) so a failure later
+    // in the graph never loses the work already done.
+    if (checkpointKey !== undefined && !args.dryRun) {
+      // `doneIds` is the progress ledger: a stage skipped by its own gate or a
+      // false `when` is terminal and counts as resolved. Only stages that
+      // actually ran are saved as restorable results, so a terminal skip is
+      // re-evaluated (against the then-current config) on the next run.
+      const runIds: string[] = []
+      const doneIds: string[] = []
+      for (const spec of specs) {
+        const stageResult = resultsById.get(spec.id)
+        if (stageResult === undefined) continue
+        if (stageResult.ok === true && stageResult.skipped !== true) {
+          runIds.push(spec.id)
+          doneIds.push(spec.id)
+        } else if (stageResult.skipped === true && stageResult.skipTerminal === true) {
+          doneIds.push(spec.id)
+        }
+      }
+      const skippedByDesign = doneIds.length - runIds.length
+      const savedResults: Record<string, PipelineStageResult> = {}
+      for (const stageId of runIds) {
+        const copy: PipelineStageResult = { ...resultsById.get(stageId)! }
+        delete copy.resumed
+        savedResults[stageId] = copy
+      }
+      const payload: PipelineCheckpointPayload = {
+        version: 1,
+        fingerprint,
+        target: checkpointTarget,
+        workflow: { id: definition.id, title: definition.title, custom: definition.custom === true },
+        results: savedResults,
+        trace,
+      }
+      const state: CheckpointState = {
+        version: 1,
+        key: checkpointKey,
+        mode: 'pipeline',
+        target: checkpointTarget,
+        done: doneIds,
+        total: specs.length,
+        createdAt: checkpointOriginalCreatedAt ?? checkpointCreatedAt,
+        updatedAt: new Date().toISOString(),
+        note:
+          `pipeline ${definition.title}: ${String(doneIds.length)}/${String(specs.length)} stage(s) resolved` +
+          (skippedByDesign > 0 ? ` (${String(skippedByDesign)} skipped by design)` : ''),
+        payload,
+      }
+      try {
+        await saveCheckpoint(state)
+        checkpointSaved = true
+      } catch (error) {
+        checkpointErrors.push(errorMessage(error))
+      }
+    }
   }
 
   // Emit results in declaration order (the topological order only decides *when* they run).
@@ -981,8 +1243,40 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   }
 
+  if (checkpointErrors.length > 0) {
+    report.findings.push(
+      finding('warning', 'PIPELINE_CHECKPOINT_WRITE_FAILED', `checkpoint "${String(checkpointKey)}" could not be saved: ${checkpointErrors[checkpointErrors.length - 1]}`),
+    )
+  }
+  const completedStages = stages.filter((stage) => stage.ok === true && stage.skipped !== true)
+  const terminalSkipped = stages.filter((stage) => stage.skipped === true && stage.skipTerminal === true)
+  const blockedSkipped = stages.filter((stage) => stage.skipped === true && stage.skipTerminal !== true)
+  const failedStages = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
+  // Settled = ran successfully or intentionally skipped (config gate, target
+  // kind not applicable, `when` false). An intentional skip is a final outcome,
+  // not a failure that should keep asking the caller to fix and resume.
+  const settledStages = [...completedStages, ...terminalSkipped]
+  const unresolved = failedStages.length > 0 || blockedSkipped.length > 0
+  const resumedCount = stages.filter((stage) => stage.resumed === true).length
+  const checkpointInfo =
+    checkpointKey === undefined
+      ? undefined
+      : {
+          key: checkpointKey,
+          mode: 'pipeline',
+          target: checkpointTarget,
+          saved: checkpointSaved,
+          completed: settledStages.length,
+          total: stages.length,
+          resumed: resumedCount,
+          done: settledStages.map((stage) => stage.stage),
+          ...(terminalSkipped.length > 0 ? { skippedByDesign: terminalSkipped.map((stage) => stage.stage) } : {}),
+          ...(args.dryRun ? { dryRun: true } : {}),
+          ...(checkpointErrors.length > 0 ? { error: checkpointErrors[checkpointErrors.length - 1] } : {}),
+        }
+
   const ran = stages.filter((stage) => stage.skipped !== true)
-  const failed = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
+  const failed = failedStages
   const attach = await attachReport(args, {
     preset,
     target: probePublic?.target ?? target,
@@ -996,7 +1290,9 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.skipTerminal === true ? { skipTerminal: true } : {}),
       ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.resumed === true ? { resumed: true } : {}),
       ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       durationMs: stage.durationMs,
@@ -1021,12 +1317,62 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
         unmapped: typeof refactorStage.data?.unmapped === 'number' ? refactorStage.data.unmapped : 0,
       }
 
-  report.summary =
+  const summaryBase =
     preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
+    (resumedCount > 0 ? ', ' + String(resumedCount) + ' resumed from checkpoint' : '') +
     (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
     (mappingState?.mounted === true ? ', mapping ' + String(mappingState.source ?? 'mounted') : '') +
     (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
     (attached === undefined ? '' : ', attached to ' + String(attached.slug))
+
+  // Complete the report BEFORE projecting it to SARIF: makeReport starts at
+  // ok:true with zero counters and an empty summary, so a log built earlier
+  // claimed success for a failed workflow and reported every count as zero.
+  // The clone is taken after finishReport (real ok/counters/summary) and before
+  // the export's own PIPELINE_SARIF_* finding is added, so the log never
+  // contains itself.
+  report.summary = summaryBase
+  finishReport(report)
+  let sarifInfo: SarifExportState | undefined
+  if (args.sarifPath !== undefined) {
+    const absolute = resolve(cwd, args.sarifPath)
+    const log = toSarifLog(structuredClone(report))
+    const results = log.runs[0]?.results.length ?? 0
+    const rules = log.runs[0]?.tool.driver.rules?.length ?? 0
+    if (args.dryRun) {
+      report.findings.push(
+        finding('info', 'PIPELINE_SARIF_DRY_RUN', `would write ${absolute} — ${String(results)} result(s) in ${String(rules)} rule(s)`),
+      )
+      sarifInfo = { requested: args.sarifPath, path: absolute, written: false, dryRun: true, results, rules }
+    } else {
+      try {
+        await mkdir(dirname(absolute), { recursive: true })
+        const text = JSON.stringify(log, null, 2) + '\n'
+        await writeFile(absolute, text, 'utf8')
+        report.files.push({ path: absolute, bytes: Buffer.byteLength(text), action: 'created' })
+        report.findings.push(
+          finding('info', 'PIPELINE_SARIF_WRITTEN', `${String(results)} result(s) in ${String(rules)} rule(s) → ${absolute}`, {
+            suggestion: 'Upload the SARIF log to your code scanning dashboard; every result comes from a finding the workflow stages already made.',
+          }),
+        )
+        sarifInfo = { requested: args.sarifPath, path: absolute, written: true, dryRun: false, results, rules }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        report.findings.push(finding('error', 'PIPELINE_SARIF_WRITE_FAILED', `${absolute}: ${message}`))
+        sarifInfo = { requested: args.sarifPath, path: absolute, written: false, dryRun: false, results, rules, error: message }
+      }
+    }
+  }
+
+  report.summary =
+    summaryBase +
+    (sarifInfo === undefined
+      ? ''
+      : sarifInfo.written
+        ? ', SARIF → ' + basename(sarifInfo.path)
+        : sarifInfo.dryRun
+          ? ', SARIF dry run'
+          : ', SARIF failed')
 
   const tables: Array<{ title: string; headers: string[]; rows: string[][] }> = [
     {
@@ -1036,7 +1382,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
         stage.stage,
         stage.tool,
         stage.mode,
-        stage.skipped === true ? 'skipped' : stage.degraded === true ? 'degraded' : stage.ok ? 'ok' : 'issues',
+        stage.resumed === true ? 'resumed' : stage.skipped === true ? 'skipped' : stage.degraded === true ? 'degraded' : stage.ok ? 'ok' : 'issues',
         String(stage.findings.length),
         String(stage.durationMs),
         stage.summary,
@@ -1090,6 +1436,19 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       ]),
     })
   }
+  if (sarifInfo !== undefined) {
+    tables.push({
+      title: 'SARIF export',
+      headers: ['property', 'value'],
+      rows: [
+        ['path', sarifInfo.path],
+        ['written', sarifInfo.written ? 'yes' : sarifInfo.dryRun ? 'no (dry run)' : 'no (failed)'],
+        ['results', String(sarifInfo.results)],
+        ['rules', String(sarifInfo.rules)],
+        ...(sarifInfo.error === undefined ? [] : [['error', sarifInfo.error]]),
+      ],
+    })
+  }
 
   report.data = {
     preset,
@@ -1097,6 +1456,8 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     ...(fixLoop === undefined ? {} : { fixLoop }),
     ...(probePublic === undefined ? {} : { probe: probePublic }),
     ...(mappingState === undefined ? {} : { mapping: mappingState }),
+    ...(checkpointInfo === undefined ? {} : { checkpoint: checkpointInfo }),
+    ...(sarifInfo === undefined ? {} : { sarif: sarifInfo }),
     workflow: {
       id: definition.id,
       title: definition.title,
@@ -1125,7 +1486,9 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.skipTerminal === true ? { skipTerminal: true } : {}),
       ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.resumed === true ? { resumed: true } : {}),
       ...(stage.reason === undefined ? {} : { reason: stage.reason }),
       summary: stage.summary,
       findings: stage.findings.length,
@@ -1136,7 +1499,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     highlights: stages.map((stage) => ({
       label: stage.stage,
       detail: stage.summary,
-      severity: stage.skipped === true ? 'info' : stage.ok ? 'info' : 'error',
+      severity: stage.skipped === true || stage.resumed === true ? 'info' : stage.ok ? 'info' : 'error',
     })),
   }
 
@@ -1193,6 +1556,27 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       report.nextSteps.push('No patch was written: that usually means none of the findings had a fix recipe, so open one finding and fix it by hand.')
     }
   }
+  if (checkpointKey !== undefined) {
+    if (args.dryRun) {
+      report.notes.push(`dryRun: checkpoint "${checkpointKey}" was not written.`)
+    } else if (checkpointSaved) {
+      report.notes.push(
+        `Checkpoint "${checkpointKey}" saved: ${String(settledStages.length)}/${String(stages.length)} stage(s) resolved` +
+          (terminalSkipped.length > 0 ? ` (${String(terminalSkipped.length)} skipped by design)` : '') +
+          (resumedCount > 0 ? ` (${String(resumedCount)} resumed from a previous run)` : '') +
+          '.',
+      )
+    }
+  }
+  if (sarifInfo !== undefined) {
+    if (sarifInfo.written) {
+      report.notes.push(`SARIF 2.1.0 log written to ${sarifInfo.path} (${String(sarifInfo.results)} result(s), ${String(sarifInfo.rules)} rule(s)).`)
+    } else if (sarifInfo.dryRun) {
+      report.notes.push(`dryRun: SARIF log was not written to ${sarifInfo.path}.`)
+    } else {
+      report.notes.push(`SARIF log was not written to ${sarifInfo.path}: ${sarifInfo.error ?? 'unknown error'}.`)
+    }
+  }
   if (attached === undefined) {
     if (attach.ok === false && attach.reason === 'not-found') {
       report.notes.push(
@@ -1206,6 +1590,21 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   } else if (attached.dryRun === true) {
     report.notes.push('dryRun: the overview was not written to the workspace store.')
+  }
+  if (checkpointKey !== undefined && !args.dryRun && checkpointErrors.length === 0) {
+    if (unresolved) {
+      const hint = failedStages.length > 0 ? 'after fixing the failed stage(s)' : 'after fixing the unresolved stage inputs'
+      report.nextSteps.push(
+        `Resume this workflow with mc_mod_workspace mode="pipeline", checkpoint="${checkpointKey}", resume=true and the same workflow/target ${hint}.`,
+      )
+    } else {
+      report.nextSteps.push(
+        `All stages are checkpointed; clear the checkpoint with mc_mod_workspace mode="checkpoint", action="clear", key="${checkpointKey}" when you no longer need it.`,
+      )
+    }
+  }
+  if (sarifInfo?.written === true) {
+    report.nextSteps.push(`Upload ${sarifInfo.path} to your code scanning dashboard.`)
   }
   report.nextSteps.push('Read one stage in full: run that stage on its own with the same target.')
   return finishReport(report)

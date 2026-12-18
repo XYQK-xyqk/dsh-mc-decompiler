@@ -33,6 +33,13 @@ export interface CheckpointState {
   createdAt: string
   updatedAt: string
   note?: string
+  /**
+   * Optional persisted payload for non-sweep checkpoints (v4.1.0: a pipeline
+   * run's per-stage results and execution trace, so a failed workflow can resume
+   * without re-running the stages that already succeeded). Taint sweeps leave
+   * this unset and keep their tiny entry-set state.
+   */
+  payload?: unknown
 }
 
 export interface CheckpointSummary {
@@ -61,6 +68,10 @@ export async function loadCheckpoint(key: string): Promise<CheckpointState | und
     const text = await readFile(checkpointPath(key), 'utf8')
     const parsed = JSON.parse(text) as Partial<CheckpointState>
     if (typeof parsed !== 'object' || parsed === null) return undefined
+    const payload =
+      typeof parsed.payload === 'object' && parsed.payload !== null && !Array.isArray(parsed.payload)
+        ? (parsed.payload as Record<string, unknown>)
+        : undefined
     return {
       version: 1,
       key: typeof parsed.key === 'string' ? parsed.key : key,
@@ -71,6 +82,7 @@ export async function loadCheckpoint(key: string): Promise<CheckpointState | und
       createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
       note: typeof parsed.note === 'string' ? parsed.note : undefined,
+      ...(payload === undefined ? {} : { payload }),
     }
   } catch {
     return undefined

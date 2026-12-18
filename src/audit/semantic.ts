@@ -28,6 +28,8 @@ import { throwIfAborted } from '../core/errors.js'
 import { disassemble } from '../core/bytecode.js'
 import { finishReport, makeReport, type ModuleFinding, type ModuleReport } from '../common/module.js'
 import { scanMethodFlow } from './dataflow.js'
+import { runPatternRulesDialect } from './modes-extra.js'
+import { runBytecodeRules } from './deep/rulesdsl.js'
 import type { AuditScan } from './scan.js'
 import type { AuditToolArgs } from './schema.js'
 
@@ -279,6 +281,15 @@ async function loadRules(args: AuditToolArgs, outputDir: string): Promise<{ rule
 }
 
 export async function runSemanticRules(scan: AuditScan, args: AuditToolArgs, signal?: AbortSignal): Promise<ModuleReport> {
+  const dialect = args.dialect ?? (args.mode === 'rules' ? 'pattern' : args.mode === 'bytecode-rules' ? 'sequence' : 'semantic')
+  if (dialect === 'pattern') return await runPatternRulesDialect(scan, args)
+  if (dialect === 'sequence') {
+    const report = await runBytecodeRules(scan, args, signal)
+    if (args.mode === 'semantic-rules') report.mode = 'semantic-rules'
+    report.data = { ...(report.data as object | undefined), dialect: 'sequence', absorbedMode: 'bytecode-rules' }
+    report.notes = [...report.notes, 'sequence dialect: absorbed `bytecode-rules` mode; kept compatible through 4.x']
+    return report
+  }
   const report = makeReport('semantic-rules', scan.jarPath, '', COPYRIGHT_NOTICE)
   const outputDir = args.outputDir === undefined ? args.cwd : resolve(args.cwd, args.outputDir)
   const loaded = await loadRules(args, outputDir)
@@ -329,6 +340,7 @@ export async function runSemanticRules(scan: AuditScan, args: AuditToolArgs, sig
 
   report.summary = `${matches.length} match(es) across ${facts.length} method(s) using ${loaded.rules.length} rule(s)`
   report.data = {
+    dialect: 'semantic',
     rules: loaded.rules.length,
     source: loaded.source,
     methods: facts.length,

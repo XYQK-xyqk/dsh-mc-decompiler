@@ -233,6 +233,8 @@ async function runJunit(args: ToolkitToolArgs): Promise<ToolkitReport> {
   out.files = result.files
   out.findings = result.findings
   out.notes = [...result.warnings, ...(result.skipped.length > 0 ? [`skipped: ${result.skipped.join(', ')}`] : [])]
+  out.notes.push('narrowed role: JUnit test cases belong to forward `branch-tests`; this mode keeps the @GameTest skeleton and the legacy JUnit template for 4.x compatibility.')
+  out.data = { role: 'game-test-skeleton', testKind: args.testKind ?? 'both', delegatedTo: ['branch-tests'] }
   out.nextSteps = [
     'Add the JUnit coordinates printed above to build.gradle, then run `./gradlew test`.',
     'Game tests only run under `./gradlew runGameTestServer`; the template names a structure the mod must ship.',
@@ -450,8 +452,12 @@ async function runPackCheck(args: ToolkitToolArgs, signal?: AbortSignal): Promis
   })
   const out = emptyReport('packcheck', args.root, `${result.errors} error(s), ${result.warnings} warning(s) across ${result.checked.classes} class(es)`)
   out.findings = result.findings
-  out.notes = result.warningsText
-  out.data = { checked: result.checked, modIds: result.modIds }
+  out.notes = [...result.warningsText, 'narrowed role: packcheck stays the combined gate/stage; overlapping rules are delegated to dependency-check (DUPLICATE_REGISTRATION), langcheck (lang) and registry-graph (models).']
+  out.data = {
+    checked: result.checked,
+    modIds: result.modIds,
+    delegatedOverlaps: { DUPLICATE_REGISTRATION: 'dependency-check', lang: 'langcheck', model: 'registry-graph' },
+  }
   out.nextSteps = result.errors > 0
     ? ['Fix the errors before `./gradlew build`: duplicate registrations and broken lang files crash at load time.']
     : result.warnings === 0 && result.infos === 0

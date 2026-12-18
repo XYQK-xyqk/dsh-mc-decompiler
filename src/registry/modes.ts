@@ -184,7 +184,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'decompile_mc_mod_jar/graph',
     dispositions: [
       { mode: 'decompile_mc_mod_jar/graph', action: 'authority', note: '整 jar 的继承/实现/调用/构造四类边，Mermaid 输出。' },
-      { mode: 'decompile_mc_mod_jar/uml', action: 'absorb', note: '只画继承/实现边（PlantUML + Markdown）；v4 吸收为 graph 的 umlFormat 输出。' },
+      { mode: 'decompile_mc_mod_jar/uml', action: 'absorb', note: '只画继承/实现边（PlantUML + Markdown）；v4.1 已吸收为 graph 的 umlFormat 输出（graph 同时返回 uml 视图），旧 mode 保留为兼容别名。' },
       { mode: 'mc_mod_audit/callchain', action: 'keep', note: '单类出发的类级调用图（含出 jar 边），是其问题的权威视图。' },
       { mode: 'mc_mod_audit/impl-graph', action: 'keep', note: '接口/抽象类实现契约图（含未实现抽象方法检查），是其问题的权威视图。' },
       { mode: 'mc_mod_audit/arch-map', action: 'keep', note: '按包折叠的多层级架构图，见 architecture 集群。' },
@@ -217,7 +217,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
       { mode: 'mc_mod_forward/api-compat', action: 'authority', note: 'API 表面模型与破坏性变更判定的唯一权威，基于共享 apisurface.ts（Java/Kotlin，旧侧可读 jar）。' },
       { mode: 'mc_mod_bridge/version-diff', action: 'redirect', note: '同为跨版本 API 破坏判定，但用自带粗解析器；v4 重定向/别名为 api-compat。' },
       { mode: 'mc_mod_forward/mkdocs', action: 'keep', note: 'API 文档站点（Javadoc→MkDocs，每导出类型一页）的权威，消费 apisurface.extractApi。' },
-      { mode: 'mc_mod_toolkit/api', action: 'narrow', note: '自带 parseJava 的扁平 Markdown 提取；收窄为 apisurface 的输出格式或别名。' },
+      { mode: 'mc_mod_toolkit/api', action: 'narrow', note: 'v4.1 已收窄：改为复用 forward engineering apisurface 提取器，只保留扁平表单 API.md 输出格式；旧 parseJava 路径不再主导。' },
       { mode: 'mc_mod_forward/semver', action: 'keep', note: '下游消费者：按 surface 差异推荐 SemVer 升级并查跨文件版本冲突。' },
     ],
   },
@@ -247,8 +247,8 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_audit/semantic-rules',
     dispositions: [
       { mode: 'mc_mod_audit/semantic-rules', action: 'authority', note: '单一规则评估权威：requires/forbids/tainted/sequence + 自定义 rulesPath/exportRules。' },
-      { mode: 'mc_mod_audit/rules', action: 'narrow', note: 'string/member/class 作用域的模式规则，收敛为同一引擎的 dialect。' },
-      { mode: 'mc_mod_audit/bytecode-rules', action: 'narrow', note: '多步调用序列 DSL，收敛为同一引擎的 sequence dialect。' },
+      { mode: 'mc_mod_audit/rules', action: 'narrow', note: 'string/member/class 作用域的模式规则，收敛为 semantic-rules dialect="pattern"（v4.1 已落地，旧 mode 兼容保留）。' },
+      { mode: 'mc_mod_audit/bytecode-rules', action: 'narrow', note: '多步调用序列 DSL，收敛为 semantic-rules dialect="sequence"（v4.1 已落地，旧 mode 兼容保留）。' },
       { mode: 'mc_mod_bridge/guard', action: 'keep', note: '同一规则库的源码侧投影（写 mc-mod-guard-rules.json 并 lint 工程）。' },
     ],
   },
@@ -258,7 +258,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_audit/dataflow',
     dispositions: [
       { mode: 'mc_mod_audit/dataflow', action: 'authority', note: '字面量种子跨方法跨类的实参传播图（线性栈效应模型，遇不可建模指令记账不猜）。' },
-      { mode: 'mc_mod_audit/constants', action: 'absorb', note: '字面量全部使用点 + 调用方方法；收敛为 dataflow 的 usages 视图。' },
+      { mode: 'mc_mod_audit/constants', action: 'absorb', note: '字面量全部使用点 + 调用方方法；v4.1 已收敛为 dataflow view="usages"，旧 mode 兼容保留。' },
       { mode: 'mc_mod_audit/taint-flow', action: 'keep', note: 'source→sink 污点链（区分已验证/未验证）的问题权威，与 dataflow 共享线性抽象解释骨架。' },
       { mode: 'mc_mod_audit/semantic-rules', action: 'keep', note: '规则检测层，复用 scanMethodFlow。' },
     ],
@@ -294,7 +294,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
       { mode: 'mc_mod_forward/registry-graph', action: 'authority', note: '注册引用事实权威：节点/引用边/孤立注册/静态初始化环/无模型。' },
       { mode: 'mc_mod_toolkit/assets', action: 'keep', note: '从注册声明生成 blockstate/model/lang/recipe，消费注册事实。' },
       { mode: 'mc_mod_forward/dependency-check', action: 'keep', note: '保留并作为“跨文件重复 registry id”冲突规则的权威。' },
-      { mode: 'mc_mod_toolkit/packcheck', action: 'narrow', note: 'DUPLICATE_REGISTRATION 收敛到 dependency-check；缺失模型/语言收敛到 registry-graph/langcheck。' },
+      { mode: 'mc_mod_toolkit/packcheck', action: 'narrow', note: 'v4.1 已收窄：仍作为合并打包 gate/stage，overlap 委托记录到 data.delegatedOverlaps：DUPLICATE_REGISTRATION→dependency-check、lang→langcheck、model→registry-graph。' },
     ],
   },
   {
@@ -321,7 +321,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_forward/branch-tests',
     dispositions: [
       { mode: 'mc_mod_forward/branch-tests', action: 'authority', note: 'JUnit 边界用例生成权威：真实比较/null/switch 分支 → 边界三元组 → 反射调用真实方法，断言留 TODO。' },
-      { mode: 'mc_mod_toolkit/junittest', action: 'narrow', note: 'JUnit5 模板 + @GameTest 骨架；JUnit 用例角色归 branch-tests，junittest 收窄为 @GameTest 骨架或别名。' },
+      { mode: 'mc_mod_toolkit/junittest', action: 'narrow', note: 'v4.1 已收窄为 @GameTest 骨架角色（data.role="game-test-skeleton"）；JUnit 用例角色归 forward branch-tests，旧 JUnit 模板为 4.x 兼容保留。' },
     ],
   },
   {
@@ -360,7 +360,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     authority: 'mc_mod_forward/cross-platform-precheck',
     dispositions: [
       { mode: 'mc_mod_forward/cross-platform-precheck', action: 'authority', note: '多目标共享源码的线级危害权威（loader import 泄漏、moved API、Java 级别）。' },
-      { mode: 'author_mc_mod_code/check', action: 'narrow', note: '专注生成脚手架的结构性问题（括号、类/包/文件不一致、残留 __MOD_ID__、缺失 import）；过期的 API/错 loader import 规则应复用 cross-platform-precheck。' },
+      { mode: 'author_mc_mod_code/check', action: 'narrow', note: 'v4.1 已收窄：报告 scope="structural"，专注脚手架结构问题（括号、类/包/文件不一致、残留 __MOD_ID__、缺失 import）；过期 API/错 loader import 以 cross-platform-precheck 为权威，旧检查项保留为兼容提示。' },
     ],
   },
   {

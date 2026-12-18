@@ -60,6 +60,12 @@ export interface WorkspaceToolArgs {
   iOwnTheRights?: boolean
   /** workspace action=route: the natural-language goal to classify. */
   text?: string
+  /** pipeline (v4.1.0): save stage results + trace under this key for a later resume. */
+  checkpoint?: string
+  /** pipeline: continue from the saved checkpoint with the same key. */
+  resume: boolean
+  /** pipeline: also write the merged workflow findings as a SARIF 2.1.0 log at this path. */
+  sarifPath?: string
   dryRun: boolean
   /** v3.0.0: deprecation notes, carried into the report so the caller learns the new spelling. */
   notes: string[]
@@ -110,6 +116,9 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
     mappingsSource: asString(raw.mappingsSource),
     iOwnTheRights: asBoolean(raw.iOwnTheRights, false),
     text: asString(raw.text),
+    checkpoint: asString(raw.checkpoint),
+    resume: asBoolean(raw.resume, false),
+    sarifPath: asString(raw.sarifPath),
     dryRun: !write.value,
     maxFiles: asNumber(raw.maxFiles, 2_000, 1, 200_000) ?? 2_000,
   }
@@ -148,6 +157,11 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   }
 
   if (mode === 'pipeline') {
+    if (args.resume && args.checkpoint === undefined) {
+      throw new DecompileError('E_BAD_ARGUMENT', 'pipeline resume=true needs `checkpoint` (the saved key to continue from)', {
+        hint: 'Pass the same key a previous run saved, e.g. checkpoint="wf-resume" resume=true.',
+      })
+    }
     if (raw.workflow !== undefined) {
       // v4.0.0: a custom declarative DAG takes precedence over `preset`.
       // Normalise (and validate) it here so a malformed workflow fails before any stage runs.
@@ -190,6 +204,10 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
         hint: `Use one of: ${MAPPING_SOURCES.join(', ')}.`,
       })
     }
+  } else if (args.resume || args.checkpoint !== undefined || args.sarifPath !== undefined) {
+    throw new DecompileError('E_BAD_ARGUMENT', '`checkpoint`, `resume` and `sarifPath` are only valid with mode="pipeline"', {
+      hint: 'Remove them for other workspace modes; pipeline resume uses mode="pipeline", checkpoint="<key>", resume=true.',
+    })
   }
 
   if (mode === 'explain' && (args.error ?? '').trim() === '' && (args.path ?? '').trim() === '') {
@@ -257,6 +275,9 @@ export const workspaceParameters = {
     mappingsSource: { type: 'string', enum: [...MAPPING_SOURCES], description: 'pipeline: mapping source to mount for an obfuscated jar. Omit or "auto" to use the probe suggestion (srg for forge/neoforge, yarn for fabric/quilt, mojang otherwise); "file" needs mappingsPath.' },
     iOwnTheRights: { type: 'boolean', description: 'pipeline: confirms you wrote the jar or hold a licence that permits analysing it. Required for the jar presets: audit-full, reverse-inspect and security-audit.' },
     text: { type: 'string', description: 'workspace action="route": a natural-language goal, a jar path, a project path or a crash sample. Returns ranked tool/mode candidates with suggested args and missing preconditions; it never calls a tool and never fills a consent flag.' },
+    checkpoint: { type: 'string', description: 'pipeline (v4.1.0): save the completed stage results and execution trace under this key. A later run with the same key, workflow and target can pass resume=true to continue after the failed stage.' },
+    resume: { type: 'boolean', description: 'pipeline: continue from the checkpoint named by `checkpoint` (same workflow, target and options). Completed stages are reported with status "resumed" and are not re-run; a mismatched checkpoint is rejected with PIPELINE_CHECKPOINT_MISMATCH.' },
+    sarifPath: { type: 'string', description: 'pipeline: also write the merged workflow findings as a SARIF 2.1.0 log to this path (relative paths resolve against cwd). Honours write:false as a dry run (PIPELINE_SARIF_DRY_RUN).' },
     write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
     dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },

@@ -391,7 +391,9 @@ interface ConstantCaller {
 }
 
 export function runConstants(scan: AuditScan, args: AuditToolArgs): ModuleReport {
-  const report = makeReport('constants', scan.jarPath, '', COPYRIGHT_NOTICE)
+  const usagesView = args.view === 'usages'
+  const report = makeReport(usagesView ? 'dataflow' : 'constants', scan.jarPath, '', COPYRIGHT_NOTICE)
+  if (usagesView) report.notes = [...report.notes, 'usages view: absorbed `constants` mode under dataflow']
   const value = args.value ?? ''
   if (value === '') {
     report.findings.push(
@@ -501,6 +503,7 @@ export function runConstants(scan: AuditScan, args: AuditToolArgs): ModuleReport
   }
 
   report.data = {
+    ...(usagesView ? { view: 'usages' } : {}),
     value,
     exact: args.exact,
     kind: numericWanted ? 'number' : 'string',

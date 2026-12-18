@@ -369,7 +369,7 @@ async function appendBuildCheck(report: AuthoringReport, args: AuthorToolArgs, c
     ...(context.signal === undefined ? {} : { signal: context.signal }),
   })
   const checks: CheckReport =
-    report.checks ?? { filesChecked: 0, errors: 0, warnings: 0, infos: 0, findings: [], skipped: [], notes: [] }
+    report.checks ?? { scope: 'structural', filesChecked: 0, errors: 0, warnings: 0, infos: 0, findings: [], skipped: [], notes: [] }
   for (const item of build.findings) {
     checks.findings.push({
       file: item.file ?? '',

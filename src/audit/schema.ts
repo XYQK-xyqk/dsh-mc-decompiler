@@ -34,6 +34,10 @@ export interface AuditToolArgs {
   method?: string
   /** constants: the literal to trace. */
   value?: string
+  /** dataflow view: `chains` (default) or the absorbed constants `usages` view. */
+  view?: 'chains' | 'usages'
+  /** semantic-rules dialect: semantic (default), pattern (absorbed `rules`) or sequence (absorbed `bytecode-rules`). */
+  dialect?: 'semantic' | 'pattern' | 'sequence'
   /** constants: match the literal exactly instead of as a substring. */
   exact: boolean
   /** callchain: start class (falls back to className). */
@@ -114,6 +118,20 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
   const className = asString(raw.className)
   const fromClass = asString(raw.fromClass)
   const value = asString(raw.value)
+  const viewRaw = asString(raw.view)
+  if (viewRaw !== undefined && viewRaw !== 'chains' && viewRaw !== 'usages') {
+    throw new DecompileError('E_BAD_ARGUMENT', 'view must be one of: chains, usages')
+  }
+  const dialectRaw = asString(raw.dialect)
+  if (dialectRaw !== undefined && dialectRaw !== 'semantic' && dialectRaw !== 'pattern' && dialectRaw !== 'sequence') {
+    throw new DecompileError('E_BAD_ARGUMENT', 'dialect must be one of: semantic, pattern, sequence')
+  }
+  const dialect = dialectRaw ?? (mode === 'rules' ? 'pattern' : mode === 'bytecode-rules' ? 'sequence' : mode === 'semantic-rules' ? 'semantic' : undefined)
+  if ((mode === 'semantic-rules' || mode === 'rules' || mode === 'bytecode-rules') && dialect === 'sequence' && options.deep !== true) {
+    throw new DecompileError('E_DEEP_ANALYSIS_DISABLED', 'The sequence rule dialect is disabled in this profile.', {
+      hint: 'Set `enableDeepAnalysis: true` in the plugin config (cordis.patch.yml) and reload the plugin.',
+    })
+  }
   const sample = asString(raw.sample)
   const samplePath = asString(raw.samplePath)
   if (mode === 'cfg' && className === undefined) {
@@ -159,6 +177,8 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     className,
     method: asString(raw.method),
     value,
+    view: viewRaw,
+    dialect,
     exact: asBoolean(raw.exact),
     fromClass,
     toClass: asString(raw.toClass),
@@ -227,7 +247,17 @@ export const auditParameters = {
     },
     value: {
       type: 'string',
-      description: 'constants (required): the literal to trace — e.g. "minecraft:diamond_sword", "net.example.api", "64".',
+      description: 'constants / dataflow (required): the literal to trace — e.g. "minecraft:diamond_sword", "net.example.api", "64".',
+    },
+    view: {
+      type: 'string',
+      enum: ['chains', 'usages'],
+      description: 'dataflow: `chains` (default) follows a seed across methods; `usages` is the absorbed constants literal-usage view.',
+    },
+    dialect: {
+      type: 'string',
+      enum: ['semantic', 'pattern', 'sequence'],
+      description: 'semantic-rules: `semantic` (default), `pattern` (absorbed rules dictionary dialect) or `sequence` (absorbed bytecode-rules multi-step dialect).',
     },
     exact: {
       type: 'boolean',
