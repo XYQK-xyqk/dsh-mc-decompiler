@@ -2,6 +2,25 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.2.1] — 2026-12-20
+
+主题：**挂载映射的 `decompile` 阶段默认改写 SRG 成员引用 + `autoProbe()` 透传 `obfuscation.pipeline` 摘要**。只包含 2026-12-20 真实样本回归报告第 6 节的两个最小修复；Cloth Config 字符串启发式噪声、多模块依赖解析等其他遗留不在本版范围内。
+
+### 1. `decompileStage` 在挂载映射时默认 `renameContent: true`
+
+- `src/workspace/pipeline.ts` 的 `decompileStage` 在 `spec.usesMapping === true` 且本轮 `mappingArgs` 非空时，在 `...mappingArgs` 之后、`...spec.args` 之前默认注入 `renameContent: true`。`reverse-inspect` 等挂载了映射的工作流因此会实际改写反编译源码中的 SRG 成员引用（`m_\d+_` / `f_\d+_`），不再只重命名文件与类型声明；`spec.args` 仍可显式传入 `renameContent: false` 关闭；未挂载映射（`mappingArgs` 为空）的 clean JAR 不会开启。
+- 不覆盖 `rewriteMixinStrings`，保持 `src/core/rename.ts` 的 `'auto'` 默认：带 `remap = false` 的 Mixin 注解字符串按原样保留并继续给出 warning，其余 `@Inject` 成员字面量正常改写。`decompileStage` 改为导出，供回归测试直接驱动。
+
+### 2. `autoProbe()` 透传 `obfuscation.pipeline`
+
+- `src/workspace/autoprobe.ts` 的 `ProbeObfuscation` 新增可选 `pipeline?: ObfuscationPipelineSummary`（复用 `src/types.ts` 的现有类型）。`probeJar` 在 `assessment.pipeline` 存在时透传摘要并浅拷贝 `layerIds`（`{ ...assessment.pipeline, layerIds: [...assessment.pipeline.layerIds] }`），`nativeEra` 与非 `nativeEra` 两个分支一致处理，外部修改返回值不会污染 `preflight`；零分 clean JAR 仍不产生 `pipeline`；`probeWorkspace` 保持不添加。
+
+### 3. 测试与版本
+
+- `test/v420-obfuscation.mjs` 由 4 项增至 6 项：断言边界混淆 JAR 的 `autoProbe().obfuscation.pipeline` 与 `preflight.obfuscation.pipeline` 的 `layers / layerIds / difficulty / band` 一致，且副本的 `layerIds` 独立；零分 `demo-fabric.jar` 的 `obfuscation.pipeline` 保持 `undefined`。
+- 新增 `test/v421-fixes.mjs`（4 项，无外网）：用本套件自写并用本机 `javac --release 17` 编译的 Java 注解/类与最小 TSRG 映射表驱动 `decompileStage`，验证挂载映射默认改写成员调用与字段引用（并保留 `remap = false` Mixin 字符串、改写其余 `@Inject` 字面量且给出 warning）、`spec.args: { renameContent: false }` 显式关闭、以及未挂载 `mappingArgs` 时不改写。接入 `package.json` 的 `scripts.test`（`features-v421-fixes`）。
+- 版本升到 `4.2.1`（`package.json`、`src/common/version.ts`、README / checklist / 报告索引 checks 链与 `docs/FULL-SOURCE.md` 同步）。**测试**：全量 77 套件 / 2401 checks 全绿。
+
 ## [4.2.0] — 2026-12-20
 
 主题：**修复混淆 JAR 前置探测误判 + `migration-check` 的 forward target 透传 + `autoProbe` 元数据精度与多加载器工程识别 + `action:"route"` 意图推荐与前提检查**。7 个工具、105 个模式不变；`autoProbe` 的 `needsMapping` 不再把 moderate 级混淆的模组误判为 `clean`，自动探测的 Gradle 工程也不会再静默回退到 `neoforge 1.21.1`，JAR 的 `mcVersion` 与 Gradle 工程的 `loader` / `modId` 不再粗粒度或为空；`route` 对反混淆/反编译目标优先推荐 `reverse-inspect`，短迁移目标优先 `migration-check`，且不再对已有工程目录误报缺少 target。

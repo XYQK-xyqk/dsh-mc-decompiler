@@ -30,7 +30,7 @@ import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
 import { inspectProjectMetadata, type ProjectLoader } from '../forward/util.js'
-import type { PreflightReport } from '../types.js'
+import type { ObfuscationPipelineSummary, PreflightReport } from '../types.js'
 
 export type ProbeTargetKind = 'jar' | 'workspace'
 
@@ -49,6 +49,8 @@ export interface ProbeObfuscation {
   nativeEra: boolean
   /** 0..1 share of sampled class names that look machine-generated (jar targets only). */
   score?: number
+  /** Pipeline second-opinion summary, when the preflight assessment ran one. */
+  pipeline?: ObfuscationPipelineSummary
   signals: string[]
   /** Whether a mapping table is needed before bytecode analysis. */
   needsMapping: boolean
@@ -248,11 +250,16 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
   const mcVersionSource: AutoProbeResult['mcVersionSource'] = overrideVersion !== '' ? 'override' : picked.source
   const assessment = preflight.obfuscation
   const nativeEra = assessment.native === true
+  const pipeline: ObfuscationPipelineSummary | undefined =
+    assessment.pipeline === undefined
+      ? undefined
+      : { ...assessment.pipeline, layerIds: [...assessment.pipeline.layerIds] }
   const obfuscation: ProbeObfuscation = nativeEra
     ? {
         status: 'unobfuscated-era',
         nativeEra: true,
         score: assessment.score,
+        ...(pipeline === undefined ? {} : { pipeline }),
         signals: [...assessment.signals],
         needsMapping: false,
       }
@@ -260,6 +267,7 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
         status: assessment.verdict,
         nativeEra: false,
         score: assessment.score,
+        ...(pipeline === undefined ? {} : { pipeline }),
         signals: [...assessment.signals],
         needsMapping: assessment.verdict !== 'clean',
       }

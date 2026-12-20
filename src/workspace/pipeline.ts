@@ -301,7 +301,7 @@ function defaultPluginRoot(): string {
  * with the mounted mapping arguments passed through. Used by `reverse-inspect`
  * (and any future workflow whose `stages` include `{ tool: 'decompiler', mode: 'decompile' }`).
  */
-async function decompileStage(
+export async function decompileStage(
   spec: WorkflowStageSpec,
   jarPath: string,
   args: WorkspaceToolArgs,
@@ -323,6 +323,7 @@ async function decompileStage(
     outputDir,
     iOwnTheRights: true,
     ...(spec.usesMapping === true ? mappingArgs : {}),
+    ...(spec.usesMapping === true && Object.keys(mappingArgs).length > 0 ? { renameContent: true } : {}),
     ...(spec.args ?? {}),
   }
   const report = await executeDecompileTool(raw, {

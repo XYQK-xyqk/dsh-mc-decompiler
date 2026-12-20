@@ -228,6 +228,41 @@ try {
     assert.ok(probe.obfuscation.signals.some((signal) => signal.includes('single-character names')))
   })
 
+  await check('autoProbe exposes the same pipeline summary as preflight', async () => {
+    const probe = await autoProbe(moderateJar, { cwd })
+    const fromPreflight = probe.preflight?.obfuscation.pipeline
+    assert.ok(fromPreflight, 'preflight pipeline summary missing')
+    assert.ok(probe.obfuscation.pipeline, 'probe.obfuscation.pipeline missing')
+    assert.deepEqual(
+      {
+        layers: probe.obfuscation.pipeline.layers,
+        layerIds: probe.obfuscation.pipeline.layerIds,
+        difficulty: probe.obfuscation.pipeline.difficulty,
+        band: probe.obfuscation.pipeline.band,
+      },
+      {
+        layers: fromPreflight.layers,
+        layerIds: fromPreflight.layerIds,
+        difficulty: fromPreflight.difficulty,
+        band: fromPreflight.band,
+      },
+      'probe pipeline summary should match preflight',
+    )
+  })
+
+  await check('autoProbe pipeline summary is detached from the preflight object', async () => {
+    const probe = await autoProbe(moderateJar, { cwd })
+    const fromPreflight = probe.preflight?.obfuscation.pipeline
+    const fromProbe = probe.obfuscation.pipeline
+    assert.ok(fromPreflight && fromProbe, 'pipeline summaries should exist')
+    assert.notStrictEqual(fromProbe, fromPreflight, 'pipeline summary should be a copy')
+    assert.notStrictEqual(fromProbe.layerIds, fromPreflight.layerIds, 'layerIds should be a fresh array')
+    fromProbe.layerIds.push('mutated')
+    fromProbe.difficulty = 999
+    assert.ok(!fromPreflight.layerIds.includes('mutated'), 'preflight layerIds must stay untouched')
+    assert.equal(fromPreflight.difficulty, 26, 'preflight difficulty must stay untouched')
+  })
+
   await check('a light pipeline stack at the same boundary score stays clean', async () => {
     // 18 two-letter names (no single-character rename trigger) + SourceFile kept:
     // only synthetic-noise (weight 8) fires, so the pipeline is light and the jar
@@ -261,6 +296,7 @@ try {
     assert.equal(probe.obfuscation.needsMapping, false)
     assert.equal(probe.suggestedMappingSource, null)
     assert.equal(probe.preflight?.obfuscation.pipeline, undefined, 'clean zero-score jar should not pay for a full scan')
+    assert.equal(probe.obfuscation.pipeline, undefined, 'clean zero-score jar must not report a pipeline summary')
     assert.ok(!probe.obfuscation.signals.some((signal) => signal.includes('obfuscation-pipeline second opinion')))
   })
 } finally {
