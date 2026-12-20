@@ -60,7 +60,12 @@ export interface WorkflowStageSpec {
   deep?: boolean
   /** Decompiler stage receives the mounted mapping table arguments (mappingsSource / mappingsPath / mcVersion). */
   usesMapping?: boolean
-  /** Forward stage receives the probe-resolved `${loader} ${mcVersion}` target when forward supports it. */
+  /**
+   * Forward stage receives the probe-resolved `${loader} ${mcVersion}` target.
+   * When the probed pair is not in FORWARD_TARGETS (or could not be resolved),
+   * the stage is skipped with PIPELINE_FORWARD_TARGET_UNSUPPORTED instead of
+   * silently falling back to the forward tool's default target.
+   */
   usesForwardTarget?: boolean
   /** fix-loop style: run refactor-patch over the non-info findings collected so far. */
   patchFromFindings?: boolean
@@ -104,14 +109,14 @@ const AUDIT_FULL_STAGES: readonly WorkflowStageSpec[] = [
 
 const RELEASE_FULL_STAGES: readonly WorkflowStageSpec[] = [
   { tool: 'forward', mode: 'dependency-check' satisfies ForwardMode },
-  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
-  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode },
-  { tool: 'forward', mode: 'release-check' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'release-check' satisfies ForwardMode, usesForwardTarget: true },
 ]
 
 const FIX_LOOP_STAGES: readonly WorkflowStageSpec[] = [
-  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode },
-  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode, usesForwardTarget: true },
   { tool: 'forward', mode: 'perf-scan' satisfies ForwardMode },
   { tool: 'forward', mode: 'refactor-patch' satisfies ForwardMode, patchFromFindings: true },
 ]
@@ -134,7 +139,7 @@ const SECURITY_AUDIT_STAGES: readonly WorkflowStageSpec[] = [
 
 const MIGRATION_CHECK_STAGES: readonly WorkflowStageSpec[] = [
   { tool: 'forward', mode: 'dependency-check' satisfies ForwardMode },
-  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode, usesForwardTarget: true },
   { tool: 'forward', mode: 'semantic-migrate' satisfies ForwardMode, usesForwardTarget: true },
   { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
 ]

@@ -21,10 +21,15 @@ import { resolve as resolvePath, join } from 'node:path'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
 import type { MappingSource } from '../core/mappings.js'
+import {
+  collectMinecraftVersionHints,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from '../core/minecraft-version.js'
 import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
-import { detectFlavor, detectModId } from '../forward/util.js'
+import { inspectProjectMetadata, type ProjectLoader } from '../forward/util.js'
 import type { PreflightReport } from '../types.js'
 
 export type ProbeTargetKind = 'jar' | 'workspace'
@@ -54,6 +59,8 @@ export interface AutoProbeResult {
   target: string
   kind: ProbeTargetKind
   loader: string | null
+  /** All loaders found for the target; a multi-loader Gradle root lists every platform. */
+  loaders?: ProjectLoader[]
   loaderConfidence?: string
   mcVersion: string | null
   mcVersionSource: 'metadata' | 'candidates' | 'gradle.properties' | 'override' | null
@@ -106,7 +113,13 @@ function probeError(target: string, resolved: string, detail: string): Decompile
   )
 }
 
-function pickJarVersion(preflight: PreflightReport, metadataVersion: string | undefined): { version: string | null; source: AutoProbeResult['mcVersionSource'] } {
+function pickJarVersion(
+  preflight: PreflightReport,
+  metadataVersion: string | undefined,
+  versionHints: readonly MinecraftVersionHint[],
+): { version: string | null; source: AutoProbeResult['mcVersionSource']; hint?: MinecraftVersionHint } {
+  const selected = selectMinecraftVersion(versionHints)
+  if (selected !== undefined) return { version: selected.value, source: 'metadata', hint: selected }
   const declared = metadataVersion ?? preflight.declaredMinecraftVersion
   if (declared !== undefined) {
     const match = VERSION_IN_TEXT.exec(declared)
@@ -149,29 +162,52 @@ export async function autoProbe(target: string, options: ProbeOptions = {}): Pro
 
 async function probeWorkspace(absolute: string, options: ProbeOptions): Promise<AutoProbeResult> {
   throwIfAborted(options.signal, 'The autoProbe')
-  const flavor = await detectFlavor(absolute)
-  const modId = await detectModId(absolute)
+  const project = await inspectProjectMetadata(absolute)
+  const flavor = project.flavor
+  const modId = project.modId
   const overrideVersion = (options.mcVersion ?? '').trim()
   const overrideLoader = (options.loader ?? '').trim()
   const mcVersion = overrideVersion !== '' ? overrideVersion : flavor.mcVersion ?? null
   const mcVersionSource: AutoProbeResult['mcVersionSource'] =
-    overrideVersion !== '' ? 'override' : flavor.mcVersion !== undefined ? 'gradle.properties' : null
+    overrideVersion !== ''
+      ? 'override'
+      : project.mcVersionOrigin === 'metadata'
+        ? 'metadata'
+        : flavor.mcVersion !== undefined
+          ? 'gradle.properties'
+          : null
   const loader = overrideLoader !== '' ? overrideLoader : flavor.loader ?? null
   const nativeEra = mcVersion !== null && mcVersionAtLeastSafe(mcVersion, '26.1')
   const signals = ['project directory: obfuscation is a property of a compiled jar']
   if (nativeEra) signals.push('Minecraft 26.1+ ships unobfuscated: no mapping layer is involved')
   const evidence: string[] = ['directory: ' + absolute]
-  evidence.push(loader === null ? 'loader not declared in project metadata or build script' : 'loader ' + loader + ' (project metadata or build script)')
+  evidence.push(
+    loader === null
+      ? 'loader not declared in project metadata or build script'
+      : 'loader ' +
+          loader +
+          ' (' +
+          (project.loaders.length > 1 ? `multi-loader project: ${project.loaders.join(', ')}` : 'project metadata or build script') +
+          ')',
+  )
+  if (project.loaders.length > 1) evidence.push('loaders aggregated from project metadata and build scripts: ' + project.loaders.join(', '))
   evidence.push(
     mcVersion === null
       ? 'Minecraft version not declared (gradle.properties minecraft_version / mc_version / minecraftVersion not found)'
       : 'Minecraft ' + mcVersion + ' (' + (mcVersionSource ?? 'detected') + ')',
   )
-  if (modId !== undefined) evidence.push('modId ' + modId + ' (project metadata or gradle.properties)')
+  if (mcVersionSource === 'metadata') {
+    const selected = selectMinecraftVersion(project.versionHints)
+    if (selected !== undefined) {
+      evidence.push(`Minecraft version evidence: ${selected.value} from ${selected.source} (${selected.kind}; "${selected.constraint}")`)
+    }
+  }
+  if (modId !== undefined) evidence.push('modId ' + modId + ' (' + (project.modIdSource ?? 'project metadata or gradle.properties') + ')')
   return {
     target: absolute,
     kind: 'workspace',
     loader,
+    loaders: [...project.loaders],
     mcVersion,
     mcVersionSource,
     modId: modId ?? null,
@@ -190,13 +226,15 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
   let metadata: Awaited<ReturnType<typeof readModMetadata>>
   let mixins: Awaited<ReturnType<typeof extractMixins>>
   let preflight: PreflightReport
+  let versionHints: MinecraftVersionHint[] = []
   try {
     throwIfAborted(options.signal, 'The autoProbe')
     summary = await summarizeJar(archive, absolute, sizeBytes, sha256)
     loader = await detectLoader(archive)
     metadata = await readModMetadata(archive, loader.type)
     mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
-    preflight = await scanPreflight({ summary, loader, metadata, mixins, archive })
+    versionHints = await collectMinecraftVersionHints(archive)
+    preflight = await scanPreflight({ summary, loader, metadata, mixins, archive, versionHints })
   } finally {
     await archive.close()
   }
@@ -205,7 +243,7 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
   const overrideLoader = (options.loader ?? '').trim()
   const detectedLoader = loader.type === 'unknown' ? null : loader.type
   const resolvedLoader = overrideLoader !== '' ? overrideLoader : detectedLoader
-  const picked = pickJarVersion(preflight, metadata?.minecraftVersion)
+  const picked = pickJarVersion(preflight, metadata?.minecraftVersion, versionHints)
   const mcVersion = overrideVersion !== '' ? overrideVersion : picked.version
   const mcVersionSource: AutoProbeResult['mcVersionSource'] = overrideVersion !== '' ? 'override' : picked.source
   const assessment = preflight.obfuscation
@@ -232,12 +270,18 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
       ? 'Minecraft version not declared in metadata'
       : 'Minecraft ' + mcVersion + ' (' + (mcVersionSource ?? 'detected') + ')',
   )
+  if (picked.hint !== undefined) {
+    evidence.push(`Minecraft version evidence: ${picked.hint.value} from ${picked.hint.source} (${picked.hint.kind}; "${picked.hint.constraint}")`)
+  }
   evidence.push(...preflight.obfuscation.signals)
   if (nativeEra) evidence.push('unobfuscated era: readable net/minecraft names, no mapping table is involved')
+  const knownLoaders: readonly ProjectLoader[] = ['forge', 'neoforge', 'fabric', 'quilt']
+  const jarLoaders = resolvedLoader !== null && (knownLoaders as readonly string[]).includes(resolvedLoader) ? [resolvedLoader as ProjectLoader] : []
   return {
     target: absolute,
     kind: 'jar',
     loader: resolvedLoader,
+    loaders: jarLoaders,
     loaderConfidence: String(preflight.loaderConfidence),
     mcVersion,
     mcVersionSource,

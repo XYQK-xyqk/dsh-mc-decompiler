@@ -282,11 +282,26 @@ export interface ObfuscationAssessment {
    * A mapping table is not involved, so none should be requested.
    */
   native: boolean
-  /** 0..1 share of sampled classes whose names look machine-generated. */
+  /** 0..1 share of class names that look machine-generated. */
   score: number
   sampledClasses: number
+  /**
+   * Present when a borderline name score triggered the deeper
+   * `obfuscation-pipeline` second opinion (or when that check could not run).
+   * This keeps the preflight verdict and the pipeline verdict explainable from
+   * the same report instead of being two unrelated numbers.
+   */
+  pipeline?: ObfuscationPipelineSummary
   signals: string[]
   samples: string[]
+}
+
+/** Summary of the `obfuscation-pipeline` analysis used to confirm a borderline preflight score. */
+export interface ObfuscationPipelineSummary {
+  layers: number
+  layerIds: string[]
+  difficulty: number
+  band: 'light' | 'moderate' | 'heavy' | 'hardened'
 }
 
 /** Everything the preflight mode reports before any decompilation happens. */

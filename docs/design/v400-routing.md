@@ -153,6 +153,7 @@ npm run build && node scripts/gen-mode-convergence.mjs
 - **典型建议**：崩溃日志/异常栈 → `mc_mod_workspace/explain`（并回填 `error`）；混淆或安全审计类 JAR 目标 → `mc_mod_workspace/pipeline` + `preset:"security-audit"`；其它 JAR → `reverse-inspect`；工程目录上的迁移/兼容检查 → `migration-check`；`author_mc_mod_code/*`、`mc_mod_toolkit/*`、`mc_mod_forward/*`、`mc_mod_bridge/*` 的候选也来自同一张规则表。
 - **与中间件的关系**：意图路由只给建议（`recommended` + `suggestedArgs`），不隐藏地执行任何工具；真正调用仍走第 2 步的 `createRoutedTools` 包装，命中路由时照常写 `meta.redirectedFrom`。
 - **验证**：`test/v400-features.mjs` `[2]` 覆盖条件求值器、`[3]` 覆盖 `routeIntent` 的候选排序/建议/缺条件/不代填同意标志、`[4]` 覆盖 `action="route"` 的报告形状与禁用错误、`[6]` 覆盖配置开关与 prompt 段注册；共 36 项。
+- **v4.2.0 意图打分与前提检查修正**：`routeIntent` 在关键词规则之外识别反混淆/反编译/逆向/字符串查看等意图：强反向意图（反混淆、去混淆、逆向、字符串查看，以及带混淆/字符串上下文或非大纲类的纯反编译）把 `mc_mod_workspace/pipeline` 提到 0.88 并建议 `preset:"reverse-inspect"`；仅询问类结构大纲时仍让 `decompile_mc_mod_jar/decompile` 排第一且保留 reverse-inspect 备选。短迁移/升级/跨版本/port 目标在 workspace 上把 pipeline 提到 0.88、`preset:"migration-check"`，只有明确说“语义迁移 / semantic-migrate”时才让 `mc_mod_forward/semantic-migrate` 保持第一。安全审计目标仍推荐 `security-audit`（0.84）。`preconditionsFor` 改为接收 `hasTarget`：已提供有效 jar/工程目录时不再报缺 `target`，只在确实缺失时提示；jar 管线仍列出 `iOwnTheRights` 且不代填。`test/v420-route.mjs` 以 10 项中英文用例覆盖以上场景。
 
 ## 8. 真实 DSH 验收（0.3.0-rc.2）与 schema 约束
 
@@ -169,5 +170,5 @@ targetKind: {
 
 - 启动无 `entry did not activate` 警告，7 个工具均可调用。
 - 系统提示可见：新会话零工具调用下模型原样复述 `v4.0.0 routing guide` 的 6 个预设、`action="route"`、`meta.redirectedFrom`、`needs/when/onFailure/inputs` 与两条 consent 禁令。
-- `action="route"`：`demo-fabric.jar` + 许可证问题 → `mc_mod_audit/license-audit`（0.77，缺 `iOwnTheRights: true`，2 个候选）；临时工程目录 + 迁移到 NeoForge 1.21.1 → `mc_mod_forward/semantic-migrate`（0.65，3 个候选）；两者均 `ok` 且无顶层 `meta`。
+- `action="route"`：`demo-fabric.jar` + 许可证问题 → `mc_mod_audit/license-audit`（0.77，缺 `iOwnTheRights: true`，2 个候选）；临时工程目录 + 迁移到 NeoForge 1.21.1 → `mc_mod_workspace/pipeline`（`preset:"migration-check"`，0.88，已无 target 缺失误报；v4.0.0 当时为 `semantic-migrate` 0.65，v4.2.0 修正）；两者均 `ok` 且无顶层 `meta`。
 - 自定义 DAG `perf-check → dep-check → recipe-check → never-jar`（`needs` 显式、两处 `when`）在真实会话一次调用 `mc_mod_workspace` 跑通：`custom: 3/4 stage(s) ran`，`never-jar` 跳过原因 `condition not met: targetKind == 'jar'`，`Execution trace` 表 4 行状态 `ran/ran/ran/skipped`，`autoProbe` 识别 `workspace / fabric / 1.21.1 / demo_proj`。

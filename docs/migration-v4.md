@@ -105,7 +105,7 @@ v4.0.0 是主版本，但为了不破坏 v3.x 的调用方，本版**没有删�
 - `when`：安全条件表达式（见 4.2）；省略即恒真。
 - `onFailure`：`continue | skip | degrade | abort`，默认 `continue`（见 4.3）。
 - `usesMapping`：把自动挂载好的映射参数注入该 decompiler 阶段。
-- `usesForwardTarget`：把 `autoProbe` 得到的 `"<loader> <mcVersion>"` 注入 forward 阶段（仅当该组合在 `FORWARD_TARGETS` 中）。
+- `usesForwardTarget`：把 `autoProbe` 得到的 `"<loader> <mcVersion>"` 注入 forward 阶段。仅当目标为 workspace 且组合在 `FORWARD_TARGETS` 中时注入；组合不受支持、`loader` / `mcVersion` 未解析或目标不是 workspace 时，该 forward 阶段**终止跳过并报 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` warning**，不再静默回退到 forward 的默认 `neoforge 1.21.1`。未声明该标志的 forward 阶段仍按 `args.target` 或 forward 默认值执行；fixed 预设不做自动探测，不受影响。
 - `args`：静态附加到阶段入参；`inputs`：动态入参（见 4.4）。
 - `patchFromFindings`：内部用（`fix-loop` 的 `refactor-patch`），把至今为止非 info 的 findings 交给补丁阶段。
 - 任一阶段来自 `decompiler` / `audit` ⇒ 整个工作流需要 `iOwnTheRights: true`；目标为 jar 而调用方未给 → 报告 `summary: "ownership not confirmed"` + finding `E_OWNERSHIP_NOT_CONFIRMED`，`data` 不产出。引擎从不伪造确认。

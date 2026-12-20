@@ -83,7 +83,7 @@ const RULES: readonly IntentRule[] = [
   { ref: 'mc_mod_toolkit/format', keywords: ['格式化', 'format', '代码风格'], label: 'format sources' },
   { ref: 'mc_mod_toolkit/rename', keywords: ['重命名', 'rename'], label: 'rename identifiers' },
   { ref: 'mc_mod_forward/pack-optimize', keywords: ['包体积', '压缩资源', 'optimize', '优化包'], label: 'pack optimize' },
-  { ref: 'mc_mod_workspace/pipeline', keywords: ['流水线', 'pipeline', '工作流', 'workflow', '全流程', '一条龙', '安全审计', '审计', 'security audit', '迁移', '检查依赖'], label: 'declared workflow' },
+  { ref: 'mc_mod_workspace/pipeline', keywords: ['流水线', 'pipeline', '工作流', 'workflow', '全流程', '一条龙', '安全审计', '审计', 'audit', 'security audit', '迁移', '迁移风险', '升级', 'migrate', 'migration', 'upgrade', '反编译', 'decompile', '反混淆', '逆向', 'reverse', '字符串', 'strings', '检查依赖'], label: 'declared workflow' },
   { ref: 'author_mc_mod_code/scaffold', keywords: ['脚手架', 'scaffold', '新建模组', '创建模组', '建工程'], label: 'scaffold a mod' },
   { ref: 'author_mc_mod_code/snippet', keywords: ['代码片段', 'snippet', '模板代码'], label: 'snippet' },
   { ref: 'author_mc_mod_code/check', keywords: ['脚手架检查', 'author check'], label: 'author check' },
@@ -125,7 +125,14 @@ function fallbackRefs(kind: 'jar' | 'workspace' | 'unknown'): readonly ModeRef[]
   return ['mc_mod_workspace/explain', 'mc_mod_workspace/pipeline', 'decompile_mc_mod_jar/decompile']
 }
 
-function preconditionsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' | 'workspace' | 'unknown', targetKind: InputKind | undefined): string[] {
+function preconditionsFor(
+  ref: ModeRef,
+  tool: string,
+  mode: string,
+  kind: 'jar' | 'workspace' | 'unknown',
+  targetKind: InputKind | undefined,
+  hasTarget: boolean,
+): string[] {
   const missing: string[] = []
   if (tool === 'decompile_mc_mod_jar' || tool === 'mc_mod_audit') missing.push('iOwnTheRights: true — only for a jar you wrote or are licensed to study')
   if (tool === 'mc_mod_toolkit' && ['migrate', 'splitmerge', 'rename', 'api'].includes(mode)) missing.push('iUnderstandOriginality: true for generated/rewritten code')
@@ -142,15 +149,74 @@ function preconditionsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' 
   }
   if (tool === 'mc_mod_workspace' && mode === 'pipeline') {
     if (kind === 'jar') missing.push('iOwnTheRights: true for the jar presets (reverse-inspect / security-audit / audit-full)')
-    if (kind === 'workspace') missing.push('target pointing at the mod project directory for migration-check / release-full')
+    if (!hasTarget) {
+      missing.push(
+        kind === 'workspace'
+          ? 'target pointing at the mod project directory for migration-check / release-full'
+          : 'target — the jar file or mod project directory to analyze',
+      )
+    }
   }
   return missing
+}
+
+interface ReverseIntent {
+  requested: boolean
+  strong: boolean
+}
+
+interface MigrationIntent {
+  requested: boolean
+  explicitSemantic: boolean
+}
+
+const REVERSE_WORD = /(反混淆|去混淆|脱壳|逆向|deobfuscat\w*|unobfuscat\w*|reverse\b|unpack\w*)/
+const REVERSE_OUTLINE = /(结构|\bstructure\b|\boutline\b|类列表|类清单)/
+const REVERSE_DECOMPILE = /(反编译|decompile\w*|拆包|反解|源码|\bsource\b)/
+const REVERSE_STRINGS = /(字符串|\bstrings?\b)/
+const REVERSE_CONTEXT = /(混淆|obfusc\w*|加固|脱壳|反混淆|去混淆|逆向|reverse|字节码|bytecode)/
+const REVERSE_INSPECT = /(查看|分析|inspect\w*|analy[sz]\w*|dump\w*)/
+const SECURITY_INTENT = /(安全审计|security\s+audit|安全评估|security\s+(?:assessment|review)|安全|security|审计|\baudit\b)/
+const MIGRATION_INTENT = /(迁移|升级|跨版本|新版本|新版|更新到|更新至|migrat\w*|upgrade|port(?:ing|ed)?\b|move to|switch to|new version|version bump)/
+const SEMANTIC_MIGRATION = /(语义(?:级)?迁移|semantic[\s-]*migrat\w*)/
+
+function analyzeReverseIntent(lower: string): ReverseIntent {
+  const reverseWord = REVERSE_WORD.test(lower)
+  const decompile = REVERSE_DECOMPILE.test(lower)
+  const strings = REVERSE_STRINGS.test(lower)
+  const context = REVERSE_CONTEXT.test(lower)
+  const inspect = REVERSE_INSPECT.test(lower)
+  const outline = REVERSE_OUTLINE.test(lower)
+  const requested = reverseWord || decompile || strings || (context && inspect)
+  const strong =
+    reverseWord ||
+    (decompile && (context || strings)) ||
+    (strings && (context || inspect)) ||
+    (decompile && !outline) ||
+    (context && inspect)
+  return { requested, strong }
+}
+
+function analyzeMigrationIntent(lower: string): MigrationIntent {
+  return { requested: MIGRATION_INTENT.test(lower), explicitSemantic: SEMANTIC_MIGRATION.test(lower) }
+}
+
+function choosePipelinePreset(kind: 'jar' | 'workspace' | 'unknown', text: string): string {
+  const lower = text.toLowerCase()
+  if (kind === 'workspace') return 'migration-check'
+  if (SECURITY_INTENT.test(lower)) return 'security-audit'
+  if (kind === 'jar') return 'reverse-inspect'
+  const reverse = analyzeReverseIntent(lower)
+  if (reverse.requested) return 'reverse-inspect'
+  const migration = analyzeMigrationIntent(lower)
+  if (migration.requested && !migration.explicitSemantic) return 'migration-check'
+  return 'audit-full'
 }
 
 function suggestedArgsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' | 'workspace' | 'unknown', target: string | null, text: string): Record<string, unknown> {
   if (tool === 'mc_mod_workspace' && mode === 'explain') return { mode: 'explain', ...(text.trim() === '' ? {} : { error: text.trim() }) }
   if (tool === 'mc_mod_workspace' && mode === 'pipeline') {
-    const preset = kind === 'jar' ? (/(混淆|obfusc|安全|security|加固)/i.test(text) ? 'security-audit' : 'reverse-inspect') : kind === 'workspace' ? 'migration-check' : 'audit-full'
+    const preset = choosePipelinePreset(kind, text)
     return { mode: 'pipeline', preset, ...(target === null ? {} : { target }) }
   }
   const base: Record<string, unknown> = { mode }
@@ -175,12 +241,30 @@ export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult 
   const fromText = textJar === null ? { path: null, kind: 'unknown' as const } : classifyTarget(textJar, cwd)
   const kind: 'jar' | 'workspace' | 'unknown' = explicit.kind !== 'unknown' ? explicit.kind : textJar !== null ? 'jar' : fromText.kind
   const targetPath = explicit.path ?? (textJar !== null ? classifyTarget(textJar, cwd).path : null)
+  const hasTarget = kind !== 'unknown' && targetPath !== null
 
   const crash = CRASH_PATTERN.test(text)
   const intent = crash ? 'crash-triage' : kind === 'jar' ? 'jar-analysis' : kind === 'workspace' ? 'project-task' : text === '' ? 'general' : 'goal'
 
   const scored: Array<{ rule: IntentRule; score: number; reasons: string[]; order: number }> = []
   const lower = text.toLowerCase()
+  const reverseIntent = analyzeReverseIntent(lower)
+  const migrationIntent = analyzeMigrationIntent(lower)
+  const securityIntent = SECURITY_INTENT.test(lower)
+  let pipelineBoost: { score: number; reason: string } | null = null
+  if (kind === 'workspace') {
+    if (migrationIntent.requested && !migrationIntent.explicitSemantic) {
+      pipelineBoost = { score: 0.88, reason: 'migration/upgrade intent — recommends the migration-check workflow' }
+    }
+  } else if (securityIntent) {
+    pipelineBoost = { score: 0.84, reason: 'security intent — recommends the security-audit workflow' }
+  } else if (reverseIntent.requested) {
+    pipelineBoost = reverseIntent.strong
+      ? { score: 0.88, reason: 'reverse/deobfuscation intent — recommends the reverse-inspect workflow' }
+      : { score: 0.62, reason: 'decompile goal — reverse-inspect workflow candidate' }
+  } else if (kind === 'unknown' && migrationIntent.requested && !migrationIntent.explicitSemantic) {
+    pipelineBoost = { score: 0.8, reason: 'migration/upgrade intent — recommends the migration-check workflow' }
+  }
   for (const [ruleIndex, rule] of RULES.entries()) {
     const ref = canonicalRef(rule.ref)
     const meta = getMode(ref.split('/')[0] as never, ref.split('/')[1] as string)
@@ -195,6 +279,10 @@ export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult 
     if (crash && (ref === 'mc_mod_workspace/explain' || ref === 'mc_mod_toolkit/logs' || ref === 'mc_mod_audit/locate')) {
       score = Math.max(score, ref === 'mc_mod_workspace/explain' ? 0.9 : 0.6)
       reasons.push('crash sample text detected')
+    }
+    if (ref === 'mc_mod_workspace/pipeline' && pipelineBoost !== null) {
+      score = Math.max(score, pipelineBoost.score)
+      reasons.push(pipelineBoost.reason)
     }
     if (score === 0) continue
     if (kind !== 'unknown') {
@@ -233,7 +321,7 @@ export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult 
       score,
       reasons: [...reasons],
       inputKind,
-      missingPreconditions: preconditionsFor(ref, tool, mode, kind, inputKind),
+      missingPreconditions: preconditionsFor(ref, tool, mode, kind, inputKind, hasTarget),
       suggestedArgs: suggestedArgsFor(ref, tool, mode, kind, targetPath, text),
     }
   })

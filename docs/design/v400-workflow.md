@@ -34,6 +34,7 @@ autoProbe(target: string, options?: { cwd?: string; signal?: AbortSignal; mcVers
 | `target` | 绝对路径 |
 | `kind` | `'jar' \| 'workspace'` |
 | `loader` | `fabric / quilt / forge / neoforge`，未识别为 `null` |
+| `loaders` | 多加载器工程的完整 loader 列表（按发现顺序去重，`loader` 为首个）；单加载器工程为单元素列表 |
 | `loaderConfidence` | 仅 jar：`detectLoader` 的置信度 |
 | `mcVersion` / `mcVersionSource` | 版本与来源：`metadata`（`fabric.mod.json` / `mods.toml` 声明的版本）\| `candidates`（manifest 等候选）\| `gradle.properties`（工程目录）\| `override`（调用方传入）\| `null` |
 | `mcVersionCandidates` | 仅 jar：所有候选版本 |
@@ -47,8 +48,8 @@ autoProbe(target: string, options?: { cwd?: string; signal?: AbortSignal; mcVers
 
 ### 2.2 探测规则
 
-- **工程目录**：`detectFlavor(root)` + `detectModId(root)`，读 `src/main/resources/META-INF/{neoforge.mods.toml,mods.toml}`、`fabric.mod.json`、`quilt.mod.json`、`gradle.properties`（`minecraft_version / mc_version / minecraftVersion`）、`build.gradle(.kts)` 插件；`mcVersionSource = 'gradle.properties'`（或 `null`）。目录没有混淆概念：`status = 'not-applicable'`、`needsMapping = false`；`nativeEra = mcVersion != null && mcVersion >= 26.1`（只作为时代提示）。
-- **JAR**：`hashFile → ZipArchive.open → summarizeJar → detectLoader → readModMetadata → extractMixins → scanPreflight`，混淆判定沿用 `scanPreflight` 的 `obfuscation` 评估（短名类占比、intermediary `class_12345`、缺失 `SourceFile`、商业保护器标记）。
+- **工程目录**：`inspectProjectMetadata(root)`（`detectFlavor` / `detectModId` 复用同一实现）读取 `src/main/resources` 与 `src/client/resources` 下的 `META-INF/{neoforge.mods.toml,mods.toml}`、`fabric.mod.json`、`quilt.mod.json`，以及根目录的 `gradle.properties` / `build.gradle(.kts)`；`modId` 可从 Fabric / Quilt 元数据取得。多加载器根目录解析 `settings.gradle(.kts)` 的 `include`（含 `projectDir` 重定向）并 BFS 发现 `subprojects/` 等子模块（如 `common` / `fabric` / `forge` / `neoforge`），聚合去重后的 `loaders` 列表；`mcVersion` 优先取根 `gradle.properties`（`minecraft_version / mc_version / minecraftVersion`），再取子模块 `gradle.properties`、最后从元数据约束里选最精确值。`mcVersionSource` 为 `gradle.properties` / `metadata` / `override`（或 `null`）。目录没有混淆概念：`status = 'not-applicable'`、`needsMapping = false`；`nativeEra = mcVersion != null && mcVersion >= 26.1`（只作为时代提示）。
+- **JAR**：`hashFile → ZipArchive.open → summarizeJar → detectLoader → readModMetadata → extractMixins → scanPreflight`，混淆判定沿用 `scanPreflight` 的 `obfuscation` 评估（全量类名的短名占比、intermediary `class_12345`、单字符类名、缺失 `SourceFile`、商业保护器标记）。`mcVersion` 由 `src/core/minecraft-version.ts` 从 JAR 内全部 loader 元数据、`MANIFEST.MF` 的 Minecraft 属性与 `Implementation-Title`/`Implementation-Version`、打包的 `gradle.properties` / Maven `pom.properties` 收集并比较证据强度选出最精确值（精确版本优先，窄区间如 `[1.20,1.20.2)` 推断补丁版本 `1.20.1`，占位符 `${…}` 跳过），不再只取声明字符串里的第一个版本；`evidence` 记录所选值、来源与原始约束。名字分数落在 0.10–0.25 边界且判 `clean` 时，`scanPreflight` 会用 `obfuscation-pipeline` 的加权层模型做二次校验：`moderate` 及以上升为需映射（`pipeline` 摘要写入 `obfuscation.pipeline`），只有 `light` 单层（如 `synthetic-noise`）时保持 `clean`，避免把洁净模组误判为需映射。
 - **26.1+ 无混淆**：当 `obfuscation.native === true`（≥4 个采样类、≥3 个可读的 `net/minecraft/...` 类、无短名/中介名）时，`status = 'unobfuscated-era'`、`nativeEra = true`、`needsMapping = false`、`suggestedMappingSource = null`——不加载任何映射表。
 - **需要映射**：非 `clean` 且非 `native` 的 jar 记 `needsMapping = true` 并给出 `suggestedMappingSource`。
 - **调用方覆盖**：`options.mcVersion` / `options.loader` 优先于探测结果，`mcVersionSource = 'override'`。
@@ -63,7 +64,7 @@ interface WorkflowStageSpec {
   targets?: readonly ('jar' | 'workspace')[]
   deep?: boolean                       // 需要 enableDeepAnalysis
   usesMapping?: boolean                // 注入已挂载的映射参数
-  usesForwardTarget?: boolean          // 注入探测得到的 forward target（如 "fabric 1.21.1"）
+  usesForwardTarget?: boolean          // 注入探测得到的 forward target（如 "fabric 1.21.1"）；不支持/未解析时跳过并告警，不回退默认值
   patchFromFindings?: boolean          // fix-loop：把已有 findings 交给 refactor-patch
   args?: Readonly<Record<string, unknown>>
 }
@@ -89,10 +90,10 @@ interface WorkflowDefinition {
 | `release-full`（旧） | project | fixed | 否 | dependency-check → recipe-audit → cross-platform-precheck → release-check |
 | `fix-loop`（旧） | project | fixed | 否 | cross-platform-precheck → recipe-audit → perf-scan → refactor-patch（autofix，消费前面阶段的 findings） |
 | `reverse-inspect`（新） | jar | auto | 是 | preflight → obfuscation-pipeline → **decompile**（`usesMapping`）→ strings |
-| `migration-check`（新） | project | auto | 否 | dependency-check → recipe-audit → semantic-migrate → cross-platform-precheck（后两个 `usesForwardTarget`） |
+| `migration-check`（新） | project | auto | 否 | dependency-check → recipe-audit → semantic-migrate → cross-platform-precheck（后三个 `usesForwardTarget`） |
 | `security-audit`（新） | jar | auto | 是 | preflight → obfuscation-pipeline → risk-report → strings → **taint-flow**（`deep: true`）→ license-audit |
 
-说明：`semantic-migrate` 不在 `ENGINEERING_MODES`（`forward/types.ts`）里，只有 `cross-platform-precheck` 受 `enableEngineering` 门控；`taint-flow` 受 `enableDeepAnalysis` 门控。
+说明：`semantic-migrate` 不在 `ENGINEERING_MODES`（`forward/types.ts`）里，只有 `cross-platform-precheck` 受 `enableEngineering` 门控；`taint-flow` 受 `enableDeepAnalysis` 门控。依赖 forward target 的内置阶段都声明了 `usesForwardTarget`：`migration-check` 为 `recipe-audit` / `semantic-migrate` / `cross-platform-precheck`，`release-full` 为 `recipe-audit` / `cross-platform-precheck` / `release-check`，`fix-loop` 为 `cross-platform-precheck` / `recipe-audit`。自动探测的 workspace 若 `loader` / `mcVersion` 未解析或组合不在 `FORWARD_TARGETS`，这些 forward 阶段**不会调用 forward 回退到默认 `neoforge 1.21.1`**，而是终止跳过（`skipped: true, skipTerminal: true`）并报 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` warning，reason 写明探测值/缺失项与未回退默认值；fixed 预设不做自动探测，不受影响。未声明 `usesForwardTarget` 的 forward 阶段仍使用 `args.target` 或 forward 自身默认值。
 
 ## 4. `pipeline` 执行流程与映射挂载
 

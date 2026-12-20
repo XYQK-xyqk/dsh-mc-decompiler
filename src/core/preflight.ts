@@ -4,18 +4,36 @@
  * Answers the questions a user should settle *before* paying for a full
  * decompile: is this file intact, what loader/Minecraft version does it target,
  * is it obfuscated or commercially protected, and what will make the decompile
- * rough? Everything here is read-only and cheap (entry names plus a small
- * sample of class headers), so `mode: "preflight"` works without Java.
+ * rough? Everything here is read-only and normally cheap (all entry names plus
+ * a small sample of class headers), so `mode: "preflight"` works without Java.
+ *
+ * A borderline clean name score (10%–25% machine-generated names) gets a
+ * second opinion from the full `obfuscation-pipeline` analysis. Real releases
+ * like Inventory Profiles Next drop most single-character names below the 25%
+ * ratio threshold while still stacking rename + stripped metadata + synthetic
+ * members into the pipeline's `moderate` band. Trusting the name ratio alone
+ * declared those jars clean and skipped mapping attachment altogether.
  */
 
 import path from 'node:path'
 
 import type { JarSummary, LoaderDetection, MixinReport, ModMetadata, ObfuscationAssessment, PreflightReport, PreflightRisk } from '../types.js'
+import { analyzePipeline, type PipelineAnalysis } from '../audit/pipeline.js'
+import { closeScan, scanJar, type AuditScan } from '../audit/scan.js'
 import { parseClassFile } from './classfile.js'
+import { collectMinecraftVersionHints, looksLikeMinecraftVersion, type MinecraftVersionHint } from './minecraft-version.js'
 import type { ZipArchive } from './zip.js'
 
 const MAX_SAMPLED_CLASSES = 12
-const MAX_OBFUSCATION_SAMPLE = 800
+/** Fixed thresholds shared with `obfuscation-pipeline`'s band calculation. */
+const LIGHTLY_OBFUSCATED_SCORE = 0.25
+const HEAVILY_OBFUSCATED_SCORE = 0.6
+/**
+ * Below the light threshold but at or above this floor: the ratio says "not
+ * proven clean" — let the pipeline's weighted layer analysis decide whether
+ * the stacked signals reach `moderate` or worse.
+ */
+const PIPELINE_BOUNDARY_MIN_SCORE = 0.1
 
 /** Java release for a class-file major version (45 = Java 1.1). */
 export function javaReleaseForMajor(major: number): string {
@@ -33,13 +51,13 @@ function simpleName(entryName: string): string {
   return slash >= 0 ? base.slice(slash + 1) : base
 }
 
-/** Share of sampled class names that look machine-generated. */
+/** Share of class names that look machine-generated. */
 function assessObfuscation(classNames: string[], sampledMajors: number[], sourceFileCount: number, entryNames: string[]): ObfuscationAssessment {
-  const sample = classNames.slice(0, MAX_OBFUSCATION_SAMPLE)
   let obfuscated = 0
   let intermediary = 0
+  let singleCharacter = 0
   const samples: string[] = []
-  for (const entry of sample) {
+  for (const entry of classNames) {
     const simple = simpleName(entry)
     if (INTERMEDIARY_NAME.test(simple)) {
       intermediary += 1
@@ -47,14 +65,16 @@ function assessObfuscation(classNames: string[], sampledMajors: number[], source
     }
     if (OBFUSCATED_NAME.test(simple)) {
       obfuscated += 1
+      if (/^[A-Za-z]$/.test(simple)) singleCharacter += 1
       if (samples.length < 6) samples.push(entry)
     }
   }
 
-  const total = Math.max(1, sample.length)
+  const total = Math.max(1, classNames.length)
   const score = Math.min(1, obfuscated / total + (intermediary / total) * 0.35)
   const signals: string[] = []
-  if (obfuscated > 0) signals.push(`${obfuscated}/${sample.length} sampled classes use 1-2 character names`)
+  if (obfuscated > 0) signals.push(`${obfuscated}/${classNames.length} classes use 1-2 character names`)
+  if (singleCharacter > 0) signals.push(`${singleCharacter} class(es) use single-character names (rename layer signal)`)
   if (intermediary > 0) signals.push(`${intermediary} classes still use intermediary names (class_12345)`)
   if (sampledMajors.length > 0 && sourceFileCount === 0) signals.push('no SourceFile attribute in the sampled classes (stripped by an obfuscator)')
   if (entryNames.some((name) => /com\/(?:allatori|zelix|guardsquare)\//.test(name))) signals.push('commercial obfuscator package detected')
@@ -62,27 +82,74 @@ function assessObfuscation(classNames: string[], sampledMajors: number[], source
 
   let verdict: ObfuscationAssessment['verdict'] = 'clean'
   if (signals.some((signal) => signal.includes('commercial') || signal.includes('protector'))) verdict = 'protected'
-  else if (score >= 0.6) verdict = 'heavily-obfuscated'
-  else if (score >= 0.25) verdict = 'lightly-obfuscated'
+  else if (score >= HEAVILY_OBFUSCATED_SCORE) verdict = 'heavily-obfuscated'
+  else if (score >= LIGHTLY_OBFUSCATED_SCORE) verdict = 'lightly-obfuscated'
 
   /*
    * Minecraft 26.x-era artifacts ship unobfuscated: `net/minecraft/…` is already a
    * real package of readable names. That is a different state from "clean", where
    * the names happen to survive a mod build — here no mapping table exists at all.
    */
-  const minecraftEntries = sample.filter((entry) => /(^|\/)net\/minecraft\//.test(entry))
+  const minecraftEntries = classNames.filter((entry) => /(^|\/)net\/minecraft\//.test(entry))
   const native =
     obfuscated === 0 &&
     intermediary === 0 &&
-    sample.length >= 4 &&
+    classNames.length >= 4 &&
     minecraftEntries.length >= 3 &&
     minecraftEntries.every((entry) => !OBFUSCATED_NAME.test(simpleName(entry)))
   if (native) signals.push("class names are already readable under net/minecraft (unobfuscated era: 26.1+); no mapping table is involved")
 
-  return { verdict, native, score: Number(score.toFixed(2)), sampledClasses: sample.length, signals, samples }
+  return { verdict, native, score: Number(score.toFixed(2)), sampledClasses: classNames.length, signals, samples }
 }
 
-function versionCandidates(metadata: ModMetadata | undefined): string[] {
+function pipelineSummary(analysis: PipelineAnalysis): NonNullable<ObfuscationAssessment['pipeline']> {
+  return {
+    layers: analysis.layers.length,
+    layerIds: analysis.layers.map((layer) => layer.id),
+    difficulty: analysis.difficulty,
+    band: analysis.band,
+  }
+}
+
+/**
+ * Resolve a borderline clean score with the full pipeline. Only `moderate` or
+ * worse promotes the verdict; a `light` stack (for example FerriteCore's lone
+ * synthetic-noise layer at difficulty 8/100) stays clean and needs no mapping.
+ */
+async function confirmBoundaryWithPipeline(jarPath: string, assessment: ObfuscationAssessment): Promise<ObfuscationAssessment> {
+  if (assessment.verdict !== 'clean' || assessment.native || assessment.score < PIPELINE_BOUNDARY_MIN_SCORE) return assessment
+  let scan: AuditScan | undefined
+  try {
+    scan = await scanJar(jarPath)
+    const analysis = analyzePipeline(scan)
+    const summary = pipelineSummary(analysis)
+    const layers = summary.layerIds.join(', ') || 'none'
+    const evidence = `obfuscation-pipeline second opinion: ${summary.layers} layer(s) [${layers}], difficulty ${summary.difficulty}/100 (${summary.band})`
+    if (summary.band === 'light') {
+      return {
+        ...assessment,
+        pipeline: summary,
+        signals: [...assessment.signals, `${evidence}; below the moderate band, keeping clean`],
+      }
+    }
+    const verdict: ObfuscationAssessment['verdict'] = summary.band === 'moderate' ? 'lightly-obfuscated' : 'heavily-obfuscated'
+    return {
+      ...assessment,
+      verdict,
+      pipeline: summary,
+      signals: [...assessment.signals, `${evidence}; promoting the clean name score to ${verdict}`],
+    }
+  } catch (error) {
+    return {
+      ...assessment,
+      signals: [...assessment.signals, `obfuscation-pipeline second opinion unavailable: ${(error as Error).message}`],
+    }
+  } finally {
+    if (scan !== undefined) await closeScan(scan)
+  }
+}
+
+function versionCandidates(metadata: ModMetadata | undefined, versionHints: readonly MinecraftVersionHint[]): string[] {
   const found = new Set<string>()
   const push = (value: string | undefined): void => {
     if (value === undefined) return
@@ -91,7 +158,16 @@ function versionCandidates(metadata: ModMetadata | undefined): string[] {
   push(metadata?.minecraftVersion)
   push(metadata?.dependencies?.minecraft)
   push(metadata?.dependencies?.minecraft_version)
-  push(metadata?.manifest?.ImplementationVersion)
+  // The manifest Implementation-Version usually names the mod's own build
+  // (15.0.166-neoforge), not Minecraft. Only keep it when it looks like an MC
+  // version; the dedicated collector already reads Minecraft-* attributes.
+  const implementationVersion = metadata?.manifest?.ImplementationVersion
+  if (implementationVersion !== undefined) {
+    for (const match of implementationVersion.matchAll(/\d+\.\d+(?:\.\d+)?/g)) {
+      if (looksLikeMinecraftVersion(match[0])) found.add(match[0])
+    }
+  }
+  for (const hint of versionHints) found.add(hint.value)
   return [...found]
 }
 
@@ -113,6 +189,8 @@ export interface PreflightInput {
   metadata?: ModMetadata
   mixins?: MixinReport
   archive: ZipArchive
+  /** Pre-collected Minecraft version hints; read from the archive when omitted. */
+  versionHints?: MinecraftVersionHint[]
 }
 
 /** Read up to `MAX_SAMPLED_CLASSES` class headers for major version / SourceFile. */
@@ -139,7 +217,8 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   const classEntries = names.filter((name) => name.toLowerCase().endsWith('.class'))
   const { majors, sourceFiles } = await sampleClassHeaders(archive, classEntries)
   const majorVersion = majors.length > 0 ? Math.max(...majors) : undefined
-  const obfuscation = assessObfuscation(classEntries, majors, sourceFiles, names)
+  const nameAssessment = assessObfuscation(classEntries, majors, sourceFiles, names)
+  const obfuscation = await confirmBoundaryWithPipeline(summary.path, nameAssessment)
 
   let duplicateEntries = 0
   const seen = new Set<string>()
@@ -151,7 +230,8 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   const zeroByteEntries = archive.entries.filter((entry) => !entry.isDirectory && entry.uncompressedSize === 0).length
   const unsafe = unsafeEntryNames(names)
   const signed = names.some(isSignatureEntry)
-  const candidates = versionCandidates(metadata)
+  const versionHints = input.versionHints ?? (await collectMinecraftVersionHints(archive))
+  const candidates = versionCandidates(metadata, versionHints)
 
   const risks: PreflightRisk[] = []
   if (obfuscation.verdict === 'protected') {

@@ -2,6 +2,42 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.2.0] — 2026-12-20
+
+主题：**修复混淆 JAR 前置探测误判 + `migration-check` 的 forward target 透传 + `autoProbe` 元数据精度与多加载器工程识别 + `action:"route"` 意图推荐与前提检查**。7 个工具、105 个模式不变；`autoProbe` 的 `needsMapping` 不再把 moderate 级混淆的模组误判为 `clean`，自动探测的 Gradle 工程也不会再静默回退到 `neoforge 1.21.1`，JAR 的 `mcVersion` 与 Gradle 工程的 `loader` / `modId` 不再粗粒度或为空；`route` 对反混淆/反编译目标优先推荐 `reverse-inspect`，短迁移目标优先 `migration-check`，且不再对已有工程目录误报缺少 target。
+
+### 1. 前置混淆探测与 `obfuscation-pipeline` 信号对齐
+
+- `src/core/preflight.ts` 的 `assessObfuscation` 不再只采样前 800 个类（移除 `MAX_OBFUSCATION_SAMPLE`），改为统计 JAR 内全部类名：短名占比（`a`、`aa`、`class_123` 等）按全部类计算，`score >= 0.25` 仍为 `lightly-obfuscated`、`>= 0.60` 仍为 `heavily-obfuscated`；同时新增「单字符类名」信号，它对应 `obfuscation-pipeline` 的 rename 层判据。无短名的洁净 JAR 分数仍为 0，不受影响。
+- 新增边界二次校验（`confirmBoundaryWithPipeline`）：当名字分数判 `clean`、非 26.1+ 无混淆 era、且 `0.10 <= score < 0.25` 时，`scanPreflight` 用 audit 侧同一个 `obfuscation-pipeline` 加权层模型（rename / 元数据剥离 / 字符串加密 / 控制流 / synthetic 噪声等，0–100）复核：
+  - pipeline 判 `moderate`（20–44）或更重 → 从 `clean` 升为 `lightly-obfuscated`（`heavy`/`hardened` 升为 `heavily-obfuscated`），`autoProbe` 的 `needsMapping` 随之为 `true`，`suggestedMappingSource` 按加载器给出（Forge/NeoForge → `srg`），工作流据此挂载映射表；Inventory Profiles Next 的 `179/800` 短名（整体约 18%）+ 3 层 / 26 分 moderate 正属此列。
+  - 只有 `light`（<20，例如仅 `synthetic-noise` 一层）的边界样本保持 `clean`、`needsMapping:false`，避免把正常的洁净开源模组误判为需要映射。
+  - 二次校验结果写入 `obfuscation.pipeline`（`{ layers, layerIds, difficulty, band }`，类型 `ObfuscationPipelineSummary` 定义在 `src/types.ts`），`signals` 同时带名字分数与 pipeline 的证据；复核自身失败时只追加 `obfuscation-pipeline second opinion unavailable: …` 信号，不改原 verdict。
+- 新增 `test/v420-obfuscation.mjs`（4 项）：18% 短名（含 4 个单字符名）+ 元数据剥离 + synthetic 的合成 Forge JAR 在 score 0.18 下被 pipeline 复核升为 `lightly-obfuscated`、`autoProbe` 给 `needsMapping:true` / `srg`；同样 score 0.18 但保留 `SourceFile`、仅 synthetic-noise 的洁净边界样本保持 `clean` / `needsMapping:false`；零分 `demo-fabric.jar` 不触发全量复核。
+
+### 2. `migration-check` 透传 forward target，不再静默回退
+
+- `src/workspace/workflows.ts` 补全依赖 forward target 的阶段声明：`migration-check` 的 `recipe-audit`、`semantic-migrate`、`cross-platform-precheck` 均标 `usesForwardTarget: true`；`release-full` 标 `recipe-audit`、`cross-platform-precheck`、`release-check`；`fix-loop` 标 `cross-platform-precheck`、`recipe-audit`。不读取 target 的 `dependency-check`、`perf-scan`、`refactor-patch` 不标。修复了 `recipe-audit` 漏标导致的 `RECIPE_LOADER_MISMATCH`（fabric 工程却按 `target is neoforge 1.21.1` 审）以及后续 `cross-platform-precheck` 的 `COMPAT_NO_SOURCES` 误导性读数。
+- `src/workspace/pipeline.ts` 对自动探测的 workspace 记录 `forwardTargetProblem`：`loader` / `mcVersion` 未解析、或 `${loader} ${mcVersion}` 不在 `FORWARD_TARGETS` 时，不再静默省略 target 让 forward schema 落到默认 `neoforge 1.21.1`；声明 `usesForwardTarget` 的 forward 阶段在 gate 之后直接终止跳过（`skipped: true, skipTerminal: true`），reason 写明探测值/缺失项、不在支持范围且未回退默认值，并追加 warning `PIPELINE_FORWARD_TARGET_UNSUPPORTED`（suggestion 提示传 `loader` / `mcVersion` 覆盖或改用受支持 target）。这些阶段不会调用 forward，因此不会产生误导性的 `RECIPE_LOADER_MISMATCH` / `RECIPE_CLEAN` / `COMPAT_NO_SOURCES`；`dependency-check` 仍照常运行，报告 `ok: true`。旧 checkpoint 中这些阶段的结果不能绕过当前 unsupported 判定。fixed 预设（`release-full` / `fix-loop` 等不做 autoProbe）保持原行为。
+- `test/v400-workflow.mjs` 由 28 项增至 31 项：断言内置预设的 `usesForwardTarget` 声明、`recipe-audit` 与自定义工作流收到探测到的 `fabric 1.21.1` target；`fabric 26.3` 不受支持组合和 `loader` / `mcVersion` 均缺失的工程都跳过后三个 target 相关阶段、给出 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` 与清晰原因、不出现默认 `neoforge 1.21.1` 的配方/兼容性 findings。
+
+### 3. `autoProbe` 的 JAR 精确版本与 Gradle 单/多加载器元数据
+
+- 新增 `src/core/minecraft-version.ts`：`collectMinecraftVersionHints` 从 JAR 内全部 loader 元数据（`fabric.mod.json`、`quilt.mod.json`、`META-INF/mods.toml`、`META-INF/neoforge.mods.toml`）、`MANIFEST.MF` 的 Minecraft 属性与 `Implementation-Title` / `Implementation-Version`、打包的 `gradle.properties` 与 Maven `pom.properties` 收集版本约束；`parseMinecraftVersionConstraint` 区分精确版本、下界/上界、通配符与区间，对窄区间 `[1.20,1.20.2)` 推断出其中唯一的补丁版本 `1.20.1`，`selectMinecraftVersion` 按证据强度选出最精确版本（裸精确 > 推断 > 下界 > 上界，约束里的 `${…}` 占位符跳过）。
+- `src/core/preflight.ts` 的 `versionCandidates` 接入上述 hints：manifest 的 `Implementation-Version` 只有看起来像 Minecraft 版本时才采纳（不再把 Mod 自身的 `15.0.166-neoforge` 当成 MC 版本），`mcVersionCandidates` 保留全部候选。
+- `src/forward/util.ts` 新增 `inspectProjectMetadata`（`detectFlavor` / `detectModId` 保持旧签名并复用它）：单工程会读取 `src/main/resources/{fabric.mod.json,quilt.mod.json,META-INF/{mods.toml,neoforge.mods.toml}}` 与 `src/client/resources` 变体，`modId` 不再漏掉 Fabric 工程的 `fabric.mod.json`；多加载器根目录解析 `settings.gradle(.kts)` 的 `include`（含 `projectDir` 重定向）并 BFS 发现 `subprojects/common/fabric/forge/neoforge` 等子模块，按模块元数据与构建脚本聚合出去重后的 `loaders` 列表，同时从根 `gradle.properties`、子模块 `gradle.properties` 与全部元数据里确定 `mcVersion` / `modId` / `mainPackage`。
+- `src/workspace/autoprobe.ts`：`AutoProbeResult` 新增可选 `loaders`（多加载器工程的完整列表，`loader` 为首个），workspace 的 `mcVersionSource` 区分 `gradle.properties`、`metadata` 与 `override`，JAR 的 `pickJarVersion` 优先用版本 hints 并把证据（值、来源、约束类型）写入 `evidence`。
+- 新增 `test/v420-autoprobe.mjs`（7 项）：单加载器 Fabric 工程（无 `mod_id`，`modId` 取自 `fabric.mod.json`）；`settings.gradle` 多加载器根目录聚合 `fabric + forge` 与 `multi_loader`；无 `settings.gradle` 的 `subprojects/` 布局聚合 `fabric + neoforge`；Fabric 依赖数组选 `1.21.1`；Forge 窄区间 `[1.20,1.20.2)` 推断 `1.20.1`；NeoForge 元数据为占位符时从 `MANIFEST.MF` 取 `1.21.1`；检测 loader 为 Fabric 但另一个元数据文件含更精确约束时从全部元数据合并选版本。
+
+### 4. `action="route"` 意图推荐与前提检查
+
+- `src/registry/intent.ts` 扩充 pipeline 的反编译/反混淆/逆向/字符串/安全审计/迁移/升级/跨版本等关键词，并新增意图判定：`analyzeReverseIntent` 将反混淆、去混淆、逆向、字符串静态查看，以及带混淆/字符串上下文的纯反编译视为强反向意图，把 `mc_mod_workspace/pipeline` 提到 0.88 并建议 `preset:"reverse-inspect"`；仅询问类结构大纲时 `decompile_mc_mod_jar/decompile` 仍保持第一、reverse-inspect 留在备选。安全审计类 JAR 目标仍推荐 `security-audit`（0.84）。
+- `analyzeMigrationIntent` + `choosePipelinePreset`：短迁移/升级/跨版本/port 目标在工程目录上把 pipeline 提到 0.88、`preset:"migration-check"`，不再被 `semantic-migrate` 反超；只有明确出现“语义迁移 / semantic-migrate”时 `semantic-migrate` 仍排第一，pipeline 作为较低分备选保留。
+- `preconditionsFor` 接收 `hasTarget`：已提供有效 JAR 或工程目录时不再提示缺少 `target`（修复“已给工程目录仍报缺 target”）；仅在确实没有可用输入路径时列出对应提示。JAR 管线的 `iOwnTheRights` 前提仍保留且不代填。
+- 新增 `test/v420-route.mjs`（10 项，中英文）：反混淆/逆向/反编译/结构大纲/安全审计推荐；短迁移多表述（含 migrate / upgrade / port / 跨版本）以及显式语义迁移的排序；同时断言缺失前提中不再出现已满足的 target、且 consent 不被代填。
+
+**测试**：新增 `test/v420-obfuscation.mjs`（4 项）、`test/v420-autoprobe.mjs`（7 项）与 `test/v420-route.mjs`（10 项），`test/v400-workflow.mjs` 增至 31 项；接入 `npm test` 后全量 76 套件 / 2395 checks 全绿。版本升到 `4.2.0`。
+
 ## [4.1.0] — 2026-12-18
 
 主题：**pipeline 断点续跑与 SARIF 导出、剩余收敛处置落地、真实开源样本回归**。7 个工具、105 个模式不变；`mc_mod_workspace` 的 `pipeline` 新增可落盘的阶段级检查点与结果导出。

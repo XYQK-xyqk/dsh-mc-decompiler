@@ -1,15 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v4.1.0
+# FULL SOURCE — dsh-mc-decompiler v4.2.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（264 files，共 93873 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（269 files，共 96241 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3520 |
+| CHANGELOG.md | 3556 |
+| CHANGELOG_6.md | 146 |
 | LICENSE | 28 |
-| README.md | 2376 |
+| README.md | 2382 |
 | cordis.patch.yml | 60 |
-| package.json | 133 |
+| package.json | 136 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -91,11 +92,12 @@
 | src/core/loader.ts | 614 |
 | src/core/mappings.ts | 914 |
 | src/core/metadata-view.ts | 163 |
+| src/core/minecraft-version.ts | 345 |
 | src/core/mixin-analysis.ts | 301 |
 | src/core/mixin.ts | 381 |
 | src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
-| src/core/preflight.ts | 269 |
+| src/core/preflight.ts | 349 |
 | src/core/preview.ts | 219 |
 | src/core/refmap.ts | 295 |
 | src/core/rename.ts | 829 |
@@ -106,7 +108,7 @@
 | src/core/slim.ts | 144 |
 | src/core/strings.ts | 165 |
 | src/core/task-cache.ts | 228 |
-| src/core/uml.ts | 230 |
+| src/core/uml.ts | 241 |
 | src/core/vanilla.ts | 162 |
 | src/core/zip.ts | 469 |
 | src/core/zipper.ts | 121 |
@@ -139,10 +141,10 @@
 | src/forward/translate.ts | 228 |
 | src/forward/types.ts | 147 |
 | src/forward/update.ts | 227 |
-| src/forward/util.ts | 204 |
+| src/forward/util.ts | 600 |
 | src/forward/vanilla-ids.ts | 330 |
 | src/index.ts | 346 |
-| src/registry/intent.ts | 260 |
+| src/registry/intent.ts | 348 |
 | src/registry/middleware.ts | 66 |
 | src/registry/modes.ts | 926 |
 | src/registry/routes.ts | 227 |
@@ -151,7 +153,7 @@
 | src/tool/execute.ts | 2247 |
 | src/tool/render.ts | 613 |
 | src/tool/schema.ts | 771 |
-| src/toolkit/api.ts | 176 |
+| src/toolkit/api.ts | 197 |
 | src/toolkit/arch.ts | 258 |
 | src/toolkit/assets.ts | 222 |
 | src/toolkit/changelogmd.ts | 169 |
@@ -177,22 +179,22 @@
 | src/toolkit/tokens.ts | 206 |
 | src/toolkit/toml.ts | 362 |
 | src/toolkit/types.ts | 71 |
-| src/types.ts | 609 |
+| src/types.ts | 624 |
 | src/util/fsx.ts | 145 |
 | src/util/json.ts | 69 |
 | src/util/limit.ts | 76 |
 | src/util/spawn.ts | 196 |
 | src/util/text.ts | 610 |
-| src/workspace/autoprobe.ts | 272 |
+| src/workspace/autoprobe.ts | 317 |
 | src/workspace/conditions.ts | 198 |
 | src/workspace/explain.ts | 186 |
 | src/workspace/index.ts | 95 |
-| src/workspace/pipeline.ts | 1554 |
+| src/workspace/pipeline.ts | 1656 |
 | src/workspace/run.ts | 923 |
 | src/workspace/schema.ts | 286 |
 | src/workspace/store.ts | 168 |
 | src/workspace/types.ts | 33 |
-| src/workspace/workflows.ts | 389 |
+| src/workspace/workflows.ts | 395 |
 | test/build-fixtures.mjs | 925 |
 | test/features-advanced.mjs | 279 |
 | test/features-v10.mjs | 473 |
@@ -263,10 +265,13 @@
 | test/regressions-v110.mjs | 405 |
 | test/smoke.mjs | 149 |
 | test/v400-features.mjs | 405 |
-| test/v400-resume.mjs | 339 |
+| test/v400-resume.mjs | 570 |
 | test/v400-routing.mjs | 497 |
-| test/v400-workflow.mjs | 484 |
-| test/v410-convergence.mjs | 173 |
+| test/v400-workflow.mjs | 579 |
+| test/v410-convergence.mjs | 252 |
+| test/v420-autoprobe.mjs | 239 |
+| test/v420-obfuscation.mjs | 272 |
+| test/v420-route.mjs | 152 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -291,6 +296,42 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.2.0] — 2026-12-20
+
+主题：**修复混淆 JAR 前置探测误判 + `migration-check` 的 forward target 透传 + `autoProbe` 元数据精度与多加载器工程识别 + `action:"route"` 意图推荐与前提检查**。7 个工具、105 个模式不变；`autoProbe` 的 `needsMapping` 不再把 moderate 级混淆的模组误判为 `clean`，自动探测的 Gradle 工程也不会再静默回退到 `neoforge 1.21.1`，JAR 的 `mcVersion` 与 Gradle 工程的 `loader` / `modId` 不再粗粒度或为空；`route` 对反混淆/反编译目标优先推荐 `reverse-inspect`，短迁移目标优先 `migration-check`，且不再对已有工程目录误报缺少 target。
+
+### 1. 前置混淆探测与 `obfuscation-pipeline` 信号对齐
+
+- `src/core/preflight.ts` 的 `assessObfuscation` 不再只采样前 800 个类（移除 `MAX_OBFUSCATION_SAMPLE`），改为统计 JAR 内全部类名：短名占比（`a`、`aa`、`class_123` 等）按全部类计算，`score >= 0.25` 仍为 `lightly-obfuscated`、`>= 0.60` 仍为 `heavily-obfuscated`；同时新增「单字符类名」信号，它对应 `obfuscation-pipeline` 的 rename 层判据。无短名的洁净 JAR 分数仍为 0，不受影响。
+- 新增边界二次校验（`confirmBoundaryWithPipeline`）：当名字分数判 `clean`、非 26.1+ 无混淆 era、且 `0.10 <= score < 0.25` 时，`scanPreflight` 用 audit 侧同一个 `obfuscation-pipeline` 加权层模型（rename / 元数据剥离 / 字符串加密 / 控制流 / synthetic 噪声等，0–100）复核：
+  - pipeline 判 `moderate`（20–44）或更重 → 从 `clean` 升为 `lightly-obfuscated`（`heavy`/`hardened` 升为 `heavily-obfuscated`），`autoProbe` 的 `needsMapping` 随之为 `true`，`suggestedMappingSource` 按加载器给出（Forge/NeoForge → `srg`），工作流据此挂载映射表；Inventory Profiles Next 的 `179/800` 短名（整体约 18%）+ 3 层 / 26 分 moderate 正属此列。
+  - 只有 `light`（<20，例如仅 `synthetic-noise` 一层）的边界样本保持 `clean`、`needsMapping:false`，避免把正常的洁净开源模组误判为需要映射。
+  - 二次校验结果写入 `obfuscation.pipeline`（`{ layers, layerIds, difficulty, band }`，类型 `ObfuscationPipelineSummary` 定义在 `src/types.ts`），`signals` 同时带名字分数与 pipeline 的证据；复核自身失败时只追加 `obfuscation-pipeline second opinion unavailable: …` 信号，不改原 verdict。
+- 新增 `test/v420-obfuscation.mjs`（4 项）：18% 短名（含 4 个单字符名）+ 元数据剥离 + synthetic 的合成 Forge JAR 在 score 0.18 下被 pipeline 复核升为 `lightly-obfuscated`、`autoProbe` 给 `needsMapping:true` / `srg`；同样 score 0.18 但保留 `SourceFile`、仅 synthetic-noise 的洁净边界样本保持 `clean` / `needsMapping:false`；零分 `demo-fabric.jar` 不触发全量复核。
+
+### 2. `migration-check` 透传 forward target，不再静默回退
+
+- `src/workspace/workflows.ts` 补全依赖 forward target 的阶段声明：`migration-check` 的 `recipe-audit`、`semantic-migrate`、`cross-platform-precheck` 均标 `usesForwardTarget: true`；`release-full` 标 `recipe-audit`、`cross-platform-precheck`、`release-check`；`fix-loop` 标 `cross-platform-precheck`、`recipe-audit`。不读取 target 的 `dependency-check`、`perf-scan`、`refactor-patch` 不标。修复了 `recipe-audit` 漏标导致的 `RECIPE_LOADER_MISMATCH`（fabric 工程却按 `target is neoforge 1.21.1` 审）以及后续 `cross-platform-precheck` 的 `COMPAT_NO_SOURCES` 误导性读数。
+- `src/workspace/pipeline.ts` 对自动探测的 workspace 记录 `forwardTargetProblem`：`loader` / `mcVersion` 未解析、或 `${loader} ${mcVersion}` 不在 `FORWARD_TARGETS` 时，不再静默省略 target 让 forward schema 落到默认 `neoforge 1.21.1`；声明 `usesForwardTarget` 的 forward 阶段在 gate 之后直接终止跳过（`skipped: true, skipTerminal: true`），reason 写明探测值/缺失项、不在支持范围且未回退默认值，并追加 warning `PIPELINE_FORWARD_TARGET_UNSUPPORTED`（suggestion 提示传 `loader` / `mcVersion` 覆盖或改用受支持 target）。这些阶段不会调用 forward，因此不会产生误导性的 `RECIPE_LOADER_MISMATCH` / `RECIPE_CLEAN` / `COMPAT_NO_SOURCES`；`dependency-check` 仍照常运行，报告 `ok: true`。旧 checkpoint 中这些阶段的结果不能绕过当前 unsupported 判定。fixed 预设（`release-full` / `fix-loop` 等不做 autoProbe）保持原行为。
+- `test/v400-workflow.mjs` 由 28 项增至 31 项：断言内置预设的 `usesForwardTarget` 声明、`recipe-audit` 与自定义工作流收到探测到的 `fabric 1.21.1` target；`fabric 26.3` 不受支持组合和 `loader` / `mcVersion` 均缺失的工程都跳过后三个 target 相关阶段、给出 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` 与清晰原因、不出现默认 `neoforge 1.21.1` 的配方/兼容性 findings。
+
+### 3. `autoProbe` 的 JAR 精确版本与 Gradle 单/多加载器元数据
+
+- 新增 `src/core/minecraft-version.ts`：`collectMinecraftVersionHints` 从 JAR 内全部 loader 元数据（`fabric.mod.json`、`quilt.mod.json`、`META-INF/mods.toml`、`META-INF/neoforge.mods.toml`）、`MANIFEST.MF` 的 Minecraft 属性与 `Implementation-Title` / `Implementation-Version`、打包的 `gradle.properties` 与 Maven `pom.properties` 收集版本约束；`parseMinecraftVersionConstraint` 区分精确版本、下界/上界、通配符与区间，对窄区间 `[1.20,1.20.2)` 推断出其中唯一的补丁版本 `1.20.1`，`selectMinecraftVersion` 按证据强度选出最精确版本（裸精确 > 推断 > 下界 > 上界，约束里的 `${…}` 占位符跳过）。
+- `src/core/preflight.ts` 的 `versionCandidates` 接入上述 hints：manifest 的 `Implementation-Version` 只有看起来像 Minecraft 版本时才采纳（不再把 Mod 自身的 `15.0.166-neoforge` 当成 MC 版本），`mcVersionCandidates` 保留全部候选。
+- `src/forward/util.ts` 新增 `inspectProjectMetadata`（`detectFlavor` / `detectModId` 保持旧签名并复用它）：单工程会读取 `src/main/resources/{fabric.mod.json,quilt.mod.json,META-INF/{mods.toml,neoforge.mods.toml}}` 与 `src/client/resources` 变体，`modId` 不再漏掉 Fabric 工程的 `fabric.mod.json`；多加载器根目录解析 `settings.gradle(.kts)` 的 `include`（含 `projectDir` 重定向）并 BFS 发现 `subprojects/common/fabric/forge/neoforge` 等子模块，按模块元数据与构建脚本聚合出去重后的 `loaders` 列表，同时从根 `gradle.properties`、子模块 `gradle.properties` 与全部元数据里确定 `mcVersion` / `modId` / `mainPackage`。
+- `src/workspace/autoprobe.ts`：`AutoProbeResult` 新增可选 `loaders`（多加载器工程的完整列表，`loader` 为首个），workspace 的 `mcVersionSource` 区分 `gradle.properties`、`metadata` 与 `override`，JAR 的 `pickJarVersion` 优先用版本 hints 并把证据（值、来源、约束类型）写入 `evidence`。
+- 新增 `test/v420-autoprobe.mjs`（7 项）：单加载器 Fabric 工程（无 `mod_id`，`modId` 取自 `fabric.mod.json`）；`settings.gradle` 多加载器根目录聚合 `fabric + forge` 与 `multi_loader`；无 `settings.gradle` 的 `subprojects/` 布局聚合 `fabric + neoforge`；Fabric 依赖数组选 `1.21.1`；Forge 窄区间 `[1.20,1.20.2)` 推断 `1.20.1`；NeoForge 元数据为占位符时从 `MANIFEST.MF` 取 `1.21.1`；检测 loader 为 Fabric 但另一个元数据文件含更精确约束时从全部元数据合并选版本。
+
+### 4. `action="route"` 意图推荐与前提检查
+
+- `src/registry/intent.ts` 扩充 pipeline 的反编译/反混淆/逆向/字符串/安全审计/迁移/升级/跨版本等关键词，并新增意图判定：`analyzeReverseIntent` 将反混淆、去混淆、逆向、字符串静态查看，以及带混淆/字符串上下文的纯反编译视为强反向意图，把 `mc_mod_workspace/pipeline` 提到 0.88 并建议 `preset:"reverse-inspect"`；仅询问类结构大纲时 `decompile_mc_mod_jar/decompile` 仍保持第一、reverse-inspect 留在备选。安全审计类 JAR 目标仍推荐 `security-audit`（0.84）。
+- `analyzeMigrationIntent` + `choosePipelinePreset`：短迁移/升级/跨版本/port 目标在工程目录上把 pipeline 提到 0.88、`preset:"migration-check"`，不再被 `semantic-migrate` 反超；只有明确出现“语义迁移 / semantic-migrate”时 `semantic-migrate` 仍排第一，pipeline 作为较低分备选保留。
+- `preconditionsFor` 接收 `hasTarget`：已提供有效 JAR 或工程目录时不再提示缺少 `target`（修复“已给工程目录仍报缺 target”）；仅在确实没有可用输入路径时列出对应提示。JAR 管线的 `iOwnTheRights` 前提仍保留且不代填。
+- 新增 `test/v420-route.mjs`（10 项，中英文）：反混淆/逆向/反编译/结构大纲/安全审计推荐；短迁移多表述（含 migrate / upgrade / port / 跨版本）以及显式语义迁移的排序；同时断言缺失前提中不再出现已满足的 target、且 consent 不被代填。
+
+**测试**：新增 `test/v420-obfuscation.mjs`（4 项）、`test/v420-autoprobe.mjs`（7 项）与 `test/v420-route.mjs`（10 项），`test/v400-workflow.mjs` 增至 31 项；接入 `npm test` 后全量 76 套件 / 2395 checks 全绿。版本升到 `4.2.0`。
 
 ## [4.1.0] — 2026-12-18
 
@@ -3809,6 +3850,156 @@ smoke 37 / features 92 / features-advanced 70 / features-v4 42 / features-v5 48 
 首个可用版本：`decompile_mc_mod_jar` 工具（inspect / decompile / structure / search 四模式）、Fabric/Quilt/Forge/NeoForge 识别、Mixin 与 refmap 解析、Vineflower 1.12.0 集成、映射下载与反混淆（ProGuard/TSRG/TINY，含 owner 限定成员改写与 mixin 注解字符串改写）。
 ```
 
+## CHANGELOG_6.md
+
+```markdown
+# Changelog 6
+
+## [4.2.0] — 2026-12-20
+
+主题：**真实开源样本回归验收 —— v4.1.0 四类误判的修复确认、前后对比与遗留观测**。
+
+本次验收使用 v4.1.0 回归报告（[docs/reports/2026-12-18-v410-real-sample-regression.md](docs/reports/2026-12-18-v410-real-sample-regression.md)）中的同一批 **7 个开源 JAR** 与 **3 个 Gradle 工程**，在 v4.2.0 工作区重新运行 `autoProbe`、`mc_mod_workspace action="route"` 以及 `reverse-inspect`、`security-audit`、`migration-check` 三个自动预设。v4.1.0 没有保存原始运行日志，因此 route 场景的意图文本按旧报告描述重建，前后对比按场景类别与读数核对；旧报告未跑过的样本标为「未测」。
+
+### 验收环境与样本
+
+- 仓库：`D:\works\dsh-mc-decompiler`，基线 `1e5fa64`（v4.1.0）叠加未提交的 v4.2.0 修改；`tsc -p tsconfig.json` 编译通过。
+- 运行时：Windows，Node.js v26.10.0，Java 25 LTS；临时目录 `%TEMP%\v420-regression`，`MC_WORKSPACE_HOME=%TEMP%\v420-regression\store-regression` 隔离，不写入仓库产物。
+- 7 个 JAR（均从 Modrinth CDN 下载，SHA256 前缀与 v4.1.0 报告一致）：
+
+| 样本 | 文件 | SHA256 前缀 |
+| --- | --- | --- |
+| Inventory Profiles Next（Forge，真实混淆样本） | `InventoryProfilesNext-forge-1.20-1.10.20.jar` | `2F664F23ED031F6C` |
+| FerriteCore | `ferritecore-7.0.3-fabric.jar` | `98C3AB1D5AAB8F14` |
+| ModMenu | `modmenu-11.0.5.jar` | `AFA55FE4E7C48560` |
+| Cloth Config | `cloth-config-15.0.166-neoforge.jar` | `A9E5A11956B9E160` |
+| Litematica | `litematica-fabric-1.21-0.19.61.jar` | `81B66009D4E0868E` |
+| Malilib | `malilib-fabric-1.21-0.21.10.jar` | `FED24701279ED7D5` |
+| MiniHUD | `minihud-fabric-1.21-0.32.60.jar` | `3326DB5C049A7347` |
+
+- 3 个 Gradle 工程（按旧报告的 commit 浅克隆检出）：
+
+| 工程 | 仓库 | HEAD | 检出文件数 |
+| --- | --- | --- | --- |
+| ModMenu | TerraformersMC/ModMenu | `c59c5591d8e3e3f45fc6bcf5dca213ebc5749a1d` | 182 |
+| Cloth Config | shedaniel/ClothConfig | `23892946cc3a0d82065fe7b515ed1d257c8ee804` | 200 |
+| Just Enough Items | mezz/JustEnoughItems | `7ddc4983ab7375ef5b4a4625fa1f09cfe2dacb9a` | 1474 |
+
+### 本次 [4.2.0] 修复内容回顾
+
+1. **前置混淆探测与 `obfuscation-pipeline` 对齐**：`assessObfuscation` 遍历全部类名（不再采样前 800 类），新增单字符类名信号；名字分数处于 `[0.10, 0.25)` 边界时调用 `confirmBoundaryWithPipeline` 获取 pipeline 二次意见，`moderate` 及以上升为 `lightly-obfuscated` / `heavily-obfuscated`，`light` 保持 `clean`。
+2. **`migration-check` target 透传**：`migration-check` 的 `recipe-audit`、`semantic-migrate`、`cross-platform-precheck`（以及 release-full / fix-loop 中对应阶段）声明 `usesForwardTarget`；探测到的 loader/mcVersion 缺失或组合不在 `FORWARD_TARGETS` 时，这些阶段以 `skipTerminal` 跳过并给出 `PIPELINE_FORWARD_TARGET_UNSUPPORTED`，不再回退默认 `neoforge 1.21.1`。
+3. **`autoProbe` 元数据增强**：新增 `src/core/minecraft-version.ts`，从全部 loader 元数据、manifest、JAR 内 `gradle.properties` / Maven 属性收集版本证据并区分精确版本、范围推断、上下界；`src/forward/util.ts` 的 `inspectProjectMetadata` 支持 Fabric/Quilt 元数据、`settings.gradle(.kts)` 与多模块目录发现，聚合 `loaders` 并推导 `modId`。
+4. **`route` 意图推荐与前提检查**：`src/registry/intent.ts` 提升反向/反编译/迁移意图的 pipeline 推荐并选择正确 preset；`preconditionsFor` 在已有有效目标时不再误报缺 `target`，`iOwnTheRights` 仍只提示、不代填。
+
+### 1. 回归前后对比：autoProbe（JAR）
+
+| 样本 | v4.1.0 | v4.2.0 | 判定 |
+| --- | --- | --- | --- |
+| Inventory Profiles Next | forge / MC `1.20` / clean，score 0.22 / `needsMapping:false` / suggested `null` | forge / MC **`1.20.1`**（由 `[1.20,1.20.2)` 窄区间推断）/ **`lightly-obfuscated`**，全量名字分数 0.18 / pipeline 二次意见 3 层 `rename, metadata-strip, synthetic-noise`、difficulty 26/100 `moderate` / **`needsMapping:true`** / suggested **`srg`** | 误判消除 |
+| FerriteCore | fabric / `1.21.1` / ferritecore / clean，score 0 | 相同；精确版本证据来自 `META-INF/MANIFEST.MF` 的 `Build-On-Minecraft: "1.21.1"` | 正常 JAR 未受影响 |
+| ModMenu | fabric / `1.21` / modmenu / clean，score 0 | fabric / `1.21` / modmenu / clean，score 0；元数据仅声明 `>=1.21-beta.2`，manifest `Fabric-Minecraft-Version: 1.21` | 仍为粗粒度（遗留，见 §4） |
+| Cloth Config | neoforge / `null` / cloth_config / clean，score 0 | neoforge / `null` / cloth_config / clean，score 0；`neoforge.mods.toml` 只有 neoforge 依赖，`MANIFEST.MF` 仅 `Manifest-Version` | 仍为空（遗留，见 §4） |
+| Litematica | fabric / `1.21` / litematica / clean，score 0 | fabric / `1.21` / litematica / clean，score 0；元数据声明 `>=1.21 <=1.21.1`，manifest 给出 `Fabric-Minecraft-Version: 1.21` | 仍为粗粒度（遗留） |
+| Malilib | fabric / `1.21` / malilib / clean，score 0 | 同左（同 Litematica 的声明形态） | 仍为粗粒度（遗留） |
+| MiniHUD | fabric / `1.21` / minihud / clean，score 0 | 同左（同 Litematica 的声明形态） | 仍为粗粒度（遗留） |
+
+- 7 个 JAR 的 loader 与 modId 均正确；6 个 clean JAR 全部保持 `clean / score 0 / needsMapping:false / suggestedMappingSource:null`，没有被边界二次校验误升为需要映射。
+- IPN 的 preflight 读取到 986 类、46 资源，名字分数由旧版 179/800（0.22）改为全量 179/986（0.18），并识别出 146 个单字符类名，pipeline 二次校验把它提升为 `lightly-obfuscated`。
+- IPN 的 `autoProbe()` 返回摘要中 `obfuscation.signals` 保留了二次校验说明，但结构化的 `obfuscation.pipeline` 字段在摘要对象中缺失（完整 `preflight.obfuscation.pipeline` 存在）。这是观测性遗留，不影响 `needsMapping` 与映射挂载（见 §4）。
+
+### 2. 回归前后对比：autoProbe（Gradle 工程）
+
+| 工程 | v4.1.0 | v4.2.0 | 判定 |
+| --- | --- | --- | --- |
+| ModMenu | workspace / fabric / MC 26.3 / **modId `null`** / nativeEra true | workspace / loader fabric，`loaders:["fabric"]` / MC 26.3 / **modId `modmenu`**（来源 `src/main/resources/fabric.mod.json`） | modId 已补齐 |
+| Cloth Config | workspace / **loader `null`** / MC 1.19.1 / **modId `null`** | workspace / **loader `fabric`，`loaders:["fabric","forge"]`** / MC 1.19.1（`gradle.properties`）/ **modId `cloth-config`**（来源 `fabric/src/main/resources/fabric.mod.json`） | loader、modId 已补齐，多加载器聚合生效 |
+| Just Enough Items | workspace / neoforge / MC 26.4 / modId `jei` | workspace / loader `neoforge`，`loaders:["neoforge","fabric"]` / MC 26.4 / modId `jei`（`gradle.properties`） | 主 loader 与 modId 保持正确，补充了完整 `loaders` 列表 |
+
+### 3. 回归前后对比：route（`mc_mod_workspace action="route"`）
+
+| 场景（重建意图文本） | v4.1.0 | v4.2.0 | 判定 |
+| --- | --- | --- | --- |
+| 安全审计（FerriteCore，`这个 jar 混淆很重，做一次安全审计`） | pipeline 0.69，`security-audit`，缺 `iOwnTheRights` | pipeline **0.84**，`security-audit`，仍只提示缺 `iOwnTheRights` | 推荐正确，许可前提未被代填 |
+| 混淆 JAR 反混淆（IPN，`帮我把这个混淆 jar 反混淆，提取字符串并做逆向分析`） | `obfuscation-pipeline` 0.65 居首，无 `reverse-inspect` | pipeline **0.88** `preset:"reverse-inspect"` 居首；备选 `obfuscation-pipeline` 0.65、`strings` 0.65；缺 `iOwnTheRights` | 已修复 |
+| clean JAR 反编译（FerriteCore，`把这个 jar 反编译成源码，检查混淆和字符串`） | `decompile` 0.77 居首，无 `reverse-inspect` | pipeline **0.88** `reverse-inspect` 居首，`decompile` 0.77 第二；缺 `iOwnTheRights` | 已修复 |
+| JEI 迁移（`检查这个工程的依赖、配方、API 迁移和跨平台风险`） | pipeline 0.69 `migration-check`，**误报缺 `target`** | pipeline **0.88** `migration-check`，`missingPreconditions:[]` | 推荐与前提检查均已修复 |
+| ModMenu 迁移（`升级这个 Fabric 工程前检查迁移风险`） | `semantic-migrate` 0.65 居首；pipeline 0.57，**误报缺 `target`** | pipeline **0.88** `migration-check`，`missingPreconditions:[]`；`semantic-migrate` 0.65 备选 | 已修复 |
+| Cloth Config 多加载器迁移（`多加载器工程迁移`） | `semantic-migrate` 0.65 居首；pipeline 0.57，**误报缺 `target`** | pipeline **0.88** `migration-check`，`missingPreconditions:[]`；`semantic-migrate` 0.65 备选 | 已修复 |
+| 许可证（FerriteCore，`检查这个 jar 的许可证和版权`） | `license-audit` 0.65，缺 `iOwnTheRights` | `license-audit` **0.77**，唯一候选，缺 `iOwnTheRights` | 保持正确 |
+| 污点流（FerriteCore，`分析这个 jar 的污点流和数据流`） | `taint-flow` 0.65，缺 `iOwnTheRights` | `taint-flow` **0.77**，唯一候选，缺 `iOwnTheRights` | 保持正确 |
+| 合成配方（JEI 工程，`审计这个工程的合成配方`） | `recipe-audit` 0.65 | `recipe-audit` **0.65** 居首，`missingPreconditions:[]`；pipeline 0.57 备选 | 保持正确 |
+| 无授权文本（`反编译 C:/tmp/unknown.jar 看看源码`） | `decompile` 0.65，缺 `iOwnTheRights`，未代填 | pipeline **0.88** `reverse-inspect` 居首，`decompile` 0.77 第二；仍缺 `iOwnTheRights` 且未代填 | 反编译/逆向意图提升带来的预期变化，非前提误报 |
+
+- 三个迁移场景的 `missingPreconditions` 均为空；JAR 所有路径上 `iOwnTheRights` 仍保留为待用户确认的前提。
+- 低分备选（如 `risk-report`）自身仍会携带其 jar-only 的 kind/许可提示，这是候选信息，不是顶层推荐的前提误报。
+
+### 4. 回归前后对比：`reverse-inspect`
+
+| 样本 | v4.1.0 | v4.2.0 | 判定 |
+| --- | --- | --- | --- |
+| Inventory Profiles Next | 4/4 阶段 ok；mapping `{needed:false,attempted:false,mounted:false}`；decompile 932 文件、1 warning；5 findings（1w+4i） | 4/4 阶段 ok，summary `reverse-inspect: 4/4 stage(s) ran, mapping srg`；mapping **`{needed:true,attempted:true,mounted:true,source:"srg",format:"tsrg",mcVersion:"1.20.1",stats:{classes:7411,fields:32920,methods:60857}}`**；pipeline 3 层 / 26 分 `moderate`；decompile 932 文件、`mappings srg (7411 class(es) named)`、1 warning；7 findings（1w+6i），含 `PIPELINE_MAPPING_MOUNTED` | 混淆识别与自动挂载已生效 |
+| FerriteCore | 4/4 ok；mapping 未挂载（clean）；61 文件；4 findings（1w+3i）；pipeline 1 层 / 8 分 `light` | 4/4 ok；mapping 未挂载；61 文件；4 findings（1w+3i）；pipeline 1 层 / 8 分 `light` | 与旧基线一致，未被误升格 |
+| ModMenu | 未测 | 4/4 ok；mapping 未挂载；pipeline 1 层 / 8 分 `light`；decompile 53 文件；共 4 findings（1w+3i） | clean 未误伤 |
+| Cloth Config | 未测 | 4/4 ok；mapping 未挂载；pipeline **2 层 / 30 分 `moderate`**（string-encryption + synthetic-noise）；decompile 332 文件；共 6 findings（2w+4i） | 探针仍判 clean，未被要求挂映射；pipeline 层信号存在噪声（见 §5） |
+| Litematica | 未测 | 4/4 ok；mapping 未挂载；pipeline 1 层 / 8 分 `light`；decompile 242 文件；共 3 findings（1w+2i） | clean 未误伤 |
+| Malilib | 未测 | 4/4 ok；mapping 未挂载；pipeline 1 层 / 8 分 `light`；decompile 381 文件；共 4 findings（1w+3i） | clean 未误伤 |
+| MiniHUD | 未测 | 4/4 ok；mapping 未挂载；pipeline 1 层 / 8 分 `light`；decompile 221 文件；共 4 findings（2w+2i） | clean 未误伤 |
+
+- IPN 映射挂载证据：`srg`（`tsrg`）来源为 `mcp_config-1.20.1.zip` + Mojang `client.txt`，共 7411 类 / 32920 字段 / 60857 方法；decompile finding 含 `[decompile] decompiled 932 file(s) ... mappings srg (7411 class(es) named)`，stages trace 中 decompile 标记 ok，并在 notes 写明映射在后续阶段前挂载。旧版 `needed:false` 下不会准备任何映射。
+- IPN 产物抽查：`reverse-out/ipn` 共 932 个 `.java`，其中 807 个类名为可读长名；229 个文件包含可读的 `net.minecraft.*` import（如 `net.minecraft.client.gui.screens.Screen`）；`net.minecraft.class_` 未映射引用为 0。仍余 125 个 `org/anti_ad/a/...` 的短名类（第三方自混淆辅助类，不在 Minecraft 映射表内），这既非探测误判，也不是挂载失败。
+- 新版其余 6 个 clean JAR 的 `mapping` 均为 `{needed:false,attempted:false,mounted:false}`，没有触发映射下载或挂载。
+- 告警中 `DECOMPILE_WARNING`（vanilla Minecraft jar not found）来自验收机未安装对应版本的原版 jar，是环境限制；MiniHUD 另有一条 `accessWidener` 未在 `fabric.mod.json` 声明的警告。
+
+### 5. 回归前后对比：`security-audit`
+
+| 样本 | v4.1.0 | v4.2.0 | 判定 |
+| --- | --- | --- | --- |
+| Inventory Profiles Next | 未测 | 6/6 ok；mapping srg 已挂载；12 findings（2w+10i），含 `LIGHTLY_OBFUSCATED`、`PIPELINE_MAPPING_MOUNTED`、`RISK_OBFUSCATED`、`TAINT_VALIDATED`；risk-report 26 条 medium，taint 0 path/0 source/986 类；license-audit 报 `GPL-3.0`、0 embedded | 全阶段通过 |
+| FerriteCore | 6/6 ok（约 71 ms）；7 findings（2w+5i）；license MIT | 6/6 ok（72 ms）；7 findings（2w+5i）；license MIT、0 embedded | 与旧基线一致 |
+| ModMenu | 6/6 ok（约 178 ms）；9 findings（3w+6i）；主 MIT，6 个嵌入 payload，另有 LICENSE_REVIEW | 6/6 ok（196 ms）；9 findings（3w+6i）；主 MIT，6 个嵌入 payload，另有 LICENSE_REVIEW | 与旧基线一致 |
+| Cloth Config | 未测 | 6/6 ok；10 findings（4w+6i）；license LGPL-3.0、0 embedded；risk-report 18 medium；taint 0 path/0 source/633 类；string-encryption 噪声见 §5 | 全阶段通过，mapping 未挂载 |
+| Litematica | 未测 | 6/6 ok；6 findings（2w+4i）；license LGPL-3.0、0 embedded | 全阶段通过 |
+| Malilib | 未测 | 6/6 ok；8 findings（3w+5i）；license LGPL-3.0、3 embedded | 全阶段通过 |
+| MiniHUD | 未测 | 6/6 ok；6 findings（2w+4i）；license LGPL-3.0、0 embedded | 全阶段通过 |
+
+- 7 个 JAR 的 `security-audit` 全部 `6/6 stage(s) ran`、`ok:true`、0 error；只有 IPN 的 `mapping` 为挂载状态，其余为未挂载。
+- Taint 全部为 `TAINT_CLEAN`（0 条已知 source→sink 路径）；`TAINT_GAPS` 是分析器对未建模指令的既有告警，不是漏洞或误判。
+
+### 6. 回归前后对比：`migration-check`（三个 Gradle 工程）
+
+| 工程 | v4.1.0 | v4.2.0 | 判定 |
+| --- | --- | --- | --- |
+| ModMenu（probe：fabric / 26.3 / modmenu） | `4/4 stage(s) ran`；29 findings（25w+4i）；recipe-audit / semantic-migrate 按 `neoforge 1.21.1` 运行，出现 `RECIPE_LOADER_MISMATCH`（fabric mod but target neoforge 1.21.1）、`RECIPE_REGISTRY_UNSCANNED`，semantic-migrate 35 changes / 66 files，cross-platform-precheck `COMPAT_CLEAN` 65 files | summary **`migration-check: 1/4 stage(s) ran`**；ok true，4 findings（3w+1i）；`dependency-check` ok（2 dependency declarations / 0 registrations / 0 conflicts）；recipe-audit / semantic-migrate / cross-platform-precheck 均 `skipped:true, skipTerminal:true`，reason 写明 `probed target "fabric 26.3" is not in FORWARD_TARGETS (unsupported)` 且 `instead of falling back to the default "neoforge 1.21.1"`；3 条 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` + `DEP_CLEAN` | 不再静默回退，误导性 `RECIPE_LOADER_MISMATCH` 消除 |
+| Cloth Config（probe：fabric / 1.19.1 / cloth-config，loaders `[fabric,forge]`） | `4/4 stage(s) ran`；28 findings（26w+2i）；实际 target 同为 `neoforge 1.21.1`；recipe-audit `RECIPE_NONE_FOUND` + `RECIPE_REGISTRY_UNSCANNED`，semantic-migrate 273 changes / 154 files，cross-platform-precheck `COMPAT_NO_SOURCES` | summary **`migration-check: 1/4 stage(s) ran`**；ok true，4 findings（3w+1i）；dependency-check ok（0 / 0 / 0）；后三阶段 `skipped:true, skipTerminal:true`，reason 为 `probed target "fabric 1.19.1" is not in FORWARD_TARGETS (unsupported)`，不回退 `neoforge 1.21.1`；3 条 warning + `DEP_CLEAN` | 不再静默回退，误导性 `COMPAT_NO_SOURCES` 消除；多模块依赖声明覆盖不足仍在（见 §5） |
+| Just Enough Items（probe：neoforge / 26.4 / jei，loaders `[neoforge,fabric]`） | `4/4 stage(s) ran`；27 findings（26w+1i）；target 为 `neoforge 1.21.1`；recipe-audit `RECIPE_NONE_FOUND`，semantic-migrate 436 changes / 1296 files（24 SEM_CLIENT_ONLY_IN_COMMON），cross-platform-precheck `COMPAT_NO_SOURCES` | summary **`migration-check: 1/4 stage(s) ran`**；ok true，4 findings（3w+1i）；dependency-check ok（0 / 2 / 0）；后三阶段 `skipped:true, skipTerminal:true`，reason 为 `probed target "neoforge 26.4" is not in FORWARD_TARGETS (unsupported)`，不回退 `neoforge 1.21.1`；3 条 warning + `DEP_CLEAN` | 不再静默回退，误导性 `COMPAT_NO_SOURCES` 消除；多模块依赖声明覆盖不足仍在（见 §5） |
+
+- 三个工程合计：每个都是 `1/4` 阶段实际运行、`3` 条 `PIPELINE_FORWARD_TARGET_UNSUPPORTED`、`report.ok:true`、0 error；不再出现任何以 `target is neoforge 1.21.1` 为对象的 `RECIPE_LOADER_MISMATCH` / `RECIPE_CLEAN` / `COMPAT_NO_SOURCES`。
+- 由于当前 `FORWARD_TARGETS` 不含 `fabric 26.3`、`fabric 1.19.1`、`neoforge 26.4`，三个真实工程的后三个 backward/migration 阶段在本版按设计跳过；这是显式不支持和原因说明，而不是静默套用默认版本。
+
+### 7. 四类误判验收结论
+
+| 关注点 | 结论 | 证据摘要 |
+| --- | --- | --- |
+| 混淆 JAR 识别与自动挂映射，且不误伤 clean JAR | **通过** | IPN 由 `clean / 0.22 / needsMapping:false` 变为 `lightly-obfuscated / 0.18 / pipeline 3 层 26 分 moderate / needsMapping:true / suggested srg`；`reverse-inspect` 与 `security-audit` 均实际挂载 1.20.1 SRG（7411 类），decompile 输出 0 处未映射 `net.minecraft.class_`；6 个 clean JAR 全部保持 `clean / 0 / needsMapping:false`，均未挂载映射 |
+| 三个 Gradle 工程不再回退 `neoforge 1.21.1` | **通过** | 三工程每个均 `1/4 stage(s) ran`、3 条 `PIPELINE_FORWARD_TARGET_UNSUPPORTED`；reason 分别引用 `fabric 26.3` / `fabric 1.19.1` / `neoforge 26.4`；旧版误导性的 `RECIPE_LOADER_MISMATCH`、`COMPAT_NO_SOURCES` 不再出现 |
+| mcVersion / loader / modId 提取 | **部分补齐（受样本元数据限制）** | IPN `mcVersion` 由 `1.20` 精确到 `1.20.1`，FerriteCore 为 `1.21.1`；ModMenu 工程 `modId` 由 `null` 补齐为 `modmenu`；Cloth Config 工程 `loader`/`modId` 由 `null` 补齐为 `fabric`（`[fabric,forge]`）/`cloth-config`；JEI 保持 `neoforge`/`jei` 并补全 `loaders:[neoforge,fabric]`。ModMenu / Litematica / Malilib / MiniHUD 的 JAR 仍为 `1.21`、Cloth Config JAR 仍为 `null`（见 §5 遗留 1） |
+| route 推荐与前提检查 | **通过** | 反混淆/反编译意图升至 pipeline 0.88 `reverse-inspect` 首位；其他 JAR 意图保留各自顶层（security .84、license .77、taint .77、recipe .65）；三个迁移场景均由 pipeline 0.88 `migration-check` 居首且 `missingPreconditions:[]`；所有 JAR 路径仍正确提示 `iOwnTheRights` 且不代填 |
+
+### 8. 遗留与观测（不阻断本次四类误判验收）
+
+1. **部分 JAR 的 `mcVersion` 仍偏粗或为空（元数据上限）**：ModMenu、Litematica、Malilib、MiniHUD 的 `fabric.mod.json` 只给出下界/范围（`>=1.21-beta.2` 或 `>=1.21 <=1.21.1`），打包的 `manifest` 的 `Fabric-Minecraft-Version` 也只写 `1.21`，因此无法在不猜测的前提下确定 `1.21.1`；Cloth Config 的 `neoforge.mods.toml` 只声明 neoforge 依赖 `[21.0.110-beta,)`，`MANIFEST.MF` 仅含 `Manifest-Version`，JAR 内无 Minecraft 版本证据，保持 `null` 并给 `MC_VERSION_UNKNOWN` 是诚实结果。当前可立即用 `mcVersion` 显式覆盖；若要从根上补齐，需要额外的可信来源（如对应构建元数据或 Gradle 缓存）而非从文件名猜版本。
+2. **`autoProbe()` 摘要对象未透出 `obfuscation.pipeline`**：IPN 的完整 `preflight.obfuscation.pipeline` 为 `{layers:3, layerIds:["rename","metadata-strip","synthetic-noise"], difficulty:26, band:"moderate"}`，但 `autoProbe` 返回的 `obfuscation` 仅保留 status/score/signals/needsMapping，未带 `pipeline` 结构化字段（`signals` 文本仍含 3 层与 26 分的说明，分类与挂载不受影响）。属于观测性完整度遗留，可在后续在 `probeJar` 组装时透传。
+3. **Cloth Config 的 pipeline 层检测存在启发式噪声**：`reverse-inspect` 与 `security-audit` 中 `obfuscation-pipeline` 对该 clean JAR 报告 `string encryption (confidence 40%)` 与 `synthetic-noise`，合计 2 层 / difficulty 30 `moderate`；`strings` 报 2 个 decryptor（`Base64Coder.decodeString`、`UriEncoder.decode`，均为 shaded 辅助工具）。由于名字分数为 0 且没有 rename 层，`preflight` 保持 `clean / needsMapping:false`，没有触发映射挂载；这是层信号的已知启发式噪声，不构成 clean JAR 被误判为需映射。若后续希望 pipeline 的 `band` 也不报 `moderate`，应降低字符串解码辅助类的误报，而放宽前置阈值会带来真实误伤风险。
+4. **迁移能力本身仍有覆盖缺口**：`migration-check` 的 `dependency-check` 对 Cloth Config 与 JEI 仍报 `0 dependency declaration(s)`（旧版已有；多模块/Kotlin DSL 解析未覆盖），只是本轮不再连带出 `COMPAT_NO_SOURCES` / `RECIPE_LOADER_MISMATCH`。且因为三工程探测版本均不在 `FORWARD_TARGETS`，后三个 target 依赖阶段被跳过 —— 若未来将 26.x 纳入 target 矩阵或用户显式传受支持 target，需先扩展多模块源码根与依赖扫描能力，否则旧限制可能重新显现。
+5. **范围外观测**：`security-audit` 的 `license-audit` 将 IPN 识别为 `GPL-3.0`，而 v4.1.0 报告记录其公开许可证为 `AGPL-3.0-or-later`；这属于许可证识别精度问题，不在本轮四类误判之列，建议后续单独校验 AGPL 识别。`reverse-inspect` 各 clean JAR 的 `DECOMPILE_WARNING`（vanilla jar 未安装）为验收环境限制，MiniHUD 的 `accessWidener` 未在 `fabric.mod.json` 声明为其打包元数据现状。
+
+### 9. 测试
+
+- 回归脚本与结果仅保存在本地 `%TEMP%\v420-regression`（结果 JSON、日志与反编译产物），未入库；临时探针脚本 `.tmp-v420-*.mjs` 已清理。
+- 全量测试：**76 套件 / 2395 checks，0 failed**（`tsc -p tsconfig.json` 通过，直接以 Node v26.10.0 顺序执行 `package.json` 的 `scripts.test`；日志 `%TEMP%\dsh-mc-full-20261220-2010.log`）；`docs/FULL-SOURCE.md` 已重新生成（269 files / 96241 lines），`gen-full-source --check` 通过。其中本次相关：`v420-obfuscation.mjs` 4/4、`v420-autoprobe.mjs` 7/7、`v420-route.mjs` 10/10、`v400-workflow.mjs` 31/31、`v400-resume.mjs` 30/30、`v410-convergence.mjs` 13/13、`features-advanced.mjs` 70/70、`regressions-v110.mjs` 14/14。
+```
+
 ## LICENSE
 
 ```
@@ -4170,10 +4361,13 @@ dsh-mc-decompiler/
 │   ├── features-v2330.mjs # 27 项检查（v2.33.0：映射表带着自己那段文本的摘要进缓存键——换一份类数相同的 `mappingsPath` 不再命中旧条目；resources 的大小上限从 `resources.ts` 导出给调用方，条目按 `uncompressedSize` 在读之前判；一份 `readAt` 收成一份，一次调用只解析一遍中央目录）
 │   ├── maintenance.mjs    # 41 项边界与诊断检查
 │   ├── v400-routing.mjs   # 78 项检查（v4.0.0 路由中间件：kind 路由、参数对齐、meta.redirectedFrom、源码目录 target 的 diff、changelog→diff 收敛别名）
-│   ├── v400-workflow.mjs  # 28 项检查（v4.0.0 工作流引擎：autoProbe、声明式工作流、映射自动挂载）
+│   ├── v400-workflow.mjs  # 31 项检查（v4.0.0 工作流引擎：autoProbe、声明式工作流、映射自动挂载；v4.2.0 补 forward target 透传与 unsupported 跳过）
 │   ├── v400-features.mjs  # 36 项检查（v4.0.0：意图路由 routeIntent / action="route"、DAG 工作流 needs·when·onFailure·inputs、执行轨迹 trace、enableIntentRouting 与系统提示词引导、别名兼容政策）
-│   ├── v400-resume.mjs    # 19 项检查（v4.1.0：pipeline 断点续跑、checkpoint 工作区查询、workflow findings 导出 SARIF 2.1.0）
-│   ├── v410-convergence.mjs # 11 项检查（v4.1.0：uml→graph、constants→dataflow、规则方言、toolkit.api/junittest/packcheck 与 author.check 收窄）
+│   ├── v400-resume.mjs    # 30 项检查（v4.1.0：pipeline 断点续跑、checkpoint 工作区查询、workflow findings 导出 SARIF 2.1.0）
+│   ├── v410-convergence.mjs # 13 项检查（v4.1.0：uml→graph、constants→dataflow、规则方言、toolkit.api/junittest/packcheck 与 author.check 收窄）
+│   ├── v420-obfuscation.mjs # 4 项检查（v4.2.0：混淆边界分数用 obfuscation-pipeline 二次校验，moderate 升为需映射、light 保持 clean）
+│   ├── v420-autoprobe.mjs # 7 项检查（v4.2.0：autoProbe 的 JAR 精确 mcVersion，以及 Gradle 单/多加载器工程的 loader 列表与 modId 聚合）
+│   ├── v420-route.mjs   # 10 项检查（v4.2.0：action="route" 的反混淆/反编译推荐、短迁移目标排序与 target 前提检查）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -4369,13 +4563,16 @@ node test/features-v2350.mjs      # 34 项（v2.35.0：`incompatible` 不再报�
 node test/features-v2330.mjs      # 27 项（v2.33.0：类数相同的两份映射不再共用一个缓存键、同一份文本换路径仍命中、17 MiB 的条目按 32 MiB 上限提取、声明的尺寸在读之前判、读后仍兜一次、同一个归档借两次是同一个、关池后借抛错）
 node test/maintenance.mjs         # 41 项边界与诊断检查
 node test/v400-routing.mjs        # 78 项路由中间件检查
-node test/v400-workflow.mjs       # 28 项工作流引擎检查
+node test/v400-workflow.mjs       # 31 项工作流引擎检查
 node test/v400-features.mjs       # 36 项（v4.0.0：意图路由 / DAG 工作流 / 执行轨迹 / 配置开关与提示词引导）
-node test/v400-resume.mjs         # 19 项（v4.1.0：pipeline checkpoint/resume + SARIF 导出）
-node test/v410-convergence.mjs    # 11 项（v4.1.0：剩余 absorb/narrow 处置落地）
+node test/v400-resume.mjs         # 30 项（v4.1.0：pipeline checkpoint/resume + SARIF 导出）
+node test/v410-convergence.mjs    # 13 项（v4.1.0：剩余 absorb/narrow 处置落地）
+node test/v420-obfuscation.mjs    # 4 项（v4.2.0：混淆边界分数二次校验，moderate 需映射、light 保持 clean）
+node test/v420-autoprobe.mjs      # 7 项（v4.2.0：JAR 精确 mcVersion 与 Gradle 单/多加载器 autoProbe 元数据）
+node test/v420-route.mjs          # 10 项（v4.2.0：route 意图推荐打分与前提检查，中英文用例）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2358 项检查
-本机实测结果：**2358 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 28 + 36 + 19 + 11 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2395 项检查
+本机实测结果：**2395 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 4 + 7 + 10 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -6290,7 +6487,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6319,7 +6516,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6392,7 +6589,10 @@ livedemo/
     "features-v400-workflow": "node test/v400-workflow.mjs",
     "features-v400-features": "node test/v400-features.mjs",
     "features-v400-resume": "node test/v400-resume.mjs",
-    "features-v410-convergence": "node test/v410-convergence.mjs"
+    "features-v410-convergence": "node test/v410-convergence.mjs",
+    "features-v420-obfuscation": "node test/v420-obfuscation.mjs",
+    "features-v420-autoprobe": "node test/v420-autoprobe.mjs",
+    "features-v420-route": "node test/v420-route.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -23780,7 +23980,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.1.0'
+export const PLUGIN_VERSION = '4.2.0'
 ```
 
 ## src/config.ts
@@ -32625,6 +32825,355 @@ export async function buildMetadataViewFromArchive(archive: ZipArchive, options:
 }
 ```
 
+## src/core/minecraft-version.ts
+
+```typescript
+/**
+ * Minecraft version hints extracted from a jar's own metadata.
+ *
+ * Loader metadata often spells the Minecraft dependency as a range
+ * (`[1.20.1,1.21)`, `>=1.21.1`) or as an array of constraints. Different
+ * files may disagree in precision, and a mod jar can carry more than one
+ * loader's metadata. This module collects every Minecraft-specific hint and
+ * ranks the most precise one instead of blindly taking the first number in
+ * the first range.
+ */
+
+import type { ZipArchive } from './zip.js'
+import { isTable, parseManifest, parseToml } from '../util/text.js'
+
+export type MinecraftVersionHintKind =
+  | 'exact'
+  | 'lower-bound'
+  | 'lower-bound-exclusive'
+  | 'range-lower'
+  | 'range-lower-exclusive'
+  | 'range-inferred'
+  | 'range-upper'
+  | 'range-upper-exclusive'
+  | 'upper-bound'
+  | 'upper-bound-exclusive'
+  | 'wildcard'
+  | 'loose'
+
+export interface MinecraftVersionHint {
+  /** Normalised numeric version (the wildcard / range suffix is dropped). */
+  value: string
+  /** Metadata file / attribute the constraint came from. */
+  source: string
+  /** The original constraint text. */
+  constraint: string
+  kind: MinecraftVersionHintKind
+  /** Number of numeric components in `value` (2 for 1.21, 3 for 1.21.1). */
+  precision: number
+  score: number
+}
+
+const VERSION_TEXT = /\d+\.\d+(?:\.\d+){0,2}/
+const BARE_VERSION = /^[vV]?\d+\.\d+(?:\.\d+){1,2}$/
+const PLACEHOLDER = /\$\{[^}]+\}/
+
+function numericParts(value: string): number[] {
+  return value.split('.').map((part) => Number.parseInt(part, 10)).filter((part) => Number.isFinite(part))
+}
+
+function hint(
+  value: string,
+  kind: MinecraftVersionHintKind,
+  score: number,
+  constraint: string,
+  source: string,
+): MinecraftVersionHint {
+  return {
+    value,
+    source,
+    constraint: constraint.trim(),
+    kind,
+    precision: numericParts(value).length,
+    score,
+  }
+}
+
+/** True for version shapes Minecraft itself uses (1.x, or the 26.x+ era). */
+export function looksLikeMinecraftVersion(value: string): boolean {
+  const match = VERSION_TEXT.exec(value)
+  if (match?.[0] === undefined) return false
+  const major = Number.parseInt(match[0].split('.')[0] ?? '', 10)
+  return major === 1 || major >= 26
+}
+
+/**
+ * Parse one Minecraft version constraint into candidate hints.
+ *
+ * Ranges are scored as follows (higher wins): an exact pin beats a comparator
+ * bound, which beats a range lower bound, which beats an inferred patch in a
+ * narrow `[x.y, x.y.(n+1))` range; upper bounds and wildcards are last.
+ * Three-component versions beat two-component ones unless an exact two-part
+ * pin conflicts with a range.
+ */
+export function parseMinecraftVersionConstraint(constraint: string, source: string): MinecraftVersionHint[] {
+  const trimmed = constraint.trim()
+  if (trimmed === '' || PLACEHOLDER.test(trimmed)) return []
+  const hints: MinecraftVersionHint[] = []
+
+  // Forge / Maven range: [1.20.1,1.21) or (,1.21] etc.
+  const range = /^([[(])([^,]*),([^)\]]*)([)\]])$/.exec(trimmed)
+  if (range !== null) {
+    const open = range[1]
+    const close = range[4]
+    const lowerRaw = (range[2] ?? '').trim()
+    const upperRaw = (range[3] ?? '').trim()
+    const lowerMatch = VERSION_TEXT.exec(lowerRaw)
+    const upperMatch = VERSION_TEXT.exec(upperRaw)
+    const lower = lowerMatch?.[0]
+    const upper = upperMatch?.[0]
+    const lowerWildcard = /(?:\.(?:x|X|\*))+\s*$/.test(lowerRaw)
+    if (lower !== undefined) {
+      if (lowerWildcard) {
+        hints.push(hint(lower, 'wildcard', 30 + numericParts(lower).length * 10, trimmed, source))
+      } else if (open === '[') {
+        hints.push(hint(lower, 'range-lower', 80 + numericParts(lower).length * 10, trimmed, source))
+      } else {
+        hints.push(hint(lower, 'range-lower-exclusive', 65 + numericParts(lower).length * 10, trimmed, source))
+      }
+    }
+    if (upper !== undefined) {
+      if (close === ']') {
+        hints.push(hint(upper, 'range-upper', 40 + numericParts(upper).length * 10, trimmed, source))
+      } else {
+        hints.push(hint(upper, 'range-upper-exclusive', 20 + numericParts(upper).length * 10, trimmed, source))
+      }
+    }
+
+    /*
+     * Forge mods targeting a patch release often declare the whole patch
+     * family as `[1.20,1.20.2)`. The upper bound is exclusive, so the newest
+     * numeric release inside the range is one patch below it. Only infer when
+     * both bounds share the same major.minor, the lower bound is coarse, and
+     * the gap is a positive patch number; otherwise leave it alone.
+     */
+    if (
+      open === '[' &&
+      close === ')' &&
+      lower !== undefined &&
+      upper !== undefined &&
+      !lowerWildcard &&
+      !/(?:\.(?:x|X|\*))+\s*$/.test(upperRaw)
+    ) {
+      const low = numericParts(lower)
+      const high = numericParts(upper)
+      if (low.length === 2 && high.length === 3 && low[0] === high[0] && low[1] === high[1] && (high[2] ?? 0) > 1) {
+        const inferred = `${low[0]}.${low[1]}.${(high[2] ?? 0) - 1}`
+        hints.push(hint(inferred, 'range-inferred', 75 + 3 * 10, trimmed, source))
+      }
+    }
+    return hints
+  }
+
+  const tokenPattern = /(>=|<=|>|<|=|~|\^)?\s*[vV]?(\d+\.\d+(?:\.\d+){0,2})(?:\.(x|X|\*))?/g
+  let match: RegExpExecArray | null
+  let sawToken = false
+  while ((match = tokenPattern.exec(trimmed)) !== null) {
+    sawToken = true
+    const operator = match[1]
+    const value = match[2]
+    if (value === undefined) continue
+    const wildcard = match[3] !== undefined
+    const precision = numericParts(value).length
+    if (wildcard) {
+      hints.push(hint(value, 'wildcard', 30 + precision * 10, trimmed, source))
+      continue
+    }
+    if (operator === undefined) {
+      if (BARE_VERSION.test(trimmed)) {
+        hints.push(hint(value, 'exact', 100 + precision * 10, trimmed, source))
+      } else {
+        hints.push(hint(value, 'loose', 55 + precision * 10, trimmed, source))
+      }
+      continue
+    }
+    if (operator === '>=' || operator === '~' || operator === '^') {
+      hints.push(hint(value, 'lower-bound', 80 + precision * 10, trimmed, source))
+    } else if (operator === '=') {
+      hints.push(hint(value, 'lower-bound', 95 + precision * 10, trimmed, source))
+    } else if (operator === '>') {
+      hints.push(hint(value, 'lower-bound-exclusive', 60 + precision * 10, trimmed, source))
+    } else if (operator === '<=') {
+      hints.push(hint(value, 'upper-bound', 40 + precision * 10, trimmed, source))
+    } else {
+      hints.push(hint(value, 'upper-bound-exclusive', 20 + precision * 10, trimmed, source))
+    }
+  }
+  if (!sawToken) {
+    const loose = VERSION_TEXT.exec(trimmed)
+    if (loose?.[0] !== undefined) hints.push(hint(loose[0], 'loose', 55 + numericParts(loose[0]).length * 10, trimmed, source))
+  }
+  return hints
+}
+
+/** Pick the single most trustworthy hint. Ties keep earlier metadata order. */
+export function selectMinecraftVersion(hints: readonly MinecraftVersionHint[]): MinecraftVersionHint | undefined {
+  let best: MinecraftVersionHint | undefined
+  for (const candidate of hints) {
+    if (best === undefined || candidate.score > best.score || (candidate.score === best.score && candidate.precision > best.precision)) {
+      best = candidate
+    }
+  }
+  return best
+}
+
+function addConstraint(out: MinecraftVersionHint[], value: unknown, source: string): void {
+  if (typeof value === 'string') {
+    out.push(...parseMinecraftVersionConstraint(value, source))
+  } else if (Array.isArray(value)) {
+    for (const item of value) addConstraint(out, item, source)
+  }
+}
+
+function customVersionFields(out: MinecraftVersionHint[], object: Record<string, unknown>, source: string): void {
+  for (const key of ['minecraftVersion', 'minecraft_version', 'mcVersion', 'mc_version', 'minecraftVersionRange']) {
+    if (key in object) addConstraint(out, object[key], `${source} ${key}`)
+  }
+}
+
+function parseMetadataJson(text: string, entry: string, hints: MinecraftVersionHint[]): void {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return
+  }
+  if (!isTable(parsed)) return
+  if (entry === 'fabric.mod.json') {
+    const depends = parsed.depends
+    if (isTable(depends) && 'minecraft' in depends) addConstraint(hints, depends.minecraft, `${entry} depends.minecraft`)
+    customVersionFields(hints, parsed, entry)
+    return
+  }
+  const loader = isTable(parsed.quilt_loader) ? parsed.quilt_loader : parsed
+  customVersionFields(hints, loader, entry)
+  if (loader !== parsed) customVersionFields(hints, parsed, entry)
+  const depends = loader.depends
+  if (Array.isArray(depends)) {
+    for (const item of depends) {
+      if (!isTable(item) || item.id !== 'minecraft') continue
+      addConstraint(hints, item.versions ?? item.version ?? item.version_range, `${entry} depends.minecraft`)
+    }
+  } else if (isTable(depends) && 'minecraft' in depends) {
+    addConstraint(hints, depends.minecraft, `${entry} depends.minecraft`)
+  }
+}
+
+function asTables(value: unknown): Record<string, unknown>[] {
+  if (Array.isArray(value)) return value.filter(isTable)
+  if (isTable(value)) return [value]
+  return []
+}
+
+function parseMetadataToml(text: string, entry: string, hints: MinecraftVersionHint[]): void {
+  let toml: Record<string, unknown>
+  try {
+    toml = parseToml(text)
+  } catch {
+    return
+  }
+  customVersionFields(hints, toml, entry)
+  const dependencies = toml.dependencies
+  if (isTable(dependencies)) {
+    for (const [owner, raw] of Object.entries(dependencies)) {
+      if (typeof raw === 'string' && owner === 'minecraft') {
+        addConstraint(hints, raw, `${entry} dependencies.minecraft`)
+        continue
+      }
+      for (const table of asTables(raw)) {
+        if (table.modId !== 'minecraft') continue
+        addConstraint(hints, table.versionRange ?? table.version ?? table.version_range, `${entry} dependencies.minecraft`)
+      }
+    }
+  }
+}
+
+function parseGradleProperties(text: string, source: string, hints: MinecraftVersionHint[]): void {
+  for (const match of text.matchAll(/^\s*([A-Za-z0-9_.-]+)\s*=\s*([^\r\n#]+?)\s*$/gm)) {
+    const key = match[1] ?? ''
+    const rawValue = (match[2] ?? '').trim().replace(/^['"]|['"]$/g, '')
+    if (/^(?:minecraft_version|mc_version|minecraftVersion|minecraft_version_range|minecraftVersionRange)$/.test(key)) {
+      addConstraint(hints, rawValue, `${source} ${key}`)
+    }
+  }
+}
+
+function manifestVersionAttributes(manifest: Record<string, string>, hints: MinecraftVersionHint[]): void {
+  for (const [key, value] of Object.entries(manifest)) {
+    const minecraftAttribute = /minecraft/i.test(key) || /^mc[-_. ]?(?:version|ver)$/i.test(key)
+    if (minecraftAttribute) {
+      addConstraint(hints, value, `META-INF/MANIFEST.MF ${key}`)
+    }
+  }
+  const title = manifest['Implementation-Title']
+  const implementationVersion = manifest['Implementation-Version']
+  if (title !== undefined && /^minecraft(?:\s|$)/i.test(title.trim()) && implementationVersion !== undefined) {
+    addConstraint(hints, implementationVersion, 'META-INF/MANIFEST.MF Implementation-Version')
+  }
+}
+
+/**
+ * Read every Minecraft-version hint the jar carries: all loader metadata
+ * entries (not only the loader that won detection), Minecraft-related
+ * manifest attributes, and any packaged gradle.properties / Maven metadata.
+ */
+export async function collectMinecraftVersionHints(archive: ZipArchive): Promise<MinecraftVersionHint[]> {
+  const hints: MinecraftVersionHint[] = []
+  const entries = archive.entries.filter((entry) => !entry.isDirectory).map((entry) => entry.name)
+
+  for (const entry of ['fabric.mod.json', 'quilt.mod.json', 'META-INF/neoforge.mods.toml', 'META-INF/mods.toml']) {
+    if (!archive.has(entry)) continue
+    let text: string | undefined
+    try {
+      text = await archive.readText(entry)
+    } catch {
+      continue
+    }
+    if (text === undefined) continue
+    if (entry.endsWith('.json')) parseMetadataJson(text, entry, hints)
+    else parseMetadataToml(text, entry, hints)
+  }
+
+  const manifestText = await archive.readText('META-INF/MANIFEST.MF').catch(() => undefined)
+  if (manifestText !== undefined) {
+    manifestVersionAttributes(parseManifest(manifestText).main, hints)
+  }
+
+  for (const entry of entries) {
+    if (!/(?:^|\/)gradle\.properties$/i.test(entry)) continue
+    let text: string | undefined
+    try {
+      text = await archive.readText(entry)
+    } catch {
+      continue
+    }
+    if (text !== undefined) parseGradleProperties(text, entry, hints)
+  }
+
+  for (const entry of entries) {
+    if (!/^META-INF\/maven\/.+\/pom\.properties$/i.test(entry)) continue
+    let text: string | undefined
+    try {
+      text = await archive.readText(entry)
+    } catch {
+      continue
+    }
+    if (text === undefined) continue
+    for (const match of text.matchAll(/^\s*([^=:\s]+)\s*[=:]\s*(.+?)\s*$/gm)) {
+      const key = match[1] ?? ''
+      if (!/minecraft/i.test(key) || !/version/i.test(key)) continue
+      addConstraint(hints, (match[2] ?? '').replace(/^['"]|['"]$/g, ''), `${entry} ${key}`)
+    }
+  }
+  return hints
+}
+```
+
 ## src/core/mixin-analysis.ts
 
 ```typescript
@@ -33770,18 +34319,36 @@ export async function packageMod(options: PackageModOptions): Promise<PackageRep
  * Answers the questions a user should settle *before* paying for a full
  * decompile: is this file intact, what loader/Minecraft version does it target,
  * is it obfuscated or commercially protected, and what will make the decompile
- * rough? Everything here is read-only and cheap (entry names plus a small
- * sample of class headers), so `mode: "preflight"` works without Java.
+ * rough? Everything here is read-only and normally cheap (all entry names plus
+ * a small sample of class headers), so `mode: "preflight"` works without Java.
+ *
+ * A borderline clean name score (10%–25% machine-generated names) gets a
+ * second opinion from the full `obfuscation-pipeline` analysis. Real releases
+ * like Inventory Profiles Next drop most single-character names below the 25%
+ * ratio threshold while still stacking rename + stripped metadata + synthetic
+ * members into the pipeline's `moderate` band. Trusting the name ratio alone
+ * declared those jars clean and skipped mapping attachment altogether.
  */
 
 import path from 'node:path'
 
 import type { JarSummary, LoaderDetection, MixinReport, ModMetadata, ObfuscationAssessment, PreflightReport, PreflightRisk } from '../types.js'
+import { analyzePipeline, type PipelineAnalysis } from '../audit/pipeline.js'
+import { closeScan, scanJar, type AuditScan } from '../audit/scan.js'
 import { parseClassFile } from './classfile.js'
+import { collectMinecraftVersionHints, looksLikeMinecraftVersion, type MinecraftVersionHint } from './minecraft-version.js'
 import type { ZipArchive } from './zip.js'
 
 const MAX_SAMPLED_CLASSES = 12
-const MAX_OBFUSCATION_SAMPLE = 800
+/** Fixed thresholds shared with `obfuscation-pipeline`'s band calculation. */
+const LIGHTLY_OBFUSCATED_SCORE = 0.25
+const HEAVILY_OBFUSCATED_SCORE = 0.6
+/**
+ * Below the light threshold but at or above this floor: the ratio says "not
+ * proven clean" — let the pipeline's weighted layer analysis decide whether
+ * the stacked signals reach `moderate` or worse.
+ */
+const PIPELINE_BOUNDARY_MIN_SCORE = 0.1
 
 /** Java release for a class-file major version (45 = Java 1.1). */
 export function javaReleaseForMajor(major: number): string {
@@ -33799,13 +34366,13 @@ function simpleName(entryName: string): string {
   return slash >= 0 ? base.slice(slash + 1) : base
 }
 
-/** Share of sampled class names that look machine-generated. */
+/** Share of class names that look machine-generated. */
 function assessObfuscation(classNames: string[], sampledMajors: number[], sourceFileCount: number, entryNames: string[]): ObfuscationAssessment {
-  const sample = classNames.slice(0, MAX_OBFUSCATION_SAMPLE)
   let obfuscated = 0
   let intermediary = 0
+  let singleCharacter = 0
   const samples: string[] = []
-  for (const entry of sample) {
+  for (const entry of classNames) {
     const simple = simpleName(entry)
     if (INTERMEDIARY_NAME.test(simple)) {
       intermediary += 1
@@ -33813,14 +34380,16 @@ function assessObfuscation(classNames: string[], sampledMajors: number[], source
     }
     if (OBFUSCATED_NAME.test(simple)) {
       obfuscated += 1
+      if (/^[A-Za-z]$/.test(simple)) singleCharacter += 1
       if (samples.length < 6) samples.push(entry)
     }
   }
 
-  const total = Math.max(1, sample.length)
+  const total = Math.max(1, classNames.length)
   const score = Math.min(1, obfuscated / total + (intermediary / total) * 0.35)
   const signals: string[] = []
-  if (obfuscated > 0) signals.push(`${obfuscated}/${sample.length} sampled classes use 1-2 character names`)
+  if (obfuscated > 0) signals.push(`${obfuscated}/${classNames.length} classes use 1-2 character names`)
+  if (singleCharacter > 0) signals.push(`${singleCharacter} class(es) use single-character names (rename layer signal)`)
   if (intermediary > 0) signals.push(`${intermediary} classes still use intermediary names (class_12345)`)
   if (sampledMajors.length > 0 && sourceFileCount === 0) signals.push('no SourceFile attribute in the sampled classes (stripped by an obfuscator)')
   if (entryNames.some((name) => /com\/(?:allatori|zelix|guardsquare)\//.test(name))) signals.push('commercial obfuscator package detected')
@@ -33828,27 +34397,74 @@ function assessObfuscation(classNames: string[], sampledMajors: number[], source
 
   let verdict: ObfuscationAssessment['verdict'] = 'clean'
   if (signals.some((signal) => signal.includes('commercial') || signal.includes('protector'))) verdict = 'protected'
-  else if (score >= 0.6) verdict = 'heavily-obfuscated'
-  else if (score >= 0.25) verdict = 'lightly-obfuscated'
+  else if (score >= HEAVILY_OBFUSCATED_SCORE) verdict = 'heavily-obfuscated'
+  else if (score >= LIGHTLY_OBFUSCATED_SCORE) verdict = 'lightly-obfuscated'
 
   /*
    * Minecraft 26.x-era artifacts ship unobfuscated: `net/minecraft/…` is already a
    * real package of readable names. That is a different state from "clean", where
    * the names happen to survive a mod build — here no mapping table exists at all.
    */
-  const minecraftEntries = sample.filter((entry) => /(^|\/)net\/minecraft\//.test(entry))
+  const minecraftEntries = classNames.filter((entry) => /(^|\/)net\/minecraft\//.test(entry))
   const native =
     obfuscated === 0 &&
     intermediary === 0 &&
-    sample.length >= 4 &&
+    classNames.length >= 4 &&
     minecraftEntries.length >= 3 &&
     minecraftEntries.every((entry) => !OBFUSCATED_NAME.test(simpleName(entry)))
   if (native) signals.push("class names are already readable under net/minecraft (unobfuscated era: 26.1+); no mapping table is involved")
 
-  return { verdict, native, score: Number(score.toFixed(2)), sampledClasses: sample.length, signals, samples }
+  return { verdict, native, score: Number(score.toFixed(2)), sampledClasses: classNames.length, signals, samples }
 }
 
-function versionCandidates(metadata: ModMetadata | undefined): string[] {
+function pipelineSummary(analysis: PipelineAnalysis): NonNullable<ObfuscationAssessment['pipeline']> {
+  return {
+    layers: analysis.layers.length,
+    layerIds: analysis.layers.map((layer) => layer.id),
+    difficulty: analysis.difficulty,
+    band: analysis.band,
+  }
+}
+
+/**
+ * Resolve a borderline clean score with the full pipeline. Only `moderate` or
+ * worse promotes the verdict; a `light` stack (for example FerriteCore's lone
+ * synthetic-noise layer at difficulty 8/100) stays clean and needs no mapping.
+ */
+async function confirmBoundaryWithPipeline(jarPath: string, assessment: ObfuscationAssessment): Promise<ObfuscationAssessment> {
+  if (assessment.verdict !== 'clean' || assessment.native || assessment.score < PIPELINE_BOUNDARY_MIN_SCORE) return assessment
+  let scan: AuditScan | undefined
+  try {
+    scan = await scanJar(jarPath)
+    const analysis = analyzePipeline(scan)
+    const summary = pipelineSummary(analysis)
+    const layers = summary.layerIds.join(', ') || 'none'
+    const evidence = `obfuscation-pipeline second opinion: ${summary.layers} layer(s) [${layers}], difficulty ${summary.difficulty}/100 (${summary.band})`
+    if (summary.band === 'light') {
+      return {
+        ...assessment,
+        pipeline: summary,
+        signals: [...assessment.signals, `${evidence}; below the moderate band, keeping clean`],
+      }
+    }
+    const verdict: ObfuscationAssessment['verdict'] = summary.band === 'moderate' ? 'lightly-obfuscated' : 'heavily-obfuscated'
+    return {
+      ...assessment,
+      verdict,
+      pipeline: summary,
+      signals: [...assessment.signals, `${evidence}; promoting the clean name score to ${verdict}`],
+    }
+  } catch (error) {
+    return {
+      ...assessment,
+      signals: [...assessment.signals, `obfuscation-pipeline second opinion unavailable: ${(error as Error).message}`],
+    }
+  } finally {
+    if (scan !== undefined) await closeScan(scan)
+  }
+}
+
+function versionCandidates(metadata: ModMetadata | undefined, versionHints: readonly MinecraftVersionHint[]): string[] {
   const found = new Set<string>()
   const push = (value: string | undefined): void => {
     if (value === undefined) return
@@ -33857,7 +34473,16 @@ function versionCandidates(metadata: ModMetadata | undefined): string[] {
   push(metadata?.minecraftVersion)
   push(metadata?.dependencies?.minecraft)
   push(metadata?.dependencies?.minecraft_version)
-  push(metadata?.manifest?.ImplementationVersion)
+  // The manifest Implementation-Version usually names the mod's own build
+  // (15.0.166-neoforge), not Minecraft. Only keep it when it looks like an MC
+  // version; the dedicated collector already reads Minecraft-* attributes.
+  const implementationVersion = metadata?.manifest?.ImplementationVersion
+  if (implementationVersion !== undefined) {
+    for (const match of implementationVersion.matchAll(/\d+\.\d+(?:\.\d+)?/g)) {
+      if (looksLikeMinecraftVersion(match[0])) found.add(match[0])
+    }
+  }
+  for (const hint of versionHints) found.add(hint.value)
   return [...found]
 }
 
@@ -33879,6 +34504,8 @@ export interface PreflightInput {
   metadata?: ModMetadata
   mixins?: MixinReport
   archive: ZipArchive
+  /** Pre-collected Minecraft version hints; read from the archive when omitted. */
+  versionHints?: MinecraftVersionHint[]
 }
 
 /** Read up to `MAX_SAMPLED_CLASSES` class headers for major version / SourceFile. */
@@ -33905,7 +34532,8 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   const classEntries = names.filter((name) => name.toLowerCase().endsWith('.class'))
   const { majors, sourceFiles } = await sampleClassHeaders(archive, classEntries)
   const majorVersion = majors.length > 0 ? Math.max(...majors) : undefined
-  const obfuscation = assessObfuscation(classEntries, majors, sourceFiles, names)
+  const nameAssessment = assessObfuscation(classEntries, majors, sourceFiles, names)
+  const obfuscation = await confirmBoundaryWithPipeline(summary.path, nameAssessment)
 
   let duplicateEntries = 0
   const seen = new Set<string>()
@@ -33917,7 +34545,8 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   const zeroByteEntries = archive.entries.filter((entry) => !entry.isDirectory && entry.uncompressedSize === 0).length
   const unsafe = unsafeEntryNames(names)
   const signed = names.some(isSignatureEntry)
-  const candidates = versionCandidates(metadata)
+  const versionHints = input.versionHints ?? (await collectMinecraftVersionHints(archive))
+  const candidates = versionCandidates(metadata, versionHints)
 
   const risks: PreflightRisk[] = []
   if (obfuscation.verdict === 'protected') {
@@ -37022,6 +37651,16 @@ export interface ExportUmlOptions {
   signal?: AbortSignal
 }
 
+/**
+ * Keep a title usable as one file name. `title` can come from untrusted jar
+ * metadata (fabric.mod.json `name`); path separators or `..` must never let it
+ * steer the output outside `outputDir`.
+ */
+function sanitizeFileName(value: string): string {
+  const cleaned = value.replace(/[^A-Za-z0-9_.-]/g, '_')
+  return cleaned === '' || cleaned === '.' || cleaned === '..' ? 'uml' : cleaned
+}
+
 /** Read the jar, build both renderings and write the requested ones. */
 export async function exportUml(jarPath: string, options: ExportUmlOptions): Promise<UmlReport> {
   const archive = await ZipArchive.open(jarPath)
@@ -37038,6 +37677,7 @@ export async function exportUml(jarPath: string, options: ExportUmlOptions): Pro
   const warnings: string[] = []
   const format = options.format ?? 'both'
   const title = options.title ?? path.basename(jarPath, '.jar')
+  const fileName = sanitizeFileName(title)
   await mkdir(options.outputDir, { recursive: true })
   const report: UmlReport = {
     classes: structures.length,
@@ -37059,11 +37699,11 @@ export async function exportUml(jarPath: string, options: ExportUmlOptions): Pro
   }
 
   if (format === 'plantuml' || format === 'both') {
-    report.plantUmlPath = path.join(options.outputDir, `${title}.puml`)
+    report.plantUmlPath = path.join(options.outputDir, `${fileName}.puml`)
     await writeFile(report.plantUmlPath, renderPlantUml(structures, title), 'utf8')
   }
   if (format === 'markdown' || format === 'both') {
-    report.markdownPath = path.join(options.outputDir, `${title}.md`)
+    report.markdownPath = path.join(options.outputDir, `${fileName}.md`)
     await writeFile(report.markdownPath, renderMarkdown(structures, title), 'utf8')
   }
   if (structures.length >= (options.maxClasses ?? 4000)) {
@@ -50516,11 +51156,17 @@ export async function runUpdateCheck(args: ForwardToolArgs): Promise<ModuleRepor
  * source layout) so a mode can act without asking the model to restate it.
  */
 
-import { mkdir, readFile, stat } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 import type { ModuleFile } from '../common/module.js'
+import {
+  parseMinecraftVersionConstraint,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from '../core/minecraft-version.js'
 import { writeTextFile } from '../toolkit/javasource.js'
+import { parseToml } from '../util/text.js'
 
 export async function pathExists(target: string): Promise<boolean> {
   try {
@@ -50577,61 +51223,451 @@ export function packageToPath(pkg: string): string {
   return pkg.split('.').filter(Boolean).join('/')
 }
 
-/** Read `modId` / `mod_id` from the usual metadata files. */
-export async function detectModId(root: string): Promise<string | undefined> {
-  const gradle = await readTextFileSafe(path.join(root, 'gradle.properties'))
-  if (gradle !== null) {
-    const match = /^\s*(?:mod_id|modId|modid)\s*=\s*([A-Za-z0-9_]+)\s*$/m.exec(gradle)
-    if (match?.[1] !== undefined) return match[1]
-  }
-  for (const relative of ['src/main/resources/META-INF/neoforge.mods.toml', 'src/main/resources/META-INF/mods.toml', 'META-INF/mods.toml']) {
-    const text = await readTextFileSafe(path.join(root, relative))
-    if (text === null) continue
-    const match = /^\s*modId\s*=\s*"([A-Za-z0-9_]+)"/m.exec(text)
-    if (match?.[1] !== undefined) return match[1]
-  }
-  return undefined
-}
+export type ProjectLoader = 'forge' | 'neoforge' | 'fabric' | 'quilt'
 
 export interface ProjectFlavor {
-  loader?: 'forge' | 'neoforge' | 'fabric' | 'quilt'
+  loader?: ProjectLoader
+  /** Every loader discovered in a single- or multi-loader project, primary first. */
+  loaders?: ProjectLoader[]
   mcVersion?: string
+  mcVersionOrigin?: 'gradle.properties' | 'metadata'
   mainPackage?: string
 }
 
-/** Work out loader + Minecraft version from metadata first, gradle second. */
-export async function detectFlavor(root: string): Promise<ProjectFlavor> {
-  const flavor: ProjectFlavor = {}
-  if (await pathExists(path.join(root, 'src/main/resources/META-INF/neoforge.mods.toml'))) flavor.loader = 'neoforge'
-  else if (await pathExists(path.join(root, 'src/main/resources/META-INF/mods.toml'))) flavor.loader = 'forge'
-  else if (await pathExists(path.join(root, 'src/main/resources/fabric.mod.json'))) flavor.loader = 'fabric'
-  else if (await pathExists(path.join(root, 'src/main/resources/quilt.mod.json'))) flavor.loader = 'quilt'
+export interface ProjectMetadata {
+  flavor: ProjectFlavor
+  loaders: ProjectLoader[]
+  modId?: string
+  modIdSource?: string
+  metadataFiles: string[]
+  mcVersion?: string
+  mcVersionOrigin?: 'gradle.properties' | 'metadata'
+  moduleCount: number
+  versionHints: MinecraftVersionHint[]
+}
 
-  const gradle = await readTextFileSafe(path.join(root, 'gradle.properties'))
-  if (gradle !== null) {
-    const mc = /^\s*(?:minecraft_version|mc_version|minecraftVersion)\s*=\s*([0-9][\w.-]*)\s*$/m.exec(gradle)
-    if (mc?.[1] !== undefined) flavor.mcVersion = mc[1]
-    const pkg = /^\s*(?:mod_group_id|group|package)\s*=\s*([A-Za-z_][\w.]*)\s*$/m.exec(gradle)
-    if (pkg?.[1] !== undefined) flavor.mainPackage = pkg[1]
+type ModuleMetadataKind = 'neoforge' | 'mods' | 'fabric' | 'quilt'
+
+/*
+ * Per-module metadata candidates, most specific loader first. Both the
+ * conventional source layout and metadata placed directly in the module
+ * (generated / non-standard projects) are checked. All existing files
+ * contribute Minecraft version constraints; the first one supplies the
+ * module's loader and primary modId.
+ */
+const MODULE_METADATA_CANDIDATES: ReadonlyArray<{ relative: string; kind: ModuleMetadataKind }> = [
+  { relative: 'src/main/resources/META-INF/neoforge.mods.toml', kind: 'neoforge' },
+  { relative: 'src/client/resources/META-INF/neoforge.mods.toml', kind: 'neoforge' },
+  { relative: 'src/main/resources/META-INF/mods.toml', kind: 'mods' },
+  { relative: 'src/client/resources/META-INF/mods.toml', kind: 'mods' },
+  { relative: 'src/main/resources/fabric.mod.json', kind: 'fabric' },
+  { relative: 'src/client/resources/fabric.mod.json', kind: 'fabric' },
+  { relative: 'src/main/resources/quilt.mod.json', kind: 'quilt' },
+  { relative: 'src/client/resources/quilt.mod.json', kind: 'quilt' },
+  { relative: 'META-INF/neoforge.mods.toml', kind: 'neoforge' },
+  { relative: 'META-INF/mods.toml', kind: 'mods' },
+  { relative: 'fabric.mod.json', kind: 'fabric' },
+  { relative: 'quilt.mod.json', kind: 'quilt' },
+]
+
+const MODULE_MARKER_FILES = ['build.gradle', 'build.gradle.kts', 'gradle.properties'] as const
+const IGNORED_MODULE_DIRECTORIES = new Set([
+  'node_modules',
+  'build',
+  '.gradle',
+  '.git',
+  '.idea',
+  '.vscode',
+  'out',
+  'target',
+  'run',
+  '.fabric',
+  '.quilt',
+  'logs',
+  'src',
+  'bin',
+  'obj',
+  'test',
+  'tests',
+  'fixtures',
+  'docs',
+])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+function addConstraintValues(target: string[], value: unknown): void {
+  if (typeof value === 'string') {
+    if (value.trim() !== '') target.push(value.trim())
+  } else if (Array.isArray(value)) {
+    for (const item of value) addConstraintValues(target, item)
   }
-  if (flavor.loader === undefined) {
-    // No mod metadata yet (a scaffold mid-setup, or a project that generated it late):
-    // the build script still names the loader plugin, and that is enough to guess.
-    const build = await readTextFileSafe(path.join(root, 'build.gradle'))
-    const buildKts = build ?? (await readTextFileSafe(path.join(root, 'build.gradle.kts')))
-    if (buildKts !== null) {
-      if (/net\.neoforged|neoForge/.test(buildKts)) flavor.loader = 'neoforge'
-      else if (/net\.minecraftforge/.test(buildKts)) flavor.loader = 'forge'
-      else if (/fabric-loom|fabric-loader/.test(buildKts)) flavor.loader = 'fabric'
-      else if (/quilt-loom|quilt-loader/.test(buildKts)) flavor.loader = 'quilt'
+}
+
+function addCustomVersionFields(target: string[], object: Record<string, unknown>): void {
+  for (const key of ['minecraftVersion', 'minecraft_version', 'mcVersion', 'mc_version', 'minecraftVersionRange']) {
+    if (key in object) addConstraintValues(target, object[key])
+  }
+}
+
+interface ParsedModuleMetadata {
+  modId?: string
+  constraints: string[]
+}
+
+async function parseMetadataFile(file: string, kind: ModuleMetadataKind): Promise<ParsedModuleMetadata> {
+  if (kind === 'fabric' || kind === 'quilt') {
+    const json = await readJsonFile(file)
+    if (json === null) return { constraints: [] }
+    const constraints: string[] = []
+    addCustomVersionFields(constraints, json)
+    if (kind === 'fabric') {
+      const depends = json.depends
+      if (isRecord(depends)) addConstraintValues(constraints, depends.minecraft)
+      return { modId: nonEmptyString(json.id), constraints }
+    }
+    const loader = isRecord(json.quilt_loader) ? json.quilt_loader : json
+    if (loader !== json) addCustomVersionFields(constraints, loader)
+    const depends = loader.depends
+    if (Array.isArray(depends)) {
+      for (const item of depends) {
+        if (!isRecord(item) || item.id !== 'minecraft') continue
+        addConstraintValues(constraints, item.versions ?? item.version ?? item.version_range)
+      }
+    } else if (isRecord(depends)) {
+      addConstraintValues(constraints, depends.minecraft)
+    }
+    return { modId: nonEmptyString(loader.id), constraints }
+  }
+
+  const text = await readTextFileSafe(file)
+  if (text === null) return { constraints: [] }
+  let toml: Record<string, unknown>
+  try {
+    toml = parseToml(text)
+  } catch {
+    return { constraints: [] }
+  }
+  const constraints: string[] = []
+  addCustomVersionFields(constraints, toml)
+  let modId: string | undefined
+  const mods = toml.mods
+  const modTables = Array.isArray(mods) ? mods : isRecord(mods) ? [mods] : []
+  for (const table of modTables) {
+    if (!isRecord(table)) continue
+    const found = nonEmptyString(table.modId)
+    if (found !== undefined) {
+      modId = found
+      break
     }
   }
-  if (flavor.mainPackage === undefined) {
-    const main = await readTextFileSafe(path.join(root, 'src/main/java'))
-    void main
-    flavor.mainPackage = await detectPackageFromTree(root)
+  const dependencies = toml.dependencies
+  if (isRecord(dependencies)) {
+    for (const [owner, raw] of Object.entries(dependencies)) {
+      if (typeof raw === 'string') {
+        if (owner === 'minecraft') addConstraintValues(constraints, raw)
+        continue
+      }
+      const tables = Array.isArray(raw) ? raw : isRecord(raw) ? [raw] : []
+      for (const table of tables) {
+        if (!isRecord(table) || table.modId !== 'minecraft') continue
+        addConstraintValues(constraints, table.versionRange ?? table.version ?? table.version_range)
+      }
+    }
   }
-  return flavor
+  return { modId, constraints }
+}
+
+interface ModuleMetadataHit {
+  kind: ModuleMetadataKind
+  files: string[]
+  modId?: string
+  modIdFile?: string
+  constraints: Array<{ constraint: string; source: string }>
+}
+
+async function findModuleMetadata(module: string): Promise<ModuleMetadataHit | undefined> {
+  let primary: { kind: ModuleMetadataKind; file: string; modId?: string } | undefined
+  const files: string[] = []
+  let modId: string | undefined
+  let modIdFile: string | undefined
+  const constraints: Array<{ constraint: string; source: string }> = []
+  for (const candidate of MODULE_METADATA_CANDIDATES) {
+    const absolute = path.join(module, candidate.relative)
+    if (!(await pathExists(absolute))) continue
+    files.push(candidate.relative)
+    const parsed = await parseMetadataFile(absolute, candidate.kind)
+    if (primary === undefined) primary = { kind: candidate.kind, file: candidate.relative }
+    if (modId === undefined && parsed.modId !== undefined) {
+      modId = parsed.modId
+      modIdFile = candidate.relative
+    }
+    for (const constraint of parsed.constraints) {
+      constraints.push({ constraint, source: `${candidate.relative} (minecraft dependency)` })
+    }
+  }
+  if (primary === undefined) return undefined
+  return {
+    kind: primary.kind,
+    files,
+    ...(modId === undefined ? {} : { modId }),
+    ...(modIdFile === undefined ? {} : { modIdFile }),
+    constraints,
+  }
+}
+
+function loadersFromBuildScript(text: string): ProjectLoader[] {
+  const loaders: ProjectLoader[] = []
+  if (/net\.neoforged|neoForge/.test(text)) loaders.push('neoforge')
+  if (/net\.minecraftforge/.test(text)) loaders.push('forge')
+  if (/fabric-loom|fabric-loader/.test(text)) loaders.push('fabric')
+  if (/quilt-loom|quilt-loader/.test(text)) loaders.push('quilt')
+  return loaders
+}
+
+function resolveModuleLoader(
+  kind: ModuleMetadataKind,
+  module: string,
+  scriptLoaders: readonly ProjectLoader[],
+): ProjectLoader {
+  if (kind === 'neoforge') return 'neoforge'
+  if (kind === 'fabric') return 'fabric'
+  if (kind === 'quilt') return 'quilt'
+  // `mods.toml` serves both Forge and NeoForge; the build script and module name
+  // tell them apart when no `neoforge.mods.toml` exists.
+  if (scriptLoaders.includes('neoforge')) return 'neoforge'
+  if (scriptLoaders.includes('forge')) return 'forge'
+  return path.basename(module).toLowerCase().includes('neoforge') ? 'neoforge' : 'forge'
+}
+
+function stripGradleComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\r\n]*/g, '$1')
+}
+
+async function settingsModuleDirs(root: string): Promise<string[]> {
+  const text =
+    (await readTextFileSafe(path.join(root, 'settings.gradle'))) ??
+    (await readTextFileSafe(path.join(root, 'settings.gradle.kts')))
+  if (text === null) return []
+  const stripped = stripGradleComments(text)
+  const projectDirs = new Map<string, string>()
+  for (const match of stripped.matchAll(
+    /\bproject\s*\(\s*['"]:?([^'"]+)['"]\s*\)\s*\.projectDir\s*=\s*(?:file|new\s+File)\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  )) {
+    const name = match[1]
+    const directory = match[2]
+    if (name !== undefined && directory !== undefined) projectDirs.set(name, directory)
+  }
+  const dirs: string[] = []
+  for (const match of stripped.matchAll(/\binclude\b\s*(?:\(([^)]*)\)|([^\r\n;]+))/g)) {
+    const body = match[1] ?? match[2] ?? ''
+    for (const quoted of body.matchAll(/['"]([^'"]+)['"]/g)) {
+      const raw = quoted[1]
+      if (raw === undefined) continue
+      const name = raw.replace(/^:/, '')
+      if (name === '') continue
+      const override = projectDirs.get(name)
+      const relative = (override ?? name.replace(/:/g, '/')).replace(/\\/g, '/')
+      const absolute = path.resolve(root, relative)
+      const rel = path.relative(root, absolute)
+      if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) continue
+      if (!dirs.includes(absolute)) dirs.push(absolute)
+    }
+  }
+  return dirs
+}
+
+async function hasModuleSignals(directory: string): Promise<boolean> {
+  for (const marker of MODULE_MARKER_FILES) {
+    if (await pathExists(path.join(directory, marker))) return true
+  }
+  for (const candidate of MODULE_METADATA_CANDIDATES) {
+    if (await pathExists(path.join(directory, candidate.relative))) return true
+  }
+  return false
+}
+
+async function discoverModuleDirs(root: string): Promise<string[]> {
+  const ordered: string[] = []
+  const seen = new Set<string>()
+  const add = (directory: string): void => {
+    if (seen.has(directory)) return
+    seen.add(directory)
+    ordered.push(directory)
+  }
+  add(root)
+  for (const included of await settingsModuleDirs(root)) {
+    if (await pathExists(included)) add(included)
+  }
+  const visited = new Set<string>([root])
+  const queue: Array<{ directory: string; depth: number }> = [{ directory: root, depth: 0 }]
+  while (queue.length > 0) {
+    const current = queue.shift()
+    if (current === undefined || current.depth >= 3) continue
+    let entries: Array<{ name: string; isDirectory(): boolean }>
+    try {
+      entries = await readdir(current.directory, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.') || IGNORED_MODULE_DIRECTORIES.has(entry.name)) continue
+      const child = path.join(current.directory, entry.name)
+      if (await hasModuleSignals(child)) add(child)
+      if (current.depth + 1 < 3 && !visited.has(child)) {
+        visited.add(child)
+        queue.push({ directory: child, depth: current.depth + 1 })
+      }
+    }
+  }
+  return ordered
+}
+
+interface GradleProperties {
+  mcVersion?: string
+  modId?: string
+  mainPackage?: string
+}
+
+async function readGradlePropertiesFile(root: string): Promise<GradleProperties> {
+  const gradle = await readTextFileSafe(path.join(root, 'gradle.properties'))
+  if (gradle === null) return {}
+  const result: GradleProperties = {}
+  const mc = /^\s*(?:minecraft_version|mc_version|minecraftVersion)\s*=\s*([0-9][\w.-]*)\s*$/m.exec(gradle)
+  if (mc?.[1] !== undefined) result.mcVersion = mc[1]
+  const mod = /^\s*(?:mod_id|modId|modid)\s*=\s*([A-Za-z0-9_.-]+)\s*$/m.exec(gradle)
+  if (mod?.[1] !== undefined) result.modId = mod[1]
+  const pkg = /^\s*(?:mod_group_id|group|package)\s*=\s*([A-Za-z_][\w.]*)\s*$/m.exec(gradle)
+  if (pkg?.[1] !== undefined) result.mainPackage = pkg[1]
+  return result
+}
+
+/**
+ * Inspect a Gradle project, including multi-loader roots. Metadata and loader
+ * plugins are aggregated from the root and its settings-included / discovered
+ * subprojects. Root gradle.properties stays authoritative for Minecraft
+ * version; metadata and module properties fill the gaps.
+ */
+export async function inspectProjectMetadata(root: string): Promise<ProjectMetadata> {
+  const moduleDirs = await discoverModuleDirs(root)
+  const rootProperties = await readGradlePropertiesFile(root)
+  const loaders: ProjectLoader[] = []
+  const metadataFiles: string[] = []
+  const versionHints: MinecraftVersionHint[] = []
+  let metadataModId: string | undefined
+  let metadataModIdSource: string | undefined
+  let childMcVersion: { version: string; source: string } | undefined
+  let childModId: { modId: string; source: string } | undefined
+  let mainPackage = rootProperties.mainPackage
+
+  for (const module of moduleDirs) {
+    const relativeModule = normalizeSlashes(path.relative(root, module))
+    const isRoot = module === root
+    const properties = isRoot ? rootProperties : await readGradlePropertiesFile(module)
+    const buildText =
+      (await readTextFileSafe(path.join(module, 'build.gradle'))) ??
+      (await readTextFileSafe(path.join(module, 'build.gradle.kts')))
+    const scriptLoaders = buildText === null ? [] : loadersFromBuildScript(buildText)
+    const hit = await findModuleMetadata(module)
+    const prefix = relativeModule === '' ? '' : `${relativeModule}/`
+    if (hit !== undefined) {
+      const loader = resolveModuleLoader(hit.kind, module, scriptLoaders)
+      if (!loaders.includes(loader)) loaders.push(loader)
+      for (const file of hit.files) metadataFiles.push(`${prefix}${file}`)
+      for (const entry of hit.constraints) {
+        versionHints.push(...parseMinecraftVersionConstraint(entry.constraint, `${prefix}${entry.source}`))
+      }
+      if (metadataModId === undefined && hit.modId !== undefined) {
+        metadataModId = hit.modId
+        metadataModIdSource = `${prefix}${hit.modIdFile ?? hit.files[0] ?? 'metadata'}`
+      }
+    } else {
+      for (const loader of scriptLoaders) {
+        if (!loaders.includes(loader)) loaders.push(loader)
+      }
+    }
+    if (!isRoot) {
+      if (childMcVersion === undefined && properties.mcVersion !== undefined) {
+        childMcVersion = { version: properties.mcVersion, source: `${prefix}gradle.properties` }
+      }
+      if (childModId === undefined && properties.modId !== undefined) {
+        childModId = { modId: properties.modId, source: `${prefix}gradle.properties` }
+      }
+      if (mainPackage === undefined && properties.mainPackage !== undefined) mainPackage = properties.mainPackage
+    }
+  }
+
+  if (mainPackage === undefined) {
+    for (const module of moduleDirs) {
+      const found = await detectPackageFromTree(module)
+      if (found !== undefined) {
+        mainPackage = found
+        break
+      }
+    }
+  }
+
+  const selectedHint = selectMinecraftVersion(versionHints)
+  let mcVersion: string | undefined
+  let mcVersionOrigin: 'gradle.properties' | 'metadata' | undefined
+  if (rootProperties.mcVersion !== undefined) {
+    mcVersion = rootProperties.mcVersion
+    mcVersionOrigin = 'gradle.properties'
+  } else if (childMcVersion !== undefined) {
+    mcVersion = childMcVersion.version
+    mcVersionOrigin = 'gradle.properties'
+  } else if (selectedHint !== undefined) {
+    mcVersion = selectedHint.value
+    mcVersionOrigin = 'metadata'
+  }
+
+  const modId = rootProperties.modId ?? metadataModId ?? childModId?.modId
+  const modIdSource =
+    rootProperties.modId !== undefined
+      ? 'gradle.properties'
+      : metadataModId !== undefined
+        ? metadataModIdSource
+        : childModId?.source
+
+  const flavor: ProjectFlavor = {}
+  if (loaders.length > 0) {
+    flavor.loader = loaders[0]
+    flavor.loaders = [...loaders]
+  }
+  if (mcVersion !== undefined) {
+    flavor.mcVersion = mcVersion
+    flavor.mcVersionOrigin = mcVersionOrigin
+  }
+  if (mainPackage !== undefined) flavor.mainPackage = mainPackage
+  return {
+    flavor,
+    loaders,
+    ...(modId === undefined ? {} : { modId }),
+    ...(modIdSource === undefined ? {} : { modIdSource }),
+    metadataFiles,
+    ...(mcVersion === undefined ? {} : { mcVersion }),
+    ...(mcVersionOrigin === undefined ? {} : { mcVersionOrigin }),
+    moduleCount: moduleDirs.length,
+    versionHints,
+  }
+}
+
+/** Read `modId` / `mod_id` from gradle properties or loader metadata in the root or subprojects. */
+export async function detectModId(root: string): Promise<string | undefined> {
+  return (await inspectProjectMetadata(root)).modId
+}
+
+/** Work out loader(s) + Minecraft version from the project's metadata, settings and build scripts. */
+export async function detectFlavor(root: string): Promise<ProjectFlavor> {
+  return (await inspectProjectMetadata(root)).flavor
 }
 
 /** First `package` declaration under `src/main/java`, used when metadata is silent. */
@@ -51486,7 +52522,7 @@ const RULES: readonly IntentRule[] = [
   { ref: 'mc_mod_toolkit/format', keywords: ['格式化', 'format', '代码风格'], label: 'format sources' },
   { ref: 'mc_mod_toolkit/rename', keywords: ['重命名', 'rename'], label: 'rename identifiers' },
   { ref: 'mc_mod_forward/pack-optimize', keywords: ['包体积', '压缩资源', 'optimize', '优化包'], label: 'pack optimize' },
-  { ref: 'mc_mod_workspace/pipeline', keywords: ['流水线', 'pipeline', '工作流', 'workflow', '全流程', '一条龙', '安全审计', '审计', 'security audit', '迁移', '检查依赖'], label: 'declared workflow' },
+  { ref: 'mc_mod_workspace/pipeline', keywords: ['流水线', 'pipeline', '工作流', 'workflow', '全流程', '一条龙', '安全审计', '审计', 'audit', 'security audit', '迁移', '迁移风险', '升级', 'migrate', 'migration', 'upgrade', '反编译', 'decompile', '反混淆', '逆向', 'reverse', '字符串', 'strings', '检查依赖'], label: 'declared workflow' },
   { ref: 'author_mc_mod_code/scaffold', keywords: ['脚手架', 'scaffold', '新建模组', '创建模组', '建工程'], label: 'scaffold a mod' },
   { ref: 'author_mc_mod_code/snippet', keywords: ['代码片段', 'snippet', '模板代码'], label: 'snippet' },
   { ref: 'author_mc_mod_code/check', keywords: ['脚手架检查', 'author check'], label: 'author check' },
@@ -51528,7 +52564,14 @@ function fallbackRefs(kind: 'jar' | 'workspace' | 'unknown'): readonly ModeRef[]
   return ['mc_mod_workspace/explain', 'mc_mod_workspace/pipeline', 'decompile_mc_mod_jar/decompile']
 }
 
-function preconditionsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' | 'workspace' | 'unknown', targetKind: InputKind | undefined): string[] {
+function preconditionsFor(
+  ref: ModeRef,
+  tool: string,
+  mode: string,
+  kind: 'jar' | 'workspace' | 'unknown',
+  targetKind: InputKind | undefined,
+  hasTarget: boolean,
+): string[] {
   const missing: string[] = []
   if (tool === 'decompile_mc_mod_jar' || tool === 'mc_mod_audit') missing.push('iOwnTheRights: true — only for a jar you wrote or are licensed to study')
   if (tool === 'mc_mod_toolkit' && ['migrate', 'splitmerge', 'rename', 'api'].includes(mode)) missing.push('iUnderstandOriginality: true for generated/rewritten code')
@@ -51545,15 +52588,74 @@ function preconditionsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' 
   }
   if (tool === 'mc_mod_workspace' && mode === 'pipeline') {
     if (kind === 'jar') missing.push('iOwnTheRights: true for the jar presets (reverse-inspect / security-audit / audit-full)')
-    if (kind === 'workspace') missing.push('target pointing at the mod project directory for migration-check / release-full')
+    if (!hasTarget) {
+      missing.push(
+        kind === 'workspace'
+          ? 'target pointing at the mod project directory for migration-check / release-full'
+          : 'target — the jar file or mod project directory to analyze',
+      )
+    }
   }
   return missing
+}
+
+interface ReverseIntent {
+  requested: boolean
+  strong: boolean
+}
+
+interface MigrationIntent {
+  requested: boolean
+  explicitSemantic: boolean
+}
+
+const REVERSE_WORD = /(反混淆|去混淆|脱壳|逆向|deobfuscat\w*|unobfuscat\w*|reverse\b|unpack\w*)/
+const REVERSE_OUTLINE = /(结构|\bstructure\b|\boutline\b|类列表|类清单)/
+const REVERSE_DECOMPILE = /(反编译|decompile\w*|拆包|反解|源码|\bsource\b)/
+const REVERSE_STRINGS = /(字符串|\bstrings?\b)/
+const REVERSE_CONTEXT = /(混淆|obfusc\w*|加固|脱壳|反混淆|去混淆|逆向|reverse|字节码|bytecode)/
+const REVERSE_INSPECT = /(查看|分析|inspect\w*|analy[sz]\w*|dump\w*)/
+const SECURITY_INTENT = /(安全审计|security\s+audit|安全评估|security\s+(?:assessment|review)|安全|security|审计|\baudit\b)/
+const MIGRATION_INTENT = /(迁移|升级|跨版本|新版本|新版|更新到|更新至|migrat\w*|upgrade|port(?:ing|ed)?\b|move to|switch to|new version|version bump)/
+const SEMANTIC_MIGRATION = /(语义(?:级)?迁移|semantic[\s-]*migrat\w*)/
+
+function analyzeReverseIntent(lower: string): ReverseIntent {
+  const reverseWord = REVERSE_WORD.test(lower)
+  const decompile = REVERSE_DECOMPILE.test(lower)
+  const strings = REVERSE_STRINGS.test(lower)
+  const context = REVERSE_CONTEXT.test(lower)
+  const inspect = REVERSE_INSPECT.test(lower)
+  const outline = REVERSE_OUTLINE.test(lower)
+  const requested = reverseWord || decompile || strings || (context && inspect)
+  const strong =
+    reverseWord ||
+    (decompile && (context || strings)) ||
+    (strings && (context || inspect)) ||
+    (decompile && !outline) ||
+    (context && inspect)
+  return { requested, strong }
+}
+
+function analyzeMigrationIntent(lower: string): MigrationIntent {
+  return { requested: MIGRATION_INTENT.test(lower), explicitSemantic: SEMANTIC_MIGRATION.test(lower) }
+}
+
+function choosePipelinePreset(kind: 'jar' | 'workspace' | 'unknown', text: string): string {
+  const lower = text.toLowerCase()
+  if (kind === 'workspace') return 'migration-check'
+  if (SECURITY_INTENT.test(lower)) return 'security-audit'
+  if (kind === 'jar') return 'reverse-inspect'
+  const reverse = analyzeReverseIntent(lower)
+  if (reverse.requested) return 'reverse-inspect'
+  const migration = analyzeMigrationIntent(lower)
+  if (migration.requested && !migration.explicitSemantic) return 'migration-check'
+  return 'audit-full'
 }
 
 function suggestedArgsFor(ref: ModeRef, tool: string, mode: string, kind: 'jar' | 'workspace' | 'unknown', target: string | null, text: string): Record<string, unknown> {
   if (tool === 'mc_mod_workspace' && mode === 'explain') return { mode: 'explain', ...(text.trim() === '' ? {} : { error: text.trim() }) }
   if (tool === 'mc_mod_workspace' && mode === 'pipeline') {
-    const preset = kind === 'jar' ? (/(混淆|obfusc|安全|security|加固)/i.test(text) ? 'security-audit' : 'reverse-inspect') : kind === 'workspace' ? 'migration-check' : 'audit-full'
+    const preset = choosePipelinePreset(kind, text)
     return { mode: 'pipeline', preset, ...(target === null ? {} : { target }) }
   }
   const base: Record<string, unknown> = { mode }
@@ -51578,12 +52680,30 @@ export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult 
   const fromText = textJar === null ? { path: null, kind: 'unknown' as const } : classifyTarget(textJar, cwd)
   const kind: 'jar' | 'workspace' | 'unknown' = explicit.kind !== 'unknown' ? explicit.kind : textJar !== null ? 'jar' : fromText.kind
   const targetPath = explicit.path ?? (textJar !== null ? classifyTarget(textJar, cwd).path : null)
+  const hasTarget = kind !== 'unknown' && targetPath !== null
 
   const crash = CRASH_PATTERN.test(text)
   const intent = crash ? 'crash-triage' : kind === 'jar' ? 'jar-analysis' : kind === 'workspace' ? 'project-task' : text === '' ? 'general' : 'goal'
 
   const scored: Array<{ rule: IntentRule; score: number; reasons: string[]; order: number }> = []
   const lower = text.toLowerCase()
+  const reverseIntent = analyzeReverseIntent(lower)
+  const migrationIntent = analyzeMigrationIntent(lower)
+  const securityIntent = SECURITY_INTENT.test(lower)
+  let pipelineBoost: { score: number; reason: string } | null = null
+  if (kind === 'workspace') {
+    if (migrationIntent.requested && !migrationIntent.explicitSemantic) {
+      pipelineBoost = { score: 0.88, reason: 'migration/upgrade intent — recommends the migration-check workflow' }
+    }
+  } else if (securityIntent) {
+    pipelineBoost = { score: 0.84, reason: 'security intent — recommends the security-audit workflow' }
+  } else if (reverseIntent.requested) {
+    pipelineBoost = reverseIntent.strong
+      ? { score: 0.88, reason: 'reverse/deobfuscation intent — recommends the reverse-inspect workflow' }
+      : { score: 0.62, reason: 'decompile goal — reverse-inspect workflow candidate' }
+  } else if (kind === 'unknown' && migrationIntent.requested && !migrationIntent.explicitSemantic) {
+    pipelineBoost = { score: 0.8, reason: 'migration/upgrade intent — recommends the migration-check workflow' }
+  }
   for (const [ruleIndex, rule] of RULES.entries()) {
     const ref = canonicalRef(rule.ref)
     const meta = getMode(ref.split('/')[0] as never, ref.split('/')[1] as string)
@@ -51598,6 +52718,10 @@ export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult 
     if (crash && (ref === 'mc_mod_workspace/explain' || ref === 'mc_mod_toolkit/logs' || ref === 'mc_mod_audit/locate')) {
       score = Math.max(score, ref === 'mc_mod_workspace/explain' ? 0.9 : 0.6)
       reasons.push('crash sample text detected')
+    }
+    if (ref === 'mc_mod_workspace/pipeline' && pipelineBoost !== null) {
+      score = Math.max(score, pipelineBoost.score)
+      reasons.push(pipelineBoost.reason)
     }
     if (score === 0) continue
     if (kind !== 'unknown') {
@@ -51636,7 +52760,7 @@ export function routeIntent(request: IntentRoutingRequest): IntentRoutingResult 
       score,
       reasons: [...reasons],
       inputKind,
-      missingPreconditions: preconditionsFor(ref, tool, mode, kind, inputKind),
+      missingPreconditions: preconditionsFor(ref, tool, mode, kind, inputKind, hasTarget),
       suggestedArgs: suggestedArgsFor(ref, tool, mode, kind, targetPath, text),
     }
   })
@@ -56976,6 +58100,13 @@ function javadocAbove(lines: string[], index: number): string | undefined {
     .trim()
 }
 
+/** The file's package declaration, with comments removed first. */
+function packageNameOf(text: string): string {
+  const withoutComments = text.replace(/\/\*[\s\S]*?\*\//g, '')
+  const match = /^\s*package\s+([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*;/m.exec(withoutComments)
+  return match?.[1]?.replace(/\s+/g, '') ?? ''
+}
+
 /** Extract the public surface of every class under `root`. */
 export async function extractApi(options: ApiExtractionOptions): Promise<ApiExtractionResult> {
   const files = await walkFiles(options.root, (relative) => relative.endsWith('.java'), { maxFiles: options.maxFiles, signal: options.signal })
@@ -56985,31 +58116,45 @@ export async function extractApi(options: ApiExtractionOptions): Promise<ApiExtr
   // v4.1 convergence: toolkit.api narrows to the forward engineering API
   // surface extractor; this module only renders its type list as API.md.
   const sources: ProjectSource[] = []
+  const linesByFile = new Map<string, string[]>()
+  const packageByFile = new Map<string, string>()
   for (const relative of files) {
     const text = await readTextFile(path.join(options.root, relative))
     if (text === undefined) continue
     sources.push({ relative, absolute: path.join(options.root, relative), text, language: 'java' })
+    linesByFile.set(relative, text.split(/\r?\n/))
+    packageByFile.set(relative, packageNameOf(text))
   }
   for (const surfaceType of extractApiSurface(sources)) {
     if (surfaceType.visibility !== 'public') continue
-    const packageName = surfaceType.fqn.includes('.') ? surfaceType.fqn.slice(0, surfaceType.fqn.lastIndexOf('.')) : ''
+    // `fqn` includes enclosing types (`pkg.Outer.Inner`), so the package comes
+    // from the source's package declaration rather than the last fqn segment.
+    const packageName = packageByFile.get(surfaceType.relative) ?? ''
     if (options.packageFilter !== undefined && options.packageFilter.length > 0) {
       const keep = options.packageFilter.some((pkg) => packageName === pkg || packageName.startsWith(`${pkg}.`))
       if (!keep) continue
     }
+    const lines = linesByFile.get(surfaceType.relative) ?? []
     const members: ApiMember[] = surfaceType.members
       .filter((member) => member.visibility === 'public' || (options.includeProtected === true && member.visibility === 'protected'))
-      .map((member) => ({
-        signature: member.kind === 'method' ? `${member.name}(${member.params.join(', ')})` : `${member.name} ${member.type}`,
-        kind: member.kind,
-        modifiers: member.visibility,
-        line: member.line,
-      }))
+      .map((member) => {
+        // apisurface records member.line one past the declaration for Java, so
+        // step back to the declaration line the toolkit API has always exposed.
+        const line = member.line - 1
+        return {
+          signature: member.kind === 'method' ? `${member.name}(${member.params.join(', ')})` : `${member.name} ${member.type}`,
+          kind: member.kind,
+          modifiers: member.visibility,
+          javadoc: javadocAbove(lines, line - 1),
+          line,
+        }
+      })
     types.push({
       packageName,
       name: surfaceType.name,
       kind: surfaceType.kind === 'typealias' ? 'class' : surfaceType.kind,
       modifiers: [surfaceType.visibility, ...surfaceType.modifiers].filter((part, index, all) => part !== '' && all.indexOf(part) === index).join(' '),
+      javadoc: javadocAbove(lines, surfaceType.line - 1),
       supertypes: [...surfaceType.supertypes],
       members,
       file: surfaceType.relative,
@@ -64123,11 +65268,26 @@ export interface ObfuscationAssessment {
    * A mapping table is not involved, so none should be requested.
    */
   native: boolean
-  /** 0..1 share of sampled classes whose names look machine-generated. */
+  /** 0..1 share of class names that look machine-generated. */
   score: number
   sampledClasses: number
+  /**
+   * Present when a borderline name score triggered the deeper
+   * `obfuscation-pipeline` second opinion (or when that check could not run).
+   * This keeps the preflight verdict and the pipeline verdict explainable from
+   * the same report instead of being two unrelated numbers.
+   */
+  pipeline?: ObfuscationPipelineSummary
   signals: string[]
   samples: string[]
+}
+
+/** Summary of the `obfuscation-pipeline` analysis used to confirm a borderline preflight score. */
+export interface ObfuscationPipelineSummary {
+  layers: number
+  layerIds: string[]
+  difficulty: number
+  band: 'light' | 'moderate' | 'heavy' | 'hardened'
 }
 
 /** Everything the preflight mode reports before any decompilation happens. */
@@ -65591,10 +66751,15 @@ import { resolve as resolvePath, join } from 'node:path'
 import { DecompileError, throwIfAborted } from '../core/errors.js'
 import { detectLoader, hashFile, readModMetadata, summarizeJar } from '../core/loader.js'
 import type { MappingSource } from '../core/mappings.js'
+import {
+  collectMinecraftVersionHints,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from '../core/minecraft-version.js'
 import { extractMixins } from '../core/mixin.js'
 import { scanPreflight } from '../core/preflight.js'
 import { ZipArchive } from '../core/zip.js'
-import { detectFlavor, detectModId } from '../forward/util.js'
+import { inspectProjectMetadata, type ProjectLoader } from '../forward/util.js'
 import type { PreflightReport } from '../types.js'
 
 export type ProbeTargetKind = 'jar' | 'workspace'
@@ -65624,6 +66789,8 @@ export interface AutoProbeResult {
   target: string
   kind: ProbeTargetKind
   loader: string | null
+  /** All loaders found for the target; a multi-loader Gradle root lists every platform. */
+  loaders?: ProjectLoader[]
   loaderConfidence?: string
   mcVersion: string | null
   mcVersionSource: 'metadata' | 'candidates' | 'gradle.properties' | 'override' | null
@@ -65676,7 +66843,13 @@ function probeError(target: string, resolved: string, detail: string): Decompile
   )
 }
 
-function pickJarVersion(preflight: PreflightReport, metadataVersion: string | undefined): { version: string | null; source: AutoProbeResult['mcVersionSource'] } {
+function pickJarVersion(
+  preflight: PreflightReport,
+  metadataVersion: string | undefined,
+  versionHints: readonly MinecraftVersionHint[],
+): { version: string | null; source: AutoProbeResult['mcVersionSource']; hint?: MinecraftVersionHint } {
+  const selected = selectMinecraftVersion(versionHints)
+  if (selected !== undefined) return { version: selected.value, source: 'metadata', hint: selected }
   const declared = metadataVersion ?? preflight.declaredMinecraftVersion
   if (declared !== undefined) {
     const match = VERSION_IN_TEXT.exec(declared)
@@ -65719,29 +66892,52 @@ export async function autoProbe(target: string, options: ProbeOptions = {}): Pro
 
 async function probeWorkspace(absolute: string, options: ProbeOptions): Promise<AutoProbeResult> {
   throwIfAborted(options.signal, 'The autoProbe')
-  const flavor = await detectFlavor(absolute)
-  const modId = await detectModId(absolute)
+  const project = await inspectProjectMetadata(absolute)
+  const flavor = project.flavor
+  const modId = project.modId
   const overrideVersion = (options.mcVersion ?? '').trim()
   const overrideLoader = (options.loader ?? '').trim()
   const mcVersion = overrideVersion !== '' ? overrideVersion : flavor.mcVersion ?? null
   const mcVersionSource: AutoProbeResult['mcVersionSource'] =
-    overrideVersion !== '' ? 'override' : flavor.mcVersion !== undefined ? 'gradle.properties' : null
+    overrideVersion !== ''
+      ? 'override'
+      : project.mcVersionOrigin === 'metadata'
+        ? 'metadata'
+        : flavor.mcVersion !== undefined
+          ? 'gradle.properties'
+          : null
   const loader = overrideLoader !== '' ? overrideLoader : flavor.loader ?? null
   const nativeEra = mcVersion !== null && mcVersionAtLeastSafe(mcVersion, '26.1')
   const signals = ['project directory: obfuscation is a property of a compiled jar']
   if (nativeEra) signals.push('Minecraft 26.1+ ships unobfuscated: no mapping layer is involved')
   const evidence: string[] = ['directory: ' + absolute]
-  evidence.push(loader === null ? 'loader not declared in project metadata or build script' : 'loader ' + loader + ' (project metadata or build script)')
+  evidence.push(
+    loader === null
+      ? 'loader not declared in project metadata or build script'
+      : 'loader ' +
+          loader +
+          ' (' +
+          (project.loaders.length > 1 ? `multi-loader project: ${project.loaders.join(', ')}` : 'project metadata or build script') +
+          ')',
+  )
+  if (project.loaders.length > 1) evidence.push('loaders aggregated from project metadata and build scripts: ' + project.loaders.join(', '))
   evidence.push(
     mcVersion === null
       ? 'Minecraft version not declared (gradle.properties minecraft_version / mc_version / minecraftVersion not found)'
       : 'Minecraft ' + mcVersion + ' (' + (mcVersionSource ?? 'detected') + ')',
   )
-  if (modId !== undefined) evidence.push('modId ' + modId + ' (project metadata or gradle.properties)')
+  if (mcVersionSource === 'metadata') {
+    const selected = selectMinecraftVersion(project.versionHints)
+    if (selected !== undefined) {
+      evidence.push(`Minecraft version evidence: ${selected.value} from ${selected.source} (${selected.kind}; "${selected.constraint}")`)
+    }
+  }
+  if (modId !== undefined) evidence.push('modId ' + modId + ' (' + (project.modIdSource ?? 'project metadata or gradle.properties') + ')')
   return {
     target: absolute,
     kind: 'workspace',
     loader,
+    loaders: [...project.loaders],
     mcVersion,
     mcVersionSource,
     modId: modId ?? null,
@@ -65760,13 +66956,15 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
   let metadata: Awaited<ReturnType<typeof readModMetadata>>
   let mixins: Awaited<ReturnType<typeof extractMixins>>
   let preflight: PreflightReport
+  let versionHints: MinecraftVersionHint[] = []
   try {
     throwIfAborted(options.signal, 'The autoProbe')
     summary = await summarizeJar(archive, absolute, sizeBytes, sha256)
     loader = await detectLoader(archive)
     metadata = await readModMetadata(archive, loader.type)
     mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
-    preflight = await scanPreflight({ summary, loader, metadata, mixins, archive })
+    versionHints = await collectMinecraftVersionHints(archive)
+    preflight = await scanPreflight({ summary, loader, metadata, mixins, archive, versionHints })
   } finally {
     await archive.close()
   }
@@ -65775,7 +66973,7 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
   const overrideLoader = (options.loader ?? '').trim()
   const detectedLoader = loader.type === 'unknown' ? null : loader.type
   const resolvedLoader = overrideLoader !== '' ? overrideLoader : detectedLoader
-  const picked = pickJarVersion(preflight, metadata?.minecraftVersion)
+  const picked = pickJarVersion(preflight, metadata?.minecraftVersion, versionHints)
   const mcVersion = overrideVersion !== '' ? overrideVersion : picked.version
   const mcVersionSource: AutoProbeResult['mcVersionSource'] = overrideVersion !== '' ? 'override' : picked.source
   const assessment = preflight.obfuscation
@@ -65802,12 +67000,18 @@ async function probeJar(target: string, absolute: string, sizeBytes: number, opt
       ? 'Minecraft version not declared in metadata'
       : 'Minecraft ' + mcVersion + ' (' + (mcVersionSource ?? 'detected') + ')',
   )
+  if (picked.hint !== undefined) {
+    evidence.push(`Minecraft version evidence: ${picked.hint.value} from ${picked.hint.source} (${picked.hint.kind}; "${picked.hint.constraint}")`)
+  }
   evidence.push(...preflight.obfuscation.signals)
   if (nativeEra) evidence.push('unobfuscated era: readable net/minecraft names, no mapping table is involved')
+  const knownLoaders: readonly ProjectLoader[] = ['forge', 'neoforge', 'fabric', 'quilt']
+  const jarLoaders = resolvedLoader !== null && (knownLoaders as readonly string[]).includes(resolvedLoader) ? [resolvedLoader as ProjectLoader] : []
   return {
     target: absolute,
     kind: 'jar',
     loader: resolvedLoader,
+    loaders: jarLoaders,
     loaderConfidence: String(preflight.loaderConfidence),
     mcVersion,
     mcVersionSource,
@@ -66434,6 +67638,13 @@ export interface PipelineStageResult {
   resumed?: boolean
   /** Why a stage was skipped (gate, unmet condition, unresolved input, upstream policy). */
   reason?: string
+  /**
+   * v4.1.0: a skipped stage is terminal when its own gate or `when` condition
+   * decided not to run it (module disabled, target kind not applicable,
+   * condition false). Skips caused by a failed upstream stage or an unresolved
+   * input are not terminal and may run after the failure is fixed.
+   */
+  skipTerminal?: boolean
   summary: string
   findings: ModuleFinding[]
   durationMs: number
@@ -66784,8 +67995,25 @@ async function fixLoopStage(
   }
 }
 
-function skippedStage(stage: string, tool: PipelineStageResult['tool'], mode: string, reason: string): PipelineStageResult {
-  return { stage, tool, mode, ok: true, skipped: true, reason, summary: 'skipped: ' + reason, findings: [], durationMs: 0 }
+function skippedStage(
+  stage: string,
+  tool: PipelineStageResult['tool'],
+  mode: string,
+  reason: string,
+  terminal = false,
+): PipelineStageResult {
+  return {
+    stage,
+    tool,
+    mode,
+    ok: true,
+    skipped: true,
+    reason,
+    ...(terminal ? { skipTerminal: true } : {}),
+    summary: 'skipped: ' + reason,
+    findings: [],
+    durationMs: 0,
+  }
 }
 
 async function guardStage(
@@ -67175,11 +68403,34 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   }
 
-  // Forward target resolved from the probe: only when the pair is a supported target.
+  // Forward target resolved from the probe. A probed pair outside
+  // FORWARD_TARGETS (or a pair autoProbe could not resolve) is recorded as a
+  // problem: stages that declare `usesForwardTarget` are skipped with a clear
+  // warning instead of silently falling back to the forward tool's default
+  // `neoforge 1.21.1`.
   let forwardTarget: string | undefined
-  if (probe !== undefined && probe.kind === 'workspace' && probe.loader !== null && probe.mcVersion !== null) {
-    const candidate = `${probe.loader} ${probe.mcVersion}`
-    if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
+  let forwardTargetProblem: string | undefined
+  if (probe !== undefined && probe.kind === 'workspace') {
+    if (probe.loader === null || probe.mcVersion === null) {
+      const unknown = [probe.loader === null ? 'loader' : null, probe.mcVersion === null ? 'Minecraft version' : null].filter(
+        (part): part is string => part !== null,
+      )
+      forwardTargetProblem =
+        `autoProbe could not resolve the forward target for this project (${unknown.join(' and ')} unknown); ` +
+        `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+    } else {
+      const candidate = `${probe.loader} ${probe.mcVersion}`
+      if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
+      else {
+        forwardTargetProblem =
+          `probed target "${candidate}" is not in FORWARD_TARGETS (unsupported); ` +
+          `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+      }
+    }
+  } else if (probe !== undefined) {
+    forwardTargetProblem =
+      `autoProbe classified the target as a ${probe.kind}, so no forward target could be resolved; ` +
+      `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
   }
 
   const stageTarget = probe !== undefined ? probe.target : target
@@ -67327,8 +68578,6 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     step += 1
     const startedAt = new Date().toISOString()
     let result: PipelineStageResult | undefined
-    const saved = restored[id]
-    if (saved !== undefined) result = { ...saved, stage: id, resumed: true, durationMs: 0 }
     const gateReason = (): string | null => {
       if (spec.targets !== undefined && (kind === null || !spec.targets.includes(kind))) {
         return `not applicable to target kind ${kind ?? 'unknown'}`
@@ -67344,16 +68593,35 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       }
       return null
     }
+    // The gate reflects the CURRENT config and target, not the checkpoint: a
+    // stage that ran before its module was disabled (or deep analysis turned
+    // off) must not be restored as if it still applied.
+    const gate = gateReason()
+    const saved = restored[id]
 
     if (result === undefined && state.abortedBy !== null) {
       result = skippedStage(id, spec.tool, spec.mode, `aborted after stage "${state.abortedBy}" failed (onFailure: "abort")`)
     } else if (result === undefined && blocked.has(id)) {
       result = skippedStage(id, spec.tool, spec.mode, blocked.get(id)!)
-    } else if (result === undefined) {
-      const gate = gateReason()
-      if (gate !== null) {
-        result = skippedStage(id, spec.tool, spec.mode, gate)
-      }
+    } else if (result === undefined && gate !== null) {
+      result = skippedStage(id, spec.tool, spec.mode, gate, true)
+    } else if (
+      result === undefined &&
+      spec.tool === 'forward' &&
+      spec.usesForwardTarget === true &&
+      forwardTargetProblem !== undefined
+    ) {
+      // This stage declared that it depends on the probed forward target. The
+      // probed pair is unsupported or unresolved, so run nothing and never let
+      // the forward tool's own default target masquerade as the project target.
+      result = skippedStage(id, spec.tool, spec.mode, forwardTargetProblem, true)
+      result.findings.push(
+        finding('warning', 'PIPELINE_FORWARD_TARGET_UNSUPPORTED', forwardTargetProblem, {
+          suggestion:
+            'Use a loader + Minecraft version pair supported by FORWARD_TARGETS (pass loader / mcVersion to override autoProbe), ' +
+            'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.',
+        }),
+      )
     }
 
     if (result === undefined && spec.when !== undefined) {
@@ -67377,7 +68645,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
         }
       }
       if (result === undefined && conditionMet === false) {
-        result = skippedStage(id, spec.tool, spec.mode, `condition not met: ${spec.when}`)
+        result = skippedStage(id, spec.tool, spec.mode, `condition not met: ${spec.when}`, true)
         result.data = { condition: spec.when, conditionResult: false }
       }
     }
@@ -67403,6 +68671,11 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
             suggestion: `Check the reference against $stages.<stageId>.data.<field> or $stages.<stageId>.findings (available: ${[...resultsById.keys()].join(', ') || 'none yet'}).`,
           }),
         )
+      } else if (saved !== undefined) {
+        // Restore only after every current-run precondition passed: an earlier
+        // success must not bypass an upstream abort/block, a newly-false
+        // `when`, or an input the current run can no longer resolve.
+        result = { ...saved, stage: id, resumed: true, durationMs: 0 }
       } else {
         const runner = async (): Promise<PipelineStageResult> => {
           if (spec.patchFromFindings === true) {
@@ -67488,14 +68761,25 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     // Persist after every completed stage (except dry runs) so a failure later
     // in the graph never loses the work already done.
     if (checkpointKey !== undefined && !args.dryRun) {
-      const completedIds = specs
-        .map((spec) => spec.id)
-        .filter((stageId) => {
-          const stageResult = resultsById.get(stageId)
-          return stageResult !== undefined && stageResult.ok === true && stageResult.skipped !== true
-        })
+      // `doneIds` is the progress ledger: a stage skipped by its own gate or a
+      // false `when` is terminal and counts as resolved. Only stages that
+      // actually ran are saved as restorable results, so a terminal skip is
+      // re-evaluated (against the then-current config) on the next run.
+      const runIds: string[] = []
+      const doneIds: string[] = []
+      for (const spec of specs) {
+        const stageResult = resultsById.get(spec.id)
+        if (stageResult === undefined) continue
+        if (stageResult.ok === true && stageResult.skipped !== true) {
+          runIds.push(spec.id)
+          doneIds.push(spec.id)
+        } else if (stageResult.skipped === true && stageResult.skipTerminal === true) {
+          doneIds.push(spec.id)
+        }
+      }
+      const skippedByDesign = doneIds.length - runIds.length
       const savedResults: Record<string, PipelineStageResult> = {}
-      for (const stageId of completedIds) {
+      for (const stageId of runIds) {
         const copy: PipelineStageResult = { ...resultsById.get(stageId)! }
         delete copy.resumed
         savedResults[stageId] = copy
@@ -67513,11 +68797,13 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
         key: checkpointKey,
         mode: 'pipeline',
         target: checkpointTarget,
-        done: completedIds,
+        done: doneIds,
         total: specs.length,
         createdAt: checkpointOriginalCreatedAt ?? checkpointCreatedAt,
         updatedAt: new Date().toISOString(),
-        note: `pipeline ${definition.title}: ${String(completedIds.length)}/${String(specs.length)} stage(s) completed`,
+        note:
+          `pipeline ${definition.title}: ${String(doneIds.length)}/${String(specs.length)} stage(s) resolved` +
+          (skippedByDesign > 0 ? ` (${String(skippedByDesign)} skipped by design)` : ''),
         payload,
       }
       try {
@@ -67547,7 +68833,14 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     )
   }
   const completedStages = stages.filter((stage) => stage.ok === true && stage.skipped !== true)
-  const incomplete = completedStages.length < stages.length
+  const terminalSkipped = stages.filter((stage) => stage.skipped === true && stage.skipTerminal === true)
+  const blockedSkipped = stages.filter((stage) => stage.skipped === true && stage.skipTerminal !== true)
+  const failedStages = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
+  // Settled = ran successfully or intentionally skipped (config gate, target
+  // kind not applicable, `when` false). An intentional skip is a final outcome,
+  // not a failure that should keep asking the caller to fix and resume.
+  const settledStages = [...completedStages, ...terminalSkipped]
+  const unresolved = failedStages.length > 0 || blockedSkipped.length > 0
   const resumedCount = stages.filter((stage) => stage.resumed === true).length
   const checkpointInfo =
     checkpointKey === undefined
@@ -67557,21 +68850,77 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
           mode: 'pipeline',
           target: checkpointTarget,
           saved: checkpointSaved,
-          completed: completedStages.length,
+          completed: settledStages.length,
           total: stages.length,
           resumed: resumedCount,
-          done: completedStages.map((stage) => stage.stage),
+          done: settledStages.map((stage) => stage.stage),
+          ...(terminalSkipped.length > 0 ? { skippedByDesign: terminalSkipped.map((stage) => stage.stage) } : {}),
           ...(args.dryRun ? { dryRun: true } : {}),
           ...(checkpointErrors.length > 0 ? { error: checkpointErrors[checkpointErrors.length - 1] } : {}),
         }
 
-  // Export the merged stage findings as SARIF 2.1.0 (v4.1.0). The log is built
-  // BEFORE the export's own PIPELINE_SARIF_* finding is added, so the log only
-  // contains results the workflow stages actually produced.
+  const ran = stages.filter((stage) => stage.skipped !== true)
+  const failed = failedStages
+  const attach = await attachReport(args, {
+    preset,
+    target: probePublic?.target ?? target,
+    generatedAt: new Date().toISOString(),
+    workflow: { id: definition.id, title: definition.title, custom: definition.custom === true },
+    ...(probePublic === undefined ? {} : { probe: probePublic }),
+    ...(mappingState === undefined ? {} : { mapping: mappingState }),
+    stages: stages.map((stage) => ({
+      stage: stage.stage,
+      tool: stage.tool,
+      mode: stage.mode,
+      ok: stage.ok,
+      skipped: stage.skipped === true,
+      ...(stage.skipTerminal === true ? { skipTerminal: true } : {}),
+      ...(stage.degraded === true ? { degraded: true } : {}),
+      ...(stage.resumed === true ? { resumed: true } : {}),
+      ...(stage.reason === undefined ? {} : { reason: stage.reason }),
+      summary: stage.summary,
+      durationMs: stage.durationMs,
+    })),
+    findings: report.findings,
+    trace,
+  })
+  // `attached` stays a plain record (or undefined) in the report so the shape of
+  // `data.attached` does not grow a discriminator; the failure reason travels separately.
+  const attached = attach.ok ? { slug: attach.slug, file: attach.file, bytes: attach.bytes, ...(attach.dryRun === true ? { dryRun: true as const } : {}) } : undefined
+
+  const refactorStage = preset === 'fix-loop' ? stages.find((stage) => stage.stage === 'refactor-patch') : undefined
+  const fixLoop = refactorStage === undefined
+    ? undefined
+    : {
+        reportPath: typeof refactorStage.data?.reportPath === 'string' ? refactorStage.data.reportPath : null,
+        patchPath: typeof refactorStage.data?.patchPath === 'string' ? refactorStage.data.patchPath : null,
+        planPath: typeof refactorStage.data?.planPath === 'string' ? refactorStage.data.planPath : null,
+        patchMode: typeof refactorStage.data?.patchMode === 'string' ? refactorStage.data.patchMode : null,
+        located: typeof refactorStage.data?.located === 'number' ? refactorStage.data.located : 0,
+        autofixed: typeof refactorStage.data?.autofixed === 'number' ? refactorStage.data.autofixed : 0,
+        unmapped: typeof refactorStage.data?.unmapped === 'number' ? refactorStage.data.unmapped : 0,
+      }
+
+  const summaryBase =
+    preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
+    (resumedCount > 0 ? ', ' + String(resumedCount) + ' resumed from checkpoint' : '') +
+    (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
+    (mappingState?.mounted === true ? ', mapping ' + String(mappingState.source ?? 'mounted') : '') +
+    (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
+    (attached === undefined ? '' : ', attached to ' + String(attached.slug))
+
+  // Complete the report BEFORE projecting it to SARIF: makeReport starts at
+  // ok:true with zero counters and an empty summary, so a log built earlier
+  // claimed success for a failed workflow and reported every count as zero.
+  // The clone is taken after finishReport (real ok/counters/summary) and before
+  // the export's own PIPELINE_SARIF_* finding is added, so the log never
+  // contains itself.
+  report.summary = summaryBase
+  finishReport(report)
   let sarifInfo: SarifExportState | undefined
   if (args.sarifPath !== undefined) {
     const absolute = resolve(cwd, args.sarifPath)
-    const log = toSarifLog(report)
+    const log = toSarifLog(structuredClone(report))
     const results = log.runs[0]?.results.length ?? 0
     const rules = log.runs[0]?.tool.driver.rules?.length ?? 0
     if (args.dryRun) {
@@ -67599,61 +68948,15 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   }
 
-  const ran = stages.filter((stage) => stage.skipped !== true)
-  const failed = stages.filter((stage) => stage.skipped !== true && stage.ok !== true)
-  const attach = await attachReport(args, {
-    preset,
-    target: probePublic?.target ?? target,
-    generatedAt: new Date().toISOString(),
-    workflow: { id: definition.id, title: definition.title, custom: definition.custom === true },
-    ...(probePublic === undefined ? {} : { probe: probePublic }),
-    ...(mappingState === undefined ? {} : { mapping: mappingState }),
-    stages: stages.map((stage) => ({
-      stage: stage.stage,
-      tool: stage.tool,
-      mode: stage.mode,
-      ok: stage.ok,
-      skipped: stage.skipped === true,
-      ...(stage.degraded === true ? { degraded: true } : {}),
-      ...(stage.resumed === true ? { resumed: true } : {}),
-      ...(stage.reason === undefined ? {} : { reason: stage.reason }),
-      summary: stage.summary,
-      durationMs: stage.durationMs,
-    })),
-    findings: report.findings,
-    trace,
-  })
-  // `attached` stays a plain record (or undefined) in the report so the shape of
-  // `data.attached` does not grow a discriminator; the failure reason travels separately.
-  const attached = attach.ok ? { slug: attach.slug, file: attach.file, bytes: attach.bytes, ...(attach.dryRun === true ? { dryRun: true as const } : {}) } : undefined
-
-  const refactorStage = preset === 'fix-loop' ? stages.find((stage) => stage.stage === 'refactor-patch') : undefined
-  const fixLoop = refactorStage === undefined
-    ? undefined
-    : {
-        reportPath: typeof refactorStage.data?.reportPath === 'string' ? refactorStage.data.reportPath : null,
-        patchPath: typeof refactorStage.data?.patchPath === 'string' ? refactorStage.data.patchPath : null,
-        planPath: typeof refactorStage.data?.planPath === 'string' ? refactorStage.data.planPath : null,
-        patchMode: typeof refactorStage.data?.patchMode === 'string' ? refactorStage.data.patchMode : null,
-        located: typeof refactorStage.data?.located === 'number' ? refactorStage.data.located : 0,
-        autofixed: typeof refactorStage.data?.autofixed === 'number' ? refactorStage.data.autofixed : 0,
-        unmapped: typeof refactorStage.data?.unmapped === 'number' ? refactorStage.data.unmapped : 0,
-      }
-
   report.summary =
-    preset + ': ' + String(ran.length) + '/' + String(stages.length) + ' stage(s) ran' +
-    (resumedCount > 0 ? ', ' + String(resumedCount) + ' resumed from checkpoint' : '') +
-    (fixLoop === undefined ? '' : ', ' + String(fixLoop.autofixed) + ' autofix hunk(s)') +
-    (mappingState?.mounted === true ? ', mapping ' + String(mappingState.source ?? 'mounted') : '') +
-    (failed.length > 0 ? ', ' + String(failed.length) + ' with issues' : '') +
+    summaryBase +
     (sarifInfo === undefined
       ? ''
       : sarifInfo.written
         ? ', SARIF → ' + basename(sarifInfo.path)
         : sarifInfo.dryRun
           ? ', SARIF dry run'
-          : ', SARIF failed') +
-    (attached === undefined ? '' : ', attached to ' + String(attached.slug))
+          : ', SARIF failed')
 
   const tables: Array<{ title: string; headers: string[]; rows: string[][] }> = [
     {
@@ -67767,6 +69070,7 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       mode: stage.mode,
       ok: stage.ok,
       skipped: stage.skipped === true,
+      ...(stage.skipTerminal === true ? { skipTerminal: true } : {}),
       ...(stage.degraded === true ? { degraded: true } : {}),
       ...(stage.resumed === true ? { resumed: true } : {}),
       ...(stage.reason === undefined ? {} : { reason: stage.reason }),
@@ -67841,7 +69145,8 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       report.notes.push(`dryRun: checkpoint "${checkpointKey}" was not written.`)
     } else if (checkpointSaved) {
       report.notes.push(
-        `Checkpoint "${checkpointKey}" saved: ${String(completedStages.length)}/${String(stages.length)} stage(s) completed` +
+        `Checkpoint "${checkpointKey}" saved: ${String(settledStages.length)}/${String(stages.length)} stage(s) resolved` +
+          (terminalSkipped.length > 0 ? ` (${String(terminalSkipped.length)} skipped by design)` : '') +
           (resumedCount > 0 ? ` (${String(resumedCount)} resumed from a previous run)` : '') +
           '.',
       )
@@ -67871,9 +69176,10 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     report.notes.push('dryRun: the overview was not written to the workspace store.')
   }
   if (checkpointKey !== undefined && !args.dryRun && checkpointErrors.length === 0) {
-    if (incomplete) {
+    if (unresolved) {
+      const hint = failedStages.length > 0 ? 'after fixing the failed stage(s)' : 'after fixing the unresolved stage inputs'
       report.nextSteps.push(
-        `Resume this workflow with mc_mod_workspace mode="pipeline", checkpoint="${checkpointKey}", resume=true and the same workflow/target after fixing the failed stage(s).`,
+        `Resume this workflow with mc_mod_workspace mode="pipeline", checkpoint="${checkpointKey}", resume=true and the same workflow/target ${hint}.`,
       )
     } else {
       report.nextSteps.push(
@@ -69385,7 +70691,12 @@ export interface WorkflowStageSpec {
   deep?: boolean
   /** Decompiler stage receives the mounted mapping table arguments (mappingsSource / mappingsPath / mcVersion). */
   usesMapping?: boolean
-  /** Forward stage receives the probe-resolved `${loader} ${mcVersion}` target when forward supports it. */
+  /**
+   * Forward stage receives the probe-resolved `${loader} ${mcVersion}` target.
+   * When the probed pair is not in FORWARD_TARGETS (or could not be resolved),
+   * the stage is skipped with PIPELINE_FORWARD_TARGET_UNSUPPORTED instead of
+   * silently falling back to the forward tool's default target.
+   */
   usesForwardTarget?: boolean
   /** fix-loop style: run refactor-patch over the non-info findings collected so far. */
   patchFromFindings?: boolean
@@ -69429,14 +70740,14 @@ const AUDIT_FULL_STAGES: readonly WorkflowStageSpec[] = [
 
 const RELEASE_FULL_STAGES: readonly WorkflowStageSpec[] = [
   { tool: 'forward', mode: 'dependency-check' satisfies ForwardMode },
-  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
-  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode },
-  { tool: 'forward', mode: 'release-check' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'release-check' satisfies ForwardMode, usesForwardTarget: true },
 ]
 
 const FIX_LOOP_STAGES: readonly WorkflowStageSpec[] = [
-  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode },
-  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode, usesForwardTarget: true },
   { tool: 'forward', mode: 'perf-scan' satisfies ForwardMode },
   { tool: 'forward', mode: 'refactor-patch' satisfies ForwardMode, patchFromFindings: true },
 ]
@@ -69459,7 +70770,7 @@ const SECURITY_AUDIT_STAGES: readonly WorkflowStageSpec[] = [
 
 const MIGRATION_CHECK_STAGES: readonly WorkflowStageSpec[] = [
   { tool: 'forward', mode: 'dependency-check' satisfies ForwardMode },
-  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode },
+  { tool: 'forward', mode: 'recipe-audit' satisfies ForwardMode, usesForwardTarget: true },
   { tool: 'forward', mode: 'semantic-migrate' satisfies ForwardMode, usesForwardTarget: true },
   { tool: 'forward', mode: 'cross-platform-precheck' satisfies ForwardMode, usesForwardTarget: true },
 ]
@@ -93926,6 +95237,12 @@ const checkpointKey = 'wf-resume'
     assert(String(show.findings[0]?.suggestion).includes('mc_mod_workspace mode="pipeline"'), 'suggestion should tell how to resume a pipeline')
     assert(show.summary.includes('pipeline'), 'summary should name the mode')
   })
+  await check('a failed stage leaves its blocked dependent open and still suggests resuming after the fix', () => {
+    assert(first.data?.checkpoint?.completed === 1 && first.data?.checkpoint?.total === 3, 'only perf should be settled: ' + JSON.stringify(first.data?.checkpoint))
+    assert(!(first.data.checkpoint.done ?? []).includes('recipe'), 'blocked downstream stage must stay open')
+    assert(first.data.checkpoint.skippedByDesign === undefined, 'a blocked skip is not by design')
+    assert(first.nextSteps.some((step) => step.includes('after fixing the failed stage(s)')), 'nextSteps: ' + first.nextSteps.join(' | '))
+  })
 
   /* ------------------------------------------------- [3] resume */
   process.stdout.write('\n[3] resume continues after the failed stage\n')
@@ -94050,6 +95367,51 @@ const checkpointKey = 'wf-resume'
     assert(!serialized.includes('PIPELINE_SARIF_WRITTEN'), 'the export finding must not leak into its own log')
     assert(serialized.includes('PERF_CLEAN') || serialized.includes('PIPELINE_STAGE'), 'expected a stage finding in the log')
   })
+  await check('SARIF invocation carries the real status, counters and summary of a finished report', async () => {
+    const log = JSON.parse(await readFile(sarifFile, 'utf8'))
+    const run0 = log.runs?.[0]
+    const inv = run0?.invocations?.[0]
+    assert(inv?.executionSuccessful === withSarif.ok, 'executionSuccessful should match report.ok')
+    assert(inv.properties.errors === withSarif.errors, `errors: log ${String(inv.properties.errors)} vs report ${String(withSarif.errors)}`)
+    assert(inv.properties.warnings === withSarif.warnings, `warnings: log ${String(inv.properties.warnings)} vs report ${String(withSarif.warnings)}`)
+    assert(inv.properties.infos === withSarif.infos - 1, `infos: log ${String(inv.properties.infos)} vs report ${String(withSarif.infos)} minus the export info`)
+    assert(inv.properties.findings === withSarif.findings.length - 1, `findings: log ${String(inv.properties.findings)} vs report ${String(withSarif.findings.length)} minus the export info`)
+    assert(run0.results.length === inv.properties.findings, 'results length should match the logged finding count')
+    assert(inv.properties.findings > 0 && inv.properties.infos + inv.properties.warnings + inv.properties.errors > 0, 'the fixture report should carry non-zero counters')
+    assert(typeof run0.properties.summary === 'string' && run0.properties.summary.length > 0, 'logged summary must not be empty')
+    assert(withSarif.summary.startsWith(run0.properties.summary), 'logged summary should be the pre-export summary: ' + run0.properties.summary)
+    assert(!run0.properties.summary.includes('SARIF'), 'export suffix must not be in the summary snapshot')
+  })
+  await check('SARIF for a failed workflow is not reported as a successful invocation', async () => {
+    const failedSarifFile = path.join(base, 'out', 'failed.sarif')
+    const failedReport = await runPipelineRaw({
+      target: projectDir,
+      workflow: {
+        title: 'sarif-failed',
+        stages: [
+          { id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] },
+          { id: 'clean', tool: 'bridge', mode: 'cleanup', needs: ['perf'], onFailure: 'skip', args: { sourceDir: path.join(base, 'never-created-src'), outputDir: path.join(base, 'cleaned-never') } },
+        ],
+      },
+      sarifPath: failedSarifFile,
+      write: true,
+    })
+    assert(failedReport.ok === false && failedReport.errors >= 1, 'cleanup failure should make the workflow fail: ' + failedReport.summary)
+    assert(has(failedReport, 'PIPELINE_STAGE_FAILED'), 'stage failure finding missing')
+    assert(existsSync(failedSarifFile), 'failed SARIF file not written')
+    const log = JSON.parse(await readFile(failedSarifFile, 'utf8'))
+    const run0 = log.runs?.[0]
+    const inv = run0?.invocations?.[0]
+    assert(inv?.executionSuccessful === false, 'a failed workflow must not be logged as executionSuccessful')
+    assert(inv.properties.errors === failedReport.errors && inv.properties.errors >= 1, `errors: log ${String(inv.properties.errors)} vs report ${String(failedReport.errors)}`)
+    assert(inv.properties.warnings === failedReport.warnings, `warnings: log ${String(inv.properties.warnings)} vs report ${String(failedReport.warnings)}`)
+    assert(inv.properties.infos === failedReport.infos - 1, `infos: log ${String(inv.properties.infos)} vs report ${String(failedReport.infos)} minus the export info`)
+    assert(inv.properties.findings === failedReport.findings.length - 1, `findings: log ${String(inv.properties.findings)} vs report ${String(failedReport.findings.length)} minus the export info`)
+    assert(run0.results.length === inv.properties.findings, 'results length should match the logged finding count')
+    assert(typeof run0.properties.summary === 'string' && run0.properties.summary.length > 0, 'logged summary must not be empty')
+    assert(failedReport.summary.startsWith(run0.properties.summary), 'logged summary should be the pre-export summary: ' + run0.properties.summary)
+    assert(!JSON.stringify(log).includes('PIPELINE_SARIF_WRITTEN'), 'the export finding must not leak into its own log')
+  })
   await check('write:false is a SARIF dry run and writes no file', async () => {
     const dryFile = path.join(base, 'out', 'dry.sarif')
     const report = await runPipelineRaw({
@@ -94086,6 +95448,185 @@ const checkpointKey = 'wf-resume'
     const found = []
     walk(schema.workspaceParameters, found)
     assert(found.length === 0, 'union type arrays found: ' + found.join(', '))
+  })
+
+  /* ------------------------------------------------- [6] config gates on resume */
+  process.stdout.write('\n[6] resume respects the current configuration gates\n')
+  const jarTarget = path.join(here, 'fixtures', 'demo-deep.jar')
+  const deepWorkflow = {
+    title: 'deep-gate',
+    stages: [
+      { id: 'strings', tool: 'audit', mode: 'strings', needs: [] },
+      { id: 'taint', tool: 'audit', mode: 'taint-flow', needs: ['strings'], deep: true },
+    ],
+  }
+  let deepFirst
+  await check('first deep run on a jar checkpoints both audit stages', async () => {
+    deepFirst = await runPipelineRaw(
+      { target: jarTarget, iOwnTheRights: true, workflow: deepWorkflow, checkpoint: 'gate-deep', write: true },
+      { ...ctx, deepEnabled: true },
+    )
+    assert(stageEntry(deepFirst, 'strings')?.ok === true && stageEntry(deepFirst, 'strings')?.skipped !== true, 'strings should run: ' + String(stageEntry(deepFirst, 'strings')?.summary))
+    assert(stageEntry(deepFirst, 'taint')?.ok === true && stageEntry(deepFirst, 'taint')?.skipped !== true, 'taint-flow should run with deep enabled: ' + String(stageEntry(deepFirst, 'taint')?.summary ?? deepFirst.summary))
+    assert(deepFirst.data?.checkpoint?.completed === 2, 'both stages should be checkpointed: ' + String(deepFirst.data?.checkpoint?.completed))
+    const saved = await checkpoint.loadCheckpoint('gate-deep')
+    assert(saved?.payload?.results?.strings !== undefined && saved.payload.results.taint !== undefined, 'both stage results should be saved')
+    assert(deepFirst.findings.some((entry) => String(entry.message).startsWith('[taint]')), 'the deep stage should contribute findings before the gate is closed')
+  })
+  await check('resume with deep analysis disabled skips the deep stage instead of restoring cached findings', async () => {
+    const report = await runPipelineRaw(
+      { target: jarTarget, iOwnTheRights: true, workflow: deepWorkflow, checkpoint: 'gate-deep', resume: true, write: true },
+      ctx,
+    )
+    assert(report.ok === true, 'workflow should be ok: ' + report.summary)
+    const strings = stageEntry(report, 'strings')
+    const taint = stageEntry(report, 'taint')
+    assert(strings?.resumed === true, 'non-deep audit stage should still be restored')
+    assert(taint?.skipped === true, 'deep stage should be skipped when deep analysis is disabled')
+    assert(taint?.resumed !== true, 'deep stage must not come back as resumed')
+    assert(taint?.skipTerminal === true, 'a gate skip should be terminal')
+    assert(String(taint?.reason).includes('deep static analysis is disabled'), 'reason: ' + String(taint?.reason))
+    assert(!report.findings.some((entry) => String(entry.message).startsWith('[taint]')), 'cached taint findings leaked into the report')
+    assert(report.data?.checkpoint?.completed === 2 && report.data?.checkpoint?.total === 2, 'settled count: ' + JSON.stringify(report.data?.checkpoint))
+    assert((report.data.checkpoint.skippedByDesign ?? []).includes('taint'), 'taint should be listed as skipped by design')
+    assert(report.data.checkpoint.resumed === 1, 'only strings should be resumed: ' + String(report.data.checkpoint.resumed))
+    assert(report.summary.includes('1 resumed from checkpoint'), 'summary: ' + report.summary)
+    assert(!report.nextSteps.some((step) => step.includes('after fixing') || step.includes('resume=true')), 'gate skip should not ask to fix failed stages: ' + report.nextSteps.join(' | '))
+    assert(report.nextSteps.some((step) => step.includes('All stages are checkpointed')), 'should suggest clearing the finished checkpoint')
+    const saved = await checkpoint.loadCheckpoint('gate-deep')
+    assert(saved?.done?.includes('strings') && saved?.done?.includes('taint'), 'done: ' + String(saved?.done))
+    assert(saved?.payload?.results?.strings !== undefined, 'strings result should persist')
+    assert(saved?.payload?.results?.taint === undefined, 'the deep result must be dropped from the restorable payload')
+  })
+  await check('resume with the audit module disabled restores no audit stage results', async () => {
+    const report = await runPipelineRaw(
+      { target: jarTarget, iOwnTheRights: true, workflow: deepWorkflow, checkpoint: 'gate-deep', resume: true, write: true },
+      { ...ctx, auditEnabled: false },
+    )
+    for (const id of ['strings', 'taint']) {
+      const entry = stageEntry(report, id)
+      assert(entry?.skipped === true && entry?.resumed !== true, `${id} should be skipped, not restored`)
+      assert(String(entry?.reason).includes('the audit module is disabled'), `${id} reason: ${String(entry?.reason)}`)
+    }
+    assert(!report.findings.some((entry) => /^\[(strings|taint)\]/.test(String(entry.message))), 'audit findings leaked while the audit module is disabled')
+    assert(report.data?.checkpoint?.resumed === 0, 'no stage should be resumed: ' + String(report.data?.checkpoint?.resumed))
+    assert(report.data?.checkpoint?.completed === 2 && report.data?.checkpoint?.total === 2, 'audit stages are settled by the gate: ' + JSON.stringify(report.data?.checkpoint))
+    assert(report.ok === true, 'a workflow whose stages are all gated off has no errors: ' + report.summary)
+    const saved = await checkpoint.loadCheckpoint('gate-deep')
+    assert(saved !== undefined && saved.payload?.results?.strings === undefined && saved.payload?.results?.taint === undefined, 'cached audit results must not survive the disabled resume')
+  })
+
+  /* ------------------------------------------------- [7] intentional skips */
+  process.stdout.write('\n[7] intentional skips settle the checkpoint\n')
+  await check('a when:false skip counts as settled and does not ask to fix failed stages', async () => {
+    const workflow = {
+      title: 'skip-when',
+      stages: [
+        { id: 'perf', tool: 'forward', mode: 'perf-scan', needs: [] },
+        { id: 'recipe', tool: 'forward', mode: 'recipe-audit', needs: ['perf'], when: 'false' },
+      ],
+    }
+    const report = await runPipelineRaw({ target: projectDir, workflow, checkpoint: 'wf-skip-when', write: true })
+    assert(report.ok === true && report.errors === 0, 'no error expected: ' + report.summary)
+    const recipe = stageEntry(report, 'recipe')
+    assert(recipe?.skipped === true && recipe?.skipTerminal === true, 'recipe should be terminally skipped')
+    assert(String(recipe?.reason).includes('condition not met'), 'reason: ' + String(recipe?.reason))
+    assert(stageEntry(report, 'perf')?.ok === true && stageEntry(report, 'perf')?.skipped !== true, 'perf should run')
+    assert(report.data?.checkpoint?.completed === 2 && report.data?.checkpoint?.total === 2, 'the skip should count as settled: ' + JSON.stringify(report.data?.checkpoint))
+    assert((report.data.checkpoint.skippedByDesign ?? []).includes('recipe'), 'skippedByDesign')
+    assert(!report.nextSteps.some((step) => /after fixing the failed stage|resume=true/.test(step)), 'must not ask to resume after fixing: ' + report.nextSteps.join(' | '))
+    assert(report.nextSteps.some((step) => step.includes('All stages are checkpointed')), 'should suggest clearing the finished checkpoint')
+    assert(report.notes.some((note) => note.includes('skipped by design')), 'a note should explain the skip')
+    const saved = await checkpoint.loadCheckpoint('wf-skip-when')
+    assert(saved !== undefined && saved.done.includes('perf') && saved.done.includes('recipe'), 'done: ' + String(saved?.done))
+    assert(saved.payload?.results?.perf?.ok === true && saved.payload?.results?.recipe === undefined, 'only the stage that ran should be restorable')
+    assert(String(saved.note).includes('2/2 stage(s) resolved') && String(saved.note).includes('1 skipped by design'), 'note: ' + String(saved.note))
+    const show = await runWorkspaceRaw({ mode: 'checkpoint', action: 'show', key: 'wf-skip-when' })
+    assert(show.data?.done === 2 && show.data?.total === 2, 'progress should be 2/2')
+    assert(show.data?.remaining === 0, 'remaining should be 0: ' + String(show.data?.remaining))
+    assert(String(show.findings[0]?.suggestion).includes('All stages finished'), 'suggestion: ' + String(show.findings[0]?.suggestion))
+  })
+  await check('a config-gated stage counts as settled in the checkpoint', async () => {
+    const report = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow: deepWorkflow, checkpoint: 'wf-gate-single', write: true }, ctx)
+    const taint = stageEntry(report, 'taint')
+    assert(taint?.skipped === true && taint?.skipTerminal === true, 'taint should be terminally skipped')
+    assert(report.data?.checkpoint?.completed === 2 && report.data?.checkpoint?.total === 2, 'both stages should be resolved: ' + JSON.stringify(report.data?.checkpoint))
+    assert((report.data.checkpoint.skippedByDesign ?? []).includes('taint'), 'skippedByDesign should name taint')
+    assert(!report.nextSteps.some((step) => /after fixing|resume=true/.test(step)), 'gated workflow should not ask for a resume: ' + report.nextSteps.join(' | '))
+    assert(report.nextSteps.some((step) => step.includes('All stages are checkpointed')), 'should suggest clearing the finished checkpoint')
+    const saved = await checkpoint.loadCheckpoint('wf-gate-single')
+    assert(saved?.done?.includes('strings') && saved?.done?.includes('taint'), 'done: ' + String(saved?.done))
+    const show = await runWorkspaceRaw({ mode: 'checkpoint', action: 'show', key: 'wf-gate-single' })
+    assert(show.data?.remaining === 0, 'remaining should be 0: ' + String(show.data?.remaining))
+    assert(String(show.findings[0]?.suggestion).includes('All stages finished'), 'suggestion: ' + String(show.findings[0]?.suggestion))
+  })
+
+  /* ------------------------------------------------- [8] resume re-checks gates */
+  process.stdout.write('\n[8] resume re-evaluates conditions, blocks and aborts\n')
+  await check('resume does not restore a stage whose when condition is now false', async () => {
+    const workflow = {
+      title: 'gate-when',
+      stages: [
+        { id: 'taint', tool: 'audit', mode: 'taint-flow', deep: true, needs: [] },
+        { id: 'preflight', tool: 'decompiler', mode: 'preflight', needs: ['taint'], when: 'stages.taint.ok == true && stages.taint.skipped == false' },
+      ],
+    }
+    const first = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow, checkpoint: 'gate-when', write: true }, { ...ctx, deepEnabled: true })
+    assert(stageEntry(first, 'taint')?.ok === true && stageEntry(first, 'taint')?.skipped !== true, 'taint should run first with deep enabled: ' + String(stageEntry(first, 'taint')?.summary))
+    assert(stageEntry(first, 'preflight')?.ok === true && stageEntry(first, 'preflight')?.skipped !== true, 'preflight should run while taint is ok: ' + String(stageEntry(first, 'preflight')?.summary))
+    const report = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow, checkpoint: 'gate-when', resume: true, write: true }, ctx)
+    const taint = stageEntry(report, 'taint')
+    const preflight = stageEntry(report, 'preflight')
+    assert(taint?.skipped === true && taint?.skipTerminal === true && taint?.resumed !== true, 'taint should be skipped by the deep gate')
+    assert(preflight?.resumed !== true, 'preflight must not be restored while its when condition is false')
+    assert(preflight?.skipped === true && preflight?.skipTerminal === true, 'preflight should be terminally skipped by its when condition: ' + String(preflight?.summary))
+    assert(String(preflight?.reason).includes('condition not met'), 'preflight reason: ' + String(preflight?.reason))
+    assert(report.data?.checkpoint?.resumed === 0, 'nothing should be resumed: ' + String(report.data?.checkpoint?.resumed))
+    assert(report.data?.checkpoint?.completed === 2 && report.data?.checkpoint?.total === 2, 'both stages should be settled: ' + JSON.stringify(report.data?.checkpoint))
+    const saved = await checkpoint.loadCheckpoint('gate-when')
+    assert(saved?.payload?.results?.preflight === undefined, 'the stale preflight result should be dropped from the checkpoint')
+  })
+  await check('resume does not restore a dependent blocked by an upstream failure', async () => {
+    const workflow = {
+      title: 'resume-block',
+      stages: [
+        { id: 'risk', tool: 'audit', mode: 'risk-report', deep: true, needs: [], onFailure: 'skip' },
+        { id: 'strings', tool: 'audit', mode: 'strings', needs: ['risk'] },
+      ],
+    }
+    const first = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow, checkpoint: 'resume-block', write: true }, ctx)
+    assert(stageEntry(first, 'risk')?.skipped === true && stageEntry(first, 'risk')?.skipTerminal === true, 'risk should be gated off while deep analysis is disabled')
+    assert(stageEntry(first, 'strings')?.ok === true && stageEntry(first, 'strings')?.skipped !== true, 'strings should run and be saved first: ' + String(stageEntry(first, 'strings')?.summary))
+    const report = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow, checkpoint: 'resume-block', resume: true, write: true }, { ...ctx, deepEnabled: true })
+    assert(stageEntry(report, 'risk')?.ok === false && stageEntry(report, 'risk')?.resumed !== true, 'risk should run and fail once deep analysis is enabled: ' + String(stageEntry(report, 'risk')?.summary))
+    const strings = stageEntry(report, 'strings')
+    assert(strings?.skipped === true && strings?.resumed !== true, 'strings must not be restored while blocked upstream')
+    assert(strings?.skipTerminal !== true, 'a blocked skip is not terminal')
+    assert(String(strings?.reason).includes('upstream stage "risk" failed'), 'strings reason: ' + String(strings?.reason))
+    assert(report.data?.checkpoint?.resumed === 0, 'nothing should be resumed: ' + String(report.data?.checkpoint?.resumed))
+    const saved = await checkpoint.loadCheckpoint('resume-block')
+    assert(saved?.payload?.results?.strings === undefined, 'blocked dependent result should be dropped from the checkpoint')
+  })
+  await check('resume does not restore a dependent after an upstream abort', async () => {
+    const workflow = {
+      title: 'resume-abort',
+      stages: [
+        { id: 'risk', tool: 'audit', mode: 'risk-report', deep: true, needs: [], onFailure: 'abort' },
+        { id: 'strings', tool: 'audit', mode: 'strings', needs: ['risk'] },
+      ],
+    }
+    const first = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow, checkpoint: 'resume-abort', write: true }, ctx)
+    assert(stageEntry(first, 'risk')?.skipped === true, 'risk should be gated off while deep analysis is disabled')
+    assert(stageEntry(first, 'strings')?.ok === true && stageEntry(first, 'strings')?.skipped !== true, 'strings should run and be saved first: ' + String(stageEntry(first, 'strings')?.summary))
+    const report = await runPipelineRaw({ target: jarTarget, iOwnTheRights: true, workflow, checkpoint: 'resume-abort', resume: true, write: true }, { ...ctx, deepEnabled: true })
+    assert(stageEntry(report, 'risk')?.ok === false && stageEntry(report, 'risk')?.resumed !== true, 'risk should run and fail once deep analysis is enabled: ' + String(stageEntry(report, 'risk')?.summary))
+    const strings = stageEntry(report, 'strings')
+    assert(strings?.skipped === true && strings?.resumed !== true, 'strings must not be restored after an upstream abort')
+    assert(strings?.skipTerminal !== true, 'an abort skip is not terminal')
+    assert(String(strings?.reason).includes('aborted after stage "risk" failed'), 'strings reason: ' + String(strings?.reason))
+    assert(report.data?.checkpoint?.resumed === 0, 'nothing should be resumed: ' + String(report.data?.checkpoint?.resumed))
+    const saved = await checkpoint.loadCheckpoint('resume-abort')
+    assert(saved?.payload?.results?.strings === undefined, 'aborted dependent result should be dropped from the checkpoint')
   })
 
   await rm(base, { recursive: true, force: true })
@@ -94734,6 +96275,19 @@ await write('proj-1211/build.gradle', "plugins {\n    id 'fabric-loom' version '
 await write('proj-1211/src/main/resources/fabric.mod.json', fabricJson('demo_proj', '>=1.21.1'))
 await write('proj-1211/src/main/java/com/example/proj/Demo.java', 'package com.example.proj;\n\npublic class Demo {\n}\n');
 
+// A project pair that autoProbe can read but FORWARD_TARGETS does not support.
+const futureProjectDir = path.join(base, 'proj-future')
+await mkdir(futureProjectDir, { recursive: true })
+await write('proj-future/gradle.properties', 'minecraft_version=26.3\nmod_id=future_proj\n')
+await write('proj-future/build.gradle', "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n")
+await write('proj-future/src/main/resources/fabric.mod.json', fabricJson('future_proj', '>=26.3'))
+await write('proj-future/src/main/java/com/example/future/Future.java', 'package com.example.future;\n\npublic class Future {\n}\n');
+
+// A Gradle project with no loader or Minecraft version metadata at all.
+const unknownProjectDir = path.join(base, 'proj-unknown')
+await mkdir(unknownProjectDir, { recursive: true });
+await write('proj-unknown/build.gradle', "plugins {\n    id 'java'\n}\n");
+
 (async () => {
   /* ------------------------------------------------- [1] autoProbe */
 
@@ -95006,6 +96560,88 @@ await write('proj-1211/src/main/java/com/example/proj/Demo.java', 'package com.e
     assert(stage(report, 'dependency-check').skipped !== true && stage(report, 'recipe-audit').skipped !== true, 'non-engineering stages should still run')
   })
 
+  await check('target-dependent forward stages declare usesForwardTarget and recipe-audit receives the probed target', async () => {
+    const expected = {
+      'migration-check': { declared: ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck'], independent: ['dependency-check'] },
+      'release-full': { declared: ['recipe-audit', 'cross-platform-precheck', 'release-check'], independent: ['dependency-check'] },
+      'fix-loop': { declared: ['cross-platform-precheck', 'recipe-audit'], independent: ['perf-scan', 'refactor-patch'] },
+    }
+    for (const [preset, modes] of Object.entries(expected)) {
+      const stages = workflows.WORKFLOWS[preset].stages
+      for (const mode of modes.declared) {
+        const spec = stages.find((entry) => entry.mode === mode)
+        assert(spec !== undefined && spec.usesForwardTarget === true, preset + '/' + mode + ' must declare usesForwardTarget')
+      }
+      for (const mode of modes.independent) {
+        const spec = stages.find((entry) => entry.mode === mode)
+        assert(spec !== undefined && spec.usesForwardTarget !== true, preset + '/' + mode + ' does not read a forward target')
+      }
+    }
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: projectDir, write: false,
+    }))
+    const recipe = stage(report, 'recipe-audit')
+    assert(recipe !== undefined && recipe.skipped !== true, 'recipe-audit should run: ' + JSON.stringify(recipe))
+    assert(recipe.summary.includes('for fabric 1.21.1'), 'recipe-audit summary lacks the probed target: ' + recipe.summary)
+    assert(!has(report, 'RECIPE_LOADER_MISMATCH'), 'recipe-audit used the wrong target: ' + codes(report).join(','))
+    assert(!has(report, 'PIPELINE_FORWARD_TARGET_UNSUPPORTED'), 'supported target raised an unsupported warning')
+    // The same declaration works in a custom workflow, not only in the built-in preset.
+    const custom = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline',
+      target: projectDir,
+      write: false,
+      workflow: { stages: [{ id: 'only', tool: 'forward', mode: 'recipe-audit', needs: [], usesForwardTarget: true }] },
+    }))
+    const only = stage(custom, 'recipe-audit')
+    assert(only !== undefined && only.skipped !== true && only.summary.includes('for fabric 1.21.1'), 'custom recipe-audit did not receive the probed target: ' + JSON.stringify(only))
+  })
+
+  await check('an unsupported probed combination skips target-dependent stages instead of falling back to the default', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: futureProjectDir, write: false,
+    }))
+    assert(report.data?.preset === 'migration-check', 'preset ' + report.data?.preset)
+    const probe = report.data.probe
+    assert(probe.kind === 'workspace' && probe.loader === 'fabric' && probe.mcVersion === '26.3', 'probe ' + JSON.stringify(probe))
+    assert(report.summary.startsWith('migration-check: 1/4 stage(s) ran'), 'summary ' + report.summary)
+    assert(report.data.stages.map((entry) => entry.mode).join(',') === 'dependency-check,recipe-audit,semantic-migrate,cross-platform-precheck', 'stage order')
+    const dependency = stage(report, 'dependency-check')
+    assert(dependency.skipped !== true && dependency.ok === true, 'dependency-check should still run: ' + JSON.stringify(dependency))
+    for (const mode of ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck']) {
+      const entry = stage(report, mode)
+      assert(entry.skipped === true && entry.skipTerminal === true && entry.resumed !== true, mode + ' should be terminally skipped: ' + JSON.stringify(entry))
+      assert(
+        entry.reason.includes('fabric 26.3') && entry.reason.includes('not in FORWARD_TARGETS') && entry.reason.includes('neoforge 1.21.1'),
+        mode + ' reason is unclear: ' + entry.reason,
+      )
+    }
+    const warnings = report.findings.filter((entry) => entry.code === 'PIPELINE_FORWARD_TARGET_UNSUPPORTED')
+    assert(warnings.length === 3 && warnings.every((entry) => entry.severity === 'warning'), 'expected one warning per skipped stage: ' + JSON.stringify(warnings))
+    assert(warnings.some((entry) => entry.message.startsWith('[recipe-audit] ') && entry.message.includes('fabric 26.3')), 'warning message: ' + JSON.stringify(warnings))
+    for (const code of ['RECIPE_LOADER_MISMATCH', 'RECIPE_CLEAN', 'COMPAT_NO_SOURCES', 'RECIPE_DEPRECATED_RESULT_ITEM']) {
+      assert(!has(report, code), 'misleading finding ' + code + ': ' + codes(report).join(','))
+    }
+    assert(report.ok === true, 'a skipped stage warning should not fail the report: ' + report.summary)
+    assert(report.notes.some((note) => note.startsWith('Stage recipe-audit did not run:') && note.includes('fabric 26.3')), 'notes: ' + report.notes.join(' | '))
+  })
+
+  await check('an unresolved loader or Minecraft version is skipped without a default fallback', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: unknownProjectDir, write: false,
+    }))
+    assert(report.data?.probe.kind === 'workspace' && report.data.probe.loader === null && report.data.probe.mcVersion === null, 'probe ' + JSON.stringify(report.data?.probe))
+    assert(report.summary.startsWith('migration-check: 1/4 stage(s) ran'), 'summary ' + report.summary)
+    for (const mode of ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck']) {
+      const entry = stage(report, mode)
+      assert(entry.skipped === true && entry.skipTerminal === true, mode + ' should be skipped: ' + JSON.stringify(entry))
+      assert(entry.reason.includes('loader and Minecraft version unknown') && entry.reason.includes('neoforge 1.21.1'), mode + ' reason: ' + entry.reason)
+    }
+    const warnings = report.findings.filter((entry) => entry.code === 'PIPELINE_FORWARD_TARGET_UNSUPPORTED')
+    assert(warnings.length === 3 && warnings.every((entry) => entry.severity === 'warning'), 'warnings: ' + JSON.stringify(warnings))
+    assert(!has(report, 'RECIPE_LOADER_MISMATCH') && !has(report, 'RECIPE_CLEAN') && !has(report, 'COMPAT_NO_SOURCES'), 'misleading findings: ' + codes(report).join(','))
+    assert(report.ok === true, 'summary: ' + report.summary)
+  })
+
   /* ------------------------------------------------- [6] wrong target kind + arguments */
 
   process.stdout.write('\n[6] wrong target kind and argument errors\n')
@@ -95117,6 +96753,9 @@ import { resolveTarget } from '../lib/author/targets.js'
 import { parseToolkitArgs } from '../lib/toolkit/schema.js'
 import { runToolkit } from '../lib/toolkit/run.js'
 import { executeDecompileTool } from '../lib/tool/execute.js'
+import { extractApi } from '../lib/toolkit/api.js'
+import { ZipArchive } from '../lib/core/zip.js'
+import { writeZip } from '../lib/core/zipper.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const pluginRoot = path.resolve(here, '..')
@@ -95156,6 +96795,37 @@ try {
     const report = await decompile({ mode: 'uml', jarPath, outputDir: path.join(base, 'uml-legacy'), umlFormat: 'plantuml' })
     assert.ok(report.uml?.plantUmlPath?.endsWith('.puml'), 'legacy PlantUML missing')
     assert.equal(report.uml.markdownPath, undefined, 'plantuml-only should not write Markdown')
+  })
+
+  await check('graph UML export sanitises the jar metadata title and cannot escape outputDir', async () => {
+    const archive = await ZipArchive.open(jarPath)
+    let classEntry
+    let classBytes
+    try {
+      classEntry = archive.entries.find((entry) => entry.name.endsWith('.class') && !entry.name.endsWith('module-info.class'))
+      assert.ok(classEntry, 'fixture jar has no class entry')
+      classBytes = await archive.read(classEntry)
+    } finally {
+      await archive.close()
+    }
+    const evilJar = path.join(base, 'evil-title.jar')
+    await writeZip(evilJar, [
+      { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'evil-title', version: '1.0.0', name: '../escape' }) },
+      { name: classEntry.name, data: classBytes },
+    ])
+    const canaryMd = path.join(base, 'escape.md')
+    const canaryPuml = path.join(base, 'escape.puml')
+    await writeFile(canaryMd, 'untouched-md')
+    await writeFile(canaryPuml, 'untouched-puml')
+    const outDir = path.join(base, 'graph-evil-out')
+    const report = await decompile({ mode: 'graph', jarPath: evilJar, outputDir: outDir })
+    assert.ok(report.uml, 'uml view missing from graph')
+    const md = path.resolve(report.uml.markdownPath)
+    const puml = path.resolve(report.uml.plantUmlPath)
+    assert.ok(md.startsWith(path.resolve(outDir) + path.sep), `markdown escaped outputDir: ${md}`)
+    assert.ok(puml.startsWith(path.resolve(outDir) + path.sep), `plantuml escaped outputDir: ${puml}`)
+    assert.equal(await readFile(canaryMd, 'utf8'), 'untouched-md', 'sibling .md canary was overwritten')
+    assert.equal(await readFile(canaryPuml, 'utf8'), 'untouched-puml', 'sibling .puml canary was overwritten')
   })
 
   await check('dataflow view=usages exposes the absorbed constants scan', async () => {
@@ -95228,6 +96898,51 @@ try {
     assert.ok(written.includes('Sample') && written.includes('greet(String)'), 'API.md did not receive the rendered surface')
   })
 
+  await check('toolkit api keeps type Javadoc and reports the real package for nested types', async () => {
+    const project = path.join(base, 'api-nested')
+    await mkdir(path.join(project, 'src/main/java/com/example/api'), { recursive: true })
+    await writeFile(path.join(project, 'src/main/java/com/example/api/Outer.java'), [
+      'package com.example.api;',
+      '/** Outer API docs. */',
+      'public class Outer {',
+      '  /** Count docs. */',
+      '  public int count = 1;',
+      '  /** Inner docs. */',
+      '  public static class Inner {',
+      '    /** Ping docs. */',
+      '    public void ping() {}',
+      '  }',
+      '  /** Value docs. */',
+      '  public int value() { return 1; }',
+      '}',
+      '',
+    ].join('\n'))
+    const report = await runToolkit(toolkitArgs({ mode: 'api', root: project, iOwnTheRights: true, outputDir: path.join(base, 'api-nested-out') }))
+    const markdown = String(report.data.markdown ?? '')
+    assert.ok(markdown.includes('Outer API docs.'), `type-level Javadoc missing from API.md: ${markdown}`)
+    assert.ok(markdown.includes('## com.example.api'), 'real package heading missing')
+    assert.ok(!markdown.includes('## com.example.api.Outer'), 'nested type was reported as a package')
+    const types = report.data.types ?? []
+    const outer = types.find((type) => type.name === 'Outer')
+    const inner = types.find((type) => type.name === 'Inner')
+    assert.ok(outer, 'Outer type missing from report')
+    assert.ok(inner, 'nested Inner type missing from report')
+    assert.equal(outer.packageName, 'com.example.api')
+    assert.equal(inner.packageName, 'com.example.api', 'nested type must stay in the real package')
+    const extracted = await extractApi({ root: project })
+    assert.equal(extracted.types.find((type) => type.name === 'Outer')?.javadoc, 'Outer API docs.')
+    assert.equal(extracted.types.find((type) => type.name === 'Inner')?.javadoc, 'Inner docs.')
+    const outerMembers = extracted.types.find((type) => type.name === 'Outer')?.members ?? []
+    const innerMembers = extracted.types.find((type) => type.name === 'Inner')?.members ?? []
+    assert.equal(outerMembers.find((member) => member.signature === 'value()')?.javadoc, 'Value docs.', 'method Javadoc missing from the structured surface')
+    assert.equal(outerMembers.find((member) => member.signature === 'count int')?.javadoc, 'Count docs.', 'field Javadoc missing from the structured surface')
+    assert.equal(innerMembers.find((member) => member.signature === 'ping()')?.javadoc, 'Ping docs.', 'nested type member Javadoc missing from the structured surface')
+    const byOuter = await extractApi({ root: project, packageFilter: ['com.example.api.Outer'] })
+    assert.equal(byOuter.types.length, 0, 'packageFilter matched the enclosing class as a package')
+    const byReal = await extractApi({ root: project, packageFilter: ['com.example.api'] })
+    assert.ok(byReal.types.some((type) => type.name === 'Inner'), 'real package filter should keep the nested type')
+  })
+
   await check('author check declares structural scope and delegates stale API rules', async () => {
     const project = path.join(base, 'author-check')
     await mkdir(path.join(project, 'src/main/java/com/example/check'), { recursive: true })
@@ -95261,6 +96976,681 @@ try {
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed === 0 ? 0 : 1)
+```
+
+## test/v420-autoprobe.mjs
+
+```javascript
+/**
+ * v4.2.0 — autoProbe metadata precision and Gradle multi-loader discovery.
+ *
+ * Every jar / project tree is synthesized here from plain strings. No
+ * third-party artifact is opened and nothing is redistributed.
+ */
+
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot =
+  process.env.DSH_MC_LIB === undefined ? path.join(here, '..', 'lib') : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v420-autoprobe-'))
+const zipper = await load('core/zipper.js')
+const { autoProbe } = await load('workspace/autoprobe.js')
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+async function write(relative, text) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await writeFile(target, text, 'utf8')
+  return target
+}
+
+async function writeJar(relative, entries) {
+  const target = path.join(base, relative)
+  await mkdir(path.dirname(target), { recursive: true })
+  await zipper.writeZip(target, entries)
+  return target
+}
+
+const CLASS_HEADER = Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x41, 0x00, 0x10, 0x0a, 0x00, 0x03, 0x00, 0x0c, 0x07])
+const fabricJson = (id, minecraft) =>
+  JSON.stringify({ schemaVersion: 1, id, version: '1.0.0', ...(minecraft === undefined ? {} : { depends: { minecraft, fabricloader: '>=0.15.0' } }) })
+
+const forgeToml = (id, range, withForgeDependency = true) =>
+  [
+    'modLoader="javafml"',
+    'loaderVersion="[47,)"',
+    'license="MIT"',
+    '[[mods]]',
+    `modId="${id}"`,
+    'version="1.0.0"',
+    'displayName="Synthetic Mod"',
+    ...(withForgeDependency
+      ? [
+          `[[dependencies.${id}]]`,
+          'modId="forge"',
+          'mandatory=true',
+          'versionRange="[47,)"',
+          'ordering="NONE"',
+          'side="BOTH"',
+        ]
+      : []),
+    `[[dependencies.${id}]]`,
+    'modId="minecraft"',
+    'mandatory=true',
+    `versionRange="${range}"`,
+    'ordering="NONE"',
+    'side="BOTH"',
+    '',
+  ].join('\n')
+
+const neoforgeToml = (id, range) =>
+  [
+    'modLoader="javafml"',
+    'loaderVersion="[4,)"',
+    'license="MIT"',
+    '[[mods]]',
+    `modId="${id}"`,
+    'version="1.0.0"',
+    'displayName="Synthetic Neo Mod"',
+    `[[dependencies.${id}]]`,
+    'modId="neoforge"',
+    'type="required"',
+    'versionRange="[21.1,)"',
+    `[[dependencies.${id}]]`,
+    'modId="minecraft"',
+    'type="required"',
+    `versionRange="${range}"`,
+    '',
+  ].join('\n')
+
+/* ------------------------------------------------- [fixtures] */
+
+// A Fabric project like ModMenu: no mod_id in gradle.properties, id lives in fabric.mod.json.
+await write('projects/single/gradle.properties', 'minecraft_version=26.3\n')
+await write('projects/single/build.gradle', "plugins {\n    id 'fabric-loom' version '1.10-SNAPSHOT'\n}\n")
+await write('projects/single/src/main/resources/fabric.mod.json', fabricJson('modmenu', '>=26.3'))
+await write('projects/single/src/main/java/com/example/modmenu/ModMenu.java', 'package com.example.modmenu;\n\npublic class ModMenu {\n}\n')
+
+// A multi-loader root like Cloth Config: root has no loader plugin and no mod_id.
+await write('projects/multi/settings.gradle', "rootProject.name = 'multi'\ninclude 'common', 'fabric', 'forge'\n")
+await write('projects/multi/gradle.properties', 'minecraft_version=1.19.1\n')
+await write('projects/multi/build.gradle', "allprojects {\n    group = 'com.example.multi'\n}\n")
+await write('projects/multi/common/src/main/java/com/example/multi/Common.java', 'package com.example.multi;\n\npublic class Common {\n}\n')
+await write('projects/multi/fabric/build.gradle', "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n")
+await write('projects/multi/fabric/src/main/resources/fabric.mod.json', fabricJson('multi_loader', '>=1.19.1'))
+await write('projects/multi/forge/build.gradle', "dependencies {\n    implementation 'net.minecraftforge:forge:1.19.1-47.2.0'\n}\n")
+await write('projects/multi/forge/src/main/resources/META-INF/mods.toml', forgeToml('multi_loader', '[1.19.1,1.20)'))
+
+// A multi-loader root without settings.gradle using the `subprojects/` convention.
+await write('projects/sub/gradle.properties', 'minecraft_version=1.20.1\n')
+await write('projects/sub/build.gradle', "allprojects {\n    group = 'com.example.sub'\n}\n")
+await write('projects/sub/subprojects/fabric/build.gradle', "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n")
+await write('projects/sub/subprojects/fabric/src/main/resources/fabric.mod.json', fabricJson('sub_mod', '>=1.20.1'))
+await write('projects/sub/subprojects/neoforge/build.gradle.kts', 'plugins {\n    id("net.neoforged.moddev") version "2.0.0"\n}\n')
+await write('projects/sub/subprojects/common/src/main/java/com/example/sub/Common.java', 'package com.example.sub;\n\npublic class Common {\n}\n')
+
+const fabricArrayJar = await writeJar('jars/fabric-array.jar', [
+  {
+    name: 'fabric.mod.json',
+    data: JSON.stringify({
+      schemaVersion: 1,
+      id: 'array_mod',
+      version: '1.0.0',
+      depends: { minecraft: ['>=1.21', '>=1.21.1'] },
+    }),
+  },
+  { name: 'com/example/array/Main.class', data: CLASS_HEADER },
+])
+
+const forgeRangeJar = await writeJar('jars/forge-range.jar', [
+  { name: 'META-INF/mods.toml', data: forgeToml('range_mod', '[1.20,1.20.2)') },
+  { name: 'com/example/range/Main.class', data: CLASS_HEADER },
+])
+
+const manifestJar = await writeJar('jars/neoforge-manifest.jar', [
+  { name: 'META-INF/neoforge.mods.toml', data: neoforgeToml('manifest_mod', '${minecraft_version_range}') },
+  {
+    name: 'META-INF/MANIFEST.MF',
+    data: 'Manifest-Version: 1.0\r\nMinecraft-Version: 1.21.1\r\nImplementation-Title: Manifest Mod\r\nImplementation-Version: 1.0.0\r\n\r\n',
+  },
+  { name: 'com/example/manifest/Main.class', data: CLASS_HEADER },
+])
+
+const mixedMetadataJar = await writeJar('jars/mixed-metadata.jar', [
+  { name: 'fabric.mod.json', data: fabricJson('mixed_mod', '>=1.21') },
+  { name: 'META-INF/mods.toml', data: forgeToml('mixed_mod', '[1.21.1,1.22)', false) },
+  { name: 'com/example/mixed/Main.class', data: CLASS_HEADER },
+])
+
+try {
+  process.stdout.write('\n[1] Gradle workspace metadata\n')
+
+  await check('single-loader Fabric project reads modId from fabric.mod.json and MC version from gradle.properties', async () => {
+    const probe = await autoProbe(path.join(base, 'projects/single'), { cwd: base })
+    assert(probe.kind === 'workspace', `expected workspace, got ${probe.kind}`)
+    assert(probe.loader === 'fabric', `expected fabric loader, got ${String(probe.loader)}`)
+    assert(JSON.stringify(probe.loaders) === JSON.stringify(['fabric']), `expected loaders [fabric], got ${JSON.stringify(probe.loaders)}`)
+    assert(probe.modId === 'modmenu', `expected modmenu, got ${String(probe.modId)}`)
+    assert(probe.mcVersion === '26.3', `expected 26.3, got ${String(probe.mcVersion)}`)
+    assert(probe.mcVersionSource === 'gradle.properties', `expected gradle.properties source, got ${String(probe.mcVersionSource)}`)
+  })
+
+  await check('multi-loader settings.gradle root aggregates loaders and resolves the metadata modId', async () => {
+    const probe = await autoProbe(path.join(base, 'projects/multi'), { cwd: base })
+    assert(probe.kind === 'workspace', `expected workspace, got ${probe.kind}`)
+    assert(JSON.stringify(probe.loaders) === JSON.stringify(['fabric', 'forge']), `expected loaders [fabric, forge], got ${JSON.stringify(probe.loaders)}`)
+    assert(probe.loader === 'fabric', `expected primary loader fabric, got ${String(probe.loader)}`)
+    assert(probe.modId === 'multi_loader', `expected multi_loader, got ${String(probe.modId)}`)
+    assert(probe.mcVersion === '1.19.1', `expected 1.19.1, got ${String(probe.mcVersion)}`)
+    assert(probe.evidence.some((line) => line.includes('multi-loader project: fabric, forge')), `expected multi-loader evidence, got ${JSON.stringify(probe.evidence)}`)
+  })
+
+  await check('multi-loader subprojects/ layout is discovered without settings.gradle', async () => {
+    const probe = await autoProbe(path.join(base, 'projects/sub'), { cwd: base })
+    assert(probe.kind === 'workspace', `expected workspace, got ${probe.kind}`)
+    assert(JSON.stringify(probe.loaders) === JSON.stringify(['fabric', 'neoforge']), `expected loaders [fabric, neoforge], got ${JSON.stringify(probe.loaders)}`)
+    assert(probe.loader === 'fabric', `expected primary loader fabric, got ${String(probe.loader)}`)
+    assert(probe.modId === 'sub_mod', `expected sub_mod, got ${String(probe.modId)}`)
+    assert(probe.mcVersion === '1.20.1', `expected 1.20.1, got ${String(probe.mcVersion)}`)
+  })
+
+  process.stdout.write('\n[2] JAR Minecraft version precision\n')
+
+  await check('JAR picks the most precise Fabric dependency constraint from an array', async () => {
+    const probe = await autoProbe(fabricArrayJar, { cwd: base })
+    assert(probe.kind === 'jar', `expected jar, got ${probe.kind}`)
+    assert(probe.loader === 'fabric', `expected fabric, got ${String(probe.loader)}`)
+    assert(probe.mcVersion === '1.21.1', `expected 1.21.1, got ${String(probe.mcVersion)}`)
+    assert(probe.mcVersionSource === 'metadata', `expected metadata source, got ${String(probe.mcVersionSource)}`)
+    assert(probe.modId === 'array_mod', `expected array_mod, got ${String(probe.modId)}`)
+    assert(probe.evidence.some((line) => line.includes('fabric.mod.json') && line.includes('1.21.1')), `expected Fabric evidence, got ${JSON.stringify(probe.evidence)}`)
+  })
+
+  await check('JAR narrows a narrow Forge range to the patch release it contains', async () => {
+    const probe = await autoProbe(forgeRangeJar, { cwd: base })
+    assert(probe.loader === 'forge', `expected forge, got ${String(probe.loader)}`)
+    assert(probe.mcVersion === '1.20.1', `expected 1.20.1, got ${String(probe.mcVersion)}`)
+    assert(probe.modId === 'range_mod', `expected range_mod, got ${String(probe.modId)}`)
+    assert(probe.evidence.some((line) => line.includes('range-inferred')), `expected inferred-range evidence, got ${JSON.stringify(probe.evidence)}`)
+  })
+
+  await check('JAR reads a Minecraft manifest attribute when loader metadata holds a placeholder', async () => {
+    const probe = await autoProbe(manifestJar, { cwd: base })
+    assert(probe.loader === 'neoforge', `expected neoforge, got ${String(probe.loader)}`)
+    assert(probe.mcVersion === '1.21.1', `expected 1.21.1, got ${String(probe.mcVersion)}`)
+    assert(probe.mcVersionSource === 'metadata', `expected metadata source, got ${String(probe.mcVersionSource)}`)
+    assert(probe.modId === 'manifest_mod', `expected manifest_mod, got ${String(probe.modId)}`)
+    assert(probe.evidence.some((line) => line.includes('META-INF/MANIFEST.MF Minecraft-Version')), `expected manifest evidence, got ${JSON.stringify(probe.evidence)}`)
+  })
+
+  await check('JAR collects exact constraints from a secondary metadata file when the detected loader is coarse', async () => {
+    const probe = await autoProbe(mixedMetadataJar, { cwd: base })
+    assert(probe.loader === 'fabric', `expected detected loader fabric, got ${String(probe.loader)}`)
+    assert(probe.mcVersion === '1.21.1', `expected 1.21.1, got ${String(probe.mcVersion)}`)
+    assert(probe.evidence.some((line) => line.includes('META-INF/mods.toml') && line.includes('1.21.1')), `expected secondary metadata evidence, got ${JSON.stringify(probe.evidence)}`)
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+process.stdout.write(`\n${passed}/${passed + failed} passed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/v420-obfuscation.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.2.0 — preflight and obfuscation-pipeline must agree at the boundary.
+ *
+ * Inventory Profiles Next (Forge 1.20.1) was reported as clean (score 0.22)
+ * while the pipeline independently found three layers / difficulty 26
+ * (moderate). `needsMapping: false` then skipped mapping attachment and left
+ * 932 classes with obfuscated names.
+ *
+ * Everything below is a class file written byte by byte in this test — no JDK
+ * and no third-party jar is needed.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { normalizeConfig } from '../lib/config.js'
+import { executeDecompileTool } from '../lib/tool/execute.js'
+import { autoProbe } from '../lib/workspace/autoprobe.js'
+import { writeZip } from '../lib/core/zipper.js'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(here, '..')
+const demoFabric = path.join(here, 'fixtures', 'demo-fabric.jar')
+const base = await mkdtemp(path.join(tmpdir(), 'dsh-v420-obf-'))
+const cwd = base
+process.env.MC_WORKSPACE_HOME = path.join(base, 'ws')
+
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/* --------------------------------------------------- class file byte builder */
+
+const u1 = (value) => Buffer.from([value & 0xff])
+const u2 = (value) => {
+  const buffer = Buffer.alloc(2)
+  buffer.writeUInt16BE(value & 0xffff)
+  return buffer
+}
+const u4 = (value) => {
+  const buffer = Buffer.alloc(4)
+  buffer.writeUInt32BE(value >>> 0)
+  return buffer
+}
+
+class Pool {
+  constructor() {
+    this.entries = []
+    this.next = 1
+    this.utf8s = new Map()
+    this.classes = new Map()
+  }
+
+  push(buffer) {
+    this.entries.push(buffer)
+    this.next += 1
+    return this.next - 1
+  }
+
+  utf8(text) {
+    const known = this.utf8s.get(text)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(1), u2(Buffer.byteLength(text)), Buffer.from(text, 'utf8')]))
+    this.utf8s.set(text, index)
+    return index
+  }
+
+  classRef(name) {
+    const known = this.classes.get(name)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(7), u2(this.utf8(name))]))
+    this.classes.set(name, index)
+    return index
+  }
+
+  toBuffer() {
+    return Buffer.concat([u2(this.next), ...this.entries])
+  }
+}
+
+const ACC_PUBLIC = 0x0001
+const ACC_STATIC = 0x0008
+const ACC_SYNTHETIC = 0x1000
+
+function methodEntry(access, nameIndex, descriptorIndex) {
+  return Buffer.concat([u2(access), u2(nameIndex), u2(descriptorIndex), u2(0)])
+}
+
+/**
+ * One minimal class. Omitting `sourceFile` models an obfuscator stripping debug
+ * metadata; `syntheticMethods` adds ACC_SYNTHETIC methods for the pipeline's
+ * synthetic-noise layer.
+ */
+function buildClass({ internalName, sourceFile, syntheticMethods = 0 }) {
+  const pool = new Pool()
+  const thisClass = pool.classRef(internalName)
+  const superClass = pool.classRef('java/lang/Object')
+  const methods = []
+  for (let index = 0; index < syntheticMethods; index += 1) {
+    methods.push(methodEntry(ACC_PUBLIC | ACC_STATIC | ACC_SYNTHETIC, pool.utf8(`hidden${index}`), pool.utf8('()V')))
+  }
+  const attributes = []
+  if (sourceFile !== undefined) {
+    const value = pool.utf8(sourceFile)
+    attributes.push(Buffer.concat([u2(pool.utf8('SourceFile')), u4(2), u2(value)]))
+  }
+  return Buffer.concat([
+    u4(0xcafebabe),
+    u2(0),
+    u2(61),
+    pool.toBuffer(),
+    u2(ACC_PUBLIC | 0x0020), // public super
+    u2(thisClass),
+    u2(superClass),
+    u2(0), // interfaces
+    u2(0), // fields
+    u2(methods.length),
+    ...methods,
+    u2(attributes.length),
+    ...attributes,
+  ])
+}
+
+const FORGE_MODS_TOML = `modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="boundary_mod"
+version="1.0.0"
+displayName="Boundary Mod"
+
+[[dependencies.boundary_mod]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.boundary_mod]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20,1.21)"
+    ordering="NONE"
+    side="BOTH"
+`
+
+/** `aa`, `ab`, … — two-letter names that still match the preflight short-name regex. */
+const twoLetterName = (index) => {
+  const first = String.fromCharCode(97 + (Math.floor(index / 26) % 26))
+  const second = String.fromCharCode(97 + (index % 26))
+  return `${first}${second}`
+}
+
+/**
+ * 100 classes, 18 short-named (ratio 0.18: above the 0.10 boundary floor and
+ * below the old 0.25 light threshold), the rest readable. `singleCharacter`
+ * controls how many of the 18 are one letter (`a`, `b`, …), which is the
+ * pipeline's rename trigger. `sourceFile` and `syntheticMethods` choose which
+ * other pipeline layers fire.
+ */
+async function writeBoundaryJar(fileName, { singleCharacter, sourceFile, syntheticMethods }) {
+  const jarPath = path.join(base, fileName)
+  const entries = [{ name: 'META-INF/mods.toml', data: FORGE_MODS_TOML }]
+  for (let index = 0; index < 18; index += 1) {
+    const simple = index < singleCharacter ? String.fromCharCode(97 + index) : twoLetterName(index - singleCharacter)
+    entries.push({ name: `${simple}.class`, data: buildClass({ internalName: simple, sourceFile, syntheticMethods }) })
+  }
+  for (let index = 0; index < 82; index += 1) {
+    const internal = `com/example/boundary/Readable${String(index).padStart(3, '0')}`
+    entries.push({ name: `${internal}.class`, data: buildClass({ internalName: internal, sourceFile, syntheticMethods }) })
+  }
+  await writeZip(jarPath, entries)
+  return jarPath
+}
+
+const decompile = (args) => executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd, pluginRoot, config: normalizeConfig({}) })
+
+try {
+  let moderateJar
+
+  await check('boundary score with moderate pipeline layers is promoted to lightly-obfuscated', async () => {
+    moderateJar = await writeBoundaryJar('moderate.jar', { singleCharacter: 4, sourceFile: undefined, syntheticMethods: 1 })
+    const report = await decompile({ mode: 'preflight', jarPath: moderateJar })
+    assert.ok(report.preflight, 'preflight report missing')
+    const obf = report.preflight.obfuscation
+    assert.equal(obf.score, 0.18, `expected ratio 18/100, got ${obf.score}`)
+    assert.equal(obf.sampledClasses, 100, 'all class names should be counted, not an 800-entry slice')
+    assert.equal(obf.verdict, 'lightly-obfuscated', 'moderate pipeline must not stay clean')
+    assert.ok(obf.pipeline, 'pipeline second-opinion summary missing')
+    assert.equal(obf.pipeline.band, 'moderate')
+    assert.equal(obf.pipeline.difficulty, 26)
+    assert.equal(obf.pipeline.layers, 3)
+    for (const layer of ['rename', 'metadata-strip', 'synthetic-noise']) assert.ok(obf.pipeline.layerIds.includes(layer), `missing pipeline layer ${layer}`)
+    assert.ok(obf.signals.some((signal) => signal.includes('18/100 classes use 1-2 character names')), 'ratio signal missing')
+    assert.ok(obf.signals.some((signal) => signal.includes('single-character names')), 'single-character signal missing')
+    assert.ok(
+      obf.signals.some((signal) => signal.includes('obfuscation-pipeline second opinion') && signal.includes('promoting')),
+      'pipeline promotion evidence missing',
+    )
+    assert.ok(report.preflight.risks.some((risk) => risk.code === 'LIGHTLY_OBFUSCATED'), 'LIGHTLY_OBFUSCATED risk missing')
+    assert.ok(report.preflight.recommendation[0].includes('mappingsSource (auto)'), 'recommendation should ask for mappings')
+  })
+
+  await check('autoProbe requests mappings for the promoted Forge jar', async () => {
+    const probe = await autoProbe(moderateJar, { cwd })
+    assert.equal(probe.kind, 'jar')
+    assert.equal(probe.loader, 'forge')
+    assert.equal(probe.obfuscation.status, 'lightly-obfuscated')
+    assert.equal(probe.obfuscation.score, 0.18)
+    assert.equal(probe.obfuscation.needsMapping, true)
+    assert.equal(probe.suggestedMappingSource, 'srg')
+    assert.equal(probe.preflight?.obfuscation.pipeline?.band, 'moderate')
+    assert.ok(probe.obfuscation.signals.some((signal) => signal.includes('single-character names')))
+  })
+
+  await check('a light pipeline stack at the same boundary score stays clean', async () => {
+    // 18 two-letter names (no single-character rename trigger) + SourceFile kept:
+    // only synthetic-noise (weight 8) fires, so the pipeline is light and the jar
+    // must NOT be treated as needing mappings. FerriteCore's 8/100 is this shape.
+    const cleanJar = await writeBoundaryJar('clean-boundary.jar', {
+      singleCharacter: 0,
+      sourceFile: 'Boundary.java',
+      syntheticMethods: 1,
+    })
+    const report = await decompile({ mode: 'preflight', jarPath: cleanJar })
+    const obf = report.preflight.obfuscation
+    assert.equal(obf.score, 0.18)
+    assert.equal(obf.verdict, 'clean')
+    assert.ok(obf.pipeline, 'boundary check should have run')
+    assert.equal(obf.pipeline.band, 'light')
+    assert.equal(obf.pipeline.difficulty, 8)
+    assert.ok(obf.pipeline.layerIds.includes('synthetic-noise'))
+    assert.ok(!obf.pipeline.layerIds.includes('rename'), 'two-letter names alone must not trigger the rename layer')
+    assert.ok(obf.signals.some((signal) => signal.includes('keeping clean')), 'clean retention evidence missing')
+    assert.ok(!report.preflight.risks.some((risk) => risk.code === 'LIGHTLY_OBFUSCATED'))
+    const probe = await autoProbe(cleanJar, { cwd })
+    assert.equal(probe.obfuscation.status, 'clean')
+    assert.equal(probe.obfuscation.needsMapping, false)
+    assert.equal(probe.suggestedMappingSource, null)
+  })
+
+  await check('a zero-score clean fixture never enters the boundary check', async () => {
+    const probe = await autoProbe(demoFabric, { cwd })
+    assert.equal(probe.obfuscation.status, 'clean')
+    assert.equal(probe.obfuscation.score, 0)
+    assert.equal(probe.obfuscation.needsMapping, false)
+    assert.equal(probe.suggestedMappingSource, null)
+    assert.equal(probe.preflight?.obfuscation.pipeline, undefined, 'clean zero-score jar should not pay for a full scan')
+    assert.ok(!probe.obfuscation.signals.some((signal) => signal.includes('obfuscation-pipeline second opinion')))
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`\n${passed}/${passed + failed} passed`)
+if (failed > 0) process.exit(1)
+```
+
+## test/v420-route.mjs
+
+```javascript
+/**
+ * v4.2.0 — action="route" intent scoring and prerequisite checks.
+ *
+ * Covers reverse/decompile recommendations, short migration goals versus
+ * explicit semantic migration, and target precondition accuracy.
+ */
+
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot =
+  process.env.DSH_MC_LIB === undefined ? path.join(here, '..', 'lib') : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : libRoot + path.sep).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const { routeIntent } = await load('registry/intent.js')
+const fixtureJar = path.join(here, 'fixtures', 'demo-fabric.jar')
+const projectDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-v420-route-'))
+
+let passed = 0
+let failed = 0
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message)
+}
+
+async function check(name, fn) {
+  try {
+    await fn()
+    passed += 1
+    process.stdout.write('  ok   ' + name + '\n')
+  } catch (error) {
+    failed += 1
+    process.stdout.write('  FAIL ' + name + ' — ' + (error && error.message ? error.message : String(error)) + '\n')
+  }
+}
+
+const refs = (result) => result.candidates.map((candidate) => candidate.ref)
+const candidate = (result, ref) => result.candidates.find((entry) => entry.ref === ref)
+
+function assertReverseRecommendation(result, target) {
+  assert(result.targetKind === 'jar', `expected jar target, got ${result.targetKind}`)
+  assert(result.recommended !== null, 'a candidate is recommended')
+  assert(result.recommended.ref === 'mc_mod_workspace/pipeline', `recommended ${result.recommended.ref}`)
+  assert(result.recommended.suggestedArgs.preset === 'reverse-inspect', `preset ${String(result.recommended.suggestedArgs.preset)}`)
+  assert(result.recommended.suggestedArgs.target === target, 'target passed through')
+  assert(result.recommended.score >= 0.8, `reverse score ${result.recommended.score}`)
+  assert(result.recommended.suggestedArgs.iOwnTheRights === undefined, 'router never fabricates consent')
+  assert(result.missingPreconditions.some((entry) => entry.includes('iOwnTheRights')), 'ownership remains a precondition')
+}
+
+function assertMigrationCheckRecommendation(result, target) {
+  assert(result.targetKind === 'workspace', `expected workspace target, got ${result.targetKind}`)
+  assert(result.recommended !== null, 'a candidate is recommended')
+  assert(result.recommended.ref === 'mc_mod_workspace/pipeline', `recommended ${result.recommended.ref}`)
+  assert(result.recommended.suggestedArgs.preset === 'migration-check', `preset ${String(result.recommended.suggestedArgs.preset)}`)
+  assert(result.recommended.suggestedArgs.target === target, 'target passed through')
+  assert(result.missingPreconditions.length === 0, `unexpected missing preconditions: ${result.missingPreconditions.join('; ')}`)
+  assert(!result.missingPreconditions.some((entry) => /target/i.test(entry)), 'supplied project directory satisfies the target precondition')
+  const semantic = candidate(result, 'mc_mod_forward/semantic-migrate')
+  if (semantic !== undefined) {
+    assert(result.recommended.score > semantic.score, `pipeline ${result.recommended.score} beats semantic ${semantic.score}`)
+  }
+}
+
+try {
+  process.stdout.write('\n[1] reverse / decompile intent\n')
+
+  await check('Chinese deobfuscation goal recommends reverse-inspect first', async () => {
+    const result = routeIntent({ text: '帮我把这个混淆 jar 反混淆，看看字符串和逆向结果', target: fixtureJar, cwd: process.cwd() })
+    assertReverseRecommendation(result, fixtureJar)
+    assert(result.candidates[0].reasons.some((line) => line.includes('reverse/deobfuscation')), 'reverse intent reason')
+  })
+
+  await check('English reverse-engineering goal recommends reverse-inspect first', async () => {
+    const result = routeIntent({ text: 'Reverse engineer this obfuscated jar and dump strings', target: fixtureJar, cwd: process.cwd() })
+    assertReverseRecommendation(result, fixtureJar)
+    assert(refs(result)[0] === 'mc_mod_workspace/pipeline', 'pipeline ranked first')
+  })
+
+  await check('plain Chinese decompile goal keeps reverse-inspect at high priority', async () => {
+    const result = routeIntent({ text: '反编译这个 jar 看看源码', target: fixtureJar, cwd: process.cwd() })
+    assertReverseRecommendation(result, fixtureJar)
+    assert(result.recommended.score > (candidate(result, 'decompile_mc_mod_jar/decompile')?.score ?? 0), 'reverse workflow beats the single stage')
+  })
+
+  await check('plain English decompile goal keeps reverse-inspect at high priority', async () => {
+    const result = routeIntent({ text: 'Decompile this jar into readable source', target: fixtureJar, cwd: process.cwd() })
+    assertReverseRecommendation(result, fixtureJar)
+    assert(refs(result).includes('decompile_mc_mod_jar/decompile'), 'decompile remains listed as an alternative')
+  })
+
+  await check('an outline request keeps decompile first while still listing reverse-inspect', async () => {
+    const result = routeIntent({ text: `请反编译 ${fixtureJar} 看看结构`, cwd: process.cwd() })
+    assert(result.recommended !== null && result.recommended.ref.startsWith('decompile_mc_mod_jar/'), `recommended ${String(result.recommended?.ref)}`)
+    const pipeline = candidate(result, 'mc_mod_workspace/pipeline')
+    assert(pipeline !== undefined && pipeline.suggestedArgs.preset === 'reverse-inspect', 'reverse-inspect still listed at high priority')
+  })
+
+  await check('a security-audit goal still recommends the security-audit preset', async () => {
+    const result = routeIntent({ text: '这个 jar 混淆很重，做一次安全审计', target: fixtureJar, cwd: process.cwd() })
+    assert(result.recommended !== null && result.recommended.ref === 'mc_mod_workspace/pipeline', `recommended ${String(result.recommended?.ref)}`)
+    assert(result.recommended.suggestedArgs.preset === 'security-audit', `preset ${String(result.recommended.suggestedArgs.preset)}`)
+    assert(result.recommended.score >= 0.8, `security score ${result.recommended.score}`)
+  })
+
+  process.stdout.write('\n[2] short migration intent vs explicit semantic migration\n')
+
+  await check('Chinese short migration-risk goal recommends migration-check and reports no missing target', async () => {
+    const result = routeIntent({ text: '升级这个 Fabric 工程前检查迁移风险', target: projectDir, cwd: process.cwd() })
+    assertMigrationCheckRecommendation(result, projectDir)
+  })
+
+  await check('English short migration goal recommends migration-check and reports no missing target', async () => {
+    const result = routeIntent({ text: 'Check migration risks before upgrading this Fabric mod to 1.21.1', target: projectDir, cwd: process.cwd() })
+    assertMigrationCheckRecommendation(result, projectDir)
+  })
+
+  await check('common Chinese and English short migration phrasings prefer migration-check', async () => {
+    const texts = [
+      '多加载器工程迁移',
+      '帮我看看能不能迁移到新版并检查依赖',
+      '这个工程要升级到 NeoForge 1.21.1',
+      'Migrate this project to NeoForge 1.21.1',
+      'Upgrade this mod to Minecraft 1.21.1',
+      'Port this Fabric mod to NeoForge',
+    ]
+    for (const text of texts) {
+      const result = routeIntent({ text, target: projectDir, cwd: process.cwd() })
+      assertMigrationCheckRecommendation(result, projectDir)
+    }
+  })
+
+  await check('explicit semantic migration phrasing still recommends semantic-migrate', async () => {
+    for (const text of ['对这个工程做语义迁移', 'Run semantic-migrate on this project']) {
+      const result = routeIntent({ text, target: projectDir, cwd: process.cwd() })
+      assert(result.recommended !== null && result.recommended.ref === 'mc_mod_forward/semantic-migrate', `${text}: recommended ${String(result.recommended?.ref)}`)
+      const pipeline = candidate(result, 'mc_mod_workspace/pipeline')
+      assert(pipeline !== undefined && pipeline.suggestedArgs.preset === 'migration-check', `${text}: workflow remains an alternative`)
+      assert(pipeline.score < result.recommended.score, `${text}: workflow is not forced above the explicit stage`)
+    }
+  })
+} finally {
+  await rm(projectDir, { recursive: true, force: true })
+}
+
+process.stdout.write(`\n${passed}/${passed + failed} passed\n`)
+if (failed > 0) process.exitCode = 1
 ```
 
 ## tsconfig.json

@@ -859,11 +859,34 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
     }
   }
 
-  // Forward target resolved from the probe: only when the pair is a supported target.
+  // Forward target resolved from the probe. A probed pair outside
+  // FORWARD_TARGETS (or a pair autoProbe could not resolve) is recorded as a
+  // problem: stages that declare `usesForwardTarget` are skipped with a clear
+  // warning instead of silently falling back to the forward tool's default
+  // `neoforge 1.21.1`.
   let forwardTarget: string | undefined
-  if (probe !== undefined && probe.kind === 'workspace' && probe.loader !== null && probe.mcVersion !== null) {
-    const candidate = `${probe.loader} ${probe.mcVersion}`
-    if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
+  let forwardTargetProblem: string | undefined
+  if (probe !== undefined && probe.kind === 'workspace') {
+    if (probe.loader === null || probe.mcVersion === null) {
+      const unknown = [probe.loader === null ? 'loader' : null, probe.mcVersion === null ? 'Minecraft version' : null].filter(
+        (part): part is string => part !== null,
+      )
+      forwardTargetProblem =
+        `autoProbe could not resolve the forward target for this project (${unknown.join(' and ')} unknown); ` +
+        `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+    } else {
+      const candidate = `${probe.loader} ${probe.mcVersion}`
+      if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
+      else {
+        forwardTargetProblem =
+          `probed target "${candidate}" is not in FORWARD_TARGETS (unsupported); ` +
+          `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+      }
+    }
+  } else if (probe !== undefined) {
+    forwardTargetProblem =
+      `autoProbe classified the target as a ${probe.kind}, so no forward target could be resolved; ` +
+      `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
   }
 
   const stageTarget = probe !== undefined ? probe.target : target
@@ -1038,6 +1061,23 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       result = skippedStage(id, spec.tool, spec.mode, blocked.get(id)!)
     } else if (result === undefined && gate !== null) {
       result = skippedStage(id, spec.tool, spec.mode, gate, true)
+    } else if (
+      result === undefined &&
+      spec.tool === 'forward' &&
+      spec.usesForwardTarget === true &&
+      forwardTargetProblem !== undefined
+    ) {
+      // This stage declared that it depends on the probed forward target. The
+      // probed pair is unsupported or unresolved, so run nothing and never let
+      // the forward tool's own default target masquerade as the project target.
+      result = skippedStage(id, spec.tool, spec.mode, forwardTargetProblem, true)
+      result.findings.push(
+        finding('warning', 'PIPELINE_FORWARD_TARGET_UNSUPPORTED', forwardTargetProblem, {
+          suggestion:
+            'Use a loader + Minecraft version pair supported by FORWARD_TARGETS (pass loader / mcVersion to override autoProbe), ' +
+            'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.',
+        }),
+      )
     }
 
     if (result === undefined && spec.when !== undefined) {

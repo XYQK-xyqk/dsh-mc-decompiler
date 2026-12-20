@@ -131,6 +131,19 @@ await write('proj-1211/build.gradle', "plugins {\n    id 'fabric-loom' version '
 await write('proj-1211/src/main/resources/fabric.mod.json', fabricJson('demo_proj', '>=1.21.1'))
 await write('proj-1211/src/main/java/com/example/proj/Demo.java', 'package com.example.proj;\n\npublic class Demo {\n}\n');
 
+// A project pair that autoProbe can read but FORWARD_TARGETS does not support.
+const futureProjectDir = path.join(base, 'proj-future')
+await mkdir(futureProjectDir, { recursive: true })
+await write('proj-future/gradle.properties', 'minecraft_version=26.3\nmod_id=future_proj\n')
+await write('proj-future/build.gradle', "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n")
+await write('proj-future/src/main/resources/fabric.mod.json', fabricJson('future_proj', '>=26.3'))
+await write('proj-future/src/main/java/com/example/future/Future.java', 'package com.example.future;\n\npublic class Future {\n}\n');
+
+// A Gradle project with no loader or Minecraft version metadata at all.
+const unknownProjectDir = path.join(base, 'proj-unknown')
+await mkdir(unknownProjectDir, { recursive: true });
+await write('proj-unknown/build.gradle', "plugins {\n    id 'java'\n}\n");
+
 (async () => {
   /* ------------------------------------------------- [1] autoProbe */
 
@@ -401,6 +414,88 @@ await write('proj-1211/src/main/java/com/example/proj/Demo.java', 'package com.e
     assert(stage(report, 'cross-platform-precheck').summary.includes('the engineering module is disabled'), 'reason ' + stage(report, 'cross-platform-precheck').summary)
     assert(stage(report, 'semantic-migrate').skipped !== true, 'semantic-migrate is not engineering-gated and should still run')
     assert(stage(report, 'dependency-check').skipped !== true && stage(report, 'recipe-audit').skipped !== true, 'non-engineering stages should still run')
+  })
+
+  await check('target-dependent forward stages declare usesForwardTarget and recipe-audit receives the probed target', async () => {
+    const expected = {
+      'migration-check': { declared: ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck'], independent: ['dependency-check'] },
+      'release-full': { declared: ['recipe-audit', 'cross-platform-precheck', 'release-check'], independent: ['dependency-check'] },
+      'fix-loop': { declared: ['cross-platform-precheck', 'recipe-audit'], independent: ['perf-scan', 'refactor-patch'] },
+    }
+    for (const [preset, modes] of Object.entries(expected)) {
+      const stages = workflows.WORKFLOWS[preset].stages
+      for (const mode of modes.declared) {
+        const spec = stages.find((entry) => entry.mode === mode)
+        assert(spec !== undefined && spec.usesForwardTarget === true, preset + '/' + mode + ' must declare usesForwardTarget')
+      }
+      for (const mode of modes.independent) {
+        const spec = stages.find((entry) => entry.mode === mode)
+        assert(spec !== undefined && spec.usesForwardTarget !== true, preset + '/' + mode + ' does not read a forward target')
+      }
+    }
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: projectDir, write: false,
+    }))
+    const recipe = stage(report, 'recipe-audit')
+    assert(recipe !== undefined && recipe.skipped !== true, 'recipe-audit should run: ' + JSON.stringify(recipe))
+    assert(recipe.summary.includes('for fabric 1.21.1'), 'recipe-audit summary lacks the probed target: ' + recipe.summary)
+    assert(!has(report, 'RECIPE_LOADER_MISMATCH'), 'recipe-audit used the wrong target: ' + codes(report).join(','))
+    assert(!has(report, 'PIPELINE_FORWARD_TARGET_UNSUPPORTED'), 'supported target raised an unsupported warning')
+    // The same declaration works in a custom workflow, not only in the built-in preset.
+    const custom = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline',
+      target: projectDir,
+      write: false,
+      workflow: { stages: [{ id: 'only', tool: 'forward', mode: 'recipe-audit', needs: [], usesForwardTarget: true }] },
+    }))
+    const only = stage(custom, 'recipe-audit')
+    assert(only !== undefined && only.skipped !== true && only.summary.includes('for fabric 1.21.1'), 'custom recipe-audit did not receive the probed target: ' + JSON.stringify(only))
+  })
+
+  await check('an unsupported probed combination skips target-dependent stages instead of falling back to the default', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: futureProjectDir, write: false,
+    }))
+    assert(report.data?.preset === 'migration-check', 'preset ' + report.data?.preset)
+    const probe = report.data.probe
+    assert(probe.kind === 'workspace' && probe.loader === 'fabric' && probe.mcVersion === '26.3', 'probe ' + JSON.stringify(probe))
+    assert(report.summary.startsWith('migration-check: 1/4 stage(s) ran'), 'summary ' + report.summary)
+    assert(report.data.stages.map((entry) => entry.mode).join(',') === 'dependency-check,recipe-audit,semantic-migrate,cross-platform-precheck', 'stage order')
+    const dependency = stage(report, 'dependency-check')
+    assert(dependency.skipped !== true && dependency.ok === true, 'dependency-check should still run: ' + JSON.stringify(dependency))
+    for (const mode of ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck']) {
+      const entry = stage(report, mode)
+      assert(entry.skipped === true && entry.skipTerminal === true && entry.resumed !== true, mode + ' should be terminally skipped: ' + JSON.stringify(entry))
+      assert(
+        entry.reason.includes('fabric 26.3') && entry.reason.includes('not in FORWARD_TARGETS') && entry.reason.includes('neoforge 1.21.1'),
+        mode + ' reason is unclear: ' + entry.reason,
+      )
+    }
+    const warnings = report.findings.filter((entry) => entry.code === 'PIPELINE_FORWARD_TARGET_UNSUPPORTED')
+    assert(warnings.length === 3 && warnings.every((entry) => entry.severity === 'warning'), 'expected one warning per skipped stage: ' + JSON.stringify(warnings))
+    assert(warnings.some((entry) => entry.message.startsWith('[recipe-audit] ') && entry.message.includes('fabric 26.3')), 'warning message: ' + JSON.stringify(warnings))
+    for (const code of ['RECIPE_LOADER_MISMATCH', 'RECIPE_CLEAN', 'COMPAT_NO_SOURCES', 'RECIPE_DEPRECATED_RESULT_ITEM']) {
+      assert(!has(report, code), 'misleading finding ' + code + ': ' + codes(report).join(','))
+    }
+    assert(report.ok === true, 'a skipped stage warning should not fail the report: ' + report.summary)
+    assert(report.notes.some((note) => note.startsWith('Stage recipe-audit did not run:') && note.includes('fabric 26.3')), 'notes: ' + report.notes.join(' | '))
+  })
+
+  await check('an unresolved loader or Minecraft version is skipped without a default fallback', async () => {
+    const report = await run.runWorkspace(workspaceArgs({
+      mode: 'pipeline', preset: 'migration-check', target: unknownProjectDir, write: false,
+    }))
+    assert(report.data?.probe.kind === 'workspace' && report.data.probe.loader === null && report.data.probe.mcVersion === null, 'probe ' + JSON.stringify(report.data?.probe))
+    assert(report.summary.startsWith('migration-check: 1/4 stage(s) ran'), 'summary ' + report.summary)
+    for (const mode of ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck']) {
+      const entry = stage(report, mode)
+      assert(entry.skipped === true && entry.skipTerminal === true, mode + ' should be skipped: ' + JSON.stringify(entry))
+      assert(entry.reason.includes('loader and Minecraft version unknown') && entry.reason.includes('neoforge 1.21.1'), mode + ' reason: ' + entry.reason)
+    }
+    const warnings = report.findings.filter((entry) => entry.code === 'PIPELINE_FORWARD_TARGET_UNSUPPORTED')
+    assert(warnings.length === 3 && warnings.every((entry) => entry.severity === 'warning'), 'warnings: ' + JSON.stringify(warnings))
+    assert(!has(report, 'RECIPE_LOADER_MISMATCH') && !has(report, 'RECIPE_CLEAN') && !has(report, 'COMPAT_NO_SOURCES'), 'misleading findings: ' + codes(report).join(','))
+    assert(report.ok === true, 'summary: ' + report.summary)
   })
 
   /* ------------------------------------------------- [6] wrong target kind + arguments */
