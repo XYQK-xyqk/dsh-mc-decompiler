@@ -343,7 +343,8 @@ async function hasModuleSignals(directory: string): Promise<boolean> {
   return false
 }
 
-async function discoverModuleDirs(root: string): Promise<string[]> {
+/** Discover the root plus settings-included / conventional Gradle subproject directories. */
+export async function discoverModuleDirs(root: string): Promise<string[]> {
   const ordered: string[] = []
   const seen = new Set<string>()
   const add = (directory: string): void => {

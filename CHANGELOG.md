@@ -2,6 +2,55 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.3.0] — 2026-12-20
+
+主题：**`dependency-check` 支持多模块工程、Kotlin DSL 与 Version Catalog**。只扩展依赖声明的发现、解析、展示与测试；`release-check` 与多模块 `inspectProjectMetadata` 的既有行为保持不变。解决 2026-12-20 真实样本回归报告第 5.3 / 第 6 节遗留项 #6（Cloth Config 与 JustEnoughItems 多子工程读出 `0 dependency declaration(s)`）。
+
+### 1. 多模块构建脚本发现
+
+- 复用并最小导出 `src/forward/util.ts` 的 `discoverModuleDirs`：从 `settings.gradle(.kts)` 的 `include`、`projectDir` 重定向与常见子模块目录（`common` / `fabric` / `forge` / `neoforge` / `quilt` / `api` / `modules/*` / `subprojects/*` 等）BFS 发现全部子模块；跳过 `build`、`.gradle`、`node_modules`、`run` 等产物目录。
+- `runDependencyCheck` 扫描根目录及发现的全部子模块的 `build.gradle` / `build.gradle.kts`；每个依赖记录保留所属模块目录 `module` 与相对来源文件 `file`（如 `fabric/build.gradle`、`NeoForge/build.gradle.kts`），报告表格增加 `source` 列，`data` 增加 `modules` / `buildFiles`。
+
+### 2. Kotlin DSL / Groovy 变体与 Version Catalog
+
+- 新增保留换行的注释剥离与轻量 token 扫描，不执行 Gradle：支持 `implementation("g:a:v")`、命名参数 `group = "…", name = "…", version = "…"`（含 Groovy `group: '…'`）、括号与无括号写法、单/双引号、多行参数、`//` 与 `/* */` 注释；配置集对齐并扩展为 `implementation` / `api` / `compileOnly` / `compileOnlyApi` / `runtimeOnly` / `mod*` / `test*` / `annotationProcessor` / `kapt` / `ksp` / `include` / `localRuntime` / `jarJar` / `shadow` / `bundle`。
+- 支持 `platform(...)`、`enforcedPlatform(...)`、`project(...)`、`libs.<alias>`、`libs.bundles.<alias>`；`${property}` / `$property` 结合根目录与子模块 `gradle.properties` 插值，未解析的占位符原样保留。
+- 新增 `parseVersionCatalog` 解析 `gradle/libs.versions.toml` 的 `[versions]`、`[libraries]`（字符串与内联对象 `module` / `group` + `name` / `version.ref` / 字面 `version`）与 `[bundles]`；别名按 Gradle 规范化规则把 `.` / `-` / `_` 归一化后匹配。子模块可继承根 catalog 或在自身 `gradle/libs.versions.toml` 覆盖；`libs.*` 无法解析时保留 `symbol` 为原始符号名（`kind: 'unresolved'`），不会静默丢弃；损坏 catalog 发出 `DEP_CATALOG_INVALID` warning 并继续扫描。
+
+### 3. 兼容边界与保守告警
+
+- 所有既有 finding 码与报告结构保持向后兼容；已解析的外部依赖坐标仍以 `group` / `artifact` / `version` 输出；`project(...)` 与未解析符号单独归入 `kind: 'project'` / `kind: 'unresolved'`，不参与 `DEP_VERSION_CONFLICT` / `DEP_LOADER_MIX` 误报。
+- 同一模块内不同显式版本仍是 error 级 `DEP_VERSION_CONFLICT`；同一 `group:artifact` 仅在**不同子模块**出现不同版本时降级为 warning（附模块列表），避免多加载器/多 MC 目标工程被误判为冲突 error；`DEP_DUPLICATE` 仅在同一个模块内重复声明时报告。
+- `DEP_LOADER_MIX` 改为按模块判定：同一模块同时含 Forge 与 NeoForge 构件仍报 error，而不同子模块各自使用一种加载器不再误报；`DEP_MC_MISMATCH` / `DEP_RANGE_MISMATCH` / `ID_CONFLICT` 等既有检查逻辑不变。仅改动 `src/forward/checks.ts`、`src/forward/util.ts` 的导出、测试与版本/文档同步，未改其他无关模块。
+
+### 4. 测试与版本
+
+- 新增 `test/v430-gradle-deps.mjs`（7 checks，无外网）接入 `package.json` 的 `scripts.test` 与独立 `features-v430-gradle-deps`：覆盖单模块 Kotlin DSL（命名参数/`modImplementation`/注释忽略）、Version Catalog（`[versions]` + 字符串与对象 libraries + bundles + 未知符号保留）、Cloth 风格多加载器 Groovy 根目录（子模块汇总/来源文件/跨模块版本差异降级 warning）、JEI 风格 Kotlin 多子工程（`settings.gradle.kts` 大驼峰 include + `projectDir` 重定向 + `project(":Common")` 不误报）、既有 Groovy 单模块回归、损坏 catalog 与空子模块容错、单模块版本冲突仍为 error。
+- 版本升到 `4.3.0`（`package.json`、`src/common/version.ts`）。
+
+## [4.2.2] — 2026-12-20
+
+主题：**clean JAR 字符串加密启发式降噪（shaded 第三方库与未使用编解码 helper 不再误报）**。解决 2026-12-20 真实样本回归报告第 6 节遗留项 #5（Cloth Config 15.0.166 NeoForge JAR 因 shaded SnakeYAML 的 `Base64Coder.decodeString` / `UriEncoder.decode` 触发 `STRINGS_ENCRYPTED` 与 `PIPELINE_STRING_ENCRYPTION`）。
+
+### 1. `analyzeStrings` / `runStrings` 降权未使用与 shaded 库 helper
+
+- `src/audit/modes-core.ts` 新增 `SHADED_LIBRARY_PATTERN` / `isShadedLibraryClass`，识别常见 shaded / relocated / 第三方工具库包（`.shadowed.` / `.shaded.` / `.repackage.` / `.relocated.` / `.libs.` / `org.yaml.snakeyaml.` / `org.apache.commons.` / `com.google.common.` / `com.google.gson.` / `io.netty.` / `org.slf4j.` 等）。
+- `StringDecryptor` 新增可选字段 `shaded?: boolean` 与 `suppressedReason?: 'unused' | 'shaded-library'`；所有候选仍保留在 `analysis.decryptors` 并输出 `STRING_DECRYPTOR` info（被降权项附 `[unused]` 或 `[shaded library]` 后缀以便审计）。
+- 降权边界保守，不漏报真混淆：
+  - 若存在 `strongMarkers`（`javax/crypto/Cipher`、`SecretKeySpec`、`RC4`、`AES`），绝不降权，仍判 `strong-encryption`。
+  - `usesCrypto && method.name.length <= 3` 的混淆短名解密器绝不降权。
+  - 仅在无 `strongMarkers` 时，将「0 调用点且无加密字面量」标为 `unused`，将「shaded 包内调用点 ≤ 5 且加密字面量占比 < 15%」标为 `shaded-library`。
+- `verdict === 'plaintext'` 且存在被降权项时，新增 info finding `STRINGS_DECRYPTOR_SUPPRESSED` 说明仅命中未使用/shaded 库 helper。
+
+### 2. `analyzePipeline` 对齐有效解密器
+
+- `src/audit/pipeline.ts` 的 `string-encryption` 层改为仅由 `activeDecryptors.length > 0`（未降权）、`encryptedRatio >= 0.15` 或 `strings.verdict === 'strong-encryption'` 触发，避免单个零调用点或低使用率的 shaded 库 helper 给洁净 JAR 加上 weight 22 的 `string-encryption` 层。
+
+### 3. 测试与版本
+
+- 新增 `test/v422-string-noise.mjs`（4 项，无外网），接入 `package.json` 的 `scripts.test`（覆盖 shaded SnakeYAML 0/2 调用点降噪、非 shaded 未使用 helper 降噪、非 shaded 活跃解密器仍触发、shaded 包下强加密 API 仍触发）。
+- 版本升到 `4.2.2`（`package.json`、`src/common/version.ts`）。
+
 ## [4.2.1] — 2026-12-20
 
 主题：**挂载映射的 `decompile` 阶段默认改写 SRG 成员引用 + `autoProbe()` 透传 `obfuscation.pipeline` 摘要**。只包含 2026-12-20 真实样本回归报告第 6 节的两个最小修复；Cloth Config 字符串启发式噪声、多模块依赖解析等其他遗留不在本版范围内。

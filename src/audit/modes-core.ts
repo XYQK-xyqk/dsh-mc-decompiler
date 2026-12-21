@@ -62,10 +62,18 @@ const CRYPTO_OWNERS = [
 /** A method name that announces itself as a decoder. */
 const DECODER_NAME = /de-?crypt|decipher|de-?obf|unxor|unscramble|^(?:decode|dec)(?:String|Str|Text)?$/i
 
+/** Shaded / relocated third-party utility packages whose decoders are commonly benign. */
+const SHADED_LIBRARY_PATTERN =
+  /(?:^|\.)(?:shadowed|shaded|repackage|repackaged|relocated|libs|thirdparty|vendor)\.|(?:^|\.)(?:org\.yaml\.snakeyaml|org\.apache\.commons|com\.google\.common|com\.google\.gson|io\.netty|org\.slf4j)\./i
+
+function isShadedLibraryClass(className: string): boolean {
+  return SHADED_LIBRARY_PATTERN.test(className)
+}
+
 /** A class that looks like it hosts a string decryptor. */
-function decryptorMethods(cls: AuditClass): Array<{ name: string; descriptor: string }> {
+function decryptorMethods(cls: AuditClass): Array<{ name: string; descriptor: string; cryptoShortName: boolean }> {
   const usesCrypto = cls.code.classRefs.some((name) => CRYPTO_OWNERS.some((owner) => name.startsWith(owner)))
-  const found: Array<{ name: string; descriptor: string }> = []
+  const found: Array<{ name: string; descriptor: string; cryptoShortName: boolean }> = []
   for (const method of cls.code.methods) {
     if (method.code === undefined) continue
     if (!isStaticAccess(method.access)) continue
@@ -77,8 +85,10 @@ function decryptorMethods(cls: AuditClass): Array<{ name: string; descriptor: st
     // "Takes or returns a String" is not evidence: `unquote`, `sanitizePath`
     // and `bytesRefToString` are ordinary helpers and were being reported as
     // decryptors.
-    if (DECODER_NAME.test(method.name) || (usesCrypto && method.name.length <= 3)) {
-      found.push({ name: method.name, descriptor: method.descriptor })
+    const nameMatches = DECODER_NAME.test(method.name)
+    const cryptoShortName = usesCrypto && method.name.length <= 3
+    if (nameMatches || cryptoShortName) {
+      found.push({ name: method.name, descriptor: method.descriptor, cryptoShortName })
     }
   }
   return found
@@ -286,19 +296,31 @@ export function runObfuscation(scan: AuditScan, _args: AuditToolArgs, encryption
 
 export type StringVerdict = 'plaintext' | 'string-encryption' | 'strong-encryption'
 
+export interface StringDecryptor {
+  className: string
+  method: string
+  descriptor: string
+  callSites: number
+  shaded?: boolean
+  suppressedReason?: 'unused' | 'shaded-library'
+}
+
 export interface StringAnalysis {
   verdict: StringVerdict
-  decryptors: Array<{ className: string; method: string; descriptor: string; callSites: number }>
+  decryptors: StringDecryptor[]
   samples: Array<{ className: string; value: string; entropy: number; kind: string }>
   clues: string[]
   markers: string[]
 }
 
 export function analyzeStrings(scan: AuditScan, minStringLength: number): StringAnalysis {
-  const decryptors: StringAnalysis['decryptors'] = []
+  const decryptors: StringDecryptor[] = []
+  const decryptorFlags: boolean[] = []
   const samples: StringAnalysis['samples'] = []
   const clues = new Set<string>()
   const markers = new Set<string>()
+  let totalLiterals = 0
+  let encryptedLiterals = 0
 
   const callCount = new Map<string, number>()
   for (const cls of scan.classes) {
@@ -306,20 +328,26 @@ export function analyzeStrings(scan: AuditScan, minStringLength: number): String
   }
 
   for (const cls of scan.classes) {
+    const shaded = isShadedLibraryClass(cls.name)
     for (const method of decryptorMethods(cls)) {
       decryptors.push({
         className: cls.name,
         method: method.name,
         descriptor: method.descriptor,
         callSites: callCount.get(`${cls.internalName}.${method.name}`) ?? 0,
+        ...(shaded ? { shaded: true } : {}),
       })
+      decryptorFlags.push(method.cryptoShortName)
     }
     for (const marker of CRYPTO_MARKERS) {
       if (cls.code.classRefs.some((ref) => ref.includes(marker))) markers.add(marker)
     }
     for (const literal of cls.code.strings) {
+      totalLiterals += 1
+      const looksEncrypted = looksEncryptedLiteral(literal)
+      if (looksEncrypted) encryptedLiterals += 1
       const digest = looksDigestLiteral(literal)
-      if (samples.length < 20 && (digest || looksEncryptedLiteral(literal))) {
+      if (samples.length < 20 && (digest || looksEncrypted)) {
         samples.push({
           className: cls.name,
           value: truncate(literal, 60),
@@ -337,9 +365,26 @@ export function analyzeStrings(scan: AuditScan, minStringLength: number): String
   // A fixed-length hex literal is a digest, not a payload: it is reported in
   // `samples` for transparency but it must not push the verdict on its own.
   const payloads = samples.filter((sample) => sample.kind !== 'hash')
+  const encryptedRatio = totalLiterals > 0 ? encryptedLiterals / totalLiterals : 0
+
+  // Down-rank benign helpers (unused decoders and low-usage decoders in shaded
+  // third-party libraries) unless backed by strong crypto APIs or encrypted payloads.
+  if (!strongMarkers) {
+    for (let i = 0; i < decryptors.length; i += 1) {
+      const entry = decryptors[i]
+      if (decryptorFlags[i]) continue
+      if (entry.callSites === 0 && encryptedLiterals === 0 && payloads.length === 0) {
+        entry.suppressedReason = 'unused'
+      } else if (entry.shaded === true && entry.callSites <= 5 && encryptedRatio < 0.15) {
+        entry.suppressedReason = 'shaded-library'
+      }
+    }
+  }
+
+  const activeDecryptors = decryptors.filter((entry) => entry.suppressedReason === undefined)
   const verdict: StringVerdict = strongMarkers && decryptors.length > 0
     ? 'strong-encryption'
-    : decryptors.length > 0 || payloads.length > 0
+    : activeDecryptors.length > 0 || payloads.length > 0
       ? 'string-encryption'
       : 'plaintext'
 
@@ -355,8 +400,21 @@ export function runStrings(scan: AuditScan, args: AuditToolArgs): ModuleReport {
     COPYRIGHT_NOTICE,
   )
 
+  const suppressed = analysis.decryptors.filter((entry) => entry.suppressedReason !== undefined)
   if (analysis.verdict === 'plaintext') {
     report.findings.push(finding('info', 'STRINGS_PLAINTEXT', 'No decryptor pattern and no encrypted-looking literals were found.'))
+    if (suppressed.length > 0) {
+      const unused = suppressed.filter((entry) => entry.suppressedReason === 'unused').length
+      const shaded = suppressed.filter((entry) => entry.suppressedReason === 'shaded-library').length
+      const parts: string[] = []
+      if (unused > 0) parts.push(`${unused} unused`)
+      if (shaded > 0) parts.push(`${shaded} shaded library`)
+      report.findings.push(
+        finding('info', 'STRINGS_DECRYPTOR_SUPPRESSED', `${suppressed.length} decoder helper(s) (${parts.join(', ')}) did not count as string-encryption evidence.`, {
+          suggestion: 'Helpers with zero call sites or low-usage decoders inside shaded libraries are common in clean mods; inspect STRING_DECRYPTOR entries if needed.',
+        }),
+      )
+    }
     const hashes = analysis.samples.filter((sample) => sample.kind === 'hash').length
     if (hashes > 0) {
       report.findings.push(
@@ -380,8 +438,9 @@ export function runStrings(scan: AuditScan, args: AuditToolArgs): ModuleReport {
   }
 
   for (const decryptor of analysis.decryptors.slice(0, 15)) {
+    const suffix = decryptor.suppressedReason === 'unused' ? ' [unused]' : decryptor.suppressedReason === 'shaded-library' ? ' [shaded library]' : ''
     report.findings.push(
-      finding('info', 'STRING_DECRYPTOR', `${decryptor.className}.${decryptor.method}${decryptor.descriptor} — ${decryptor.callSites} call site(s)`, {
+      finding('info', 'STRING_DECRYPTOR', `${decryptor.className}.${decryptor.method}${decryptor.descriptor} — ${decryptor.callSites} call site(s)${suffix}`, {
         file: decryptor.className.replace(/\./g, '/') + '.class',
       }),
     )

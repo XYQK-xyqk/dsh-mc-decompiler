@@ -131,13 +131,16 @@ export function analyzePipeline(scan: AuditScan): PipelineAnalysis {
   }
 
   const encryptedRatio = ratio(metrics.encryptedLiterals, metrics.totalLiterals)
-  if (strings.decryptors.length > 0 || encryptedRatio >= 0.15) {
+  const activeDecryptors = strings.decryptors.filter((entry) => entry.suppressedReason === undefined)
+  const suppressedDecryptors = strings.decryptors.length - activeDecryptors.length
+  if (strings.verdict === 'strong-encryption' || activeDecryptors.length > 0 || encryptedRatio >= 0.15) {
     const strong = strings.verdict === 'strong-encryption'
+    const countLabel = strong ? strings.decryptors.length : activeDecryptors.length
     layers.push({
       id: 'string-encryption',
       name: strong ? 'strong string encryption (crypto grade)' : 'string encryption',
       evidence: [
-        `${strings.decryptors.length} decryptor method(s)`,
+        `${countLabel} decryptor method(s)${!strong && suppressedDecryptors > 0 ? ` (${suppressedDecryptors} suppressed)` : ''}`,
         `${metrics.encryptedLiterals}/${metrics.totalLiterals} literals look encrypted (${Math.round(encryptedRatio * 100)}%)`,
         strings.samples.length > 0 ? `sample: ${strings.samples[0].value}` : '',
       ].filter((line) => line !== ''),

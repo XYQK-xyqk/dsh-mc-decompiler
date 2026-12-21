@@ -1,16 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v4.2.1
+# FULL SOURCE — dsh-mc-decompiler v4.3.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（270 files，共 96513 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（272 files，共 97921 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3575 |
+| CHANGELOG.md | 3624 |
 | CHANGELOG_6.md | 146 |
 | LICENSE | 28 |
 | README.md | 2384 |
 | cordis.patch.yml | 60 |
-| package.json | 137 |
+| package.json | 139 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -31,12 +31,12 @@
 | src/audit/locate.ts | 254 |
 | src/audit/mixin-conflict.ts | 499 |
 | src/audit/mixin-trace.ts | 464 |
-| src/audit/modes-core.ts | 619 |
+| src/audit/modes-core.ts | 678 |
 | src/audit/modes-deep.ts | 298 |
 | src/audit/modes-extra.ts | 550 |
 | src/audit/modes-flow.ts | 711 |
 | src/audit/nested.ts | 128 |
-| src/audit/pipeline.ts | 295 |
+| src/audit/pipeline.ts | 298 |
 | src/audit/run.ts | 248 |
 | src/audit/scan.ts | 238 |
 | src/audit/schema.ts | 317 |
@@ -113,7 +113,7 @@
 | src/core/zip.ts | 469 |
 | src/core/zipper.ts | 121 |
 | src/forward/branchtests.ts | 391 |
-| src/forward/checks.ts | 350 |
+| src/forward/checks.ts | 996 |
 | src/forward/configfile.ts | 308 |
 | src/forward/datapack.ts | 180 |
 | src/forward/drift.ts | 451 |
@@ -141,7 +141,7 @@
 | src/forward/translate.ts | 228 |
 | src/forward/types.ts | 147 |
 | src/forward/update.ts | 227 |
-| src/forward/util.ts | 600 |
+| src/forward/util.ts | 601 |
 | src/forward/vanilla-ids.ts | 330 |
 | src/index.ts | 346 |
 | src/registry/intent.ts | 348 |
@@ -273,6 +273,8 @@
 | test/v420-obfuscation.mjs | 308 |
 | test/v420-route.mjs | 152 |
 | test/v421-fixes.mjs | 205 |
+| test/v422-string-noise.mjs | 332 |
+| test/v430-gradle-deps.mjs | 316 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -297,6 +299,55 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.3.0] — 2026-12-20
+
+主题：**`dependency-check` 支持多模块工程、Kotlin DSL 与 Version Catalog**。只扩展依赖声明的发现、解析、展示与测试；`release-check` 与多模块 `inspectProjectMetadata` 的既有行为保持不变。解决 2026-12-20 真实样本回归报告第 5.3 / 第 6 节遗留项 #6（Cloth Config 与 JustEnoughItems 多子工程读出 `0 dependency declaration(s)`）。
+
+### 1. 多模块构建脚本发现
+
+- 复用并最小导出 `src/forward/util.ts` 的 `discoverModuleDirs`：从 `settings.gradle(.kts)` 的 `include`、`projectDir` 重定向与常见子模块目录（`common` / `fabric` / `forge` / `neoforge` / `quilt` / `api` / `modules/*` / `subprojects/*` 等）BFS 发现全部子模块；跳过 `build`、`.gradle`、`node_modules`、`run` 等产物目录。
+- `runDependencyCheck` 扫描根目录及发现的全部子模块的 `build.gradle` / `build.gradle.kts`；每个依赖记录保留所属模块目录 `module` 与相对来源文件 `file`（如 `fabric/build.gradle`、`NeoForge/build.gradle.kts`），报告表格增加 `source` 列，`data` 增加 `modules` / `buildFiles`。
+
+### 2. Kotlin DSL / Groovy 变体与 Version Catalog
+
+- 新增保留换行的注释剥离与轻量 token 扫描，不执行 Gradle：支持 `implementation("g:a:v")`、命名参数 `group = "…", name = "…", version = "…"`（含 Groovy `group: '…'`）、括号与无括号写法、单/双引号、多行参数、`//` 与 `/* */` 注释；配置集对齐并扩展为 `implementation` / `api` / `compileOnly` / `compileOnlyApi` / `runtimeOnly` / `mod*` / `test*` / `annotationProcessor` / `kapt` / `ksp` / `include` / `localRuntime` / `jarJar` / `shadow` / `bundle`。
+- 支持 `platform(...)`、`enforcedPlatform(...)`、`project(...)`、`libs.<alias>`、`libs.bundles.<alias>`；`${property}` / `$property` 结合根目录与子模块 `gradle.properties` 插值，未解析的占位符原样保留。
+- 新增 `parseVersionCatalog` 解析 `gradle/libs.versions.toml` 的 `[versions]`、`[libraries]`（字符串与内联对象 `module` / `group` + `name` / `version.ref` / 字面 `version`）与 `[bundles]`；别名按 Gradle 规范化规则把 `.` / `-` / `_` 归一化后匹配。子模块可继承根 catalog 或在自身 `gradle/libs.versions.toml` 覆盖；`libs.*` 无法解析时保留 `symbol` 为原始符号名（`kind: 'unresolved'`），不会静默丢弃；损坏 catalog 发出 `DEP_CATALOG_INVALID` warning 并继续扫描。
+
+### 3. 兼容边界与保守告警
+
+- 所有既有 finding 码与报告结构保持向后兼容；已解析的外部依赖坐标仍以 `group` / `artifact` / `version` 输出；`project(...)` 与未解析符号单独归入 `kind: 'project'` / `kind: 'unresolved'`，不参与 `DEP_VERSION_CONFLICT` / `DEP_LOADER_MIX` 误报。
+- 同一模块内不同显式版本仍是 error 级 `DEP_VERSION_CONFLICT`；同一 `group:artifact` 仅在**不同子模块**出现不同版本时降级为 warning（附模块列表），避免多加载器/多 MC 目标工程被误判为冲突 error；`DEP_DUPLICATE` 仅在同一个模块内重复声明时报告。
+- `DEP_LOADER_MIX` 改为按模块判定：同一模块同时含 Forge 与 NeoForge 构件仍报 error，而不同子模块各自使用一种加载器不再误报；`DEP_MC_MISMATCH` / `DEP_RANGE_MISMATCH` / `ID_CONFLICT` 等既有检查逻辑不变。仅改动 `src/forward/checks.ts`、`src/forward/util.ts` 的导出、测试与版本/文档同步，未改其他无关模块。
+
+### 4. 测试与版本
+
+- 新增 `test/v430-gradle-deps.mjs`（7 checks，无外网）接入 `package.json` 的 `scripts.test` 与独立 `features-v430-gradle-deps`：覆盖单模块 Kotlin DSL（命名参数/`modImplementation`/注释忽略）、Version Catalog（`[versions]` + 字符串与对象 libraries + bundles + 未知符号保留）、Cloth 风格多加载器 Groovy 根目录（子模块汇总/来源文件/跨模块版本差异降级 warning）、JEI 风格 Kotlin 多子工程（`settings.gradle.kts` 大驼峰 include + `projectDir` 重定向 + `project(":Common")` 不误报）、既有 Groovy 单模块回归、损坏 catalog 与空子模块容错、单模块版本冲突仍为 error。
+- 版本升到 `4.3.0`（`package.json`、`src/common/version.ts`）。
+
+## [4.2.2] — 2026-12-20
+
+主题：**clean JAR 字符串加密启发式降噪（shaded 第三方库与未使用编解码 helper 不再误报）**。解决 2026-12-20 真实样本回归报告第 6 节遗留项 #5（Cloth Config 15.0.166 NeoForge JAR 因 shaded SnakeYAML 的 `Base64Coder.decodeString` / `UriEncoder.decode` 触发 `STRINGS_ENCRYPTED` 与 `PIPELINE_STRING_ENCRYPTION`）。
+
+### 1. `analyzeStrings` / `runStrings` 降权未使用与 shaded 库 helper
+
+- `src/audit/modes-core.ts` 新增 `SHADED_LIBRARY_PATTERN` / `isShadedLibraryClass`，识别常见 shaded / relocated / 第三方工具库包（`.shadowed.` / `.shaded.` / `.repackage.` / `.relocated.` / `.libs.` / `org.yaml.snakeyaml.` / `org.apache.commons.` / `com.google.common.` / `com.google.gson.` / `io.netty.` / `org.slf4j.` 等）。
+- `StringDecryptor` 新增可选字段 `shaded?: boolean` 与 `suppressedReason?: 'unused' | 'shaded-library'`；所有候选仍保留在 `analysis.decryptors` 并输出 `STRING_DECRYPTOR` info（被降权项附 `[unused]` 或 `[shaded library]` 后缀以便审计）。
+- 降权边界保守，不漏报真混淆：
+  - 若存在 `strongMarkers`（`javax/crypto/Cipher`、`SecretKeySpec`、`RC4`、`AES`），绝不降权，仍判 `strong-encryption`。
+  - `usesCrypto && method.name.length <= 3` 的混淆短名解密器绝不降权。
+  - 仅在无 `strongMarkers` 时，将「0 调用点且无加密字面量」标为 `unused`，将「shaded 包内调用点 ≤ 5 且加密字面量占比 < 15%」标为 `shaded-library`。
+- `verdict === 'plaintext'` 且存在被降权项时，新增 info finding `STRINGS_DECRYPTOR_SUPPRESSED` 说明仅命中未使用/shaded 库 helper。
+
+### 2. `analyzePipeline` 对齐有效解密器
+
+- `src/audit/pipeline.ts` 的 `string-encryption` 层改为仅由 `activeDecryptors.length > 0`（未降权）、`encryptedRatio >= 0.15` 或 `strings.verdict === 'strong-encryption'` 触发，避免单个零调用点或低使用率的 shaded 库 helper 给洁净 JAR 加上 weight 22 的 `string-encryption` 层。
+
+### 3. 测试与版本
+
+- 新增 `test/v422-string-noise.mjs`（4 项，无外网），接入 `package.json` 的 `scripts.test`（覆盖 shaded SnakeYAML 0/2 调用点降噪、非 shaded 未使用 helper 降噪、非 shaded 活跃解密器仍触发、shaded 包下强加密 API 仍触发）。
+- 版本升到 `4.2.2`（`package.json`、`src/common/version.ts`）。
 
 ## [4.2.1] — 2026-12-20
 
@@ -6509,7 +6560,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.2.1",
+  "version": "4.3.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6538,7 +6589,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6615,7 +6666,9 @@ livedemo/
     "features-v420-obfuscation": "node test/v420-obfuscation.mjs",
     "features-v420-autoprobe": "node test/v420-autoprobe.mjs",
     "features-v420-route": "node test/v420-route.mjs",
-    "features-v421-fixes": "node test/v421-fixes.mjs"
+    "features-v421-fixes": "node test/v421-fixes.mjs",
+    "features-v422-string-noise": "node test/v422-string-noise.mjs",
+    "features-v430-gradle-deps": "node test/v430-gradle-deps.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -13724,10 +13777,18 @@ const CRYPTO_OWNERS = [
 /** A method name that announces itself as a decoder. */
 const DECODER_NAME = /de-?crypt|decipher|de-?obf|unxor|unscramble|^(?:decode|dec)(?:String|Str|Text)?$/i
 
+/** Shaded / relocated third-party utility packages whose decoders are commonly benign. */
+const SHADED_LIBRARY_PATTERN =
+  /(?:^|\.)(?:shadowed|shaded|repackage|repackaged|relocated|libs|thirdparty|vendor)\.|(?:^|\.)(?:org\.yaml\.snakeyaml|org\.apache\.commons|com\.google\.common|com\.google\.gson|io\.netty|org\.slf4j)\./i
+
+function isShadedLibraryClass(className: string): boolean {
+  return SHADED_LIBRARY_PATTERN.test(className)
+}
+
 /** A class that looks like it hosts a string decryptor. */
-function decryptorMethods(cls: AuditClass): Array<{ name: string; descriptor: string }> {
+function decryptorMethods(cls: AuditClass): Array<{ name: string; descriptor: string; cryptoShortName: boolean }> {
   const usesCrypto = cls.code.classRefs.some((name) => CRYPTO_OWNERS.some((owner) => name.startsWith(owner)))
-  const found: Array<{ name: string; descriptor: string }> = []
+  const found: Array<{ name: string; descriptor: string; cryptoShortName: boolean }> = []
   for (const method of cls.code.methods) {
     if (method.code === undefined) continue
     if (!isStaticAccess(method.access)) continue
@@ -13739,8 +13800,10 @@ function decryptorMethods(cls: AuditClass): Array<{ name: string; descriptor: st
     // "Takes or returns a String" is not evidence: `unquote`, `sanitizePath`
     // and `bytesRefToString` are ordinary helpers and were being reported as
     // decryptors.
-    if (DECODER_NAME.test(method.name) || (usesCrypto && method.name.length <= 3)) {
-      found.push({ name: method.name, descriptor: method.descriptor })
+    const nameMatches = DECODER_NAME.test(method.name)
+    const cryptoShortName = usesCrypto && method.name.length <= 3
+    if (nameMatches || cryptoShortName) {
+      found.push({ name: method.name, descriptor: method.descriptor, cryptoShortName })
     }
   }
   return found
@@ -13948,19 +14011,31 @@ export function runObfuscation(scan: AuditScan, _args: AuditToolArgs, encryption
 
 export type StringVerdict = 'plaintext' | 'string-encryption' | 'strong-encryption'
 
+export interface StringDecryptor {
+  className: string
+  method: string
+  descriptor: string
+  callSites: number
+  shaded?: boolean
+  suppressedReason?: 'unused' | 'shaded-library'
+}
+
 export interface StringAnalysis {
   verdict: StringVerdict
-  decryptors: Array<{ className: string; method: string; descriptor: string; callSites: number }>
+  decryptors: StringDecryptor[]
   samples: Array<{ className: string; value: string; entropy: number; kind: string }>
   clues: string[]
   markers: string[]
 }
 
 export function analyzeStrings(scan: AuditScan, minStringLength: number): StringAnalysis {
-  const decryptors: StringAnalysis['decryptors'] = []
+  const decryptors: StringDecryptor[] = []
+  const decryptorFlags: boolean[] = []
   const samples: StringAnalysis['samples'] = []
   const clues = new Set<string>()
   const markers = new Set<string>()
+  let totalLiterals = 0
+  let encryptedLiterals = 0
 
   const callCount = new Map<string, number>()
   for (const cls of scan.classes) {
@@ -13968,20 +14043,26 @@ export function analyzeStrings(scan: AuditScan, minStringLength: number): String
   }
 
   for (const cls of scan.classes) {
+    const shaded = isShadedLibraryClass(cls.name)
     for (const method of decryptorMethods(cls)) {
       decryptors.push({
         className: cls.name,
         method: method.name,
         descriptor: method.descriptor,
         callSites: callCount.get(`${cls.internalName}.${method.name}`) ?? 0,
+        ...(shaded ? { shaded: true } : {}),
       })
+      decryptorFlags.push(method.cryptoShortName)
     }
     for (const marker of CRYPTO_MARKERS) {
       if (cls.code.classRefs.some((ref) => ref.includes(marker))) markers.add(marker)
     }
     for (const literal of cls.code.strings) {
+      totalLiterals += 1
+      const looksEncrypted = looksEncryptedLiteral(literal)
+      if (looksEncrypted) encryptedLiterals += 1
       const digest = looksDigestLiteral(literal)
-      if (samples.length < 20 && (digest || looksEncryptedLiteral(literal))) {
+      if (samples.length < 20 && (digest || looksEncrypted)) {
         samples.push({
           className: cls.name,
           value: truncate(literal, 60),
@@ -13999,9 +14080,26 @@ export function analyzeStrings(scan: AuditScan, minStringLength: number): String
   // A fixed-length hex literal is a digest, not a payload: it is reported in
   // `samples` for transparency but it must not push the verdict on its own.
   const payloads = samples.filter((sample) => sample.kind !== 'hash')
+  const encryptedRatio = totalLiterals > 0 ? encryptedLiterals / totalLiterals : 0
+
+  // Down-rank benign helpers (unused decoders and low-usage decoders in shaded
+  // third-party libraries) unless backed by strong crypto APIs or encrypted payloads.
+  if (!strongMarkers) {
+    for (let i = 0; i < decryptors.length; i += 1) {
+      const entry = decryptors[i]
+      if (decryptorFlags[i]) continue
+      if (entry.callSites === 0 && encryptedLiterals === 0 && payloads.length === 0) {
+        entry.suppressedReason = 'unused'
+      } else if (entry.shaded === true && entry.callSites <= 5 && encryptedRatio < 0.15) {
+        entry.suppressedReason = 'shaded-library'
+      }
+    }
+  }
+
+  const activeDecryptors = decryptors.filter((entry) => entry.suppressedReason === undefined)
   const verdict: StringVerdict = strongMarkers && decryptors.length > 0
     ? 'strong-encryption'
-    : decryptors.length > 0 || payloads.length > 0
+    : activeDecryptors.length > 0 || payloads.length > 0
       ? 'string-encryption'
       : 'plaintext'
 
@@ -14017,8 +14115,21 @@ export function runStrings(scan: AuditScan, args: AuditToolArgs): ModuleReport {
     COPYRIGHT_NOTICE,
   )
 
+  const suppressed = analysis.decryptors.filter((entry) => entry.suppressedReason !== undefined)
   if (analysis.verdict === 'plaintext') {
     report.findings.push(finding('info', 'STRINGS_PLAINTEXT', 'No decryptor pattern and no encrypted-looking literals were found.'))
+    if (suppressed.length > 0) {
+      const unused = suppressed.filter((entry) => entry.suppressedReason === 'unused').length
+      const shaded = suppressed.filter((entry) => entry.suppressedReason === 'shaded-library').length
+      const parts: string[] = []
+      if (unused > 0) parts.push(`${unused} unused`)
+      if (shaded > 0) parts.push(`${shaded} shaded library`)
+      report.findings.push(
+        finding('info', 'STRINGS_DECRYPTOR_SUPPRESSED', `${suppressed.length} decoder helper(s) (${parts.join(', ')}) did not count as string-encryption evidence.`, {
+          suggestion: 'Helpers with zero call sites or low-usage decoders inside shaded libraries are common in clean mods; inspect STRING_DECRYPTOR entries if needed.',
+        }),
+      )
+    }
     const hashes = analysis.samples.filter((sample) => sample.kind === 'hash').length
     if (hashes > 0) {
       report.findings.push(
@@ -14042,8 +14153,9 @@ export function runStrings(scan: AuditScan, args: AuditToolArgs): ModuleReport {
   }
 
   for (const decryptor of analysis.decryptors.slice(0, 15)) {
+    const suffix = decryptor.suppressedReason === 'unused' ? ' [unused]' : decryptor.suppressedReason === 'shaded-library' ? ' [shaded library]' : ''
     report.findings.push(
-      finding('info', 'STRING_DECRYPTOR', `${decryptor.className}.${decryptor.method}${decryptor.descriptor} — ${decryptor.callSites} call site(s)`, {
+      finding('info', 'STRING_DECRYPTOR', `${decryptor.className}.${decryptor.method}${decryptor.descriptor} — ${decryptor.callSites} call site(s)${suffix}`, {
         file: decryptor.className.replace(/\./g, '/') + '.class',
       }),
     )
@@ -16121,13 +16233,16 @@ export function analyzePipeline(scan: AuditScan): PipelineAnalysis {
   }
 
   const encryptedRatio = ratio(metrics.encryptedLiterals, metrics.totalLiterals)
-  if (strings.decryptors.length > 0 || encryptedRatio >= 0.15) {
+  const activeDecryptors = strings.decryptors.filter((entry) => entry.suppressedReason === undefined)
+  const suppressedDecryptors = strings.decryptors.length - activeDecryptors.length
+  if (strings.verdict === 'strong-encryption' || activeDecryptors.length > 0 || encryptedRatio >= 0.15) {
     const strong = strings.verdict === 'strong-encryption'
+    const countLabel = strong ? strings.decryptors.length : activeDecryptors.length
     layers.push({
       id: 'string-encryption',
       name: strong ? 'strong string encryption (crypto grade)' : 'string encryption',
       evidence: [
-        `${strings.decryptors.length} decryptor method(s)`,
+        `${countLabel} decryptor method(s)${!strong && suppressedDecryptors > 0 ? ` (${suppressedDecryptors} suppressed)` : ''}`,
         `${metrics.encryptedLiterals}/${metrics.totalLiterals} literals look encrypted (${Math.round(encryptedRatio * 100)}%)`,
         strings.samples.length > 0 ? `sample: ${strings.samples[0].value}` : '',
       ].filter((line) => line !== ''),
@@ -24003,7 +24118,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.2.1'
+export const PLUGIN_VERSION = '4.3.0'
 ```
 
 ## src/config.ts
@@ -38923,31 +39038,542 @@ import { COPYRIGHT_NOTICE } from '../copyright.js'
 import { resolveTarget } from '../author/targets.js'
 import { findRegisterCalls, walkFiles } from '../toolkit/javasource.js'
 import { precheckPack } from '../toolkit/packcheck.js'
+import { isTable, parseToml } from '../util/text.js'
 import type { ForwardToolArgs } from './schema.js'
-import { detectFlavor, detectModId, normalizeSlashes, pathExists, readTextFileSafe, writeGenerated } from './util.js'
+import {
+  detectFlavor,
+  detectModId,
+  discoverModuleDirs,
+  normalizeSlashes,
+  pathExists,
+  readTextFileSafe,
+  writeGenerated,
+} from './util.js'
 
-interface Dependency {
+export interface Dependency {
   group: string
   artifact: string
   version: string
   configuration: string
   line: number
+  /** Vault-facing source path, relative to the checked project root. */
+  file?: string
+  /** Relative module directory; empty for the root project. */
+  module?: string
+  /** `project(...)`, unresolved catalog accessor, or BOM wrapper. */
+  kind?: 'platform' | 'project' | 'unresolved'
+  /** Original notation retained when the dependency is not a plain external coordinate. */
+  symbol?: string
 }
 
-const DEP_LINE = /\b(implementation|api|compileOnly|runtimeOnly|modImplementation|modApi|modCompileOnly|modRuntimeOnly|annotationProcessor)\s*\(?\s*['"]([^:'"]+):([^:'"]+):([^'"]+)['"]/g
+export interface CatalogLibrary {
+  alias: string
+  group: string
+  artifact: string
+  version: string
+}
 
-/** Parse Gradle dependency coordinates without executing Gradle. */
-export function parseDependencies(text: string): Dependency[] {
-  const out: Dependency[] = []
-  const lines = text.split('\n')
-  lines.forEach((line, index) => {
-    DEP_LINE.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = DEP_LINE.exec(line)) !== null) {
-      const [, configuration = '', group = '', artifact = '', version = ''] = match
-      out.push({ configuration, group, artifact, version, line: index + 1 })
+export interface VersionCatalog {
+  versions: Record<string, string>
+  libraries: Map<string, CatalogLibrary>
+  bundles: Map<string, string[]>
+}
+
+export interface ParseDependencyOptions {
+  properties?: ReadonlyMap<string, string> | Record<string, string>
+  catalog?: VersionCatalog | null
+  file?: string
+  module?: string
+}
+
+const DEPENDENCY_CONFIGURATIONS = new Set([
+  'implementation',
+  'api',
+  'compileOnly',
+  'compileOnlyApi',
+  'runtimeOnly',
+  'modImplementation',
+  'modApi',
+  'modCompileOnly',
+  'modRuntimeOnly',
+  'testImplementation',
+  'testCompileOnly',
+  'testRuntimeOnly',
+  'annotationProcessor',
+  'kapt',
+  'ksp',
+  'include',
+  'localRuntime',
+  'jarJar',
+  'shadow',
+  'bundle',
+])
+
+function normalizeCatalogKey(value: string): string {
+  return value.replace(/[-_.]+/g, '.').toLowerCase()
+}
+
+function splitCoordinate(value: string, requireVersion: boolean): { group: string; artifact: string; version: string } | null {
+  const first = value.indexOf(':')
+  if (first <= 0) return null
+  const second = value.indexOf(':', first + 1)
+  if (second < 0) {
+    if (requireVersion) return null
+    const group = value.slice(0, first).trim()
+    const artifact = value.slice(first + 1).trim()
+    return group === '' || artifact === '' ? null : { group, artifact, version: '' }
+  }
+  if (second <= first + 1) return null
+  const group = value.slice(0, first).trim()
+  const artifact = value.slice(first + 1, second).trim()
+  const version = value.slice(second + 1).trim()
+  if (group === '' || artifact === '') return null
+  if (requireVersion && version === '') return null
+  return { group, artifact, version }
+}
+
+function flattenLeaves(table: Record<string, unknown>, prefix: string, out: Array<[string, unknown]>): void {
+  for (const [key, value] of Object.entries(table)) {
+    const alias = prefix === '' ? key : `${prefix}.${key}`
+    if (isTable(value)) flattenLeaves(value, alias, out)
+    else out.push([alias, value])
+  }
+}
+
+function collectLibraryEntries(
+  table: Record<string, unknown>,
+  prefix: string,
+  out: Array<[string, unknown]>,
+): void {
+  for (const [key, value] of Object.entries(table)) {
+    const alias = prefix === '' ? key : `${prefix}.${key}`
+    if (
+      isTable(value) &&
+      !('module' in value) &&
+      !('group' in value) &&
+      !('name' in value) &&
+      !('version' in value) &&
+      !('version.ref' in value)
+    ) {
+      collectLibraryEntries(value, alias, out)
+    } else {
+      out.push([alias, value])
     }
-  })
+  }
+}
+
+function parseCatalogVersion(raw: unknown, versions: Record<string, string>): { version: string; unresolvedReference: boolean } {
+  if (typeof raw === 'string') return { version: raw, unresolvedReference: false }
+  if (!isTable(raw)) return { version: '', unresolvedReference: false }
+  const ref =
+    typeof raw.ref === 'string'
+      ? raw.ref
+      : typeof raw['version.ref'] === 'string'
+        ? raw['version.ref']
+        : undefined
+  if (ref !== undefined) {
+    const resolved = versions[ref]
+    return resolved === undefined
+      ? { version: '', unresolvedReference: true }
+      : { version: resolved, unresolvedReference: false }
+  }
+  const literal = raw.strictly ?? raw.require ?? raw.prefer ?? raw.version
+  if (typeof literal === 'string') return { version: literal, unresolvedReference: false }
+  if (typeof literal === 'number') return { version: String(literal), unresolvedReference: false }
+  return { version: '', unresolvedReference: false }
+}
+
+/**
+ * Parse `gradle/libs.versions.toml` without executing Gradle. Throws on malformed
+ * TOML; callers turn that into a warning and keep scanning the build scripts.
+ */
+export function parseVersionCatalog(text: string): VersionCatalog {
+  const parsed = parseToml(text)
+  const versions: Record<string, string> = {}
+  const versionsTable = isTable(parsed.versions) ? parsed.versions : {}
+  const versionLeaves: Array<[string, unknown]> = []
+  flattenLeaves(versionsTable, '', versionLeaves)
+  for (const [alias, value] of versionLeaves) {
+    if (typeof value === 'string') versions[alias] = value
+    else if (typeof value === 'number' || typeof value === 'boolean') versions[alias] = String(value)
+  }
+
+  const libraries = new Map<string, CatalogLibrary>()
+  const librariesTable = isTable(parsed.libraries) ? parsed.libraries : {}
+  const libraryEntries: Array<[string, unknown]> = []
+  collectLibraryEntries(librariesTable, '', libraryEntries)
+  for (const [alias, raw] of libraryEntries) {
+    if (typeof raw === 'string') {
+      const coordinate = splitCoordinate(raw, false)
+      if (coordinate !== null) {
+        libraries.set(normalizeCatalogKey(alias), { alias, ...coordinate })
+      }
+      continue
+    }
+    if (!isTable(raw)) continue
+    let group = typeof raw.group === 'string' ? raw.group : undefined
+    let artifact = typeof raw.name === 'string' ? raw.name : undefined
+    if (typeof raw.module === 'string') {
+      const moduleCoordinate = splitCoordinate(raw.module, false)
+      if (moduleCoordinate !== null) {
+        group ??= moduleCoordinate.group
+        artifact ??= moduleCoordinate.artifact
+      }
+    }
+    if (group === undefined || artifact === undefined) continue
+    const versionInfo = parseCatalogVersion(raw.version, versions)
+    let version = versionInfo.version
+    let unresolvedReference = versionInfo.unresolvedReference
+    if (typeof raw['version.ref'] === 'string' && raw.version === undefined) {
+      const ref = raw['version.ref']
+      const resolved = versions[ref]
+      if (resolved === undefined) unresolvedReference = true
+      else version = resolved
+    }
+    if (unresolvedReference) continue
+    libraries.set(normalizeCatalogKey(alias), { alias, group, artifact, version })
+  }
+
+  const bundles = new Map<string, string[]>()
+  const bundlesTable = isTable(parsed.bundles) ? parsed.bundles : {}
+  const bundleLeaves: Array<[string, unknown]> = []
+  flattenLeaves(bundlesTable, '', bundleLeaves)
+  for (const [alias, raw] of bundleLeaves) {
+    if (Array.isArray(raw)) {
+      bundles.set(
+        normalizeCatalogKey(alias),
+        raw.filter((entry): entry is string => typeof entry === 'string'),
+      )
+    } else if (typeof raw === 'string') {
+      bundles.set(normalizeCatalogKey(alias), [raw])
+    }
+  }
+  return { versions, libraries, bundles }
+}
+
+function skipStringLiteral(text: string, start: number): number {
+  const quote = text[start]
+  if (quote !== '"' && quote !== "'") return start + 1
+  const triple = text[start + 1] === quote && text[start + 2] === quote
+  let index = start + (triple ? 3 : 1)
+  while (index < text.length) {
+    const char = text[index]
+    if (char === '\\') {
+      index += 2
+      continue
+    }
+    if (triple) {
+      if (char === quote && text[index + 1] === quote && text[index + 2] === quote) return index + 3
+    } else if (char === quote) {
+      return index + 1
+    }
+    index += 1
+  }
+  return text.length
+}
+
+/** Strip Gradle comments while preserving strings and newlines, so line numbers stay accurate. */
+function stripGradleComments(text: string): string {
+  const chars = text.split('')
+  let index = 0
+  while (index < chars.length) {
+    const char = chars[index]
+    const next = chars[index + 1]
+    if (char === '"' || char === "'") {
+      const end = skipStringLiteral(text, index)
+      index = end
+      continue
+    }
+    if (char === '/' && next === '/') {
+      chars[index] = ' '
+      chars[index + 1] = ' '
+      index += 2
+      while (index < chars.length && chars[index] !== '\n' && chars[index] !== '\r') {
+        chars[index] = ' '
+        index += 1
+      }
+      continue
+    }
+    if (char === '/' && next === '*') {
+      chars[index] = ' '
+      chars[index + 1] = ' '
+      index += 2
+      while (index < chars.length && !(chars[index] === '*' && chars[index + 1] === '/')) {
+        if (chars[index] !== '\n' && chars[index] !== '\r') chars[index] = ' '
+        index += 1
+      }
+      if (index < chars.length) {
+        chars[index] = ' '
+        if (index + 1 < chars.length) chars[index + 1] = ' '
+        index += 2
+      }
+      continue
+    }
+    index += 1
+  }
+  return chars.join('')
+}
+
+function readParenthesized(text: string, openIndex: number): { inner: string; end: number } | null {
+  let depth = 0
+  let index = openIndex
+  while (index < text.length) {
+    const char = text[index]
+    if (char === '"' || char === "'") {
+      index = skipStringLiteral(text, index)
+      continue
+    }
+    if (char === '(') depth += 1
+    else if (char === ')') {
+      depth -= 1
+      if (depth === 0) return { inner: text.slice(openIndex + 1, index), end: index + 1 }
+    }
+    index += 1
+  }
+  return null
+}
+
+function readNoParenArgs(text: string, start: number): { args: string; end: number } {
+  let out = ''
+  let index = start
+  while (index < text.length) {
+    const char = text[index]
+    if (char === '"' || char === "'") {
+      const end = skipStringLiteral(text, index)
+      out += text.slice(index, end)
+      index = end
+      continue
+    }
+    if (char === ';') break
+    if (char === '\n' || char === '\r') {
+      const trimmed = out.trimEnd()
+      if (trimmed.endsWith(',') || trimmed.endsWith('\\')) {
+        out += ' '
+        index += 1
+        continue
+      }
+      break
+    }
+    out += char
+    index += 1
+  }
+  return { args: out.trim(), end: index }
+}
+
+function propertiesMap(input?: ReadonlyMap<string, string> | Record<string, string>): Map<string, string> {
+  const out = new Map<string, string>()
+  if (input === undefined) return out
+  if (input instanceof Map) {
+    for (const [key, value] of input) out.set(key, value)
+  } else {
+    for (const [key, value] of Object.entries(input)) out.set(key, value)
+  }
+  return out
+}
+
+function resolveInterpolation(value: string, properties: Map<string, string>): string {
+  if (properties.size === 0) return value
+  return value
+    .replace(/\$\{([A-Za-z_][\w.]*)\}/g, (match, key: string) => properties.get(key) ?? match)
+    .replace(/\$([A-Za-z_][\w]*)/g, (match, key: string) => properties.get(key) ?? match)
+}
+
+function readFirstStringLiteral(text: string): string | null {
+  const start = text.search(/\S/)
+  if (start < 0) return null
+  const quote = text[start]
+  if (quote !== '"' && quote !== "'") return null
+  const triple = text[start + 1] === quote && text[start + 2] === quote
+  const end = skipStringLiteral(text, start)
+  const width = triple ? 3 : 1
+  return text.slice(start + width, Math.max(start + width, end - width))
+}
+
+function namedStringArguments(text: string): Map<string, string> {
+  const out = new Map<string, string>()
+  const pattern = /\b(group|name|version)\s*(?:=|:)\s*(?:"([^"]*)"|'([^']*)')/g
+  for (const match of text.matchAll(pattern)) {
+    const key = match[1]
+    const value = match[2] ?? match[3]
+    if (key !== undefined && value !== undefined) out.set(key, value)
+  }
+  return out
+}
+
+function makeExternal(
+  group: string,
+  artifact: string,
+  version: string,
+  configuration: string,
+  line: number,
+): Dependency {
+  return { group, artifact, version, configuration, line }
+}
+
+function makeUnresolved(symbol: string, configuration: string, line: number): Dependency {
+  return {
+    group: '',
+    artifact: symbol,
+    version: '',
+    configuration,
+    line,
+    kind: 'unresolved',
+    symbol,
+  }
+}
+
+function makeProject(projectPath: string, configuration: string, line: number): Dependency {
+  return {
+    group: '',
+    artifact: projectPath,
+    version: '',
+    configuration,
+    line,
+    kind: 'project',
+    symbol: `project("${projectPath}")`,
+  }
+}
+
+function resolveCatalogReference(
+  symbol: string,
+  catalog: VersionCatalog | null | undefined,
+  configuration: string,
+  line: number,
+): Dependency[] {
+  const accessor = symbol.slice('libs.'.length)
+  if (accessor === 'bundles' || accessor.startsWith('bundles.')) {
+    const bundleAccessor = accessor.slice('bundles.'.length)
+    const members = catalog?.bundles.get(normalizeCatalogKey(bundleAccessor))
+    if (members === undefined) return [makeUnresolved(symbol, configuration, line)]
+    const out: Dependency[] = []
+    for (const member of members) {
+      const library = catalog?.libraries.get(normalizeCatalogKey(member))
+      if (library !== undefined) out.push(makeExternal(library.group, library.artifact, library.version, configuration, line))
+      else out.push(makeUnresolved(`libs.${member}`, configuration, line))
+    }
+    return out.length > 0 ? out : [makeUnresolved(symbol, configuration, line)]
+  }
+  const library = catalog?.libraries.get(normalizeCatalogKey(accessor))
+  if (library !== undefined) {
+    return [makeExternal(library.group, library.artifact, library.version, configuration, line)]
+  }
+  return [makeUnresolved(symbol, configuration, line)]
+}
+
+function parseDependencyArguments(
+  rawArgs: string,
+  configuration: string,
+  line: number,
+  properties: Map<string, string>,
+  catalog: VersionCatalog | null | undefined,
+): Dependency[] {
+  let args = rawArgs.trim()
+  if (args === '' || args.startsWith('{')) return []
+  args = args.replace(/\.get\s*\(\s*\)\s*$/, '').trim()
+
+  const wrapper = /^([A-Za-z_][\w]*)\s*\(/.exec(args)
+  if (wrapper !== null && wrapper[1] !== undefined) {
+    const open = args.indexOf('(', wrapper[0].length - 1)
+    const balanced = readParenthesized(args, open)
+    if (balanced !== null) {
+      const name = wrapper[1]
+      if (name === 'platform' || name === 'enforcedPlatform') {
+        const innerDeps = parseDependencyArguments(balanced.inner, configuration, line, properties, catalog)
+        return innerDeps.map((dep) => ({ ...dep, kind: 'platform' as const }))
+      }
+      if (name === 'project') {
+        const projectPath = readFirstStringLiteral(balanced.inner) ?? namedStringArguments(balanced.inner).get('path')
+        if (projectPath !== null && projectPath !== undefined && projectPath !== '') {
+          return [makeProject(projectPath, configuration, line)]
+        }
+        return []
+      }
+    }
+  }
+
+  if (args.startsWith('"') || args.startsWith("'")) {
+    const literal = readFirstStringLiteral(args)
+    if (literal === null) return []
+    const resolved = resolveInterpolation(literal, properties)
+    const coordinate = splitCoordinate(resolved, true)
+    if (coordinate === null) return []
+    return [makeExternal(coordinate.group, coordinate.artifact, coordinate.version, configuration, line)]
+  }
+
+  if (args.startsWith('libs.')) {
+    const match = /^libs\.([A-Za-z0-9_.-]+)/.exec(args)
+    if (match?.[1] !== undefined) return resolveCatalogReference(`libs.${match[1]}`, catalog, configuration, line)
+  }
+
+  const named = namedStringArguments(args)
+  const group = named.has('group') ? resolveInterpolation(named.get('group') as string, properties) : undefined
+  const name = named.has('name') ? resolveInterpolation(named.get('name') as string, properties) : undefined
+  if (group !== undefined && name !== undefined) {
+    const version = named.has('version') ? resolveInterpolation(named.get('version') as string, properties) : ''
+    return [makeExternal(group, name, version, configuration, line)]
+  }
+  return []
+}
+
+/** Parse Gradle dependency declarations without executing Gradle (Groovy + Kotlin DSL). */
+export function parseDependencies(text: string, options: ParseDependencyOptions = {}): Dependency[] {
+  const properties = propertiesMap(options.properties)
+  const stripped = stripGradleComments(text)
+  const out: Dependency[] = []
+  let index = 0
+  while (index < stripped.length) {
+    const char = stripped[index] as string
+    if (char === '"' || char === "'") {
+      index = skipStringLiteral(stripped, index)
+      continue
+    }
+    if (!/[A-Za-z_]/.test(char)) {
+      index += 1
+      continue
+    }
+    let end = index + 1
+    while (end < stripped.length && /[A-Za-z0-9_]/.test(stripped[end] as string)) end += 1
+    const word = stripped.slice(index, end)
+    if (DEPENDENCY_CONFIGURATIONS.has(word)) {
+      let previous = index - 1
+      while (previous >= 0 && /\s/.test(stripped[previous] as string)) previous -= 1
+      if (previous >= 0 && stripped[previous] === '.') {
+        index = end
+        continue
+      }
+      let cursor = end
+      while (cursor < stripped.length && /[ \t\r\n]/.test(stripped[cursor] as string)) cursor += 1
+      const next = stripped[cursor]
+      if (next !== undefined && (next === '(' || next === '"' || next === "'" || /[A-Za-z_]/.test(next))) {
+        let args: string
+        let invocationEnd: number
+        if (next === '(') {
+          const balanced = readParenthesized(stripped, cursor)
+          if (balanced === null) {
+            index = end
+            continue
+          }
+          args = balanced.inner
+          invocationEnd = balanced.end
+        } else {
+          const noParen = readNoParenArgs(stripped, cursor)
+          args = noParen.args
+          invocationEnd = noParen.end
+        }
+        const line = stripped.slice(0, index).split('\n').length
+        const parsed = parseDependencyArguments(args, word, line, properties, options.catalog)
+        for (const dep of parsed) {
+          const entry: Dependency = { ...dep }
+          if (options.file !== undefined) entry.file = options.file
+          if (options.module !== undefined) entry.module = options.module
+          out.push(entry)
+        }
+        index = Math.max(invocationEnd, end)
+        continue
+      }
+    }
+    index = end
+  }
   return out
 }
 
@@ -38958,6 +39584,41 @@ async function readGradle(root: string): Promise<{ text: string; file: string } 
     if (text !== null) return { text, file }
   }
   return null
+}
+
+function parseGradleProperties(text: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (line === '' || line.startsWith('#') || line.startsWith('!')) continue
+    const equals = line.indexOf('=')
+    const colon = line.indexOf(':')
+    let separator = equals
+    if (separator < 0 || (colon >= 0 && colon < separator)) separator = colon
+    if (separator <= 0) continue
+    const key = line.slice(0, separator).trim()
+    let value = line.slice(separator + 1).trim()
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1)
+    }
+    if (key !== '') out.set(key, value)
+  }
+  return out
+}
+
+async function parseCatalogFile(file: string): Promise<{ catalog: VersionCatalog } | { error: string } | null> {
+  const text = await readTextFileSafe(file)
+  if (text === null) return null
+  try {
+    return { catalog: parseVersionCatalog(text) }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function dependencyCoordinate(dep: Dependency): string {
+  if (dep.kind === 'project' || dep.kind === 'unresolved') return dep.symbol ?? dep.artifact
+  return `${dep.group}:${dep.artifact}`
 }
 
 async function registrationIds(root: string, maxFiles: number): Promise<Array<{ id: string; file: string; line: number }>> {
@@ -38982,20 +39643,85 @@ async function registrationIds(root: string, maxFiles: number): Promise<Array<{ 
 
 export async function runDependencyCheck(args: ForwardToolArgs): Promise<ModuleReport> {
   const report = makeReport('dependency-check', args.root, '', COPYRIGHT_NOTICE)
-  const gradle = await readGradle(args.root)
-  if (gradle === null) {
+  const moduleDirs = await discoverModuleDirs(args.root)
+  const rootProperties = parseGradleProperties((await readTextFileSafe(path.join(args.root, 'gradle.properties'))) ?? '')
+  const catalogErrors: Array<{ file: string; message: string }> = []
+  const catalogErrorFiles = new Set<string>()
+  const recordCatalogError = (relative: string, message: string): void => {
+    if (catalogErrorFiles.has(relative)) return
+    catalogErrorFiles.add(relative)
+    catalogErrors.push({ file: relative, message })
+  }
+
+  let rootCatalog: VersionCatalog | null = null
+  const rootCatalogResult = await parseCatalogFile(path.join(args.root, 'gradle', 'libs.versions.toml'))
+  if (rootCatalogResult !== null) {
+    if ('error' in rootCatalogResult) recordCatalogError('gradle/libs.versions.toml', rootCatalogResult.error)
+    else rootCatalog = rootCatalogResult.catalog
+  }
+
+  const deps: Dependency[] = []
+  const buildFiles: string[] = []
+  const scannedModules = new Set<string>()
+  for (const moduleDir of moduleDirs) {
+    const moduleRel = normalizeSlashes(path.relative(args.root, moduleDir))
+    const properties = new Map(rootProperties)
+    if (moduleDir !== args.root) {
+      const moduleProperties = parseGradleProperties((await readTextFileSafe(path.join(moduleDir, 'gradle.properties'))) ?? '')
+      for (const [key, value] of moduleProperties) properties.set(key, value)
+    }
+    let moduleCatalog = rootCatalog
+    if (moduleDir !== args.root) {
+      const moduleCatalogFile = path.join(moduleDir, 'gradle', 'libs.versions.toml')
+      const moduleCatalogResult = await parseCatalogFile(moduleCatalogFile)
+      if (moduleCatalogResult !== null) {
+        if ('error' in moduleCatalogResult) {
+          recordCatalogError(normalizeSlashes(path.relative(args.root, moduleCatalogFile)), moduleCatalogResult.error)
+        } else {
+          moduleCatalog = moduleCatalogResult.catalog
+        }
+      }
+    }
+    for (const name of ['build.gradle', 'build.gradle.kts']) {
+      const absolute = path.join(moduleDir, name)
+      const text = await readTextFileSafe(absolute)
+      if (text === null) continue
+      const relativeFile = normalizeSlashes(path.relative(args.root, absolute))
+      buildFiles.push(relativeFile)
+      scannedModules.add(moduleRel)
+      deps.push(
+        ...parseDependencies(text, {
+          properties,
+          catalog: moduleCatalog,
+          file: relativeFile,
+          module: moduleRel,
+        }),
+      )
+    }
+  }
+  if (buildFiles.length === 0) {
     report.findings.push({
       severity: 'error',
       code: 'NO_GRADLE',
-      message: `no build.gradle / build.gradle.kts under ${args.root}`,
+      message: `no build.gradle / build.gradle.kts under ${args.root} or its subprojects`,
       suggestion: 'Point `root` at the Gradle project directory.',
     })
     return finishReport(report)
   }
+  const primaryFile = buildFiles[0] ?? 'build.gradle'
+  for (const catalogError of catalogErrors) {
+    report.findings.push({
+      file: catalogError.file,
+      severity: 'warning',
+      code: 'DEP_CATALOG_INVALID',
+      message: `could not parse version catalog: ${catalogError.message}`,
+      suggestion: 'Fix the TOML syntax; unresolved libs.* accessors are kept as symbols instead of being dropped.',
+    })
+  }
 
-  const deps = parseDependencies(gradle.text)
   const byCoordinate = new Map<string, Dependency[]>()
   for (const dep of deps) {
+    if (dep.kind === 'project' || dep.kind === 'unresolved') continue
     const key = `${dep.group}:${dep.artifact}`
     const list = byCoordinate.get(key) ?? []
     list.push(dep)
@@ -39005,37 +39731,67 @@ export async function runDependencyCheck(args: ForwardToolArgs): Promise<ModuleR
   for (const [coordinate, list] of byCoordinate) {
     const versions = [...new Set(list.map((entry) => entry.version))]
     if (versions.length > 1) {
+      const modules = [...new Set(list.map((entry) => entry.module ?? ''))]
+      const crossModule = modules.length > 1
       report.findings.push({
-        file: gradle.file,
+        file: list[0]?.file ?? primaryFile,
         line: list[0]?.line,
-        severity: 'error',
+        severity: crossModule ? 'warning' : 'error',
         code: 'DEP_VERSION_CONFLICT',
-        message: `${coordinate} is declared with ${versions.length} versions (${versions.join(', ')})`,
-        suggestion: 'Keep one version, or move the override into a resolution strategy so the classpath is deterministic.',
+        message:
+          `${coordinate} is declared with ${versions.length} versions (${versions.join(', ')})` +
+          (crossModule ? ` across modules (${modules.map((module) => module === '' ? '.' : module).join(', ')})` : ''),
+        suggestion: crossModule
+          ? 'Modules may target different Minecraft versions; align versions or keep the override per loader so each classpath is deterministic.'
+          : 'Keep one version, or move the override into a resolution strategy so the classpath is deterministic.',
       })
     }
-    if (list.length > 1) {
+    const byModule = new Map<string, Dependency[]>()
+    for (const entry of list) {
+      const key = entry.module ?? ''
+      const group = byModule.get(key) ?? []
+      group.push(entry)
+      byModule.set(key, group)
+    }
+    for (const group of byModule.values()) {
+      if (group.length <= 1) continue
       report.findings.push({
-        file: gradle.file,
-        line: list[1]?.line,
+        file: group[0]?.file ?? primaryFile,
+        line: group[1]?.line,
         severity: 'info',
         code: 'DEP_DUPLICATE',
-        message: `${coordinate} is declared ${list.length} times (${list.map((entry) => entry.configuration).join(', ')})`,
+        message: `${coordinate} is declared ${group.length} times (${group.map((entry) => entry.configuration).join(', ')})`,
       })
     }
   }
 
-  const loaderDeps = deps.filter((dep) => /net\.neoforged|net\.minecraftforge|forge|neoforge/i.test(`${dep.group}:${dep.artifact}`))
-  const hasForge = loaderDeps.some((dep) => /minecraftforge/i.test(dep.group))
-  const hasNeoForge = loaderDeps.some((dep) => /neoforged/i.test(dep.group))
-  if (hasForge && hasNeoForge) {
-    report.findings.push({
-      file: gradle.file,
-      severity: 'error',
-      code: 'DEP_LOADER_MIX',
-      message: 'Forge and NeoForge artifacts are both on the classpath',
-      suggestion: 'Split them into per-loader source sets (mode="multiloader" scaffolds this) so each build sees one loader.',
-    })
+  let loaderMix = false
+  const depsByModule = new Map<string, Dependency[]>()
+  for (const dep of deps) {
+    if (dep.kind === 'project' || dep.kind === 'unresolved') continue
+    const key = dep.module ?? ''
+    const group = depsByModule.get(key) ?? []
+    group.push(dep)
+    depsByModule.set(key, group)
+  }
+  for (const group of depsByModule.values()) {
+    const loaderDeps = group.filter((dep) => /net\.neoforged|net\.minecraftforge|forge|neoforge/i.test(`${dep.group}:${dep.artifact}`))
+    const hasForge = loaderDeps.some((dep) => /minecraftforge/i.test(dep.group))
+    const hasNeoForge = loaderDeps.some((dep) => /neoforged/i.test(dep.group))
+    if (hasForge && hasNeoForge) {
+      loaderMix = true
+      const representative = loaderDeps.find((dep) => /minecraftforge/i.test(dep.group)) ?? loaderDeps[0]
+      report.findings.push({
+        file: representative?.file ?? primaryFile,
+        severity: 'error',
+        code: 'DEP_LOADER_MIX',
+        message:
+          representative?.module !== undefined && representative.module !== ''
+            ? `Forge and NeoForge artifacts are both on the classpath in module ${representative.module}`
+            : 'Forge and NeoForge artifacts are both on the classpath',
+        suggestion: 'Split them into per-loader source sets (mode="multiloader" scaffolds this) so each build sees one loader.',
+      })
+    }
   }
 
   const flavor = await detectFlavor(args.root)
@@ -39094,12 +39850,17 @@ export async function runDependencyCheck(args: ForwardToolArgs): Promise<ModuleR
     dependencies: deps,
     ids: ids.length,
     duplicateIds: [...seen.entries()].filter(([, sites]) => sites.length > 1).map(([id, sites]) => ({ id, sites })),
-    loaderMix: hasForge && hasNeoForge,
+    loaderMix,
+    modules: [...scannedModules],
+    buildFiles,
+    catalogErrors,
     tables: [
       {
         title: 'Declared dependencies',
-        headers: ['configuration', 'coordinate', 'version'],
-        rows: deps.slice(0, 40).map((dep) => [dep.configuration, `${dep.group}:${dep.artifact}`, dep.version]),
+        headers: ['configuration', 'coordinate', 'version', 'source'],
+        rows: deps
+          .slice(0, 40)
+          .map((dep) => [dep.configuration, dependencyCoordinate(dep), dep.version, dep.file ?? '']),
       },
     ],
   }
@@ -51517,7 +52278,8 @@ async function hasModuleSignals(directory: string): Promise<boolean> {
   return false
 }
 
-async function discoverModuleDirs(root: string): Promise<string[]> {
+/** Discover the root plus settings-included / conventional Gradle subproject directories. */
+export async function discoverModuleDirs(root: string): Promise<string[]> {
   const ordered: string[] = []
   const seen = new Set<string>()
   const add = (directory: string): void => {
@@ -97927,6 +98689,662 @@ try {
 }
 
 console.log(`\n${passed}/${passed + failed} passed`)
+if (failed > 0) process.exit(1)
+```
+
+## test/v422-string-noise.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.2.2 — clean JARs with unused or low-usage shaded-library decoder helpers
+ * must not trigger `STRINGS_ENCRYPTED` or the `string-encryption` pipeline layer.
+ *
+ * Mirrors the Cloth Config 15.0.166 false positive (shaded SnakeYAML
+ * `Base64Coder.decodeString` with 0 call sites and `UriEncoder.decode` with 2
+ * call sites) while confirming real decryptors and strong crypto markers still
+ * fire.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { runStrings } from '../lib/audit/modes-core.js'
+import { analyzePipeline, runObfuscationPipeline } from '../lib/audit/pipeline.js'
+import { closeScan, scanJar } from '../lib/audit/scan.js'
+import { writeZip } from '../lib/core/zipper.js'
+
+const base = await mkdtemp(path.join(tmpdir(), 'dsh-v422-str-'))
+
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/* --------------------------------------------------- class file byte builder */
+
+const u1 = (value) => Buffer.from([value & 0xff])
+const u2 = (value) => {
+  const buffer = Buffer.alloc(2)
+  buffer.writeUInt16BE(value & 0xffff)
+  return buffer
+}
+const u4 = (value) => {
+  const buffer = Buffer.alloc(4)
+  buffer.writeUInt32BE(value >>> 0)
+  return buffer
+}
+
+class Pool {
+  constructor() {
+    this.entries = []
+    this.next = 1
+    this.utf8s = new Map()
+    this.classes = new Map()
+    this.nameAndTypes = new Map()
+    this.methodRefs = new Map()
+  }
+
+  push(buffer) {
+    this.entries.push(buffer)
+    this.next += 1
+    return this.next - 1
+  }
+
+  utf8(text) {
+    const known = this.utf8s.get(text)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(1), u2(Buffer.byteLength(text)), Buffer.from(text, 'utf8')]))
+    this.utf8s.set(text, index)
+    return index
+  }
+
+  classRef(name) {
+    const known = this.classes.get(name)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(7), u2(this.utf8(name))]))
+    this.classes.set(name, index)
+    return index
+  }
+
+  nameAndType(name, descriptor) {
+    const key = `${name}:${descriptor}`
+    const known = this.nameAndTypes.get(key)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(12), u2(this.utf8(name)), u2(this.utf8(descriptor))]))
+    this.nameAndTypes.set(key, index)
+    return index
+  }
+
+  methodRef(owner, name, descriptor) {
+    const key = `${owner}.${name}:${descriptor}`
+    const known = this.methodRefs.get(key)
+    if (known !== undefined) return known
+    const index = this.push(Buffer.concat([u1(10), u2(this.classRef(owner)), u2(this.nameAndType(name, descriptor))]))
+    this.methodRefs.set(key, index)
+    return index
+  }
+
+  toBuffer() {
+    return Buffer.concat([u2(this.next), ...this.entries])
+  }
+}
+
+const ACC_PUBLIC = 0x0001
+const ACC_STATIC = 0x0008
+const STRING_DESC = '(Ljava/lang/String;)Ljava/lang/String;'
+
+function codeAttribute(pool, bytecode, maxStack = 2, maxLocals = 1) {
+  const code = Buffer.from(bytecode)
+  const attr = Buffer.concat([
+    u2(maxStack),
+    u2(maxLocals),
+    u4(code.length),
+    code,
+    u2(0), // exception_table_length
+    u2(0), // attributes_count
+  ])
+  return Buffer.concat([u2(pool.utf8('Code')), u4(attr.length), attr])
+}
+
+function buildClass({ internalName, methods = [], classRefs = [], sourceFile = 'Demo.java' }) {
+  const pool = new Pool()
+  const thisClass = pool.classRef(internalName)
+  const superClass = pool.classRef('java/lang/Object')
+  for (const ref of classRefs) pool.classRef(ref)
+
+  const methodBuffers = methods.map((m) => {
+    const nameIdx = pool.utf8(m.name)
+    const descIdx = pool.utf8(m.descriptor)
+    const bytecode = []
+    if (m.calls && m.calls.length > 0) {
+      for (const call of m.calls) {
+        const refIdx = pool.methodRef(call.owner, call.name, call.descriptor)
+        // aconst_null; invokestatic #refIdx; pop
+        bytecode.push(0x01, 0xb8, (refIdx >> 8) & 0xff, refIdx & 0xff, 0x57)
+      }
+      bytecode.push(0xb1) // return
+    } else if (m.descriptor === STRING_DESC) {
+      bytecode.push(0x2a, 0xb0) // aload_0; areturn
+    } else {
+      bytecode.push(0xb1) // return
+    }
+    const attr = codeAttribute(pool, bytecode)
+    return Buffer.concat([u2(m.access), u2(nameIdx), u2(descIdx), u2(1), attr])
+  })
+
+  const attrs = []
+  if (sourceFile !== undefined) {
+    const sf = pool.utf8(sourceFile)
+    attrs.push(Buffer.concat([u2(pool.utf8('SourceFile')), u4(2), u2(sf)]))
+  }
+
+  return Buffer.concat([
+    u4(0xcafebabe),
+    u2(0),
+    u2(61),
+    pool.toBuffer(),
+    u2(ACC_PUBLIC | 0x0020),
+    u2(thisClass),
+    u2(superClass),
+    u2(0), // interfaces
+    u2(0), // fields
+    u2(methodBuffers.length),
+    ...methodBuffers,
+    u2(attrs.length),
+    ...attrs,
+  ])
+}
+
+async function writeTestJar(fileName, entries) {
+  const jarPath = path.join(base, fileName)
+  await writeZip(jarPath, entries)
+  return jarPath
+}
+
+async function withScan(jarPath, body) {
+  const scan = await scanJar(jarPath)
+  try {
+    await body(scan)
+  } finally {
+    await closeScan(scan)
+  }
+}
+
+const dummyArgs = { minStringLength: 6 }
+
+try {
+  await check('shaded SnakeYAML helpers (0 and 2 call sites) do not trigger STRINGS_ENCRYPTED or pipeline layer', async () => {
+    const jarPath = await writeTestJar('cloth-like.jar', [
+      {
+        name: 'com/example/mod/shadowed/org/yaml/snakeyaml/external/biz/base64Coder/Base64Coder.class',
+        data: buildClass({
+          internalName: 'com/example/mod/shadowed/org/yaml/snakeyaml/external/biz/base64Coder/Base64Coder',
+          methods: [{ access: ACC_PUBLIC | ACC_STATIC, name: 'decodeString', descriptor: STRING_DESC }],
+        }),
+      },
+      {
+        name: 'com/example/mod/shadowed/org/yaml/snakeyaml/util/UriEncoder.class',
+        data: buildClass({
+          internalName: 'com/example/mod/shadowed/org/yaml/snakeyaml/util/UriEncoder',
+          methods: [{ access: ACC_PUBLIC | ACC_STATIC, name: 'decode', descriptor: STRING_DESC }],
+        }),
+      },
+      {
+        name: 'com/example/mod/ConfigLoader.class',
+        data: buildClass({
+          internalName: 'com/example/mod/ConfigLoader',
+          methods: [
+            {
+              access: ACC_PUBLIC | ACC_STATIC,
+              name: 'load',
+              descriptor: '()V',
+              calls: [
+                { owner: 'com/example/mod/shadowed/org/yaml/snakeyaml/util/UriEncoder', name: 'decode', descriptor: STRING_DESC },
+                { owner: 'com/example/mod/shadowed/org/yaml/snakeyaml/util/UriEncoder', name: 'decode', descriptor: STRING_DESC },
+              ],
+            },
+          ],
+        }),
+      },
+    ])
+
+    await withScan(jarPath, async (scan) => {
+      const stringsReport = runStrings(scan, dummyArgs)
+      assert.equal(stringsReport.data.verdict, 'plaintext')
+      assert.ok(!stringsReport.findings.some((f) => f.code === 'STRINGS_ENCRYPTED'), 'unexpected STRINGS_ENCRYPTED warning')
+      assert.ok(stringsReport.findings.some((f) => f.code === 'STRINGS_DECRYPTOR_SUPPRESSED'), 'expected STRINGS_DECRYPTOR_SUPPRESSED info')
+      const decFindings = stringsReport.findings.filter((f) => f.code === 'STRING_DECRYPTOR')
+      assert.equal(decFindings.length, 2, 'STRING_DECRYPTOR info entries should remain auditable')
+      assert.ok(decFindings.some((f) => f.message.includes('[unused]')))
+      assert.ok(decFindings.some((f) => f.message.includes('[shaded library]')))
+
+      const pipe = analyzePipeline(scan)
+      assert.ok(!pipe.layers.some((l) => l.id === 'string-encryption'), 'unexpected string-encryption pipeline layer')
+      assert.ok(pipe.difficulty < 20, `expected light difficulty < 20, got ${pipe.difficulty}`)
+      const pipeReport = runObfuscationPipeline(scan, dummyArgs)
+      assert.ok(!pipeReport.findings.some((f) => f.code === 'PIPELINE_STRING_ENCRYPTION'))
+    })
+  })
+
+  await check('unused non-shaded decoder helper (0 call sites) does not trigger STRINGS_ENCRYPTED or pipeline layer', async () => {
+    const jarPath = await writeTestJar('unused-helper.jar', [
+      {
+        name: 'com/example/mod/Helper.class',
+        data: buildClass({
+          internalName: 'com/example/mod/Helper',
+          methods: [{ access: ACC_PUBLIC | ACC_STATIC, name: 'decode', descriptor: STRING_DESC }],
+        }),
+      },
+    ])
+
+    await withScan(jarPath, async (scan) => {
+      const stringsReport = runStrings(scan, dummyArgs)
+      assert.equal(stringsReport.data.verdict, 'plaintext')
+      assert.ok(!stringsReport.findings.some((f) => f.code === 'STRINGS_ENCRYPTED'))
+      assert.ok(stringsReport.findings.some((f) => f.code === 'STRING_DECRYPTOR' && f.message.includes('[unused]')))
+
+      const pipe = analyzePipeline(scan)
+      assert.ok(!pipe.layers.some((l) => l.id === 'string-encryption'))
+    })
+  })
+
+  await check('active non-shaded decryptor (3 call sites) still triggers string-encryption', async () => {
+    const jarPath = await writeTestJar('real-decryptor.jar', [
+      {
+        name: 'com/example/mod/CipherUtil.class',
+        data: buildClass({
+          internalName: 'com/example/mod/CipherUtil',
+          methods: [{ access: ACC_PUBLIC | ACC_STATIC, name: 'decrypt', descriptor: STRING_DESC }],
+        }),
+      },
+      {
+        name: 'com/example/mod/Main.class',
+        data: buildClass({
+          internalName: 'com/example/mod/Main',
+          methods: [
+            {
+              access: ACC_PUBLIC | ACC_STATIC,
+              name: 'init',
+              descriptor: '()V',
+              calls: [
+                { owner: 'com/example/mod/CipherUtil', name: 'decrypt', descriptor: STRING_DESC },
+                { owner: 'com/example/mod/CipherUtil', name: 'decrypt', descriptor: STRING_DESC },
+                { owner: 'com/example/mod/CipherUtil', name: 'decrypt', descriptor: STRING_DESC },
+              ],
+            },
+          ],
+        }),
+      },
+    ])
+
+    await withScan(jarPath, async (scan) => {
+      const stringsReport = runStrings(scan, dummyArgs)
+      assert.equal(stringsReport.data.verdict, 'string-encryption')
+      assert.ok(stringsReport.findings.some((f) => f.code === 'STRINGS_ENCRYPTED'))
+
+      const pipe = analyzePipeline(scan)
+      assert.ok(pipe.layers.some((l) => l.id === 'string-encryption'))
+    })
+  })
+
+  await check('strong crypto markers still trigger strong-encryption even inside a shaded package', async () => {
+    const jarPath = await writeTestJar('strong-shaded.jar', [
+      {
+        name: 'com/example/mod/shadowed/crypto/Box.class',
+        data: buildClass({
+          internalName: 'com/example/mod/shadowed/crypto/Box',
+          classRefs: ['javax/crypto/Cipher'],
+          methods: [{ access: ACC_PUBLIC | ACC_STATIC, name: 'decrypt', descriptor: STRING_DESC }],
+        }),
+      },
+    ])
+
+    await withScan(jarPath, async (scan) => {
+      const stringsReport = runStrings(scan, dummyArgs)
+      assert.equal(stringsReport.data.verdict, 'strong-encryption')
+      assert.ok(stringsReport.findings.some((f) => f.code === 'STRINGS_STRONG_ENCRYPTION'))
+
+      const pipe = analyzePipeline(scan)
+      assert.ok(pipe.layers.some((l) => l.id === 'string-encryption'))
+    })
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`\nv422-string-noise: ${passed} passed, ${failed} failed`)
+process.exit(failed > 0 ? 1 : 0)
+```
+
+## test/v430-gradle-deps.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.3.0 — dependency-check discovers multi-module Gradle projects and parses
+ * Kotlin DSL + version catalogs without executing Gradle or touching the network.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { parseForwardArgs } from '../lib/forward/schema.js'
+import { runForward } from '../lib/forward/run.js'
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v430-gradle-deps-'))
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+async function project(name, files) {
+  const root = path.join(base, name)
+  await mkdir(root, { recursive: true })
+  for (const [relative, text] of Object.entries(files)) {
+    const absolute = path.join(root, relative)
+    await mkdir(path.dirname(absolute), { recursive: true })
+    await writeFile(absolute, text, 'utf8')
+  }
+  return root
+}
+
+async function dependencyCheck(root) {
+  const args = parseForwardArgs({ mode: 'dependency-check', root }, { cwd: base, enabled: true })
+  return runForward(args)
+}
+
+function codes(report) {
+  return report.findings.map((finding) => finding.code)
+}
+
+function findDep(report, artifact, version) {
+  return report.data.dependencies.find(
+    (dep) => dep.artifact === artifact && (version === undefined || dep.version === version),
+  )
+}
+
+try {
+  await check('single-module Kotlin DSL parses parenthesized, named, modImplementation and ignores comments', async () => {
+    const root = await project('kotlin-single', {
+      'gradle.properties': ['namedVersion=4.5.6', 'minecraft_version=1.21.1', ''].join('\n'),
+      'build.gradle.kts': [
+        'plugins { id("java") }',
+        '// implementation("org.example:line-comment:9.9")',
+        '/* api("org.example:block-comment:9.9") */',
+        'dependencies {',
+        '    implementation("org.example:alpha:1.2.3")',
+        '    api(',
+        '        group = "org.example",',
+        '        name = "named",',
+        '        version = "${namedVersion}"',
+        '    )',
+        '    modImplementation("org.example:modded:2.0")',
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const report = await dependencyCheck(root)
+    assert.equal(report.data.dependencies.length, 3)
+    assert.equal(findDep(report, 'alpha', '1.2.3')?.configuration, 'implementation')
+    assert.equal(findDep(report, 'named', '4.5.6')?.configuration, 'api')
+    assert.equal(findDep(report, 'modded', '2.0')?.configuration, 'modImplementation')
+    assert.equal(findDep(report, 'line-comment'), undefined)
+    assert.equal(findDep(report, 'block-comment'), undefined)
+    assert.equal(report.errors, 0)
+  })
+
+  await check('version catalog resolves string/object libraries, bundles and keeps unknown symbols', async () => {
+    const root = await project('catalog', {
+      'gradle/libs.versions.toml': [
+        '[versions]',
+        'bar = "1.2.3"',
+        '',
+        '[libraries]',
+        'foo-bar = { module = "org.example:foo-bar", version.ref = "bar" }',
+        'some-lib = { group = "org.example", name = "some-lib", version = "4.5.6" }',
+        'other-lib = "org.example:other-lib:7.8.9"',
+        '',
+        '[bundles]',
+        'all = ["foo-bar", "other-lib"]',
+        '',
+      ].join('\n'),
+      'build.gradle.kts': [
+        'dependencies {',
+        '    implementation(libs.foo.bar)',
+        '    api(libs.some.lib)',
+        '    compileOnly(libs.other.lib)',
+        '    implementation(libs.bundles.all)',
+        '    runtimeOnly(libs.missing.dep)',
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const report = await dependencyCheck(root)
+    assert.ok(findDep(report, 'foo-bar', '1.2.3'))
+    assert.ok(findDep(report, 'some-lib', '4.5.6'))
+    assert.ok(findDep(report, 'other-lib', '7.8.9'))
+    assert.equal(findDep(report, 'foo-bar', '1.2.3')?.group, 'org.example')
+    assert.equal(
+      report.data.dependencies.filter((dep) => dep.artifact === 'foo-bar' && dep.version === '1.2.3').length,
+      2,
+    )
+    assert.equal(
+      report.data.dependencies.filter((dep) => dep.artifact === 'foo-bar' && dep.configuration === 'implementation').length,
+      2,
+    )
+    assert.ok(
+      report.data.dependencies.some(
+        (dep) => dep.kind === 'unresolved' && dep.symbol === 'libs.missing.dep' && dep.configuration === 'runtimeOnly',
+      ),
+    )
+    assert.ok(findDep(report, 'missing.dep', '') === undefined)
+    assert.equal(report.errors, 0)
+  })
+
+  await check('multi-loader Groovy root aggregates subprojects and keeps source files', async () => {
+    const root = await project('cloth-like', {
+      'settings.gradle': [
+        "rootProject.name = 'cloth-like'",
+        "include 'common', 'fabric', 'forge'",
+        "project(':fabric').projectDir = file('fabric')",
+        '',
+      ].join('\n'),
+      'gradle.properties': ['minecraft_version=1.21.1', 'mod_version=1.0.0', ''].join('\n'),
+      'build.gradle': [
+        'allprojects {',
+        '    repositories { mavenCentral() }',
+        '}',
+        'subprojects {',
+        '    dependencies {',
+        "        implementation 'org.example:shared:1.0'",
+        '    }',
+        '}',
+        '',
+      ].join('\n'),
+      'common/build.gradle': [
+        'dependencies {',
+        "    implementation 'org.example:common-only:1.0'",
+        "    implementation 'org.example:different:1.0'",
+        '}',
+        '',
+      ].join('\n'),
+      'fabric/build.gradle': [
+        'dependencies {',
+        "    modImplementation 'org.example:fabric-only:2.0'",
+        "    implementation 'org.example:different:1.2'",
+        '}',
+        '',
+      ].join('\n'),
+      'forge/build.gradle': [
+        'dependencies {',
+        "    modImplementation 'org.example:forge-only:3.0'",
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const report = await dependencyCheck(root)
+    assert.ok(report.summary.startsWith('6 dependency declaration(s)'), report.summary)
+    assert.equal(report.errors, 0)
+    const shared = report.data.dependencies.filter((dep) => dep.artifact === 'shared' && dep.version === '1.0')
+    assert.equal(shared.length, 1)
+    assert.equal(shared[0]?.file, 'build.gradle')
+    assert.equal(findDep(report, 'common-only', '1.0')?.file, 'common/build.gradle')
+    assert.equal(findDep(report, 'fabric-only', '2.0')?.file, 'fabric/build.gradle')
+    assert.equal(findDep(report, 'forge-only', '3.0')?.file, 'forge/build.gradle')
+    assert.equal(findDep(report, 'forge-only', '3.0')?.module, 'forge')
+    assert.deepEqual(report.data.buildFiles, [
+      'build.gradle',
+      'common/build.gradle',
+      'fabric/build.gradle',
+      'forge/build.gradle',
+    ])
+    const conflict = report.findings.find((finding) => finding.code === 'DEP_VERSION_CONFLICT')
+    assert.ok(conflict, 'cross-module version difference should still be reported')
+    assert.equal(conflict?.severity, 'warning')
+    assert.ok(!report.findings.some((finding) => finding.code === 'DEP_LOADER_MIX'))
+  })
+
+  await check('Kotlin DSL multi-subproject with CamelCase includes and projectDir redirect is detected', async () => {
+    const root = await project('jei-like', {
+      'settings.gradle.kts': [
+        'rootProject.name = "jei-like"',
+        'include("Common", "Fabric", "NeoForge")',
+        'project(":Common").projectDir = file("common")',
+        '',
+      ].join('\n'),
+      'common/build.gradle.kts': [
+        'dependencies {',
+        '    implementation("org.example:shared-common:1.0")',
+        '}',
+        '',
+      ].join('\n'),
+      'Fabric/build.gradle.kts': [
+        'dependencies {',
+        '    implementation("org.example:fabric-loader:2.0")',
+        '    implementation(project(":Common"))',
+        '}',
+        '',
+      ].join('\n'),
+      'NeoForge/build.gradle.kts': [
+        'dependencies {',
+        '    implementation("org.example:neoforge-loader:3.0")',
+        '    implementation(project(":Common"))',
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const report = await dependencyCheck(root)
+    assert.ok(report.summary.startsWith('5 dependency declaration(s)'), report.summary)
+    assert.ok(!report.summary.startsWith('0 dependency declaration(s)'))
+    assert.equal(report.errors, 0)
+    assert.equal(findDep(report, 'shared-common', '1.0')?.file, 'common/build.gradle.kts')
+    assert.equal(findDep(report, 'fabric-loader', '2.0')?.file, 'Fabric/build.gradle.kts')
+    assert.equal(findDep(report, 'neoforge-loader', '3.0')?.file, 'NeoForge/build.gradle.kts')
+    const projectDeps = report.data.dependencies.filter((dep) => dep.kind === 'project')
+    assert.equal(projectDeps.length, 2)
+    assert.ok(projectDeps.every((dep) => dep.symbol === 'project(":Common")'))
+    assert.ok(!codes(report).includes('DEP_VERSION_CONFLICT'))
+    assert.ok(report.data.buildFiles.includes('common/build.gradle.kts'))
+    assert.ok(report.data.buildFiles.includes('Fabric/build.gradle.kts'))
+    assert.ok(report.data.buildFiles.includes('NeoForge/build.gradle.kts'))
+  })
+
+  await check('existing Groovy single-module parsing and multiline named arguments remain compatible', async () => {
+    const root = await project('groovy-single', {
+      'build.gradle': [
+        "plugins { id 'java' }",
+        'dependencies {',
+        "    implementation 'com.example:legacy:1.0'",
+        '    api(',
+        "        group: 'com.example',",
+        "        name: 'groovyNamed',",
+        "        version: '2.0'",
+        '    )',
+        "    /* implementation 'com.example:block-comment:9.0' */",
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const report = await dependencyCheck(root)
+    assert.equal(report.data.dependencies.length, 2)
+    assert.equal(findDep(report, 'legacy', '1.0')?.group, 'com.example')
+    assert.equal(findDep(report, 'groovyNamed', '2.0')?.configuration, 'api')
+    assert.equal(findDep(report, 'block-comment'), undefined)
+    assert.equal(report.errors, 0)
+    assert.ok(codes(report).includes('DEP_CLEAN'))
+  })
+
+  await check('malformed version catalog and empty submodule degrade gracefully without dropping symbols', async () => {
+    const root = await project('broken', {
+      'settings.gradle': ["include 'empty'", ''].join('\n'),
+      'gradle/libs.versions.toml': [
+        '[libraries',
+        'broken = "org.example:broken:1.0"',
+        '',
+      ].join('\n'),
+      'build.gradle.kts': [
+        'dependencies {',
+        '    implementation(libs.foo.bar)',
+        '}',
+        '',
+      ].join('\n'),
+    })
+    await mkdir(path.join(root, 'empty'), { recursive: true })
+    const report = await dependencyCheck(root)
+    assert.equal(report.errors, 0)
+    assert.ok(report.findings.some((finding) => finding.code === 'DEP_CATALOG_INVALID' && finding.severity === 'warning'))
+    const unresolved = report.data.dependencies.find((dep) => dep.kind === 'unresolved')
+    assert.ok(unresolved)
+    assert.equal(unresolved?.symbol, 'libs.foo.bar')
+    assert.equal(report.data.dependencies.length, 1)
+    assert.deepEqual(report.data.buildFiles, ['build.gradle.kts'])
+  })
+
+  await check('single-module version conflicts remain errors', async () => {
+    const root = await project('single-conflict', {
+      'build.gradle': [
+        'dependencies {',
+        "    implementation 'org.example:lib:1.0'",
+        "    implementation 'org.example:lib:2.0'",
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const report = await dependencyCheck(root)
+    const conflict = report.findings.find((finding) => finding.code === 'DEP_VERSION_CONFLICT')
+    assert.ok(conflict)
+    assert.equal(conflict?.severity, 'error')
+    assert.equal(report.errors, 1)
+    assert.ok(codes(report).includes('DEP_DUPLICATE'))
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`v4.3.0 gradle deps: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
 ```
 
