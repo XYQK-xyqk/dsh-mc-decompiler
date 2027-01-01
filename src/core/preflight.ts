@@ -21,7 +21,13 @@ import type { JarSummary, LoaderDetection, MixinReport, ModMetadata, Obfuscation
 import { analyzePipeline, type PipelineAnalysis } from '../audit/pipeline.js'
 import { closeScan, scanJar, type AuditScan } from '../audit/scan.js'
 import { parseClassFile } from './classfile.js'
-import { collectMinecraftVersionHints, looksLikeMinecraftVersion, type MinecraftVersionHint } from './minecraft-version.js'
+import {
+  collectMinecraftVersionHints,
+  isCoarseMinecraftVersionHint,
+  looksLikeMinecraftVersion,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from './minecraft-version.js'
 import type { ZipArchive } from './zip.js'
 
 const MAX_SAMPLED_CLASSES = 12
@@ -171,6 +177,22 @@ function versionCandidates(metadata: ModMetadata | undefined, versionHints: read
   return [...found]
 }
 
+/**
+ * The Minecraft version the jar itself declares.
+ *
+ * `metadata.minecraftVersion` only exists when the loader spells the dependency
+ * as such. A Fabric jar that writes `Fabric-Minecraft-Version` into its manifest
+ * and nothing into `depends`, or a Forge mod that only declares a range, leaves
+ * that field empty even though the hint collector found the answer — so fall
+ * back to the best-ranked hint instead of reporting nothing.
+ */
+function declaredMinecraftVersion(
+  metadata: ModMetadata | undefined,
+  versionHints: readonly MinecraftVersionHint[],
+): string | undefined {
+  return metadata?.minecraftVersion ?? selectMinecraftVersion(versionHints)?.value
+}
+
 function isSignatureEntry(name: string): boolean {
   return /^META-INF\/[^/]+\.(SF|RSA|DSA)$/i.test(name)
 }
@@ -288,6 +310,20 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   if (candidates.length === 0) {
     risks.push({ level: 'low', code: 'MC_VERSION_UNKNOWN', message: 'No Minecraft version could be read from the metadata; pass mcVersion explicitly for mappings.' })
   }
+  /*
+   * A bound is not a target. `>1.18` in a jar built against 1.21.1 is a
+   * minimum, and taking it at face value downloads 1.18 mappings — the members
+   * added since stay obfuscated, which looks like a broken rename rather than
+   * the wrong table. Say so instead of choosing silently.
+   */
+  const selectedVersion = selectMinecraftVersion(versionHints)
+  if (selectedVersion !== undefined && isCoarseMinecraftVersionHint(selectedVersion.kind)) {
+    risks.push({
+      level: 'low',
+      code: 'MC_VERSION_COARSE',
+      message: `Minecraft ${selectedVersion.value} comes from "${selectedVersion.constraint}" (${selectedVersion.source}), which is a bound rather than a target; mappings downloaded for it may be older than the jar.`,
+    })
+  }
   for (const note of metadata?.notes ?? []) {
     if (/placeholder/i.test(note)) {
       risks.push({ level: 'low', code: 'UNRESOLVED_PLACEHOLDERS', message: note })
@@ -317,7 +353,7 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
     resourceCount: summary.resourceCount,
     classMajorVersion: majorVersion,
     inferredJavaVersion: majorVersion === undefined ? undefined : javaReleaseForMajor(majorVersion),
-    declaredMinecraftVersion: metadata?.minecraftVersion,
+    declaredMinecraftVersion: declaredMinecraftVersion(metadata, versionHints),
     mcVersionCandidates: candidates,
     loader: loader.type,
     loaderConfidence: loader.confidence,

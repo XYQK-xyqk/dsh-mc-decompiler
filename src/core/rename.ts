@@ -100,7 +100,11 @@ export async function renameDecompiledSources(outputDir: string, table: MappingT
     if (options.signal?.aborted === true) break
     const relative = toPosix(path.relative(root, absolute))
     const internal = relative.replace(/\.java$/i, '')
-    const mapped = table.classes.get(internal)
+    // `aliases` carries the middle spelling (intermediary for Fabric); a jar's own
+    // Minecraft classes are named `net/minecraft/class_1234.java`, not `a.java`,
+    // so without the alias fallback every Fabric source file kept its obfuscated
+    // name even though the table had a readable one.
+    const mapped = table.classes.get(internal) ?? table.aliases?.get(internal)
     if (mapped === undefined || mapped === internal) continue
 
     const target = path.join(root, `${mapped}.java`)
@@ -199,18 +203,129 @@ async function rethemeSource(filePath: string, fromInternal: string, toInternal:
 /**
  * Build a `dotted obf -> dotted readable` lookup restricted to names with a
  * package. Inner classes are included both as `Outer.Inner` and `Outer$Inner`.
+ *
+ * Both indexes are read, because a chained table keeps two spellings of the
+ * same class: `classes` is keyed by the namespace the base table was parsed from
+ * (Mojang `official` for Forge/NeoForge, so `a`, `bzw` — no package, nothing to
+ * rewrite), while `aliases` holds the middle spelling that appears in the
+ * sources. For Fabric that middle spelling is intermediary
+ * (`net/minecraft/class_329`), which is exactly what a decompiled jar contains;
+ * skipping the alias index left Fabric jars with a 50-entry map and zero
+ * rewrites.
  */
 export function buildQualifiedMap(table: MappingTable): Map<string, string> {
   const map = new Map<string, string>()
-  for (const [obf, named] of table.classes) {
-    if (!obf.includes('/')) continue
-    map.set(obf.replace(/\//g, '.'), named.replace(/\//g, '.'))
-    if (obf.includes('$')) map.set(obf.replace(/\//g, '.').replace(/\$/g, '.'), named.replace(/\//g, '.').replace(/\$/g, '.'))
+  const put = (obf: string, named: string): void => {
+    const readable = named.replace(/\//g, '.')
+    map.set(obf.replace(/\//g, '.'), readable)
+    if (obf.includes('$')) map.set(obf.replace(/\//g, '.').replace(/\$/g, '.'), readable.replace(/\$/g, '.'))
   }
+  for (const [obf, named] of table.classes) if (obf.includes('/')) put(obf, named)
+  for (const [alias, named] of table.aliases ?? new Map<string, string>()) if (alias.includes('/')) put(alias, named)
   return map
 }
 
 const IDENTIFIER = /[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+/g
+
+const WORD = /[A-Za-z_$][A-Za-z0-9_$]*/g
+
+/** Copy of a lookup without a handful of keys, for a single-file exclusion. */
+function withoutKeys(map: Map<string, string>, keys: string[]): Map<string, string> {
+  const copy = new Map(map)
+  for (const key of keys) copy.delete(key)
+  return copy
+}
+
+/**
+ * Rewrite the bare simple names that Vineflower prints at use sites.
+ *
+ * A decompiled file says `import net.minecraft.class_329;` once and then
+ * `@Mixin(class_329.class)` / `class_332 context` everywhere else. Rewriting only
+ * the qualified import leaves the body pointing at a simple name that no longer
+ * exists — output that looks renamed and does not compile. The imports are the
+ * per-file dictionary for those bare words, so they drive this pass.
+ *
+ * Import and package lines are skipped: their tail is part of a qualified name
+ * that [`rewriteQualifiedNames`] owns, and rewriting it here would produce
+ * `import net.minecraft.InGameHud;`.
+ */
+export function rewriteImportedSimpleNames(
+  source: string,
+  map: Map<string, string>,
+): { text: string; replacements: number; conflicts: string[]; exclude: string[] } {
+  const pairs = new Map<string, string>()
+  const conflicts: string[] = []
+  /**
+   * Obfuscated names this file must not rewrite at all: their readable simple
+   * name already belongs to another import, so renaming the qualified form too
+   * would leave two imports of the same simple name and a body that cannot tell
+   * them apart. The caller drops these from the qualified pass for this file.
+   */
+  const exclude: string[] = []
+  /** simple name -> the fully qualified import that already owns it */
+  const bound = new Map<string, string>()
+  const imports: { full: string; simple: string }[] = []
+  for (const match of source.matchAll(/^import\s+(?:static\s+)?([\w.$]+)\s*;/gm)) {
+    const full = match[1]
+    if (full === undefined) continue
+    const simple = full.slice(full.lastIndexOf('.') + 1)
+    bound.set(simple, full)
+    imports.push({ full, simple })
+  }
+  // The whole import block is known before any pair is decided, so a later
+  // import that owns the readable simple name is still seen as a collision.
+  for (const { full, simple } of imports) {
+    const mapped = map.get(full)
+    if (mapped === undefined) continue
+    const fromSimple = simple
+    const toSimple = mapped.slice(mapped.lastIndexOf('.') + 1)
+    if (fromSimple === toSimple) continue
+    const already = pairs.get(fromSimple)
+    if (already !== undefined) {
+      if (already !== toSimple) {
+        conflicts.push(fromSimple)
+        exclude.push(full)
+      }
+      continue
+    }
+    // Another import already owns the readable simple name: merging the two
+    // would silently retarget one of them, so this file keeps the obfuscated
+    // spelling and the caller surfaces a warning instead.
+    const owner = bound.get(toSimple)
+    if (owner !== undefined && owner !== mapped) {
+      conflicts.push(`${fromSimple} -> ${toSimple} (collides with import ${owner})`)
+      exclude.push(full)
+      continue
+    }
+    pairs.set(fromSimple, toSimple)
+  }
+  if (pairs.size === 0) return { text: source, replacements: 0, conflicts, exclude }
+
+  const masked = maskSource(source)
+  let out = ''
+  let cursor = 0
+  let lineStart = 0
+  let replacements = 0
+  for (const match of masked.matchAll(WORD)) {
+    const word = match[0]
+    const at = match.index ?? 0
+    while (lineStart < at) {
+      const newline = source.indexOf('\n', lineStart)
+      if (newline < 0 || newline >= at) break
+      lineStart = newline + 1
+    }
+    const mapped = pairs.get(word)
+    if (mapped === undefined) continue
+    const head = masked.slice(lineStart, at).trimStart()
+    if (head === 'import' || head.startsWith('import ') || head.startsWith('import\t')) continue
+    if (head === 'package' || head.startsWith('package ') || head.startsWith('package\t')) continue
+    out += source.slice(cursor, at) + mapped
+    cursor = at + word.length
+    replacements += 1
+  }
+  if (replacements === 0) return { text: source, replacements: 0, conflicts, exclude }
+  return { text: out + source.slice(cursor), replacements, conflicts, exclude }
+}
 
 /**
  * Replace qualified identifiers using a single left-to-right scan, so that
@@ -235,9 +350,12 @@ export function rewriteQualifiedNames(source: string, map: Map<string, string>, 
 
 /**
  * Forge/NeoForge bytecode carries SRG member names such as `m_233381_` or
- * `f_12345_`; `a`/`b` style obfuscation is too ambiguous to touch textually.
+ * `f_12345_`, Fabric carries intermediary ones such as `method_1234` or
+ * `field_5678`; `a`/`b` style obfuscation is too ambiguous to touch textually.
+ * The middle names are the same shape in every jar of a version — a
+ * `method_<id>` is one method, so a bare occurrence is safe to resolve.
  */
-const SRG_MEMBER_NAME = /^(?:m|f|func|field)_\d+_$/
+const SRG_MEMBER_NAME = /^(?:m|f|func|field|method)_\d+_?$/
 
 /**
  * Build a `raw SRG name -> readable name` lookup. A raw name is only kept when
@@ -263,6 +381,10 @@ export function buildMemberMap(table: MappingTable): Map<string, string> {
   }
   for (const [qualified, named] of table.methods) consume(qualified, named)
   for (const [qualified, named] of table.fields) consume(qualified, named)
+  // Chained tables keep the middle spelling in the alias maps only: a Fabric jar
+  // calls `method_1234`, which the Mojang-keyed `methods` map never names.
+  for (const [qualified, named] of table.methodAliases ?? new Map<string, string>()) consume(qualified, named)
+  for (const [qualified, named] of table.fieldAliases ?? new Map<string, string>()) consume(qualified, named)
 
   const map = new Map<string, string>()
   for (const [raw, names] of seen) {
@@ -297,6 +419,8 @@ export function buildOwnerMemberMap(table: MappingTable): Map<string, string> {
   }
   for (const [qualified, named] of table.methods) add(qualified, named)
   for (const [qualified, named] of table.fields) add(qualified, named)
+  for (const [qualified, named] of table.methodAliases ?? new Map<string, string>()) add(qualified, named)
+  for (const [qualified, named] of table.fieldAliases ?? new Map<string, string>()) add(qualified, named)
   return map
 }
 
@@ -791,7 +915,17 @@ export async function rewriteSourceFile(
     let text = original
     let replacements = 0
     if (map.size > 0) {
-      const classes = rewriteQualifiedNames(text, map)
+      // Bare use sites first (the file's imports are still the obfuscated
+      // dictionary), then the qualified names — which is what rewrites those
+      // imports to their readable spelling.
+      const simple = rewriteImportedSimpleNames(text, map)
+      text = simple.text
+      replacements += simple.replacements
+      if (simple.conflicts.length > 0 && warnings.length < 12) {
+        warnings.push(`${toPosix(path.relative(root, file))}: left ${simple.conflicts.join(', ')} unchanged.`)
+      }
+      const fileMap = simple.exclude.length === 0 ? map : withoutKeys(map, simple.exclude)
+      const classes = rewriteQualifiedNames(text, fileMap)
       text = classes.text
       replacements += classes.replacements
     }

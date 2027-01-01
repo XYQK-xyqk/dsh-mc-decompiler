@@ -2,6 +2,87 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.5.0] — 2026-12-30
+
+主题：**只有加载器声明的 Forge / NeoForge 包认不出游戏版本，Fabric 链式表的成员名只链上一半，无类 jar 被报成后端故障**。三项缺陷来自 10 个明确开源许可的 mod JAR 的实测（AppleSkin / JEI / KubeJS / Trinkets / ModMenu / EMI / Cloth Config / Architectury / Farmer's Delight / Fabric API）；工具名、模式名、参数名不变，只新增一个错误码 `E_NO_CLASSES` 与一个 finding 码 `MC_VERSION_COARSE`。
+
+### 1. Fabric 链式表的成员名只链上一半（`src/core/mappings.ts`）
+
+- `chainTables` 的 `chainMembers` 只遍历 `base.methods` / `base.fields`，键是混淆短名（Mojang official `a`、`b`…），同一类里互相覆盖，`putMember` 只留最后一条：intermediary 1.21.1 的 `mappings.tiny` 有 41243 行方法记录，解析出来的表只剩 20188 个键，约 51% 的行被吃掉。补齐的 alias 因此永远只覆盖一半成员，Trinkets 3.10.0（fabric 1.21.1）反编译产出里 `method_` 残留 400 处（55 个文件），且 `table.methods` 里一个都查不到。
+- 新增 `harvestOverlay(overlayMembers, kind)`：overlay（yarn）表本身以中间名为键（形如 `net/minecraft/class_1799.method_7909`）且完整，只需把 owner 用 `overlay.classes.get(middleOwner) ?? overlay.aliases.get(middleOwner) ?? middleOwner` 翻成可读名，再 `putMemberAlias(base, readableOwner, member, named, kind)` 补进 alias。`chainMembers(base.fields, overlay.fields, 'field')` 与 `chainMembers(base.methods, overlay.methods, 'method')` 之后调用两次。跳过名字含 `$` 的条目；SRG 链不受影响。
+- 实测：Trinkets 3.10.0 的 `method_` 残留 **400 → 2**，`class_`、`field_` 均为 0。剩下 2 处是 `@ModifyReturnValue(method = {"method_5260", "method_5236"}, …)`，两个 id 在 intermediary 与 yarn 1.21.1 里都不存在，是 jar 自己指向的陈旧 id。
+
+### 2. 只写了加载器依赖的 Forge / NeoForge 包读不出游戏版本（`src/core/minecraft-version.ts`）
+
+- `collectMinecraftVersionHints` 只认 `minecraft` 依赖、manifest 里的 Minecraft 标题、gradle 属性等；AppleSkin 2.5.1 的 `mods.toml` 只声明 `forge = "[47.0.12,)"`，KubeJS 2101.7.2 只声明 `neoforge = "[21.1.199,)"`，于是 `declaredMinecraftVersion` 为空、`MC_VERSION_UNKNOWN`，`mappingsSource: "auto"` 因算不出 mcVersion 而跳过映射，源码里留着 152 处 `m_` / 43 处 `f_`（AppleSkin 19 个文件）。同 jar 显式传 `mcVersion: "1.20.1"` 时 152/43 → **0/0**，说明 srg 链本身是好的，坏的是版本推断。
+- `MinecraftVersionHintKind` 新增 `'loader-derived'`。新增 `FORGE_MAJOR_MINECRAFT` 表（Forge 主版本号 → 游戏版本：47→1.20.1、48→1.20.2、50→1.20.6、52→1.21.1、61→1.21.11、68→26.4.1……数据取自 Forge `promotions_slim.json`）；**刻意不收 49**（同时服务 1.20.3 与 1.20.4）以及 ≤14 的多义行——宁可报 unknown 也不拉错映射。
+- 新增 `loaderDerivedHints(loader, constraint, source)`：NeoForge 按版本号构造（20/21 时代 `21.1.199` → `1.21.1`、minor 为 0 时 `1.21`；26.x 时代取前三段并去尾零，`26.4.1.7-beta` → `26.4.1`、`26.1.0.0-alpha.1` → `26.1`）；Forge 查表；Fabric 不从 fabricloader 推。`parseMetadataToml` 现在读 `loaderVersion` 以及 `dependencies` 里字符串或表形式的 `forge` / `neoforge`（`versionRange` / `version` / `version_range`）。
+- 打分为 `70 + numericParts(value).length * 10`：高于 `>1.20` 这类粗下界，低于任何显式 minecraft pin / 区间。第一版给 82 压过了显式区间，`test/v420-autoprobe.mjs` 两条断言因此失败，降到 70 后恢复。
+- 实测：AppleSkin `declaredMinecraftVersion` 由 undefined 变 `"1.20.1"`、KubeJS 变 `"1.21.1"`，两者的 `MC_VERSION_UNKNOWN` 消失；`mappingsSource: "auto"` 且不传 mcVersion 反编译 AppleSkin 19 个文件 `m_`/`f_` 152/43 → **0/0**，KubeJS 877 个文件三类残留全 0。
+
+### 3. 「下界」不能再冒充「目标版本」
+
+- `isCoarseMinecraftVersionHint(kind)`：`exact`、`loader-derived`、`range-inferred` 之外的提示（如 `lower-bound-exclusive`）视为粗下界。Trinkets 的 `minecraft = ">1.18"` 是作者容忍的最低版本，直接当目标会给 1.21.1 的包下载 1.18 映射。
+- `src/core/preflight.ts` 在选中提示为粗下界时追加 low 级 risk `MC_VERSION_COARSE`：`Minecraft … comes from "…" (…), which is a bound rather than a target; mappings downloaded for it may be older than the jar.`
+- `src/tool/execute.ts`：`InspectedJar` 增加 `versionHints`，`resolveMcVersion` 优先用 `selectMinecraftVersion(versionHints)` 而不是用正则重解析字符串；未传 `mcVersion` 且选中的是粗下界时，映射加载后追加 warning，说明之后的成员会留在混淆态、建议显式 pin。
+- 实测：Trinkets 的 findings 增加 `MC_VERSION_COARSE`；AppleSkin、Farmer's Delight 不受影响。
+
+### 4. 无类 jar 不再被报成后端故障（`src/core/errors.ts`、`src/tool/execute.ts`）
+
+- Fabric API 0.116.19 这类 JiJ 聚合包自己不含 `.class`，Vineflower 空跑 exit 0，之前落成 `E_DECOMPILE_FAILED: Vineflower reported success but produced no files.`，让人去查坏掉的工程；而且空跑前还会先下载一次映射。
+- 错误码联合类型新增 `E_NO_CLASSES`。`mode: "decompile"` 在 `classCount === 0` 时直接抛出它，hint 分两支：有 JiJ 载荷时 `It carries N Jar-in-Jar payload(s): pass includeNestedJars: true, or extract one payload and run the tool on it.`，否则建议 `mode="resources"`。`package` 与 `preview` 不触发（它们本来就不依赖宿主的类）；带 `includeNestedJars: true` 时外层捕获后照旧转去处理载荷。
+- `test/maintenance.mjs` 中「无类宿主 decompile」的两条断言同步改为期望 `E_NO_CLASSES` 与引用载荷数的 hint（原来钉的是 `E_DECOMPILE_FAILED` 与后端 `` `only` `` hint）。
+
+### 5. 文档与测试
+
+- `src/index.ts` 的 `renameContent` 措辞改为「by passing renameContent=true (default false)」，与 `schema.ts` 一致（原文写 `renameContent=true` 易读成默认开启）。
+- 新增 `test/v450-version-hints.mjs`（8 checks，全离线：`zipper.writeZip` 手造 jar）：Forge 47 线 → 1.20.1；显式 minecraft pin 压过 loader 推导；NeoForge 21.1.199 → 1.21.1；NeoForge 26.4.1.7-beta → 26.4.1；Forge 49 线返回 undefined；Fabric 不从 fabricloader 推；`isCoarseMinecraftVersionHint` 对七种 kind 的判定；preflight 对 `>1.18` 报 `MC_VERSION_COARSE`。接入 `package.json` 的 `scripts.test`，并加 `features-v450-version-hints` 脚本。
+- 全量实测 **2430 checks, 0 failed**（81 套件）。README、`docs/maintenance/checklist.md`、`docs/reports/README.md` 的 checks 计数同步为 2430（求和式补 `+ 8`）。
+
+## [4.4.0] — 2026-12-22
+
+主题：**反编译改写在 Fabric / Intermediary 场景下从未真正生效**。这一版把 `decompile` 的类名与成员名改写链路修通，并顺手补上两处真实 JAR 暴露的读取缺口。缺陷由 17 个开源 mod JAR 的交叉验证发现：AppleSkin 3.0.6（fabric 1.21）用 `mappingsSource: auto` + `rename: true` 反编译，报告写着映射表已加载 8245 个类、372 项改写，产出却是 `net.minecraft.class_329` 这样的原样 intermediary 名。
+
+### 1. 限定名索引漏掉 alias 拼写
+
+- `src/core/rename.ts` 的 `buildQualifiedMap` 只遍历 `table.classes`，而那张表的键是 Mojang official 拼写（`a`、`b`，全表仅 25 条含 `/`）；Fabric JAR 里出现的是 intermediary 拼写（`net/minecraft/class_329`），它们躺在 `table.aliases`（7788 条）里。于是限定名表只剩 50 条，`net.minecraft.class_329` 查不到，改写静默成 0。
+- `buildQualifiedMap` 现在同时索引 alias（新助手 `put(obf, named)` 走两遍），`renameDecompiledSources` 决定文件名时也改成 `table.classes.get(internal) ?? table.aliases?.get(internal)`。
+
+### 2. 只改 import、不改裸用点会产出编译不过的源码
+
+- 修好第 1 项后 import 被改写（`rewrittenFiles=21`），但 `@Mixin(class_329.class)`、`private void renderFoodPre(class_332 context, …)` 仍是混淆名——Vineflower 在方法体与注解里写裸 simple 名，不在 import 里。
+- 新增 `rewriteImportedSimpleNames(source, map)`：先从 `^import\s+(?:static\s+)?([\w.$]+);` 收集 simple→可读名对照，用 `maskSource` 屏蔽字符串与注释后按整词替换，并跳过 `import` / `package` 行（否则会把 `import net.minecraft.class_329;` 改成 `import net.minecraft.InGameHud;` 而丢掉限定名）。
+- `rewriteSourceFile` 的次序固定为「先裸用点、后限定名」：第一遍时 import 还是混淆态，第二遍才把 import 本身改写成可读名；顺序反了第一遍就没有对照可用。
+- 冲突不外溢：可读 simple 名已被另一个 import 占用时（例如 jar 自己也 import 了 `com.other.InGameHud`），该文件保留混淆拼写并记 warning，同时把那个 obf 全名放进新的 `exclude` 列表，靠新助手 `withoutKeys(map, keys)` 从该文件的限定名表里剔除——只警告不剔除的话，第二遍仍会改出两个同 simple 名的 import。
+
+### 3. 链式表的成员名全部没链上
+
+- `src/core/mappings.ts` 的 `chainTables` 先就地覆写 `base.classes`（intermediary→readable），再由 `chainMembers` 用 `base.classes.get(owner)` 去拼 `overlayMembers` 的键——拿到的已经是可读名，而 overlay 的键还是中间名，于是所有链式表的成员改写一律 miss（yarn 1.21 的 20188 条方法里 0 条被链上）。
+- 覆写前先留一份 `middleOf = new Map(base.classes)`，`chainMembers` 用 `middleOf.get(owner)` 反查中间名。
+- `MappingTable` 新增可选 `fieldAliases` / `methodAliases`（成员版别名字典，键形如 `net/minecraft/class_329.method_1738`），由 `putMemberAlias(table, owner, obf, named, kind)` 在链成功时填充；`rename.ts` 的 `buildMemberMap` / `buildOwnerMemberMap` 一并遍历这两张表，`SRG_MEMBER_NAME` 从 `/^(?:m|f|func|field)_\d+_$/` 扩到 `/^(?:m|f|func|field|method)_\d+_?$/`，因此 Fabric 场景下不再误报 "Mapping table has no SRG-style member names"。
+
+### 4. 实测
+
+- AppleSkin 3.0.6（29 个 `.java`，`useCache: false` 递归统计）：`class_` 353 → **0**，`method_` 156 → 85；剩下 31 个唯一名（`method_1738` 等）经查在 `methodAliases` 里 0 条，是 yarn 本身没给名字，不是漏改。
+- 产出可读：`import net.minecraft.client.gui.hud.InGameHud;` / `@Mixin(InGameHud.class)` / `private void renderFoodPre(DrawContext context, PlayerEntity player, int top, int right, CallbackInfo info)`，`ctx.getTicks()` 也一并改写。
+- 方法名链接上后 `methodAliases=14586`、`fieldAliases=34409`（20188 个方法里约 72% 有 yarn 名，其余上游未命名）——这个 72% 是上游数据的上限，不是插件的缺口。
+
+### 5. preflight 的 `declaredMinecraftVersion` 读不到 MANIFEST 里的版本
+
+- `src/core/preflight.ts` 只取 `metadata?.minecraftVersion`，而该类字段只在加载器把依赖写成 `depends.minecraft` 一类时才有；AppleSkin / Fabric-Language-Kotlin / EMI 只在 `META-INF/MANIFEST.MF` 的 `Fabric-Minecraft-Version` 里写，KubeJS 的 neoforge 1.21.1 只在 `Implementation-Title` 里带。
+- 新增 `declaredMinecraftVersion(metadata, versionHints)`：`metadata?.minecraftVersion` 缺失时回退到 `selectMinecraftVersion(versionHints)?.value`（提示已由 `collectMinecraftVersionHints` 全量采集，之前只是没用上）。`mcVersionCandidates` 与 autoProbe 的行为不变。
+
+### 6. 映射下载失败的原因不再被吞掉
+
+- `src/core/mappings.ts` 的 `fetchBuffer` 把所有传输错误都写成 Node 的 `fetch failed`，真实原因（`ECONNRESET`、`ENOTFOUND`、代理握手超时）藏在 `error.cause` 里——一次代理瞬断看起来和「该版本没发布这套映射」一模一样，排查时无法区分。
+- 新增 `networkReason(error)`：递归读取 `cause.code` / `cause.message` / `cause.errors[]`（AggregateError 的每一臂），去重后附在消息里，例如 `Could not download …: fetch failed (ECONNRESET)`。错误码与 hint 不变。
+
+### 7. 测试与版本
+
+- 新增 `test/v440-mapping-chain.mjs`（10 checks，纯离线：`mkdtemp` + 手造 `MappingTable`，不联网）：`chainTables` 成员链接通并写 alias、`buildMemberMap` 解得开 intermediary 成员名、同一个中间名挂两个 owner 时不猜、`buildQualifiedMap` 索引 alias 拼写、`renameDecompiledSources` 改文件名并改写声明、import 与裸用点与成员名三处一致、链上之后不再报 SRG-only 警告、可读 simple 名撞已有 import 时保持原样并报 warning、`rewriteImportedSimpleNames` 跳过 import 与 package 行。接入 `package.json` 的 `scripts.test`（`v430-gradle-deps` 之后、`load.mjs` 之前）与独立 `features-v440-mapping-chain`。
+- 全量实测 **2422 checks, 0 failed**（80 套件）。顺带校准了文档计数：`test/v422-string-noise.mjs`（4 项）与 `test/v430-gradle-deps.mjs`（7 项）进了 `scripts.test` 却没进那条求和式，README 的「共 2401 项检查」因此一直偏低；现在 README 两处、`docs/maintenance/checklist.md`、`docs/reports/README.md` 的 checks 链（尾 2422）与实测一致。
+- 版本升到 `4.4.0`（`package.json`、`src/common/version.ts`）。
+
 ## [4.3.0] — 2026-12-20
 
 主题：**`dependency-check` 支持多模块工程、Kotlin DSL 与 Version Catalog**。只扩展依赖声明的发现、解析、展示与测试；`release-check` 与多模块 `inspectProjectMetadata` 的既有行为保持不变。解决 2026-12-20 真实样本回归报告第 5.3 / 第 6 节遗留项 #6（Cloth Config 与 JustEnoughItems 多子工程读出 `0 dependency declaration(s)`）。

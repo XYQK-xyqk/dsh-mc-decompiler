@@ -327,14 +327,18 @@ try {
       { cwd: pluginRoot },
     ),
   )
+  // v4.5.0: a class-free host is reported as E_NO_CLASSES instead of letting
+  // Vineflower exit 0 and surface as "E_DECOMPILE_FAILED: reported success but
+  // produced no files". The hint still names includeNestedJars and quotes the
+  // payload count so the caller knows where the code actually lives.
   check(
-    'decompile on a class-free host still fails',
-    jijDecompile?.code === 'E_DECOMPILE_FAILED',
+    'decompile on a class-free host fails with E_NO_CLASSES',
+    jijDecompile?.code === 'E_NO_CLASSES',
     String(jijDecompile?.code ?? 'no error'),
   )
   check(
-    'decompile hint names includeNestedJars and keeps the backend hint',
-    /includeNestedJars/.test(jijDecompile?.message ?? '') && /`only`/.test(jijDecompile?.message ?? ''),
+    'decompile hint names includeNestedJars and quotes the payload count',
+    /includeNestedJars/.test(jijDecompile?.message ?? '') && /27 Jar-in-Jar payload\(s\)/.test(jijDecompile?.message ?? ''),
     jijDecompile?.message,
   )
 

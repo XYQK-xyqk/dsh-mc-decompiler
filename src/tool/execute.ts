@@ -49,6 +49,13 @@ import { packageMod } from '../core/packaging.js'
 import { slimSources } from '../core/slim.js'
 import { exportUml } from '../core/uml.js'
 import { scanPreflight } from '../core/preflight.js'
+import {
+  collectMinecraftVersionHints,
+  isCoarseMinecraftVersionHint,
+  parseMinecraftVersionConstraint,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from '../core/minecraft-version.js'
 import { buildPreview, collectJavaFiles } from '../core/preview.js'
 import { renameDecompiledSources, type RenameResult } from '../core/rename.js'
 import { MAX_ENTRY_BYTES, describeResources, extractResources, type ResourceKind } from '../core/resources.js'
@@ -132,6 +139,12 @@ interface InspectedJar {
   loader: LoaderDetection
   metadata?: ModMetadata
   mixins: MixinReport
+  /**
+   * Every Minecraft-version hint the metadata carries, scored. Kept here so the
+   * mapping download uses the same ranking the preflight report shows instead
+   * of re-parsing one string with a regex.
+   */
+  versionHints: MinecraftVersionHint[]
 }
 
 /* -------------------------------------------------------------------------- */
@@ -426,7 +439,8 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     const loader = await detectLoader(archive)
     const metadata = await readModMetadata(archive, loader.type)
     const mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
-    inspected = { summary, loader, metadata, mixins }
+    const versionHints = await collectMinecraftVersionHints(archive)
+    inspected = { summary, loader, metadata, mixins, versionHints }
     dependencies = await readDependencies(archive, loader.type)
   } finally {
     await close()
@@ -439,6 +453,28 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         ? `The jar contains no .class entries of its own, but ${nested} nested jar(s) were found (JiJ payload). Extract one and decompile it separately, or pass includeNestedJars: true to run this mode over every payload.`
         : 'The jar contains no .class entries; there is nothing to decompile (resources-only jar or a source jar).',
     )
+    /*
+     * Fail here rather than in the backend. Vineflower exits 0 and writes
+     * nothing when every entry is a resource, which surfaced as
+     * "E_DECOMPILE_FAILED: Vineflower reported success but produced no files" —
+     * a message that sends the reader looking for a broken project when the jar
+     * simply carries no code of its own (every Fabric API release does this:
+     * the classes live in the JiJ payloads). It also avoids downloading a
+     * mapping table for a jar that has nothing to rename.
+     *
+     * Only `decompile` is preempted: `package` and `preview` never needed
+     * classes from the host (packaging a JiJ host is a legitimate operation,
+     * and preview reads a source tree the caller already has), so they keep
+     * their previous behaviour.
+     */
+    if (args.mode === 'decompile') {
+      throw new DecompileError('E_NO_CLASSES', 'The jar holds no .class entries of its own, so there is nothing to decompile.', {
+        hint:
+          nested > 0
+            ? `It carries ${nested} Jar-in-Jar payload(s): pass includeNestedJars: true, or extract one payload and run the tool on it.`
+            : 'Use mode="resources" to extract the assets, or point the tool at a jar that contains compiled classes.',
+      })
+    }
   }
   if (inspected.loader.type === 'unknown') {
     warnings.push('No Fabric/Quilt/Forge/NeoForge metadata was found; this may be a library jar or a nested payload.')
@@ -1029,6 +1065,14 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       const table = await loadMappingTable(args, inspected, context)
       mappingTable = table
       if (table !== undefined && table.warning !== undefined) warnings.push(`mappings: ${table.warning}`)
+      if (table !== undefined && args.mcVersion === undefined) {
+        const selected = selectMinecraftVersion(inspected.versionHints)
+        if (selected !== undefined && isCoarseMinecraftVersionHint(selected.kind)) {
+          warnings.push(
+            `mappings: Minecraft ${selected.value} came from the constraint ${selected.constraint} in ${selected.source}, which is a bound rather than a target; members added after ${selected.value} keep their obfuscated names. Pass mcVersion to pin the game version.`,
+          )
+        }
+      }
     } catch (error) {
       if (args.mode === 'structure') throw enriched(error, inspected, warnings)
       warnings.push(`mappings: ${describeFailure(error)} (deobfuscation skipped; the sources are still written)`)
@@ -1650,9 +1694,13 @@ async function generateGradleIfEnabled(
 
 function resolveMcVersion(args: DecompileToolArgs, inspected: InspectedJar): string | undefined {
   if (args.mcVersion !== undefined) return args.mcVersion
+  const selected = selectMinecraftVersion(inspected.versionHints)
+  if (selected !== undefined) return selected.value
+  // Metadata readers that predate the hint collector only fill
+  // `metadata.minecraftVersion`; keep reading that as the last resort.
   const declared = inspected.metadata?.minecraftVersion
   if (declared === undefined) return undefined
-  return VERSION_IN_RANGE.exec(declared)?.[1]
+  return selectMinecraftVersion(parseMinecraftVersionConstraint(declared, 'metadata'))?.value ?? VERSION_IN_RANGE.exec(declared)?.[1]
 }
 
 /** Mappings that match how the mod was compiled. */

@@ -25,6 +25,7 @@ export type MinecraftVersionHintKind =
   | 'upper-bound-exclusive'
   | 'wildcard'
   | 'loose'
+  | 'loader-derived'
 
 export interface MinecraftVersionHint {
   /** Normalised numeric version (the wildcard / range suffix is dropped). */
@@ -70,6 +71,18 @@ export function looksLikeMinecraftVersion(value: string): boolean {
   if (match?.[0] === undefined) return false
   const major = Number.parseInt(match[0].split('.')[0] ?? '', 10)
   return major === 1 || major >= 26
+}
+
+/**
+ * True when the hint pins one end of a range instead of naming a release.
+ *
+ * Such a value is still the best guess available, but it is not a target: a mod
+ * built against 1.21.1 may declare `>1.18` (the minimum it tolerates), and
+ * downloading 1.18 mappings for it leaves every member added since 1.18 under
+ * its obfuscated name. Callers use this to warn instead of staying silent.
+ */
+export function isCoarseMinecraftVersionHint(kind: MinecraftVersionHintKind): boolean {
+  return kind !== 'exact' && kind !== 'loader-derived' && kind !== 'range-inferred'
 }
 
 /**
@@ -200,6 +213,99 @@ function addConstraint(out: MinecraftVersionHint[], value: unknown, source: stri
   }
 }
 
+/**
+ * Forge release lines, taken from `files.minecraftforge.net/…/promotions_slim.json`.
+ *
+ * A Forge jar usually depends on the loader and nothing else (`forge =
+ * "[47.0.12,)"`), so the metadata never names the game version. The release
+ * line does pin it — 47 is always 1.20.1 — and no other field is needed. Lines
+ * that served two releases (12, 49 …) are deliberately absent: a wrong
+ * Minecraft version downloads the wrong mapping table, which is worse than
+ * reporting "unknown" and letting the caller pass `mcVersion`.
+ */
+const FORGE_MAJOR_MINECRAFT: Readonly<Record<string, string>> = {
+  '25': '1.13.2',
+  '26': '1.14.2',
+  '27': '1.14.3',
+  '28': '1.14.4',
+  '29': '1.15',
+  '30': '1.15.1',
+  '31': '1.15.2',
+  '32': '1.16.1',
+  '33': '1.16.2',
+  '34': '1.16.3',
+  '35': '1.16.4',
+  '36': '1.16.5',
+  '37': '1.17.1',
+  '38': '1.18',
+  '39': '1.18.1',
+  '40': '1.18.2',
+  '41': '1.19',
+  '42': '1.19.1',
+  '43': '1.19.2',
+  '44': '1.19.3',
+  '45': '1.19.4',
+  '46': '1.20',
+  '47': '1.20.1',
+  '48': '1.20.2',
+  '50': '1.20.6',
+  '51': '1.21',
+  '52': '1.21.1',
+  '53': '1.21.3',
+  '54': '1.21.4',
+  '55': '1.21.5',
+  '56': '1.21.6',
+  '57': '1.21.7',
+  '58': '1.21.8',
+  '59': '1.21.9',
+  '60': '1.21.10',
+  '61': '1.21.11',
+  '62': '26.1',
+  '63': '26.1.1',
+  '64': '26.1.2',
+  '65': '26.2',
+  '66': '26.3',
+  '67': '26.4',
+  '68': '26.4.1',
+}
+
+/**
+ * Recover a Minecraft version from a loader build number.
+ *
+ * NeoForge spells the game version inside its own: `21.1.199` is 1.21.1,
+ * `20.6.119` is 1.20.6, and the 26.x era continues directly (`26.4.1.7-beta` is
+ * 26.4.1). Forge keeps a per-release line instead, so it needs the table above.
+ * Fabric's loader numbering is independent of the game, so it yields nothing.
+ */
+function loaderDerivedHints(loader: string, constraint: string, source: string): MinecraftVersionHint[] {
+  const first = /^[\s[(]*[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(constraint)
+  if (first === null || first[1] === undefined) return []
+  const major = Number.parseInt(first[1], 10)
+  if (!Number.isFinite(major)) return []
+
+  let value: string | undefined
+  if (loader === 'neoforge') {
+    const minor = Number.parseInt(first[2] ?? '0', 10)
+    const patch = Number.parseInt(first[3] ?? '0', 10)
+    if (!Number.isFinite(minor) || !Number.isFinite(patch)) return []
+    if (major === 20 || major === 21) value = minor === 0 ? `1.${major}` : `1.${major}.${minor}`
+    else if (patch === 0) value = `${major}.${minor}`
+    else value = `${major}.${minor}.${patch}`
+  } else if (loader === 'forge') {
+    value = FORGE_MAJOR_MINECRAFT[String(major)]
+  }
+  if (value === undefined || !looksLikeMinecraftVersion(value)) return []
+  /*
+   * Below every declared Minecraft dependency (80 + 10·precision at the floor):
+   * a range in the jar's own metadata states the target the author built
+   * against, while the release line only states the toolchain. Above a bare
+   * exclusive bound or loose text (`>1.20`, `1.20.x`), which name no target at
+   * all, so this is what turns "unknown" into an answer for loaders-only jars.
+   */
+  const hintValue = hint(value, 'loader-derived', 70 + numericParts(value).length * 10, constraint, `${source} (${loader} ${major}${first[2] === undefined ? '' : `.${first[2]}`})`)
+  return [hintValue]
+}
+
 function customVersionFields(out: MinecraftVersionHint[], object: Record<string, unknown>, source: string): void {
   for (const key of ['minecraftVersion', 'minecraft_version', 'mcVersion', 'mc_version', 'minecraftVersionRange']) {
     if (key in object) addConstraint(out, object[key], `${source} ${key}`)
@@ -248,6 +354,10 @@ function parseMetadataToml(text: string, entry: string, hints: MinecraftVersionH
     return
   }
   customVersionFields(hints, toml, entry)
+  const loader = entry.toLowerCase().includes('neoforge') ? 'neoforge' : 'forge'
+  if (typeof toml.loaderVersion === 'string') {
+    hints.push(...loaderDerivedHints(loader, toml.loaderVersion, `${entry} loaderVersion`))
+  }
   const dependencies = toml.dependencies
   if (isTable(dependencies)) {
     for (const [owner, raw] of Object.entries(dependencies)) {
@@ -255,9 +365,21 @@ function parseMetadataToml(text: string, entry: string, hints: MinecraftVersionH
         addConstraint(hints, raw, `${entry} dependencies.minecraft`)
         continue
       }
+      if (typeof raw === 'string' && (owner === 'forge' || owner === 'neoforge')) {
+        hints.push(...loaderDerivedHints(owner, raw, `${entry} dependencies.${owner}`))
+        continue
+      }
       for (const table of asTables(raw)) {
-        if (table.modId !== 'minecraft') continue
-        addConstraint(hints, table.versionRange ?? table.version ?? table.version_range, `${entry} dependencies.minecraft`)
+        if (table.modId === 'minecraft') {
+          addConstraint(hints, table.versionRange ?? table.version ?? table.version_range, `${entry} dependencies.minecraft`)
+          continue
+        }
+        if (table.modId === 'forge' || table.modId === 'neoforge') {
+          const range = table.versionRange ?? table.version ?? table.version_range
+          if (typeof range === 'string') {
+            hints.push(...loaderDerivedHints(table.modId, range, `${entry} dependencies.${table.modId}`))
+          }
+        }
       }
     }
   }

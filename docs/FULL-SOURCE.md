@@ -1,16 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v4.3.0
+# FULL SOURCE — dsh-mc-decompiler v4.5.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（272 files，共 97921 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（274 files，共 98872 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3624 |
+| CHANGELOG.md | 3705 |
 | CHANGELOG_6.md | 146 |
 | LICENSE | 28 |
 | README.md | 2384 |
 | cordis.patch.yml | 60 |
-| package.json | 139 |
+| package.json | 141 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -83,24 +83,24 @@
 | src/core/diff.ts | 307 |
 | src/core/encryption.ts | 190 |
 | src/core/env.ts | 358 |
-| src/core/errors.ts | 98 |
+| src/core/errors.ts | 99 |
 | src/core/filters.ts | 109 |
 | src/core/gradle.ts | 193 |
 | src/core/graph.ts | 239 |
 | src/core/history.ts | 103 |
 | src/core/kotlin-metadata.ts | 544 |
 | src/core/loader.ts | 614 |
-| src/core/mappings.ts | 914 |
+| src/core/mappings.ts | 998 |
 | src/core/metadata-view.ts | 163 |
-| src/core/minecraft-version.ts | 345 |
+| src/core/minecraft-version.ts | 467 |
 | src/core/mixin-analysis.ts | 301 |
 | src/core/mixin.ts | 381 |
 | src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
-| src/core/preflight.ts | 349 |
+| src/core/preflight.ts | 385 |
 | src/core/preview.ts | 219 |
 | src/core/refmap.ts | 295 |
-| src/core/rename.ts | 829 |
+| src/core/rename.ts | 963 |
 | src/core/resources.ts | 134 |
 | src/core/risks.ts | 234 |
 | src/core/search.ts | 245 |
@@ -150,7 +150,7 @@
 | src/registry/routes.ts | 227 |
 | src/registry/routing.ts | 310 |
 | src/shims.d.ts | 40 |
-| src/tool/execute.ts | 2247 |
+| src/tool/execute.ts | 2295 |
 | src/tool/render.ts | 613 |
 | src/tool/schema.ts | 771 |
 | src/toolkit/api.ts | 197 |
@@ -260,7 +260,7 @@
 | test/features-v9.mjs | 556 |
 | test/features.mjs | 399 |
 | test/load.mjs | 127 |
-| test/maintenance.mjs | 384 |
+| test/maintenance.mjs | 388 |
 | test/regressions-v100.mjs | 252 |
 | test/regressions-v110.mjs | 405 |
 | test/smoke.mjs | 149 |
@@ -275,6 +275,8 @@
 | test/v421-fixes.mjs | 205 |
 | test/v422-string-noise.mjs | 332 |
 | test/v430-gradle-deps.mjs | 316 |
+| test/v440-mapping-chain.mjs | 230 |
+| test/v450-version-hints.mjs | 209 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -299,6 +301,87 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.5.0] — 2026-12-30
+
+主题：**只有加载器声明的 Forge / NeoForge 包认不出游戏版本，Fabric 链式表的成员名只链上一半，无类 jar 被报成后端故障**。三项缺陷来自 10 个明确开源许可的 mod JAR 的实测（AppleSkin / JEI / KubeJS / Trinkets / ModMenu / EMI / Cloth Config / Architectury / Farmer's Delight / Fabric API）；工具名、模式名、参数名不变，只新增一个错误码 `E_NO_CLASSES` 与一个 finding 码 `MC_VERSION_COARSE`。
+
+### 1. Fabric 链式表的成员名只链上一半（`src/core/mappings.ts`）
+
+- `chainTables` 的 `chainMembers` 只遍历 `base.methods` / `base.fields`，键是混淆短名（Mojang official `a`、`b`…），同一类里互相覆盖，`putMember` 只留最后一条：intermediary 1.21.1 的 `mappings.tiny` 有 41243 行方法记录，解析出来的表只剩 20188 个键，约 51% 的行被吃掉。补齐的 alias 因此永远只覆盖一半成员，Trinkets 3.10.0（fabric 1.21.1）反编译产出里 `method_` 残留 400 处（55 个文件），且 `table.methods` 里一个都查不到。
+- 新增 `harvestOverlay(overlayMembers, kind)`：overlay（yarn）表本身以中间名为键（形如 `net/minecraft/class_1799.method_7909`）且完整，只需把 owner 用 `overlay.classes.get(middleOwner) ?? overlay.aliases.get(middleOwner) ?? middleOwner` 翻成可读名，再 `putMemberAlias(base, readableOwner, member, named, kind)` 补进 alias。`chainMembers(base.fields, overlay.fields, 'field')` 与 `chainMembers(base.methods, overlay.methods, 'method')` 之后调用两次。跳过名字含 `$` 的条目；SRG 链不受影响。
+- 实测：Trinkets 3.10.0 的 `method_` 残留 **400 → 2**，`class_`、`field_` 均为 0。剩下 2 处是 `@ModifyReturnValue(method = {"method_5260", "method_5236"}, …)`，两个 id 在 intermediary 与 yarn 1.21.1 里都不存在，是 jar 自己指向的陈旧 id。
+
+### 2. 只写了加载器依赖的 Forge / NeoForge 包读不出游戏版本（`src/core/minecraft-version.ts`）
+
+- `collectMinecraftVersionHints` 只认 `minecraft` 依赖、manifest 里的 Minecraft 标题、gradle 属性等；AppleSkin 2.5.1 的 `mods.toml` 只声明 `forge = "[47.0.12,)"`，KubeJS 2101.7.2 只声明 `neoforge = "[21.1.199,)"`，于是 `declaredMinecraftVersion` 为空、`MC_VERSION_UNKNOWN`，`mappingsSource: "auto"` 因算不出 mcVersion 而跳过映射，源码里留着 152 处 `m_` / 43 处 `f_`（AppleSkin 19 个文件）。同 jar 显式传 `mcVersion: "1.20.1"` 时 152/43 → **0/0**，说明 srg 链本身是好的，坏的是版本推断。
+- `MinecraftVersionHintKind` 新增 `'loader-derived'`。新增 `FORGE_MAJOR_MINECRAFT` 表（Forge 主版本号 → 游戏版本：47→1.20.1、48→1.20.2、50→1.20.6、52→1.21.1、61→1.21.11、68→26.4.1……数据取自 Forge `promotions_slim.json`）；**刻意不收 49**（同时服务 1.20.3 与 1.20.4）以及 ≤14 的多义行——宁可报 unknown 也不拉错映射。
+- 新增 `loaderDerivedHints(loader, constraint, source)`：NeoForge 按版本号构造（20/21 时代 `21.1.199` → `1.21.1`、minor 为 0 时 `1.21`；26.x 时代取前三段并去尾零，`26.4.1.7-beta` → `26.4.1`、`26.1.0.0-alpha.1` → `26.1`）；Forge 查表；Fabric 不从 fabricloader 推。`parseMetadataToml` 现在读 `loaderVersion` 以及 `dependencies` 里字符串或表形式的 `forge` / `neoforge`（`versionRange` / `version` / `version_range`）。
+- 打分为 `70 + numericParts(value).length * 10`：高于 `>1.20` 这类粗下界，低于任何显式 minecraft pin / 区间。第一版给 82 压过了显式区间，`test/v420-autoprobe.mjs` 两条断言因此失败，降到 70 后恢复。
+- 实测：AppleSkin `declaredMinecraftVersion` 由 undefined 变 `"1.20.1"`、KubeJS 变 `"1.21.1"`，两者的 `MC_VERSION_UNKNOWN` 消失；`mappingsSource: "auto"` 且不传 mcVersion 反编译 AppleSkin 19 个文件 `m_`/`f_` 152/43 → **0/0**，KubeJS 877 个文件三类残留全 0。
+
+### 3. 「下界」不能再冒充「目标版本」
+
+- `isCoarseMinecraftVersionHint(kind)`：`exact`、`loader-derived`、`range-inferred` 之外的提示（如 `lower-bound-exclusive`）视为粗下界。Trinkets 的 `minecraft = ">1.18"` 是作者容忍的最低版本，直接当目标会给 1.21.1 的包下载 1.18 映射。
+- `src/core/preflight.ts` 在选中提示为粗下界时追加 low 级 risk `MC_VERSION_COARSE`：`Minecraft … comes from "…" (…), which is a bound rather than a target; mappings downloaded for it may be older than the jar.`
+- `src/tool/execute.ts`：`InspectedJar` 增加 `versionHints`，`resolveMcVersion` 优先用 `selectMinecraftVersion(versionHints)` 而不是用正则重解析字符串；未传 `mcVersion` 且选中的是粗下界时，映射加载后追加 warning，说明之后的成员会留在混淆态、建议显式 pin。
+- 实测：Trinkets 的 findings 增加 `MC_VERSION_COARSE`；AppleSkin、Farmer's Delight 不受影响。
+
+### 4. 无类 jar 不再被报成后端故障（`src/core/errors.ts`、`src/tool/execute.ts`）
+
+- Fabric API 0.116.19 这类 JiJ 聚合包自己不含 `.class`，Vineflower 空跑 exit 0，之前落成 `E_DECOMPILE_FAILED: Vineflower reported success but produced no files.`，让人去查坏掉的工程；而且空跑前还会先下载一次映射。
+- 错误码联合类型新增 `E_NO_CLASSES`。`mode: "decompile"` 在 `classCount === 0` 时直接抛出它，hint 分两支：有 JiJ 载荷时 `It carries N Jar-in-Jar payload(s): pass includeNestedJars: true, or extract one payload and run the tool on it.`，否则建议 `mode="resources"`。`package` 与 `preview` 不触发（它们本来就不依赖宿主的类）；带 `includeNestedJars: true` 时外层捕获后照旧转去处理载荷。
+- `test/maintenance.mjs` 中「无类宿主 decompile」的两条断言同步改为期望 `E_NO_CLASSES` 与引用载荷数的 hint（原来钉的是 `E_DECOMPILE_FAILED` 与后端 `` `only` `` hint）。
+
+### 5. 文档与测试
+
+- `src/index.ts` 的 `renameContent` 措辞改为「by passing renameContent=true (default false)」，与 `schema.ts` 一致（原文写 `renameContent=true` 易读成默认开启）。
+- 新增 `test/v450-version-hints.mjs`（8 checks，全离线：`zipper.writeZip` 手造 jar）：Forge 47 线 → 1.20.1；显式 minecraft pin 压过 loader 推导；NeoForge 21.1.199 → 1.21.1；NeoForge 26.4.1.7-beta → 26.4.1；Forge 49 线返回 undefined；Fabric 不从 fabricloader 推；`isCoarseMinecraftVersionHint` 对七种 kind 的判定；preflight 对 `>1.18` 报 `MC_VERSION_COARSE`。接入 `package.json` 的 `scripts.test`，并加 `features-v450-version-hints` 脚本。
+- 全量实测 **2430 checks, 0 failed**（81 套件）。README、`docs/maintenance/checklist.md`、`docs/reports/README.md` 的 checks 计数同步为 2430（求和式补 `+ 8`）。
+
+## [4.4.0] — 2026-12-22
+
+主题：**反编译改写在 Fabric / Intermediary 场景下从未真正生效**。这一版把 `decompile` 的类名与成员名改写链路修通，并顺手补上两处真实 JAR 暴露的读取缺口。缺陷由 17 个开源 mod JAR 的交叉验证发现：AppleSkin 3.0.6（fabric 1.21）用 `mappingsSource: auto` + `rename: true` 反编译，报告写着映射表已加载 8245 个类、372 项改写，产出却是 `net.minecraft.class_329` 这样的原样 intermediary 名。
+
+### 1. 限定名索引漏掉 alias 拼写
+
+- `src/core/rename.ts` 的 `buildQualifiedMap` 只遍历 `table.classes`，而那张表的键是 Mojang official 拼写（`a`、`b`，全表仅 25 条含 `/`）；Fabric JAR 里出现的是 intermediary 拼写（`net/minecraft/class_329`），它们躺在 `table.aliases`（7788 条）里。于是限定名表只剩 50 条，`net.minecraft.class_329` 查不到，改写静默成 0。
+- `buildQualifiedMap` 现在同时索引 alias（新助手 `put(obf, named)` 走两遍），`renameDecompiledSources` 决定文件名时也改成 `table.classes.get(internal) ?? table.aliases?.get(internal)`。
+
+### 2. 只改 import、不改裸用点会产出编译不过的源码
+
+- 修好第 1 项后 import 被改写（`rewrittenFiles=21`），但 `@Mixin(class_329.class)`、`private void renderFoodPre(class_332 context, …)` 仍是混淆名——Vineflower 在方法体与注解里写裸 simple 名，不在 import 里。
+- 新增 `rewriteImportedSimpleNames(source, map)`：先从 `^import\s+(?:static\s+)?([\w.$]+);` 收集 simple→可读名对照，用 `maskSource` 屏蔽字符串与注释后按整词替换，并跳过 `import` / `package` 行（否则会把 `import net.minecraft.class_329;` 改成 `import net.minecraft.InGameHud;` 而丢掉限定名）。
+- `rewriteSourceFile` 的次序固定为「先裸用点、后限定名」：第一遍时 import 还是混淆态，第二遍才把 import 本身改写成可读名；顺序反了第一遍就没有对照可用。
+- 冲突不外溢：可读 simple 名已被另一个 import 占用时（例如 jar 自己也 import 了 `com.other.InGameHud`），该文件保留混淆拼写并记 warning，同时把那个 obf 全名放进新的 `exclude` 列表，靠新助手 `withoutKeys(map, keys)` 从该文件的限定名表里剔除——只警告不剔除的话，第二遍仍会改出两个同 simple 名的 import。
+
+### 3. 链式表的成员名全部没链上
+
+- `src/core/mappings.ts` 的 `chainTables` 先就地覆写 `base.classes`（intermediary→readable），再由 `chainMembers` 用 `base.classes.get(owner)` 去拼 `overlayMembers` 的键——拿到的已经是可读名，而 overlay 的键还是中间名，于是所有链式表的成员改写一律 miss（yarn 1.21 的 20188 条方法里 0 条被链上）。
+- 覆写前先留一份 `middleOf = new Map(base.classes)`，`chainMembers` 用 `middleOf.get(owner)` 反查中间名。
+- `MappingTable` 新增可选 `fieldAliases` / `methodAliases`（成员版别名字典，键形如 `net/minecraft/class_329.method_1738`），由 `putMemberAlias(table, owner, obf, named, kind)` 在链成功时填充；`rename.ts` 的 `buildMemberMap` / `buildOwnerMemberMap` 一并遍历这两张表，`SRG_MEMBER_NAME` 从 `/^(?:m|f|func|field)_\d+_$/` 扩到 `/^(?:m|f|func|field|method)_\d+_?$/`，因此 Fabric 场景下不再误报 "Mapping table has no SRG-style member names"。
+
+### 4. 实测
+
+- AppleSkin 3.0.6（29 个 `.java`，`useCache: false` 递归统计）：`class_` 353 → **0**，`method_` 156 → 85；剩下 31 个唯一名（`method_1738` 等）经查在 `methodAliases` 里 0 条，是 yarn 本身没给名字，不是漏改。
+- 产出可读：`import net.minecraft.client.gui.hud.InGameHud;` / `@Mixin(InGameHud.class)` / `private void renderFoodPre(DrawContext context, PlayerEntity player, int top, int right, CallbackInfo info)`，`ctx.getTicks()` 也一并改写。
+- 方法名链接上后 `methodAliases=14586`、`fieldAliases=34409`（20188 个方法里约 72% 有 yarn 名，其余上游未命名）——这个 72% 是上游数据的上限，不是插件的缺口。
+
+### 5. preflight 的 `declaredMinecraftVersion` 读不到 MANIFEST 里的版本
+
+- `src/core/preflight.ts` 只取 `metadata?.minecraftVersion`，而该类字段只在加载器把依赖写成 `depends.minecraft` 一类时才有；AppleSkin / Fabric-Language-Kotlin / EMI 只在 `META-INF/MANIFEST.MF` 的 `Fabric-Minecraft-Version` 里写，KubeJS 的 neoforge 1.21.1 只在 `Implementation-Title` 里带。
+- 新增 `declaredMinecraftVersion(metadata, versionHints)`：`metadata?.minecraftVersion` 缺失时回退到 `selectMinecraftVersion(versionHints)?.value`（提示已由 `collectMinecraftVersionHints` 全量采集，之前只是没用上）。`mcVersionCandidates` 与 autoProbe 的行为不变。
+
+### 6. 映射下载失败的原因不再被吞掉
+
+- `src/core/mappings.ts` 的 `fetchBuffer` 把所有传输错误都写成 Node 的 `fetch failed`，真实原因（`ECONNRESET`、`ENOTFOUND`、代理握手超时）藏在 `error.cause` 里——一次代理瞬断看起来和「该版本没发布这套映射」一模一样，排查时无法区分。
+- 新增 `networkReason(error)`：递归读取 `cause.code` / `cause.message` / `cause.errors[]`（AggregateError 的每一臂），去重后附在消息里，例如 `Could not download …: fetch failed (ECONNRESET)`。错误码与 hint 不变。
+
+### 7. 测试与版本
+
+- 新增 `test/v440-mapping-chain.mjs`（10 checks，纯离线：`mkdtemp` + 手造 `MappingTable`，不联网）：`chainTables` 成员链接通并写 alias、`buildMemberMap` 解得开 intermediary 成员名、同一个中间名挂两个 owner 时不猜、`buildQualifiedMap` 索引 alias 拼写、`renameDecompiledSources` 改文件名并改写声明、import 与裸用点与成员名三处一致、链上之后不再报 SRG-only 警告、可读 simple 名撞已有 import 时保持原样并报 warning、`rewriteImportedSimpleNames` 跳过 import 与 package 行。接入 `package.json` 的 `scripts.test`（`v430-gradle-deps` 之后、`load.mjs` 之前）与独立 `features-v440-mapping-chain`。
+- 全量实测 **2422 checks, 0 failed**（80 套件）。顺带校准了文档计数：`test/v422-string-noise.mjs`（4 项）与 `test/v430-gradle-deps.mjs`（7 项）进了 `scripts.test` 却没进那条求和式，README 的「共 2401 项检查」因此一直偏低；现在 README 两处、`docs/maintenance/checklist.md`、`docs/reports/README.md` 的 checks 链（尾 2422）与实测一致。
+- 版本升到 `4.4.0`（`package.json`、`src/common/version.ts`）。
 
 ## [4.3.0] — 2026-12-20
 
@@ -4644,8 +4727,8 @@ node test/v420-autoprobe.mjs      # 7 项（v4.2.0：JAR 精确 mcVersion 与 Gr
 node test/v420-route.mjs          # 10 项（v4.2.0：route 意图推荐打分与前提检查，中英文用例）
 node test/v421-fixes.mjs          # 4 项（v4.2.1：decompileStage 默认内容改写、remap=false Mixin 字符串保留、显式关闭与无映射不开启）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2401 项检查
-本机实测结果：**2401 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2430 项检查
+本机实测结果：**2430 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -6560,7 +6643,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.3.0",
+  "version": "4.5.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6589,7 +6672,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6668,7 +6751,9 @@ livedemo/
     "features-v420-route": "node test/v420-route.mjs",
     "features-v421-fixes": "node test/v421-fixes.mjs",
     "features-v422-string-noise": "node test/v422-string-noise.mjs",
-    "features-v430-gradle-deps": "node test/v430-gradle-deps.mjs"
+    "features-v430-gradle-deps": "node test/v430-gradle-deps.mjs",
+    "features-v440-mapping-chain": "node test/v440-mapping-chain.mjs",
+    "features-v450-version-hints": "node test/v450-version-hints.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -24118,7 +24203,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.3.0'
+export const PLUGIN_VERSION = '4.5.0'
 ```
 
 ## src/config.ts
@@ -29994,6 +30079,7 @@ export type ErrorCode =
   | 'E_OUTPUT_EXISTS'
   | 'E_OUTPUT_NOT_WRITABLE'
   | 'E_DECOMPILE_FAILED'
+  | 'E_NO_CLASSES'
   | 'E_DECOMPILE_TIMEOUT'
   | 'E_CLASSFILE_INVALID'
   | 'E_MAPPINGS_MISSING'
@@ -31928,6 +32014,15 @@ export interface MappingTable {
   fields: Map<string, string>
   methods: Map<string, string>
   /**
+   * Alternate member keys, the member-side counterpart of [`aliases`]: a chained
+   * table keeps its base spelling in `fields`/`methods` (Mojang `official`, so
+   * `a.a`), while a decompiled jar references the middle spelling
+   * (`net/minecraft/class_329.method_1234`). Without these, member names stay
+   * `method_1234` in every Fabric source even though the table knows `tick`.
+   */
+  fieldAliases?: Map<string, string>
+  methodAliases?: Map<string, string>
+  /**
    * `${ownerObf}.${obf}${descriptor}` -> readable name, for methods only.
    * Obfuscated names are not unique per class, so this is the key that can
    * actually compose a TSRG `obf -> SRG` table with Mojang `obf -> named`.
@@ -32029,6 +32124,14 @@ function putMember(table: MappingTable, owner: string, obf: string, named: strin
   else table.methods.set(key, named)
 }
 
+/** Record an extra spelling of the same member, mirroring [`putClassAlias`]. */
+function putMemberAlias(table: MappingTable, owner: string, obf: string, named: string, kind: 'field' | 'method'): void {
+  if (obf === '' || named === '' || obf === named) return
+  const key = `${slash(owner)}.${obf}`
+  const target = kind === 'field' ? (table.fieldAliases ??= new Map()) : (table.methodAliases ??= new Map())
+  target.set(key, named)
+}
+
 /**
  * Obfuscated member names repeat inside a class (`eog` has six `a` methods),
  * so `owner.name` alone silently overwrites five of them. Both Mojang's
@@ -32114,6 +32217,12 @@ export function descriptorOfMethod(returnType: string, params: string): string {
  * and SRG names into MCP names.
  */
 export function chainTables(base: MappingTable, overlay: MappingTable): MappingTable {
+  // Remember the middle spelling of every owner before the class pass rewrites
+  // `base.classes` in place: the member passes below need to look the overlay up
+  // under the middle owner, and reading `base.classes` after the rewrite returns
+  // the readable name instead, so nothing matched and every chained table kept
+  // `method_1234` / `m_12345_` member names.
+  const middleOf = new Map(base.classes)
   for (const [obf, middle] of [...base.classes]) {
     // The overlay may be keyed by the official name (`a`) while `middle` is an
     // intermediary name (`net/minecraft/class_310`), hence the alias fallback.
@@ -32125,22 +32234,56 @@ export function chainTables(base: MappingTable, overlay: MappingTable): MappingT
     putClassAlias(base, middle, readable)
   }
 
-  const chainMembers = (members: Map<string, string>, overlayMembers: Map<string, string>): void => {
+  const chainMembers = (
+    members: Map<string, string>,
+    overlayMembers: Map<string, string>,
+    kind: 'field' | 'method',
+  ): void => {
     for (const [key, middle] of [...members]) {
       const dot = key.lastIndexOf('.')
       if (dot < 0) continue
       const owner = key.slice(0, dot)
       // Overlay owners are middle-name classes; resolve the middle owner of the
       // base owner first, then look the member up under it.
-      const middleOwner = base.classes.get(owner)
+      const middleOwner = middleOf.get(owner)
       if (middleOwner === undefined) continue
       const resolved = overlayMembers.get(`${middleOwner}.${middle}`)
-      if (resolved !== undefined) members.set(key, resolved)
+      if (resolved === undefined) continue
+      members.set(key, resolved)
+      // Keep the middle member spelling resolvable: a decompiled Fabric jar calls
+      // `method_1234` / reads `field_5678`, never the Mojang `a`/`b`.
+      putMemberAlias(base, middleOwner, middle, resolved, kind)
     }
   }
 
-  chainMembers(base.fields, overlay.fields)
-  chainMembers(base.methods, overlay.methods)
+  /**
+   * Harvest aliases from the overlay side as well.
+   *
+   * `chainMembers` walks `base`, whose member keys are the obfuscated spelling
+   * and therefore collide: an obfuscated class has several members called `a`,
+   * and `putMember` keeps only the last of them. The parsed yarn table is keyed
+   * by the middle namespace (`net/minecraft/class_1799.method_7909`), so it is
+   * complete — reading it directly recovers the ~50% of rows the base pass
+   * drops (measured on intermediary 1.21.1: 41 243 tiny rows, 20 188 keys).
+   * Only the owner needs translating, from the middle spelling to the readable
+   * one, which is what `overlay.classes` already holds.
+   */
+  const harvestOverlay = (overlayMembers: Map<string, string>, kind: 'field' | 'method'): void => {
+    for (const [key, named] of overlayMembers) {
+      const dot = key.lastIndexOf('.')
+      if (dot <= 0) continue
+      const middleOwner = key.slice(0, dot)
+      const member = key.slice(dot + 1)
+      if (member === '' || named.includes('$')) continue
+      const readableOwner = overlay.classes.get(middleOwner) ?? overlay.aliases.get(middleOwner) ?? middleOwner
+      putMemberAlias(base, readableOwner, member, named, kind)
+    }
+  }
+
+  chainMembers(base.fields, overlay.fields, 'field')
+  chainMembers(base.methods, overlay.methods, 'method')
+  harvestOverlay(overlay.fields, 'field')
+  harvestOverlay(overlay.methods, 'method')
   base.origin = `${base.origin} + ${overlay.origin}`
   base.digest = combineDigests(base.digest, overlay.digest)
   return finalize(base)
@@ -32446,6 +32589,33 @@ export function applyAliases(table: MappingTable, aliases: { fields?: Map<string
 /* download + load                                                            */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * A readable reason for a failed download.
+ *
+ * `fetch` reports every transport failure as the bare string "fetch failed" and
+ * hides the real one — `ECONNRESET`, `ENOTFOUND`, a proxy handshake timeout — in
+ * `error.cause` (or in `cause.errors` for an aggregate). Without digging it out
+ * the message cannot tell a dead proxy from a wrong URL, so a retry looks
+ * identical to a genuinely missing mapping set.
+ */
+function networkReason(error: unknown): string {
+  const base = error instanceof Error ? error.message : String(error)
+  const cause = (error as { cause?: unknown } | null)?.cause
+  const codes: string[] = []
+  const collect = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return
+    const code = (value as { code?: unknown }).code
+    if (typeof code === 'string' && code !== '') codes.push(code)
+    const message = (value as { message?: unknown }).message
+    if (typeof message === 'string' && message !== '' && message !== base) codes.push(message)
+    const nested = (value as { errors?: unknown }).errors
+    if (Array.isArray(nested)) for (const item of nested) collect(item)
+  }
+  collect(cause)
+  if (codes.length === 0) return base
+  return `${base} (${[...new Set(codes)].join('; ')})`
+}
+
 async function fetchBuffer(url: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Buffer> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(new Error(`timeout after ${options.timeoutMs ?? 60_000}ms`)), options.timeoutMs ?? 60_000)
@@ -32466,7 +32636,7 @@ async function fetchBuffer(url: string, options: { signal?: AbortSignal; timeout
     return Buffer.from(await response.arrayBuffer())
   } catch (error) {
     if (error instanceof DecompileError) throw error
-    throw new DecompileError('E_MAPPINGS_UNAVAILABLE', `Could not download ${url}: ${(error as Error).message}`, {
+    throw new DecompileError('E_MAPPINGS_UNAVAILABLE', `Could not download ${url}: ${networkReason(error)}`, {
       hint: 'Check network access to maven.minecraftforge.net / maven.fabricmc.net / piston-meta.mojang.com, or pass mappingsPath with a local file.',
       cause: error,
     })
@@ -32993,6 +33163,7 @@ export type MinecraftVersionHintKind =
   | 'upper-bound-exclusive'
   | 'wildcard'
   | 'loose'
+  | 'loader-derived'
 
 export interface MinecraftVersionHint {
   /** Normalised numeric version (the wildcard / range suffix is dropped). */
@@ -33038,6 +33209,18 @@ export function looksLikeMinecraftVersion(value: string): boolean {
   if (match?.[0] === undefined) return false
   const major = Number.parseInt(match[0].split('.')[0] ?? '', 10)
   return major === 1 || major >= 26
+}
+
+/**
+ * True when the hint pins one end of a range instead of naming a release.
+ *
+ * Such a value is still the best guess available, but it is not a target: a mod
+ * built against 1.21.1 may declare `>1.18` (the minimum it tolerates), and
+ * downloading 1.18 mappings for it leaves every member added since 1.18 under
+ * its obfuscated name. Callers use this to warn instead of staying silent.
+ */
+export function isCoarseMinecraftVersionHint(kind: MinecraftVersionHintKind): boolean {
+  return kind !== 'exact' && kind !== 'loader-derived' && kind !== 'range-inferred'
 }
 
 /**
@@ -33168,6 +33351,99 @@ function addConstraint(out: MinecraftVersionHint[], value: unknown, source: stri
   }
 }
 
+/**
+ * Forge release lines, taken from `files.minecraftforge.net/…/promotions_slim.json`.
+ *
+ * A Forge jar usually depends on the loader and nothing else (`forge =
+ * "[47.0.12,)"`), so the metadata never names the game version. The release
+ * line does pin it — 47 is always 1.20.1 — and no other field is needed. Lines
+ * that served two releases (12, 49 …) are deliberately absent: a wrong
+ * Minecraft version downloads the wrong mapping table, which is worse than
+ * reporting "unknown" and letting the caller pass `mcVersion`.
+ */
+const FORGE_MAJOR_MINECRAFT: Readonly<Record<string, string>> = {
+  '25': '1.13.2',
+  '26': '1.14.2',
+  '27': '1.14.3',
+  '28': '1.14.4',
+  '29': '1.15',
+  '30': '1.15.1',
+  '31': '1.15.2',
+  '32': '1.16.1',
+  '33': '1.16.2',
+  '34': '1.16.3',
+  '35': '1.16.4',
+  '36': '1.16.5',
+  '37': '1.17.1',
+  '38': '1.18',
+  '39': '1.18.1',
+  '40': '1.18.2',
+  '41': '1.19',
+  '42': '1.19.1',
+  '43': '1.19.2',
+  '44': '1.19.3',
+  '45': '1.19.4',
+  '46': '1.20',
+  '47': '1.20.1',
+  '48': '1.20.2',
+  '50': '1.20.6',
+  '51': '1.21',
+  '52': '1.21.1',
+  '53': '1.21.3',
+  '54': '1.21.4',
+  '55': '1.21.5',
+  '56': '1.21.6',
+  '57': '1.21.7',
+  '58': '1.21.8',
+  '59': '1.21.9',
+  '60': '1.21.10',
+  '61': '1.21.11',
+  '62': '26.1',
+  '63': '26.1.1',
+  '64': '26.1.2',
+  '65': '26.2',
+  '66': '26.3',
+  '67': '26.4',
+  '68': '26.4.1',
+}
+
+/**
+ * Recover a Minecraft version from a loader build number.
+ *
+ * NeoForge spells the game version inside its own: `21.1.199` is 1.21.1,
+ * `20.6.119` is 1.20.6, and the 26.x era continues directly (`26.4.1.7-beta` is
+ * 26.4.1). Forge keeps a per-release line instead, so it needs the table above.
+ * Fabric's loader numbering is independent of the game, so it yields nothing.
+ */
+function loaderDerivedHints(loader: string, constraint: string, source: string): MinecraftVersionHint[] {
+  const first = /^[\s[(]*[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(constraint)
+  if (first === null || first[1] === undefined) return []
+  const major = Number.parseInt(first[1], 10)
+  if (!Number.isFinite(major)) return []
+
+  let value: string | undefined
+  if (loader === 'neoforge') {
+    const minor = Number.parseInt(first[2] ?? '0', 10)
+    const patch = Number.parseInt(first[3] ?? '0', 10)
+    if (!Number.isFinite(minor) || !Number.isFinite(patch)) return []
+    if (major === 20 || major === 21) value = minor === 0 ? `1.${major}` : `1.${major}.${minor}`
+    else if (patch === 0) value = `${major}.${minor}`
+    else value = `${major}.${minor}.${patch}`
+  } else if (loader === 'forge') {
+    value = FORGE_MAJOR_MINECRAFT[String(major)]
+  }
+  if (value === undefined || !looksLikeMinecraftVersion(value)) return []
+  /*
+   * Below every declared Minecraft dependency (80 + 10·precision at the floor):
+   * a range in the jar's own metadata states the target the author built
+   * against, while the release line only states the toolchain. Above a bare
+   * exclusive bound or loose text (`>1.20`, `1.20.x`), which name no target at
+   * all, so this is what turns "unknown" into an answer for loaders-only jars.
+   */
+  const hintValue = hint(value, 'loader-derived', 70 + numericParts(value).length * 10, constraint, `${source} (${loader} ${major}${first[2] === undefined ? '' : `.${first[2]}`})`)
+  return [hintValue]
+}
+
 function customVersionFields(out: MinecraftVersionHint[], object: Record<string, unknown>, source: string): void {
   for (const key of ['minecraftVersion', 'minecraft_version', 'mcVersion', 'mc_version', 'minecraftVersionRange']) {
     if (key in object) addConstraint(out, object[key], `${source} ${key}`)
@@ -33216,6 +33492,10 @@ function parseMetadataToml(text: string, entry: string, hints: MinecraftVersionH
     return
   }
   customVersionFields(hints, toml, entry)
+  const loader = entry.toLowerCase().includes('neoforge') ? 'neoforge' : 'forge'
+  if (typeof toml.loaderVersion === 'string') {
+    hints.push(...loaderDerivedHints(loader, toml.loaderVersion, `${entry} loaderVersion`))
+  }
   const dependencies = toml.dependencies
   if (isTable(dependencies)) {
     for (const [owner, raw] of Object.entries(dependencies)) {
@@ -33223,9 +33503,21 @@ function parseMetadataToml(text: string, entry: string, hints: MinecraftVersionH
         addConstraint(hints, raw, `${entry} dependencies.minecraft`)
         continue
       }
+      if (typeof raw === 'string' && (owner === 'forge' || owner === 'neoforge')) {
+        hints.push(...loaderDerivedHints(owner, raw, `${entry} dependencies.${owner}`))
+        continue
+      }
       for (const table of asTables(raw)) {
-        if (table.modId !== 'minecraft') continue
-        addConstraint(hints, table.versionRange ?? table.version ?? table.version_range, `${entry} dependencies.minecraft`)
+        if (table.modId === 'minecraft') {
+          addConstraint(hints, table.versionRange ?? table.version ?? table.version_range, `${entry} dependencies.minecraft`)
+          continue
+        }
+        if (table.modId === 'forge' || table.modId === 'neoforge') {
+          const range = table.versionRange ?? table.version ?? table.version_range
+          if (typeof range === 'string') {
+            hints.push(...loaderDerivedHints(table.modId, range, `${entry} dependencies.${table.modId}`))
+          }
+        }
       }
     }
   }
@@ -34474,7 +34766,13 @@ import type { JarSummary, LoaderDetection, MixinReport, ModMetadata, Obfuscation
 import { analyzePipeline, type PipelineAnalysis } from '../audit/pipeline.js'
 import { closeScan, scanJar, type AuditScan } from '../audit/scan.js'
 import { parseClassFile } from './classfile.js'
-import { collectMinecraftVersionHints, looksLikeMinecraftVersion, type MinecraftVersionHint } from './minecraft-version.js'
+import {
+  collectMinecraftVersionHints,
+  isCoarseMinecraftVersionHint,
+  looksLikeMinecraftVersion,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from './minecraft-version.js'
 import type { ZipArchive } from './zip.js'
 
 const MAX_SAMPLED_CLASSES = 12
@@ -34624,6 +34922,22 @@ function versionCandidates(metadata: ModMetadata | undefined, versionHints: read
   return [...found]
 }
 
+/**
+ * The Minecraft version the jar itself declares.
+ *
+ * `metadata.minecraftVersion` only exists when the loader spells the dependency
+ * as such. A Fabric jar that writes `Fabric-Minecraft-Version` into its manifest
+ * and nothing into `depends`, or a Forge mod that only declares a range, leaves
+ * that field empty even though the hint collector found the answer — so fall
+ * back to the best-ranked hint instead of reporting nothing.
+ */
+function declaredMinecraftVersion(
+  metadata: ModMetadata | undefined,
+  versionHints: readonly MinecraftVersionHint[],
+): string | undefined {
+  return metadata?.minecraftVersion ?? selectMinecraftVersion(versionHints)?.value
+}
+
 function isSignatureEntry(name: string): boolean {
   return /^META-INF\/[^/]+\.(SF|RSA|DSA)$/i.test(name)
 }
@@ -34741,6 +35055,20 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   if (candidates.length === 0) {
     risks.push({ level: 'low', code: 'MC_VERSION_UNKNOWN', message: 'No Minecraft version could be read from the metadata; pass mcVersion explicitly for mappings.' })
   }
+  /*
+   * A bound is not a target. `>1.18` in a jar built against 1.21.1 is a
+   * minimum, and taking it at face value downloads 1.18 mappings — the members
+   * added since stay obfuscated, which looks like a broken rename rather than
+   * the wrong table. Say so instead of choosing silently.
+   */
+  const selectedVersion = selectMinecraftVersion(versionHints)
+  if (selectedVersion !== undefined && isCoarseMinecraftVersionHint(selectedVersion.kind)) {
+    risks.push({
+      level: 'low',
+      code: 'MC_VERSION_COARSE',
+      message: `Minecraft ${selectedVersion.value} comes from "${selectedVersion.constraint}" (${selectedVersion.source}), which is a bound rather than a target; mappings downloaded for it may be older than the jar.`,
+    })
+  }
   for (const note of metadata?.notes ?? []) {
     if (/placeholder/i.test(note)) {
       risks.push({ level: 'low', code: 'UNRESOLVED_PLACEHOLDERS', message: note })
@@ -34770,7 +35098,7 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
     resourceCount: summary.resourceCount,
     classMajorVersion: majorVersion,
     inferredJavaVersion: majorVersion === undefined ? undefined : javaReleaseForMajor(majorVersion),
-    declaredMinecraftVersion: metadata?.minecraftVersion,
+    declaredMinecraftVersion: declaredMinecraftVersion(metadata, versionHints),
     mcVersionCandidates: candidates,
     loader: loader.type,
     loaderConfidence: loader.confidence,
@@ -35429,7 +35757,11 @@ export async function renameDecompiledSources(outputDir: string, table: MappingT
     if (options.signal?.aborted === true) break
     const relative = toPosix(path.relative(root, absolute))
     const internal = relative.replace(/\.java$/i, '')
-    const mapped = table.classes.get(internal)
+    // `aliases` carries the middle spelling (intermediary for Fabric); a jar's own
+    // Minecraft classes are named `net/minecraft/class_1234.java`, not `a.java`,
+    // so without the alias fallback every Fabric source file kept its obfuscated
+    // name even though the table had a readable one.
+    const mapped = table.classes.get(internal) ?? table.aliases?.get(internal)
     if (mapped === undefined || mapped === internal) continue
 
     const target = path.join(root, `${mapped}.java`)
@@ -35528,18 +35860,129 @@ async function rethemeSource(filePath: string, fromInternal: string, toInternal:
 /**
  * Build a `dotted obf -> dotted readable` lookup restricted to names with a
  * package. Inner classes are included both as `Outer.Inner` and `Outer$Inner`.
+ *
+ * Both indexes are read, because a chained table keeps two spellings of the
+ * same class: `classes` is keyed by the namespace the base table was parsed from
+ * (Mojang `official` for Forge/NeoForge, so `a`, `bzw` — no package, nothing to
+ * rewrite), while `aliases` holds the middle spelling that appears in the
+ * sources. For Fabric that middle spelling is intermediary
+ * (`net/minecraft/class_329`), which is exactly what a decompiled jar contains;
+ * skipping the alias index left Fabric jars with a 50-entry map and zero
+ * rewrites.
  */
 export function buildQualifiedMap(table: MappingTable): Map<string, string> {
   const map = new Map<string, string>()
-  for (const [obf, named] of table.classes) {
-    if (!obf.includes('/')) continue
-    map.set(obf.replace(/\//g, '.'), named.replace(/\//g, '.'))
-    if (obf.includes('$')) map.set(obf.replace(/\//g, '.').replace(/\$/g, '.'), named.replace(/\//g, '.').replace(/\$/g, '.'))
+  const put = (obf: string, named: string): void => {
+    const readable = named.replace(/\//g, '.')
+    map.set(obf.replace(/\//g, '.'), readable)
+    if (obf.includes('$')) map.set(obf.replace(/\//g, '.').replace(/\$/g, '.'), readable.replace(/\$/g, '.'))
   }
+  for (const [obf, named] of table.classes) if (obf.includes('/')) put(obf, named)
+  for (const [alias, named] of table.aliases ?? new Map<string, string>()) if (alias.includes('/')) put(alias, named)
   return map
 }
 
 const IDENTIFIER = /[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+/g
+
+const WORD = /[A-Za-z_$][A-Za-z0-9_$]*/g
+
+/** Copy of a lookup without a handful of keys, for a single-file exclusion. */
+function withoutKeys(map: Map<string, string>, keys: string[]): Map<string, string> {
+  const copy = new Map(map)
+  for (const key of keys) copy.delete(key)
+  return copy
+}
+
+/**
+ * Rewrite the bare simple names that Vineflower prints at use sites.
+ *
+ * A decompiled file says `import net.minecraft.class_329;` once and then
+ * `@Mixin(class_329.class)` / `class_332 context` everywhere else. Rewriting only
+ * the qualified import leaves the body pointing at a simple name that no longer
+ * exists — output that looks renamed and does not compile. The imports are the
+ * per-file dictionary for those bare words, so they drive this pass.
+ *
+ * Import and package lines are skipped: their tail is part of a qualified name
+ * that [`rewriteQualifiedNames`] owns, and rewriting it here would produce
+ * `import net.minecraft.InGameHud;`.
+ */
+export function rewriteImportedSimpleNames(
+  source: string,
+  map: Map<string, string>,
+): { text: string; replacements: number; conflicts: string[]; exclude: string[] } {
+  const pairs = new Map<string, string>()
+  const conflicts: string[] = []
+  /**
+   * Obfuscated names this file must not rewrite at all: their readable simple
+   * name already belongs to another import, so renaming the qualified form too
+   * would leave two imports of the same simple name and a body that cannot tell
+   * them apart. The caller drops these from the qualified pass for this file.
+   */
+  const exclude: string[] = []
+  /** simple name -> the fully qualified import that already owns it */
+  const bound = new Map<string, string>()
+  const imports: { full: string; simple: string }[] = []
+  for (const match of source.matchAll(/^import\s+(?:static\s+)?([\w.$]+)\s*;/gm)) {
+    const full = match[1]
+    if (full === undefined) continue
+    const simple = full.slice(full.lastIndexOf('.') + 1)
+    bound.set(simple, full)
+    imports.push({ full, simple })
+  }
+  // The whole import block is known before any pair is decided, so a later
+  // import that owns the readable simple name is still seen as a collision.
+  for (const { full, simple } of imports) {
+    const mapped = map.get(full)
+    if (mapped === undefined) continue
+    const fromSimple = simple
+    const toSimple = mapped.slice(mapped.lastIndexOf('.') + 1)
+    if (fromSimple === toSimple) continue
+    const already = pairs.get(fromSimple)
+    if (already !== undefined) {
+      if (already !== toSimple) {
+        conflicts.push(fromSimple)
+        exclude.push(full)
+      }
+      continue
+    }
+    // Another import already owns the readable simple name: merging the two
+    // would silently retarget one of them, so this file keeps the obfuscated
+    // spelling and the caller surfaces a warning instead.
+    const owner = bound.get(toSimple)
+    if (owner !== undefined && owner !== mapped) {
+      conflicts.push(`${fromSimple} -> ${toSimple} (collides with import ${owner})`)
+      exclude.push(full)
+      continue
+    }
+    pairs.set(fromSimple, toSimple)
+  }
+  if (pairs.size === 0) return { text: source, replacements: 0, conflicts, exclude }
+
+  const masked = maskSource(source)
+  let out = ''
+  let cursor = 0
+  let lineStart = 0
+  let replacements = 0
+  for (const match of masked.matchAll(WORD)) {
+    const word = match[0]
+    const at = match.index ?? 0
+    while (lineStart < at) {
+      const newline = source.indexOf('\n', lineStart)
+      if (newline < 0 || newline >= at) break
+      lineStart = newline + 1
+    }
+    const mapped = pairs.get(word)
+    if (mapped === undefined) continue
+    const head = masked.slice(lineStart, at).trimStart()
+    if (head === 'import' || head.startsWith('import ') || head.startsWith('import\t')) continue
+    if (head === 'package' || head.startsWith('package ') || head.startsWith('package\t')) continue
+    out += source.slice(cursor, at) + mapped
+    cursor = at + word.length
+    replacements += 1
+  }
+  if (replacements === 0) return { text: source, replacements: 0, conflicts, exclude }
+  return { text: out + source.slice(cursor), replacements, conflicts, exclude }
+}
 
 /**
  * Replace qualified identifiers using a single left-to-right scan, so that
@@ -35564,9 +36007,12 @@ export function rewriteQualifiedNames(source: string, map: Map<string, string>, 
 
 /**
  * Forge/NeoForge bytecode carries SRG member names such as `m_233381_` or
- * `f_12345_`; `a`/`b` style obfuscation is too ambiguous to touch textually.
+ * `f_12345_`, Fabric carries intermediary ones such as `method_1234` or
+ * `field_5678`; `a`/`b` style obfuscation is too ambiguous to touch textually.
+ * The middle names are the same shape in every jar of a version — a
+ * `method_<id>` is one method, so a bare occurrence is safe to resolve.
  */
-const SRG_MEMBER_NAME = /^(?:m|f|func|field)_\d+_$/
+const SRG_MEMBER_NAME = /^(?:m|f|func|field|method)_\d+_?$/
 
 /**
  * Build a `raw SRG name -> readable name` lookup. A raw name is only kept when
@@ -35592,6 +36038,10 @@ export function buildMemberMap(table: MappingTable): Map<string, string> {
   }
   for (const [qualified, named] of table.methods) consume(qualified, named)
   for (const [qualified, named] of table.fields) consume(qualified, named)
+  // Chained tables keep the middle spelling in the alias maps only: a Fabric jar
+  // calls `method_1234`, which the Mojang-keyed `methods` map never names.
+  for (const [qualified, named] of table.methodAliases ?? new Map<string, string>()) consume(qualified, named)
+  for (const [qualified, named] of table.fieldAliases ?? new Map<string, string>()) consume(qualified, named)
 
   const map = new Map<string, string>()
   for (const [raw, names] of seen) {
@@ -35626,6 +36076,8 @@ export function buildOwnerMemberMap(table: MappingTable): Map<string, string> {
   }
   for (const [qualified, named] of table.methods) add(qualified, named)
   for (const [qualified, named] of table.fields) add(qualified, named)
+  for (const [qualified, named] of table.methodAliases ?? new Map<string, string>()) add(qualified, named)
+  for (const [qualified, named] of table.fieldAliases ?? new Map<string, string>()) add(qualified, named)
   return map
 }
 
@@ -36120,7 +36572,17 @@ export async function rewriteSourceFile(
     let text = original
     let replacements = 0
     if (map.size > 0) {
-      const classes = rewriteQualifiedNames(text, map)
+      // Bare use sites first (the file's imports are still the obfuscated
+      // dictionary), then the qualified names — which is what rewrites those
+      // imports to their readable spelling.
+      const simple = rewriteImportedSimpleNames(text, map)
+      text = simple.text
+      replacements += simple.replacements
+      if (simple.conflicts.length > 0 && warnings.length < 12) {
+        warnings.push(`${toPosix(path.relative(root, file))}: left ${simple.conflicts.join(', ')} unchanged.`)
+      }
+      const fileMap = simple.exclude.length === 0 ? map : withoutKeys(map, simple.exclude)
+      const classes = rewriteQualifiedNames(text, fileMap)
       text = classes.text
       replacements += classes.replacements
     }
@@ -52942,7 +53404,7 @@ export const TOOL_DESCRIPTION = [
   '',
   'Modes: inspect (metadata only, no Java needed) · preflight (risk scan: corruption, obfuscation, MC version, Java target) · decompile (writes .java sources) · structure (class/method outline read from the class files) · search (grep a decompiled tree) · preview (self-contained HTML with Java syntax highlighting) · diff (compare two source trees, optional HTML) · resources (extract json/lang/models/textures/shader/sound) · batch (queue several jars, runs in the background) · batch-status / batch-control (poll, pause, resume, cancel, recover) · mixin (hooks, targets and @At points) · bytecode (javap/ASM-shaped listing for classes that fail to decompile) · strings (hard-coded literals, deduplicated per class) · risks (command exec, file IO, network, reflection, native, classloading) · signature (digest + signer check, detects tampering) · graph (Mermaid call/inheritance diagram) · changelog (bundled log, or a diff summary against an older jar) · gradle (scaffold an importable Gradle project) · metadata (rendered fabric.mod.json / mods.toml / mcmod.info) · dependencies (declared mod dependencies) · uml (PlantUML/Markdown hierarchy) · package (layered zip: sources/resources/meta) · history (recent runs) · dependencies.',
   '',
-  'Deobfuscation: pass mappingsSource (auto | mojang | srg | intermediary | yarn | file) plus mcVersion to download the matching mapping table, then decompiled files are renamed to readable paths (rename=true by default) and class/member names are rewritten inside the sources (renameContent=true; SRG members m_/f_ and mixin annotation strings are handled too). "auto" picks srg for Forge/NeoForge, yarn for Fabric/Quilt, mojang otherwise. Downloads are cached under ~/.dsh/cache/dsh-mc-decompiler/mappings; pass mappingsPath with a local ProGuard/TSRG/TINY file to stay offline.',
+  'Deobfuscation: pass mappingsSource (auto | mojang | srg | intermediary | yarn | file) plus mcVersion to download the matching mapping table, then decompiled files are renamed to readable paths (rename=true by default) and class/member names are rewritten inside the sources by passing renameContent=true (default false; SRG members m_/f_ and mixin annotation strings are handled too). "auto" picks srg for Forge/NeoForge, yarn for Fabric/Quilt, mojang otherwise. Downloads are cached under ~/.dsh/cache/dsh-mc-decompiler/mappings; pass mappingsPath with a local ProGuard/TSRG/TINY file to stay offline.',
   '',
   'Vanilla classpath: missing net.minecraft.* classes are resolved by mounting the matching Minecraft client jar found under .minecraft/versions, %APPDATA%\\.minecraft or MC_JAR (config autoMountVanilla, default on; downloadVanillaJar stays off). Mounted jars are listed in the report.',
   '',
@@ -55215,6 +55677,13 @@ import { packageMod } from '../core/packaging.js'
 import { slimSources } from '../core/slim.js'
 import { exportUml } from '../core/uml.js'
 import { scanPreflight } from '../core/preflight.js'
+import {
+  collectMinecraftVersionHints,
+  isCoarseMinecraftVersionHint,
+  parseMinecraftVersionConstraint,
+  selectMinecraftVersion,
+  type MinecraftVersionHint,
+} from '../core/minecraft-version.js'
 import { buildPreview, collectJavaFiles } from '../core/preview.js'
 import { renameDecompiledSources, type RenameResult } from '../core/rename.js'
 import { MAX_ENTRY_BYTES, describeResources, extractResources, type ResourceKind } from '../core/resources.js'
@@ -55298,6 +55767,12 @@ interface InspectedJar {
   loader: LoaderDetection
   metadata?: ModMetadata
   mixins: MixinReport
+  /**
+   * Every Minecraft-version hint the metadata carries, scored. Kept here so the
+   * mapping download uses the same ranking the preflight report shows instead
+   * of re-parsing one string with a regex.
+   */
+  versionHints: MinecraftVersionHint[]
 }
 
 /* -------------------------------------------------------------------------- */
@@ -55592,7 +56067,8 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
     const loader = await detectLoader(archive)
     const metadata = await readModMetadata(archive, loader.type)
     const mixins = await extractMixins(archive, metadata?.declaredMixinConfigs ?? [])
-    inspected = { summary, loader, metadata, mixins }
+    const versionHints = await collectMinecraftVersionHints(archive)
+    inspected = { summary, loader, metadata, mixins, versionHints }
     dependencies = await readDependencies(archive, loader.type)
   } finally {
     await close()
@@ -55605,6 +56081,28 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
         ? `The jar contains no .class entries of its own, but ${nested} nested jar(s) were found (JiJ payload). Extract one and decompile it separately, or pass includeNestedJars: true to run this mode over every payload.`
         : 'The jar contains no .class entries; there is nothing to decompile (resources-only jar or a source jar).',
     )
+    /*
+     * Fail here rather than in the backend. Vineflower exits 0 and writes
+     * nothing when every entry is a resource, which surfaced as
+     * "E_DECOMPILE_FAILED: Vineflower reported success but produced no files" —
+     * a message that sends the reader looking for a broken project when the jar
+     * simply carries no code of its own (every Fabric API release does this:
+     * the classes live in the JiJ payloads). It also avoids downloading a
+     * mapping table for a jar that has nothing to rename.
+     *
+     * Only `decompile` is preempted: `package` and `preview` never needed
+     * classes from the host (packaging a JiJ host is a legitimate operation,
+     * and preview reads a source tree the caller already has), so they keep
+     * their previous behaviour.
+     */
+    if (args.mode === 'decompile') {
+      throw new DecompileError('E_NO_CLASSES', 'The jar holds no .class entries of its own, so there is nothing to decompile.', {
+        hint:
+          nested > 0
+            ? `It carries ${nested} Jar-in-Jar payload(s): pass includeNestedJars: true, or extract one payload and run the tool on it.`
+            : 'Use mode="resources" to extract the assets, or point the tool at a jar that contains compiled classes.',
+      })
+    }
   }
   if (inspected.loader.type === 'unknown') {
     warnings.push('No Fabric/Quilt/Forge/NeoForge metadata was found; this may be a library jar or a nested payload.')
@@ -56195,6 +56693,14 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
       const table = await loadMappingTable(args, inspected, context)
       mappingTable = table
       if (table !== undefined && table.warning !== undefined) warnings.push(`mappings: ${table.warning}`)
+      if (table !== undefined && args.mcVersion === undefined) {
+        const selected = selectMinecraftVersion(inspected.versionHints)
+        if (selected !== undefined && isCoarseMinecraftVersionHint(selected.kind)) {
+          warnings.push(
+            `mappings: Minecraft ${selected.value} came from the constraint ${selected.constraint} in ${selected.source}, which is a bound rather than a target; members added after ${selected.value} keep their obfuscated names. Pass mcVersion to pin the game version.`,
+          )
+        }
+      }
     } catch (error) {
       if (args.mode === 'structure') throw enriched(error, inspected, warnings)
       warnings.push(`mappings: ${describeFailure(error)} (deobfuscation skipped; the sources are still written)`)
@@ -56816,9 +57322,13 @@ async function generateGradleIfEnabled(
 
 function resolveMcVersion(args: DecompileToolArgs, inspected: InspectedJar): string | undefined {
   if (args.mcVersion !== undefined) return args.mcVersion
+  const selected = selectMinecraftVersion(inspected.versionHints)
+  if (selected !== undefined) return selected.value
+  // Metadata readers that predate the hint collector only fill
+  // `metadata.minecraftVersion`; keep reading that as the last resort.
   const declared = inspected.metadata?.minecraftVersion
   if (declared === undefined) return undefined
-  return VERSION_IN_RANGE.exec(declared)?.[1]
+  return selectMinecraftVersion(parseMinecraftVersionConstraint(declared, 'metadata'))?.value ?? VERSION_IN_RANGE.exec(declared)?.[1]
 }
 
 /** Mappings that match how the mod was compiled. */
@@ -94573,14 +95083,18 @@ try {
       { cwd: pluginRoot },
     ),
   )
+  // v4.5.0: a class-free host is reported as E_NO_CLASSES instead of letting
+  // Vineflower exit 0 and surface as "E_DECOMPILE_FAILED: reported success but
+  // produced no files". The hint still names includeNestedJars and quotes the
+  // payload count so the caller knows where the code actually lives.
   check(
-    'decompile on a class-free host still fails',
-    jijDecompile?.code === 'E_DECOMPILE_FAILED',
+    'decompile on a class-free host fails with E_NO_CLASSES',
+    jijDecompile?.code === 'E_NO_CLASSES',
     String(jijDecompile?.code ?? 'no error'),
   )
   check(
-    'decompile hint names includeNestedJars and keeps the backend hint',
-    /includeNestedJars/.test(jijDecompile?.message ?? '') && /`only`/.test(jijDecompile?.message ?? ''),
+    'decompile hint names includeNestedJars and quotes the payload count',
+    /includeNestedJars/.test(jijDecompile?.message ?? '') && /27 Jar-in-Jar payload\(s\)/.test(jijDecompile?.message ?? ''),
     jijDecompile?.message,
   )
 
@@ -99346,6 +99860,453 @@ try {
 
 console.log(`v4.3.0 gradle deps: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
+```
+
+## test/v440-mapping-chain.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.4.0 — a chained mapping table (intermediary + yarn) must reach the sources.
+ *
+ * Three real-jar failures motivated this suite, all found on AppleSkin
+ * 3.0.6 (fabric, 1.21.1) where a decompile with `rename: true` +
+ * `renameContent: true` produced 29 readable-looking files that still said
+ * `net.minecraft.class_329` / `method_1738`:
+ *
+ *  1. `chainTables` overwrote `base.classes` with readable names *before*
+ *     resolving member owners, so every chained member kept its middle name;
+ *  2. `buildQualifiedMap` read `classes` only, while the middle spelling lives in
+ *     `aliases` — the map came out with 50 entries instead of 8245;
+ *  3. rewriting the `import` line renamed a class whose bare use sites
+ *     (`@Mixin(class_329.class)`, `class_332 context`) were left behind, which
+ *     produced output that does not compile.
+ *
+ * Everything here is synthetic and offline: no jar, no download.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { chainTables } from '../lib/core/mappings.js'
+import {
+  buildMemberMap,
+  buildQualifiedMap,
+  renameDecompiledSources,
+  rewriteImportedSimpleNames,
+  rewriteSourceFile,
+} from '../lib/core/rename.js'
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v440-mapping-chain-'))
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function table(over = {}) {
+  return {
+    source: 'file',
+    format: 'tiny',
+    origin: 'test',
+    classes: new Map(),
+    aliases: new Map(),
+    fields: new Map(),
+    methods: new Map(),
+    stats: { classes: 0, fields: 0, methods: 0 },
+    ...over,
+  }
+}
+
+/** intermediary (official -> intermediary) half of a real Fabric chain. */
+function intermediaryTable() {
+  return table({
+    origin: 'intermediary',
+    classes: new Map([
+      ['a', 'net/minecraft/class_329'],
+      ['b', 'net/minecraft/class_332'],
+    ]),
+    methods: new Map([['a.a', 'method_1738']]),
+    fields: new Map([['a.b', 'field_100']]),
+  })
+}
+
+/** yarn (intermediary -> named) half. */
+function yarnTable() {
+  return table({
+    origin: 'yarn',
+    classes: new Map([
+      ['net/minecraft/class_329', 'net/minecraft/client/gui/hud/InGameHud'],
+      ['net/minecraft/class_332', 'net/minecraft/client/gui/DrawContext'],
+    ]),
+    methods: new Map([['net/minecraft/class_329.method_1738', 'getTicks']]),
+    fields: new Map([['net/minecraft/class_329.field_100', 'ticks']]),
+  })
+}
+
+async function writeSource(name, files) {
+  const root = path.join(base, name)
+  await mkdir(root, { recursive: true })
+  for (const [relative, text] of Object.entries(files)) {
+    const absolute = path.join(root, relative)
+    await mkdir(path.dirname(absolute), { recursive: true })
+    await writeFile(absolute, text, 'utf8')
+  }
+  return root
+}
+
+try {
+  await check('chainTables chains member names through the middle owner', async () => {
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    assert.equal(chained.classes.get('a'), 'net/minecraft/client/gui/hud/InGameHud')
+    assert.equal(chained.aliases.get('net/minecraft/class_329'), 'net/minecraft/client/gui/hud/InGameHud')
+    assert.equal(chained.methods.get('a.a'), 'getTicks')
+    assert.equal(chained.fields.get('a.b'), 'ticks')
+  })
+
+  await check('chainTables keeps the middle member spelling as an alias', async () => {
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    assert.equal(chained.methodAliases.get('net/minecraft/class_329.method_1738'), 'getTicks')
+    assert.equal(chained.fieldAliases.get('net/minecraft/class_329.field_100'), 'ticks')
+  })
+
+  await check('buildMemberMap resolves intermediary names, so method_/field_ are rewritable', async () => {
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    const map = buildMemberMap(chained)
+    assert.equal(map.get('method_1738'), 'getTicks')
+    assert.equal(map.get('field_100'), 'ticks')
+  })
+
+  await check('an intermediary name with two readable spellings stays untouched', async () => {
+    const ambiguousBase = intermediaryTable()
+    // Same middle name under two owners — how an override shared by two classes
+    // looks in a real table. A bare `method_1738` cannot be resolved safely.
+    ambiguousBase.methods.set('b.a', 'method_1738')
+    const overlay = yarnTable()
+    overlay.methods.set('net/minecraft/class_332.method_1738', 'getTickCount')
+    const chained = chainTables(ambiguousBase, overlay)
+    assert.equal(chained.methodAliases.get('net/minecraft/class_332.method_1738'), 'getTickCount')
+    assert.equal(buildMemberMap(chained).has('method_1738'), false)
+  })
+
+  await check('buildQualifiedMap indexes the alias spelling a decompiled jar contains', async () => {
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    const map = buildQualifiedMap(chained)
+    assert.equal(map.get('net.minecraft.class_329'), 'net.minecraft.client.gui.hud.InGameHud')
+    assert.equal(map.get('net.minecraft.class_332'), 'net.minecraft.client.gui.DrawContext')
+  })
+
+  await check('renameDecompiledSources renames an intermediary-named file and rethemes its declaration', async () => {
+    const root = await writeSource('file-rename', {
+      'net/minecraft/class_329.java': ['package net.minecraft;', '', 'public class class_329 {', '}', ''].join('\n'),
+    })
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    const result = await renameDecompiledSources(root, chained, { rewriteContent: false })
+    assert.equal(result.renamedFiles, 1)
+    const moved = await readFile(path.join(root, 'net/minecraft/client/gui/hud/InGameHud.java'), 'utf8')
+    assert.match(moved, /package net\.minecraft\.client\.gui\.hud;/)
+    assert.match(moved, /public class InGameHud \{/)
+    assert.doesNotMatch(moved, /class_329/)
+  })
+
+  await check('content rewriting keeps import, bare use sites and member names consistent', async () => {
+    const root = await writeSource('content', {
+      'com/example/mixin/InGameHudMixin.java': [
+        'package com.example.mixin;',
+        '',
+        'import net.minecraft.class_329;',
+        'import net.minecraft.class_332;',
+        '',
+        '@Mixin(class_329.class)',
+        'public class InGameHudMixin {',
+        '   private void renderFoodPre(class_332 context) {',
+        '      this.some(ctx.method_1738(), InGameHud.ticks);',
+        '   }',
+        '}',
+        '',
+      ].join('\n'),
+    })
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    const result = await renameDecompiledSources(root, chained, { rewriteContent: true })
+    assert.equal(result.rewrittenFiles, 1)
+    const text = await readFile(path.join(root, 'com/example/mixin/InGameHudMixin.java'), 'utf8')
+    assert.match(text, /import net\.minecraft\.client\.gui\.hud\.InGameHud;/)
+    assert.match(text, /import net\.minecraft\.client\.gui\.DrawContext;/)
+    assert.match(text, /@Mixin\(InGameHud\.class\)/)
+    assert.match(text, /private void renderFoodPre\(DrawContext context\)/)
+    assert.match(text, /ctx\.getTicks\(\)/)
+    assert.match(text, /InGameHud\.ticks/)
+    assert.doesNotMatch(text, /class_329|class_332|method_1738/)
+  })
+
+  await check('rewriteSourceFile reports no SRG-only warning once intermediary members resolve', async () => {
+    const root = await writeSource('warn', {
+      'com/example/Thing.java': ['package com.example;', '', 'class Thing { int t = x.method_1738(); }', ''].join('\n'),
+    })
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    const result = await rewriteSourceFile(root, chained)
+    assert.equal(result.warnings.some((warning) => warning.includes('no SRG-style member names')), false)
+    const text = await readFile(path.join(root, 'com/example/Thing.java'), 'utf8')
+    assert.match(text, /x\.getTicks\(\)/)
+  })
+
+  await check('a readable simple name already imported from elsewhere is left alone and reported', async () => {
+    const root = await writeSource('collision', {
+      'com/example/Thing.java': [
+        'package com.example;',
+        '',
+        'import com.other.InGameHud;',
+        'import net.minecraft.class_329;',
+        '',
+        'class Thing { InGameHud mine; class_329 theirs; }',
+        '',
+      ].join('\n'),
+    })
+    const chained = chainTables(intermediaryTable(), yarnTable())
+    const result = await rewriteSourceFile(root, chained)
+    const text = await readFile(path.join(root, 'com/example/Thing.java'), 'utf8')
+    assert.match(text, /class_329 theirs;/)
+    assert.match(text, /import net\.minecraft\.class_329;/)
+    assert.equal(result.warnings.some((warning) => warning.includes('collides with import')), true)
+  })
+
+  await check('rewriteImportedSimpleNames skips import and package lines', async () => {
+    const map = new Map([['net.minecraft.class_329', 'net.minecraft.client.gui.hud.InGameHud']])
+    const source = ['package net.minecraft.class_329;', '', 'import net.minecraft.class_329;', '', 'class X extends class_329 {}', ''].join('\n')
+    const result = rewriteImportedSimpleNames(source, map)
+    assert.match(result.text, /^package net\.minecraft\.class_329;/m)
+    assert.match(result.text, /^import net\.minecraft\.class_329;/m)
+    assert.match(result.text, /class X extends InGameHud \{\}/)
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/v450-version-hints.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.5.0 — a jar that names only its loader must still resolve a Minecraft
+ * version, and a bound must not pass itself off as a target.
+ *
+ * Two real jars motivated this suite:
+ *
+ *  1. AppleSkin 2.5.1 (forge, 1.20.1) declares `forge = "[47.0.12,)"` and
+ *     nothing else. `collectMinecraftVersionHints` returned no hint at all, so
+ *     `mappingsSource: "auto"` failed with E_MAPPINGS_MISSING and left 152
+ *     `m_` / 43 `f_` SRG names in 19 files. Forge's release line pins the game
+ *     version (47 is 1.20.1) and NeoForge spells it out (21.1.199 is 1.21.1).
+ *  2. Trinkets 3.10.0 (fabric, 1.21.1) declares `minecraft = ">1.18"`, the
+ *     minimum it tolerates. Reading that as the target downloads 1.18
+ *     mappings for a 1.21.1 jar — which looks like a broken rename rather than
+ *     the wrong table, so the report has to say what it did.
+ *
+ * Everything here is synthetic and offline: the jars are written by the test.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const minecraftVersion = await load('core/minecraft-version.js')
+const toolSchema = await load('tool/schema.js')
+const toolExecute = await load('tool/execute.js')
+const configModule = await load('config.js')
+const zipper = await load('core/zipper.js')
+const { ZipArchive } = await load('core/zip.js')
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v450-version-hints-'))
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } catch (error) {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}\n         ${error.message}\n`)
+  }
+}
+
+/** Write a jar whose only metadata is `entries`, then read its hints back. */
+async function hintsFor(name, entries) {
+  const jarPath = path.join(base, name)
+  await zipper.writeZip(jarPath, entries)
+  const archive = await ZipArchive.open(jarPath)
+  try {
+    return await minecraftVersion.collectMinecraftVersionHints(archive)
+  } finally {
+    await archive.close?.()
+  }
+}
+
+const forgeToml = (loaderVersion, dependency) => `modLoader="javafml"
+loaderVersion="${loaderVersion}"
+license="MIT"
+
+[[mods]]
+modId="appleskin"
+version="2.5.1"
+
+[[dependencies.appleskin]]
+    modId="forge"
+    mandatory=true
+    versionRange="${dependency}"
+    ordering="NONE"
+    side="BOTH"
+`
+
+const selectedFrom = (hints) => minecraftVersion.selectMinecraftVersion(hints)
+
+/* ------------------------------------------------------------------ fixtures */
+
+await check('a Forge release line resolves the game version', async () => {
+  const hints = await hintsFor('forge-line.jar', [
+    { name: 'META-INF/mods.toml', data: forgeToml('[47,)', '[47.0.12,)') },
+  ])
+  const selected = selectedFrom(hints)
+  assert.equal(selected?.value, '1.20.1', 'forge 47 is 1.20.1')
+  assert.equal(selected?.kind, 'loader-derived')
+})
+
+await check('a Forge jar that also pins minecraft keeps the explicit pin', async () => {
+  const toml = forgeToml('[47,)', '[47.1.0,)').replace(
+    '[[dependencies.appleskin]]',
+    `[[dependencies.appleskin]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20,1.20.2)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.appleskin]]`,
+  )
+  const hints = await hintsFor('forge-pinned.jar', [{ name: 'META-INF/mods.toml', data: toml }])
+  const selected = selectedFrom(hints)
+  assert.equal(selected?.value, '1.20.1', 'the 1.20.1 inferred from [1.20,1.20.2) wins')
+})
+
+await check('a NeoForge build number spells out the game version', async () => {
+  const toml = `modLoader="javafml"
+loaderVersion="[2,)"
+license="LGPL-3.0-only"
+
+[[mods]]
+modId="kubejs"
+version="2101.7.2"
+
+[[dependencies.kubejs]]
+    modId="neoforge"
+    mandatory=true
+    versionRange="[21.1.199,)"
+    ordering="NONE"
+    side="BOTH"
+`
+  const hints = await hintsFor('neoforge.jar', [{ name: 'META-INF/neoforge.mods.toml', data: toml }])
+  const selected = selectedFrom(hints)
+  assert.equal(selected?.value, '1.21.1', 'neoforge 21.1.199 is 1.21.1')
+  assert.equal(selected?.kind, 'loader-derived')
+})
+
+await check('NeoForge 26.x keeps its own numbering', async () => {
+  const hints = await hintsFor('neoforge-26.jar', [
+    {
+      name: 'META-INF/neoforge.mods.toml',
+      data: `modLoader="javafml"\nloaderVersion="[1,)"\nlicense="MIT"\n\n[[mods]]\nmodId="demo"\nversion="1.0"\n\n[[dependencies.demo]]\n    modId="neoforge"\n    versionRange="[26.4.1.7-beta,)"\n`,
+    },
+  ])
+  assert.equal(selectedFrom(hints)?.value, '26.4.1', '26.4.1.7-beta is 26.4.1')
+})
+
+await check('a release line that served two versions yields no hint', async () => {
+  // Forge 49.0.x is 1.20.3 and 49.2.x is 1.20.4; guessing would download the
+  // wrong table half the time, so the line is absent on purpose.
+  const hints = await hintsFor('forge-49.jar', [
+    { name: 'META-INF/mods.toml', data: forgeToml('[49,)', '[49.0.30,)') },
+  ])
+  assert.equal(selectedFrom(hints), undefined, 'no hint rather than a coin flip')
+})
+
+await check('a Fabric jar never derives a version from its loader', async () => {
+  const hints = await hintsFor('fabric-loader-only.jar', [
+    {
+      name: 'fabric.mod.json',
+      data: JSON.stringify({ schemaVersion: 1, id: 'demo', version: '1.0.0', depends: { fabricloader: '>=0.15.0' } }),
+    },
+  ])
+  assert.equal(selectedFrom(hints), undefined, 'fabricloader numbering is independent of the game')
+})
+
+/* ------------------------------------------------------------- coarse hints  */
+
+await check('a minimum bound is reported as coarse, a release as exact', () => {
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('lower-bound-exclusive'), true)
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('lower-bound'), true)
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('wildcard'), true)
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('loose'), true)
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('exact'), false)
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('loader-derived'), false)
+  assert.equal(minecraftVersion.isCoarseMinecraftVersionHint('range-inferred'), false)
+})
+
+await check('preflight flags a bound it had to trust', async () => {
+  const jarPath = path.join(base, 'trinkets-like.jar')
+  await zipper.writeZip(jarPath, [
+    {
+      name: 'fabric.mod.json',
+      data: JSON.stringify({
+        schemaVersion: 1,
+        id: 'trinkets',
+        version: '3.10.0',
+        depends: { minecraft: '>1.18', fabricloader: '>=0.7.0' },
+      }),
+    },
+  ])
+  const report = await toolExecute.executeDecompileTool(
+    { jarPath, iOwnTheRights: true, mode: 'preflight' },
+    {
+      cwd: base,
+      pluginRoot: path.join(here, '..'),
+      config: configModule.normalizeConfig({ taskCacheDir: path.join(base, 'cache') }),
+    },
+  )
+  const codes = report.preflight.risks.map((risk) => risk.code)
+  assert.ok(codes.includes('MC_VERSION_COARSE'), `expected MC_VERSION_COARSE, got ${codes.join(',')}`)
+  assert.equal(report.preflight.declaredMinecraftVersion, '>1.18')
+})
+
+/* ------------------------------------------------------------------- cleanup */
+
+await rm(base, { recursive: true, force: true })
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
 ```
 
 ## tsconfig.json

@@ -45,6 +45,15 @@ export interface MappingTable {
   fields: Map<string, string>
   methods: Map<string, string>
   /**
+   * Alternate member keys, the member-side counterpart of [`aliases`]: a chained
+   * table keeps its base spelling in `fields`/`methods` (Mojang `official`, so
+   * `a.a`), while a decompiled jar references the middle spelling
+   * (`net/minecraft/class_329.method_1234`). Without these, member names stay
+   * `method_1234` in every Fabric source even though the table knows `tick`.
+   */
+  fieldAliases?: Map<string, string>
+  methodAliases?: Map<string, string>
+  /**
    * `${ownerObf}.${obf}${descriptor}` -> readable name, for methods only.
    * Obfuscated names are not unique per class, so this is the key that can
    * actually compose a TSRG `obf -> SRG` table with Mojang `obf -> named`.
@@ -146,6 +155,14 @@ function putMember(table: MappingTable, owner: string, obf: string, named: strin
   else table.methods.set(key, named)
 }
 
+/** Record an extra spelling of the same member, mirroring [`putClassAlias`]. */
+function putMemberAlias(table: MappingTable, owner: string, obf: string, named: string, kind: 'field' | 'method'): void {
+  if (obf === '' || named === '' || obf === named) return
+  const key = `${slash(owner)}.${obf}`
+  const target = kind === 'field' ? (table.fieldAliases ??= new Map()) : (table.methodAliases ??= new Map())
+  target.set(key, named)
+}
+
 /**
  * Obfuscated member names repeat inside a class (`eog` has six `a` methods),
  * so `owner.name` alone silently overwrites five of them. Both Mojang's
@@ -231,6 +248,12 @@ export function descriptorOfMethod(returnType: string, params: string): string {
  * and SRG names into MCP names.
  */
 export function chainTables(base: MappingTable, overlay: MappingTable): MappingTable {
+  // Remember the middle spelling of every owner before the class pass rewrites
+  // `base.classes` in place: the member passes below need to look the overlay up
+  // under the middle owner, and reading `base.classes` after the rewrite returns
+  // the readable name instead, so nothing matched and every chained table kept
+  // `method_1234` / `m_12345_` member names.
+  const middleOf = new Map(base.classes)
   for (const [obf, middle] of [...base.classes]) {
     // The overlay may be keyed by the official name (`a`) while `middle` is an
     // intermediary name (`net/minecraft/class_310`), hence the alias fallback.
@@ -242,22 +265,56 @@ export function chainTables(base: MappingTable, overlay: MappingTable): MappingT
     putClassAlias(base, middle, readable)
   }
 
-  const chainMembers = (members: Map<string, string>, overlayMembers: Map<string, string>): void => {
+  const chainMembers = (
+    members: Map<string, string>,
+    overlayMembers: Map<string, string>,
+    kind: 'field' | 'method',
+  ): void => {
     for (const [key, middle] of [...members]) {
       const dot = key.lastIndexOf('.')
       if (dot < 0) continue
       const owner = key.slice(0, dot)
       // Overlay owners are middle-name classes; resolve the middle owner of the
       // base owner first, then look the member up under it.
-      const middleOwner = base.classes.get(owner)
+      const middleOwner = middleOf.get(owner)
       if (middleOwner === undefined) continue
       const resolved = overlayMembers.get(`${middleOwner}.${middle}`)
-      if (resolved !== undefined) members.set(key, resolved)
+      if (resolved === undefined) continue
+      members.set(key, resolved)
+      // Keep the middle member spelling resolvable: a decompiled Fabric jar calls
+      // `method_1234` / reads `field_5678`, never the Mojang `a`/`b`.
+      putMemberAlias(base, middleOwner, middle, resolved, kind)
     }
   }
 
-  chainMembers(base.fields, overlay.fields)
-  chainMembers(base.methods, overlay.methods)
+  /**
+   * Harvest aliases from the overlay side as well.
+   *
+   * `chainMembers` walks `base`, whose member keys are the obfuscated spelling
+   * and therefore collide: an obfuscated class has several members called `a`,
+   * and `putMember` keeps only the last of them. The parsed yarn table is keyed
+   * by the middle namespace (`net/minecraft/class_1799.method_7909`), so it is
+   * complete — reading it directly recovers the ~50% of rows the base pass
+   * drops (measured on intermediary 1.21.1: 41 243 tiny rows, 20 188 keys).
+   * Only the owner needs translating, from the middle spelling to the readable
+   * one, which is what `overlay.classes` already holds.
+   */
+  const harvestOverlay = (overlayMembers: Map<string, string>, kind: 'field' | 'method'): void => {
+    for (const [key, named] of overlayMembers) {
+      const dot = key.lastIndexOf('.')
+      if (dot <= 0) continue
+      const middleOwner = key.slice(0, dot)
+      const member = key.slice(dot + 1)
+      if (member === '' || named.includes('$')) continue
+      const readableOwner = overlay.classes.get(middleOwner) ?? overlay.aliases.get(middleOwner) ?? middleOwner
+      putMemberAlias(base, readableOwner, member, named, kind)
+    }
+  }
+
+  chainMembers(base.fields, overlay.fields, 'field')
+  chainMembers(base.methods, overlay.methods, 'method')
+  harvestOverlay(overlay.fields, 'field')
+  harvestOverlay(overlay.methods, 'method')
   base.origin = `${base.origin} + ${overlay.origin}`
   base.digest = combineDigests(base.digest, overlay.digest)
   return finalize(base)
@@ -563,6 +620,33 @@ export function applyAliases(table: MappingTable, aliases: { fields?: Map<string
 /* download + load                                                            */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * A readable reason for a failed download.
+ *
+ * `fetch` reports every transport failure as the bare string "fetch failed" and
+ * hides the real one — `ECONNRESET`, `ENOTFOUND`, a proxy handshake timeout — in
+ * `error.cause` (or in `cause.errors` for an aggregate). Without digging it out
+ * the message cannot tell a dead proxy from a wrong URL, so a retry looks
+ * identical to a genuinely missing mapping set.
+ */
+function networkReason(error: unknown): string {
+  const base = error instanceof Error ? error.message : String(error)
+  const cause = (error as { cause?: unknown } | null)?.cause
+  const codes: string[] = []
+  const collect = (value: unknown): void => {
+    if (value === null || typeof value !== 'object') return
+    const code = (value as { code?: unknown }).code
+    if (typeof code === 'string' && code !== '') codes.push(code)
+    const message = (value as { message?: unknown }).message
+    if (typeof message === 'string' && message !== '' && message !== base) codes.push(message)
+    const nested = (value as { errors?: unknown }).errors
+    if (Array.isArray(nested)) for (const item of nested) collect(item)
+  }
+  collect(cause)
+  if (codes.length === 0) return base
+  return `${base} (${[...new Set(codes)].join('; ')})`
+}
+
 async function fetchBuffer(url: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Buffer> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(new Error(`timeout after ${options.timeoutMs ?? 60_000}ms`)), options.timeoutMs ?? 60_000)
@@ -583,7 +667,7 @@ async function fetchBuffer(url: string, options: { signal?: AbortSignal; timeout
     return Buffer.from(await response.arrayBuffer())
   } catch (error) {
     if (error instanceof DecompileError) throw error
-    throw new DecompileError('E_MAPPINGS_UNAVAILABLE', `Could not download ${url}: ${(error as Error).message}`, {
+    throw new DecompileError('E_MAPPINGS_UNAVAILABLE', `Could not download ${url}: ${networkReason(error)}`, {
       hint: 'Check network access to maven.minecraftforge.net / maven.fabricmc.net / piston-meta.mojang.com, or pass mappingsPath with a local file.',
       cause: error,
     })
