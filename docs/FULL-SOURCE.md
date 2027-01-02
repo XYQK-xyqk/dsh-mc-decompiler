@@ -1,16 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v4.6.0
+# FULL SOURCE — dsh-mc-decompiler v4.7.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（275 files，共 99116 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（276 files，共 99486 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3733 |
+| CHANGELOG.md | 3761 |
 | CHANGELOG_6.md | 146 |
 | LICENSE | 28 |
-| README.md | 2394 |
+| README.md | 2396 |
 | cordis.patch.yml | 60 |
-| package.json | 142 |
+| package.json | 143 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -120,12 +120,12 @@
 | src/forward/engineering/apicompat.ts | 362 |
 | src/forward/engineering/apisurface.ts | 3853 |
 | src/forward/engineering/ci.ts | 231 |
-| src/forward/engineering/compat.ts | 235 |
+| src/forward/engineering/compat.ts | 245 |
 | src/forward/engineering/matrix.ts | 482 |
 | src/forward/engineering/mkdocs.ts | 239 |
 | src/forward/engineering/refactor.ts | 618 |
 | src/forward/engineering/semver.ts | 309 |
-| src/forward/engineering/shared.ts | 146 |
+| src/forward/engineering/shared.ts | 187 |
 | src/forward/engineering/split.ts | 263 |
 | src/forward/index.ts | 90 |
 | src/forward/jei.ts | 171 |
@@ -133,7 +133,7 @@
 | src/forward/packing.ts | 385 |
 | src/forward/perf.ts | 262 |
 | src/forward/platform.ts | 334 |
-| src/forward/recipes.ts | 745 |
+| src/forward/recipes.ts | 790 |
 | src/forward/registry.ts | 559 |
 | src/forward/run.ts | 135 |
 | src/forward/schema.ts | 275 |
@@ -278,6 +278,7 @@
 | test/v440-mapping-chain.mjs | 230 |
 | test/v450-version-hints.mjs | 209 |
 | test/v460-polish.mjs | 198 |
+| test/v470-multimodule-scan.mjs | 243 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -302,6 +303,34 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.7.0] — 2027-01-02
+
+主题：**多模块 Gradle 工程的共享源码扫描与配方审计不再只看工程根目录**。修复 v4.6.0 真实多加载器验收暴露的 `projectSources` / `recipe-audit` 假阴性；不改变 v3.x 别名策略，不改动 `FORWARD_TARGETS`。
+
+### 1. `projectSources()` 支持 Gradle 子模块（`src/forward/engineering/shared.ts`）
+
+- 复用 `discoverModuleDirs(root)`（来自 `src/forward/util.ts`）并按模块遍历 `src/main/java` 与 `src/main/kotlin`。根模块始终先扫，`relative` 保持原来的包内相对路径，单模块工程输出与旧版逐字节一致；子模块的 `relative` 为 `<module>/<包内相对路径>`（例如 `common/com/example/Shared.java`），避免不同模块同名包/文件冲突并保留定位能力。
+- `ProjectSource` 增加可选 `module?: string`（仅子模块设置）；用 `Set` 按绝对路径去重；所有模块共享 `maxFiles` 总预算并在 `signal` 中止时返回已收集结果。下游 `apicompat` / `semver` / `mkdocs` / `refactor` / `split` 按包声明或 basename 消费，单模块路径不变，`compareRoot` 与 `currentRoot` 规则对称。
+- `COMPAT_NO_SOURCES`（`src/forward/engineering/compat.ts`）文案改为提示根模块与 Gradle 子模块的 `<module>/src/main/{java,kotlin}`，不再只写死根 `src/main/java`；同时把平台专用模块（`NeoForge/`、`Forge/`、`platforms/...`）纳入泄漏过滤规则，并让 `perTarget` / `COMPAT_TARGET_RISK` 只统计过滤后的共享命中，避免把在平台子模块里的 `NeoForge` 合法引用误判为泄漏。
+
+### 2. `recipe-audit` 扫描多模块资源与注册表（`src/forward/recipes.ts`）
+
+- `scanProject()` 复用 `discoverModuleDirs(root)`：根模块保留原来的递归遍历与相对路径/表格短路径（单模块行为与 finding 不变），每个子模块额外扫描自己的 `<module>/src/main/resources/data/**` JSON（Java 注册表源码由根递归遍历覆盖，模块 Java 也参与 ID 扫描），绝对路径去重并共享 `maxFiles`。
+- `TAG_PATH` / `POTION_PATH` 兼容可选模块前缀；`displayResourcePath()` 仅剥离根路径前缀 `src/main/resources/data/`，子模块表格行保留完整可追溯路径（如 `Debug/src/main/resources/data/jei/recipe/diamond_shield_decoration.json`）。
+- `RECIPE_NONE_FOUND` 文案兼容根与 `<module>/src/main/resources/data/<namespace>/recipe/` 写法。
+
+### 3. 真实样本复测（Cloth Config / JEI，显式 `fabric 1.21.1` / `neoforge 26.1`）
+
+- **JEI `neoforge 26.1`**：`recipe-audit` 由 v4.6 的 `0 recipe file(s)` / `RECIPE_NONE_FOUND` 变为 **2 个**（`Debug/src/main/resources/data/jei/recipe/diamond_shield_decoration.json`、`gold_shield_decoration.json`），目标格式 `RECIPE_CLEAN` + `RECIPE_VANILLA_UNCHECKED`，0 error / 0 warning；`cross-platform-precheck` 由 `COMPAT_NO_SOURCES` 的 `nothing to check` 变为覆盖 **854** 个 `projectSources`（`src/main/{java,kotlin}`；semantic-migrate 统计全部 1296 个 `.java`，含自定义 source set）且 **0 hazards**，无 `COMPAT_NO_SOURCES` / `COMPAT_NEOFORGE_LEAK`。
+- **Cloth Config `fabric 1.21.1`**：`cross-platform-precheck` 由 `COMPAT_NO_SOURCES` 变为实际扫描 **150** 个 `.java` 并报告 12 条 `COMPAT_RESOURCELOCATION_CTOR`（均在 `common/src/main/java/...`，是 `ResourceLocation` 旧构造器在显式 1.21.1 目标下的真实规则命中，不是扫描误报）；`recipe-audit` 仍为 0 个配方并给 `RECIPE_NONE_FOUND`（该工程确实无配方 JSON，属正确结果）；整体 `ok:false`（4/4 阶段跑完，1 个阶段有 error issue），不再是 v4.6 的假阴性 `ok:true`。
+- `dependency-check` / `semantic-migrate` 数字保持不变；复测未见新的 semantic 异常。完整前后对照见 `docs/reports/2027-01-02-v470-multimodule-scan.md`。
+
+### 4. 回归测试与版本文档
+
+- 新增 `test/v470-multimodule-scan.mjs`（4 项离线合成检查）：多模块 `projectSources`（java/kotlin、去重、`maxFiles`、abort）、多模块 `cross-platform-precheck`（无 `COMPAT_NO_SOURCES` 且平台模块不泄漏）、多模块 `recipe-audit`（命中 `Debug/...` 配方路径且无 `RECIPE_NONE_FOUND`）、纯单模块 `projectSources` 与 `recipe-audit` 的 `relative` / findings 回归守卫。
+- `package.json` 与 `src/common/version.ts` 升至 `4.7.0`；`scripts.test` 接入新套件并增加 `features-v470-multimodule-scan` 独立脚本。
+- 全量实测 **2439 checks, 0 failed**（83 套件）；README 目录树、测试命令/求和式、`docs/maintenance/checklist.md` 与 `docs/reports/README.md` 索引/checks 链同步为 2439。
 
 ## [4.6.0] — 2027-01-02
 
@@ -4557,6 +4586,7 @@ dsh-mc-decompiler/
 │   ├── v440-mapping-chain.mjs # 10 项检查（v4.4.0：Fabric intermediary + yarn 链式映射改写类与成员名）
 │   ├── v450-version-hints.mjs # 8 项检查（v4.5.0：Forge/NeoForge 加载器版本推导、粗下界提示与 MC_VERSION_COARSE）
 │   ├── v460-polish.mjs    # 5 项检查（v4.6.0：Forge 发布线截止校验、MC_VERSION_COARSE 指引与 recommendation 联动）
+│   ├── v470-multimodule-scan.mjs # 4 项检查（v4.7.0：多模块 projectSources 与 recipe-audit 扫描、单模块兼容守卫）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -4765,9 +4795,10 @@ node test/v430-gradle-deps.mjs    # 7 项（v4.3.0：多模块 Gradle + Kotlin/G
 node test/v440-mapping-chain.mjs  # 10 项（v4.4.0：Fabric 链式映射类与成员改写）
 node test/v450-version-hints.mjs  # 8 项（v4.5.0：加载器版本推导与 MC_VERSION_COARSE）
 node test/v460-polish.mjs         # 5 项（v4.6.0：Forge 发布线、MC_VERSION_COARSE 文案与 recommendation 联动）
+node test/v470-multimodule-scan.mjs # 4 项（v4.7.0：多模块 projectSources、cross-platform-precheck 与 recipe-audit 扫描）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2435 项检查
-本机实测结果：**2435 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2439 项检查
+本机实测结果：**2439 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 4 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -6682,7 +6713,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.6.0",
+  "version": "4.7.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6711,7 +6742,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/v460-polish.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/v460-polish.mjs && node test/v470-multimodule-scan.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6793,7 +6824,8 @@ livedemo/
     "features-v430-gradle-deps": "node test/v430-gradle-deps.mjs",
     "features-v440-mapping-chain": "node test/v440-mapping-chain.mjs",
     "features-v450-version-hints": "node test/v450-version-hints.mjs",
-    "features-v460-polish": "node test/v460-polish.mjs"
+    "features-v460-polish": "node test/v460-polish.mjs",
+    "features-v470-multimodule-scan": "node test/v470-multimodule-scan.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -24243,7 +24275,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.6.0'
+export const PLUGIN_VERSION = '4.7.0'
 ```
 
 ## src/config.ts
@@ -45974,6 +46006,12 @@ interface CompatRule {
   applies: (mcVersion: string, javaVersion: 17 | 21 | 25) => boolean
 }
 
+function isPlatformSource(source: ProjectSource): boolean {
+  const module = source.module ?? ''
+  if (/^platforms[\\/]/i.test(module) || /^(?:forge|neoforge)(?:$|[-_.])/i.test(module)) return true
+  return /platforms[\\/]|\/src\/main\/java\/.*\/(forge|neoforge)[\\/]/i.test(source.relative)
+}
+
 function versionAtLeast(version: string, floor: string): boolean {
   const a = version.split('.').map((part) => Number.parseInt(part, 10) || 0)
   const b = floor.split('.').map((part) => Number.parseInt(part, 10) || 0)
@@ -46080,8 +46118,9 @@ export async function runCrossPlatformPrecheck(args: ForwardToolArgs, signal?: A
   const sources = await projectSources(context.root, args.maxFiles, signal)
   if (sources.length === 0) {
     report.findings.push(
-      finding('warning', 'COMPAT_NO_SOURCES', `no Java sources under ${path.join(context.root, 'src/main/java')}`, {
-        suggestion: 'Point `root` at the mod project.',
+      finding('warning', 'COMPAT_NO_SOURCES',
+        `no Java or Kotlin sources under the root module or its Gradle submodules (looked for src/main/java and src/main/kotlin in ${context.root} and <module>/src/main/{java,kotlin})`, {
+        suggestion: 'Point `root` at a Gradle root or module directory that contains src/main/java or src/main/kotlin.',
       }),
     )
     report.summary = 'nothing to check'
@@ -46104,14 +46143,16 @@ export async function runCrossPlatformPrecheck(args: ForwardToolArgs, signal?: A
         })
         if (affected.length === 0) continue
         hits.push({ rule, source, line: index + 1, text: line.trim(), targets: affected })
-        for (const target of affected) perTarget.set(target, (perTarget.get(target) ?? 0) + 1)
       }
     }
   }
 
   // Only the platform-agnostic source set can be wrong for "every" target; a file
   // already inside a platform project is allowed to name its own loader.
-  const sharedHits = hits.filter((hit) => !/platforms[\\/]|\/src\/main\/java\/.*\/(forge|neoforge)[\\/]/i.test(hit.source.relative))
+  const sharedHits = hits.filter((hit) => !isPlatformSource(hit.source))
+  for (const hit of sharedHits) {
+    for (const target of hit.targets) perTarget.set(target, (perTarget.get(target) ?? 0) + 1)
+  }
   const findings: ModuleFinding[] = sharedHits.slice(0, 60).map((hit) =>
     finding(hit.rule.severity, `COMPAT_${hit.rule.id}`, `${hit.rule.message} — fails on ${hit.targets.map(targetSlug).join(', ')}`, {
       file: hit.source.absolute,
@@ -46141,7 +46182,7 @@ export async function runCrossPlatformPrecheck(args: ForwardToolArgs, signal?: A
   const errors = sharedHits.filter((hit) => hit.rule.severity === 'error').length
   report.summary = `${sharedHits.length} hazard(s) (${errors} hard) across ${sources.length} file(s) and ${context.targets.length} target(s)`
   report.notes.push(
-    'A file inside `platforms/<slug>/` is allowed to name its own loader; only the shared source set is checked for leaks.',
+    'A file inside `platforms/<slug>/` or a platform-specific Gradle module (forge/neoforge) is allowed to name its own loader; only shared modules are checked for leaks.',
     'The API rules cover a handful of well-known removals, not the whole Minecraft surface: a clean result means "no known hazard", not "compiles everywhere".',
     'Behaviour is not modelled — a method that exists on both versions with different semantics will not be flagged.',
   )
@@ -47867,7 +47908,7 @@ import { readTextFile, walkFiles } from '../../toolkit/javasource.js'
 import type { ForwardTarget } from '../types.js'
 import { profileFor } from '../types.js'
 import type { ForwardToolArgs } from '../schema.js'
-import { detectFlavor, detectModId, packageToPath } from '../util.js'
+import { detectFlavor, detectModId, discoverModuleDirs, packageToPath } from '../util.js'
 
 export interface EngineeringContext {
   root: string
@@ -47919,6 +47960,8 @@ export function targetSlug(target: ForwardTarget): string {
 export interface ProjectSource {
   /** `com/example/mod/Foo.java` relative to the source root. */
   relative: string
+  /** Gradle subproject directory relative to the project root; omitted for root sources. */
+  module?: string
   absolute: string
   text: string
   /**
@@ -47939,28 +47982,66 @@ export const SOURCE_ROOTS = [
  * Every Java and Kotlin file under `src/main/java` and `src/main/kotlin`, in
  * walk order; Java first so a mixed project keeps a stable type order. A pure
  * Java project walks exactly the files it walked before 1.7.0.
+ *
+ * The project root is scanned first and keeps its package-relative `relative`,
+ * so a single-module project returns byte-for-byte what it returned before
+ * multi-module support. Gradle subprojects discovered by `discoverModuleDirs`
+ * follow in the same Java-then-Kotlin order, with `relative` prefixed by the
+ * module directory (`common/com/example/Foo.java`): equal package paths in two
+ * modules stay distinct and a finding can be traced to the module that owns it.
+ * Files are de-duplicated by absolute path, and one total `maxFiles` budget and
+ * abort signal cover every module.
  */
 export async function projectSources(
   root: string,
   maxFiles: number | undefined,
   signal?: AbortSignal,
 ): Promise<ProjectSource[]> {
+  const aborted = (): boolean => signal?.aborted === true
+  if (aborted()) return []
   const out: ProjectSource[] = []
   const budget = maxFiles ?? 20_000
-  for (const sourceRoot of SOURCE_ROOTS) {
-    if (out.length >= budget) break
-    const directory = path.join(root, sourceRoot.directory)
-    const relatives = await walkFiles(directory, (relative) => relative.toLowerCase().endsWith(sourceRoot.extension), {
-      maxFiles: budget - out.length,
-      ...(signal === undefined ? {} : { signal }),
-    })
-    for (const relative of relatives) {
-      if (signal?.aborted === true) return out
+  const rootAbsolute = path.resolve(root)
+  const seenModules = new Set<string>()
+  const modules: string[] = []
+  for (const moduleDir of await discoverModuleDirs(root)) {
+    const absoluteModule = path.resolve(moduleDir)
+    if (seenModules.has(absoluteModule)) continue
+    seenModules.add(absoluteModule)
+    modules.push(absoluteModule)
+  }
+  const seenFiles = new Set<string>()
+  for (const moduleDir of modules) {
+    if (aborted()) return out
+    if (out.length >= budget) return out
+    const moduleRelative = path.relative(rootAbsolute, moduleDir)
+    const outsideRoot = moduleRelative === '..' || moduleRelative.startsWith(`..${path.sep}`) || path.isAbsolute(moduleRelative)
+    const modulePrefix = moduleRelative === '' || outsideRoot ? '' : `${moduleRelative.split(path.sep).join('/')}/`
+    for (const sourceRoot of SOURCE_ROOTS) {
+      if (aborted()) return out
       if (out.length >= budget) return out
-      const absolute = path.join(directory, relative)
-      const text = await readTextFile(absolute)
-      if (text === undefined) continue
-      out.push({ relative, absolute, text, language: sourceRoot.language })
+      const directory = path.join(moduleDir, sourceRoot.directory)
+      const relatives = await walkFiles(directory, (relative) => relative.toLowerCase().endsWith(sourceRoot.extension), {
+        maxFiles: budget - out.length,
+        ...(signal === undefined ? {} : { signal }),
+      })
+      for (const relative of relatives) {
+        if (aborted()) return out
+        if (out.length >= budget) return out
+        const absolute = path.join(directory, relative)
+        const key = path.resolve(absolute)
+        if (seenFiles.has(key)) continue
+        seenFiles.add(key)
+        const text = await readTextFile(absolute)
+        if (text === undefined) continue
+        out.push({
+          relative: modulePrefix === '' ? relative : `${modulePrefix}${relative}`,
+          ...(modulePrefix === '' ? {} : { module: modulePrefix.slice(0, -1) }),
+          absolute,
+          text,
+          language: sourceRoot.language,
+        })
+      }
     }
   }
   return out
@@ -49830,7 +49911,7 @@ import { makeReport, finishReport, type ModuleFinding, type ModuleReport } from 
 import { applyReportTier } from '../common/tiers.js'
 import { walkFiles, readTextFile } from '../toolkit/javasource.js'
 import { parseJsonLoose, isTable } from '../util/text.js'
-import { detectFlavor, detectModId } from './util.js'
+import { detectFlavor, detectModId, discoverModuleDirs } from './util.js'
 import {
   bareVanillaName,
   describeCoverage,
@@ -49888,6 +49969,15 @@ interface RecipeScan {
 
 const RESOURCE_PREFIX = 'src/main/resources/data/'
 
+/**
+ * Display a data-file path. Root module paths keep the pre-multi-module short
+ * form (`ns/recipe/foo.json`); submodule paths stay fully traceable
+ * (`<module>/src/main/resources/data/ns/recipe/foo.json`).
+ */
+function displayResourcePath(relative: string): string {
+  return relative.startsWith(RESOURCE_PREFIX) ? relative.slice(RESOURCE_PREFIX.length) : relative
+}
+
 /** `minecraft:stick`, `mod:thing`, `#mod:tag` → `{namespace, name, tag}`. */
 export function parseRecipeId(raw: unknown): { namespace: string; name: string; tag: boolean } | undefined {
   if (typeof raw !== 'string') return undefined
@@ -49924,7 +50014,7 @@ function collectOwnedIds(sources: ReadonlyArray<string>): Set<string> {
   return ids
 }
 
-const TAG_PATH = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/
+const TAG_PATH = /^(?:[^/]+\/)*src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/
 
 /** `data/<ns>/tags/<kind>/<name>.json` → `<ns>:<name>` (kind stripped). */
 function tagKeyOf(relative: string): string | undefined {
@@ -49954,7 +50044,7 @@ function tagFolderKindOf(relative: string): RegistryTagKind | undefined {
   return TAG_FOLDER_KINDS[match[2] as string]
 }
 
-const POTION_PATH = /^src\/main\/resources\/data\/([^/]+)\/potion\/(.+)\.json$/
+const POTION_PATH = /^(?:[^/]+\/)*src\/main\/resources\/data\/([^/]+)\/potion\/(.+)\.json$/
 
 /**
  * The only keys an effect id hides behind: `id` in the list form, and `effect` /
@@ -50060,15 +50150,48 @@ function describeRecipe(relative: string, text: string): RecipeFile | string {
 }
 
 async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> {
-  // Registered ids live in src/main/java, recipes in src/main/resources/data,
-  // so one walk covers both trees and the predicate decides which is which.
-  const files = await walkFiles(
-    root,
-    (relative) =>
-      !relative.includes('/build/')
-      && (relative.endsWith('.java') || (relative.startsWith(RESOURCE_PREFIX) && relative.endsWith('.json'))),
-    { maxFiles },
-  )
+  // Registered ids live in src/main/java, recipes in src/main/resources/data.
+  // The root walk keeps its original recursive predicate (Java anywhere under
+  // the root, data JSON under the root's own src/main/resources/data), so a
+  // single-module project enumerates exactly the same files in the same order.
+  // Submodules discovered by Gradle then contribute their own
+  // `<module>/src/main/resources/data/**` JSON; their `.java` files are already
+  // reached by the root recursive walk. Every path is de-duplicated by its
+  // absolute location and the combined list shares one maxFiles budget.
+  const rootAbsolute = path.resolve(root)
+  const seenModules = new Set<string>()
+  const modules: string[] = []
+  for (const moduleDir of await discoverModuleDirs(root)) {
+    const absoluteModule = path.resolve(moduleDir)
+    if (seenModules.has(absoluteModule)) continue
+    seenModules.add(absoluteModule)
+    modules.push(absoluteModule)
+  }
+  const files: Array<{ absolute: string; relative: string }> = []
+  const seenFiles = new Set<string>()
+  for (const moduleDir of modules) {
+    if (files.length >= maxFiles) break
+    const moduleRelative = path.relative(rootAbsolute, moduleDir)
+    const outsideRoot = moduleRelative === '..' || moduleRelative.startsWith(`..${path.sep}`) || path.isAbsolute(moduleRelative)
+    const isRootModule = moduleRelative === ''
+    const prefix = moduleRelative === '' || outsideRoot ? '' : `${moduleRelative.split(path.sep).join('/')}/`
+    const relatives = await walkFiles(
+      moduleDir,
+      (relative) =>
+        !relative.includes('/build/')
+        && ((isRootModule && relative.endsWith('.java'))
+          || (relative.startsWith(RESOURCE_PREFIX) && relative.endsWith('.json'))),
+      { maxFiles: maxFiles - files.length },
+    )
+    for (const relative of relatives) {
+      if (files.length >= maxFiles) break
+      const absolute = path.join(moduleDir, relative)
+      const key = path.resolve(absolute)
+      if (seenFiles.has(key)) continue
+      seenFiles.add(key)
+      files.push({ absolute, relative: `${prefix}${relative}` })
+    }
+  }
   const recipes: RecipeFile[] = []
   const unparseable: RecipeScan['unparseable'] = []
   const declaredTags = new Set<string>()
@@ -50076,9 +50199,10 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
   const potions: PotionFile[] = []
   const potionUnparseable: RecipeScan['potionUnparseable'] = []
   const javaSources: string[] = []
-  for (const relative of files) {
+  for (const file of files) {
+    const relative = file.relative
     if (relative.endsWith('.java')) {
-      const text = await readTextFile(path.join(root, relative))
+      const text = await readTextFile(file.absolute)
       if (text !== undefined) javaSources.push(text)
       continue
     }
@@ -50086,7 +50210,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     if (tag !== undefined) declaredTags.add(tag)
     const tagKind = tagFolderKindOf(relative)
     if (tagKind !== undefined) {
-      const text = await readTextFile(path.join(root, relative))
+      const text = await readTextFile(file.absolute)
       if (text !== undefined) {
         let payload: unknown
         try {
@@ -50103,7 +50227,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
       }
     }
     if (POTION_PATH.test(relative)) {
-      const potionText = await readTextFile(path.join(root, relative))
+      const potionText = await readTextFile(file.absolute)
       if (potionText === undefined) {
         potionUnparseable.push({ relative, reason: 'the file could not be read' })
         continue
@@ -50128,7 +50252,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
       continue
     }
     if (!/\/(recipe|recipes)\//.test(relative)) continue
-    const text = await readTextFile(path.join(root, relative))
+    const text = await readTextFile(file.absolute)
     if (text === undefined) {
       unparseable.push({ relative, reason: 'the file could not be read' })
       continue
@@ -50194,8 +50318,9 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
 
   if (scan.scannedRecipes === 0) {
     report.findings.push(
-      finding('warning', 'RECIPE_NONE_FOUND', `no recipe JSON under ${RESOURCE_PREFIX}<namespace>/{recipe,recipes} in ${root}`, {
-        suggestion: 'Check that the project keeps recipes under src/main/resources/data/<namespace>/recipe/.',
+      finding('warning', 'RECIPE_NONE_FOUND',
+        `no recipe JSON under ${RESOURCE_PREFIX}<namespace>/{recipe,recipes} or <module>/${RESOURCE_PREFIX}<namespace>/{recipe,recipes} in ${root}`, {
+        suggestion: 'Check that the project keeps recipes under src/main/resources/data/<namespace>/recipe/ or <module>/src/main/resources/data/<namespace>/recipe/.',
       }),
     )
   }
@@ -50470,7 +50595,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
         headers: ['File', 'Type', 'Result'],
         rows: scan.recipes
           .slice(0, 40)
-          .map((recipe) => [recipe.relative.replace(RESOURCE_PREFIX, ''), recipe.type, `${recipe.resultCount}x ${recipe.resultId ?? '?'}`]),
+          .map((recipe) => [displayResourcePath(recipe.relative), recipe.type, `${recipe.resultCount}x ${recipe.resultId ?? '?'}`]),
       },
       {
         title: 'Tags referenced',
@@ -50495,7 +50620,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
                   snapshot === undefined || !snapshotCovers(snapshot, 'potion_effect')
                     ? '-'
                     : String(potion.effectIds.filter((name) => !snapshotKnows(snapshot, ['potion_effect'], name)).length)
-                return [potion.relative.replace(RESOURCE_PREFIX, ''), potion.effectIds.join(', '), unknown]
+                return [displayResourcePath(potion.relative), potion.effectIds.join(', '), unknown]
               }),
             },
           ]),
@@ -100556,6 +100681,253 @@ await rm(base, { recursive: true, force: true })
 
 process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
 if (failed > 0) process.exitCode = 1
+```
+
+## test/v470-multimodule-scan.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.7.0 — multi-module Gradle projects must expose their submodule sources and
+ * resources to projectSources() and recipe-audit without breaking single-module
+ * relative paths or findings.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { parseForwardArgs } from '../lib/forward/schema.js'
+import { runForward } from '../lib/forward/run.js'
+import { projectSources } from '../lib/forward/engineering/shared.js'
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v470-multimodule-scan-'))
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+async function project(name, files) {
+  const root = path.join(base, name)
+  await mkdir(root, { recursive: true })
+  for (const [relative, text] of Object.entries(files)) {
+    const absolute = path.join(root, relative)
+    await mkdir(path.dirname(absolute), { recursive: true })
+    await writeFile(absolute, text, 'utf8')
+  }
+  return root
+}
+
+const forwardArgs = (raw) =>
+  parseForwardArgs({ ...raw }, { cwd: base, enabled: true, engineering: true })
+
+const codes = (report) => report.findings.map((finding) => finding.code)
+
+const recipeJson = (result, ingredient) => JSON.stringify({
+  type: 'minecraft:crafting_shaped',
+  pattern: ['#'],
+  key: { '#': ingredient },
+  result,
+}, null, 2)
+
+const sharedJava = (packageName, className, registration = '') => [
+  `package com.example.${packageName};`,
+  `public final class ${className} {`,
+  `  static void init() {`,
+  ...(registration === '' ? [] : [`    register("${registration}");`]),
+  `  }`,
+  `}`,
+  '',
+].join('\n')
+
+const multiRoot = await project('multi', {
+  'settings.gradle': [
+    "rootProject.name = 'multi'",
+    "include 'common', 'fabric', 'Debug', 'NeoForge'",
+    '',
+  ].join('\n'),
+  'gradle.properties': [
+    'mod_id=multi',
+    'mod_group_id=com.example',
+    'mod_version=1.0.0',
+    'minecraft_version=1.21.1',
+    '',
+  ].join('\n'),
+  'common/src/main/java/com/example/common/Shared.java': sharedJava('common', 'Shared'),
+  'common/src/main/java/com/example/common/ModItems.java': [
+    'package com.example.common;',
+    'public final class ModItems {',
+    '  static void init() {',
+    '    register("demo_ingot");',
+    '    register("demo_gold");',
+    '  }',
+    '}',
+    '',
+  ].join('\n'),
+  'fabric/src/main/kotlin/com/example/fabric/FabricEntry.kt': [
+    'package com.example.fabric',
+    'class FabricEntry',
+    '',
+  ].join('\n'),
+  'Debug/src/main/java/com/example/debug/DebugThing.java': sharedJava('debug', 'DebugThing'),
+  'Debug/src/main/resources/data/multi/recipe/diamond_shield_decoration.json': recipeJson(
+    { id: 'multi:demo_ingot', count: 1 },
+    { item: 'minecraft:diamond' },
+  ),
+  'Debug/src/main/resources/data/multi/tags/item/demo_materials.json': '{"values":["multi:demo_ingot"]}',
+  'fabric/src/main/resources/data/multi/recipe/gold_shield_decoration.json': recipeJson(
+    { id: 'multi:demo_gold', count: 1 },
+    { tag: '#multi:demo_materials' },
+  ),
+  'NeoForge/src/main/java/com/example/neoforge/PlatformEntry.java': [
+    'package com.example.neoforge;',
+    'import net.neoforged.fml.common.Mod;',
+    '@Mod("multi")',
+    'public final class PlatformEntry {',
+    '}',
+    '',
+  ].join('\n'),
+})
+
+try {
+  await check('projectSources collects java/kotlin from Gradle submodules within maxFiles, without duplicates, and stops on abort', async () => {
+    const sources = await projectSources(multiRoot, 100, undefined)
+    const relatives = sources.map((source) => source.relative).sort()
+    assert.deepEqual(relatives, [
+      'Debug/com/example/debug/DebugThing.java',
+      'NeoForge/com/example/neoforge/PlatformEntry.java',
+      'common/com/example/common/ModItems.java',
+      'common/com/example/common/Shared.java',
+      'fabric/com/example/fabric/FabricEntry.kt',
+    ])
+    assert.equal(new Set(sources.map((source) => path.resolve(source.absolute))).size, sources.length)
+    assert.equal(new Set(sources.map((source) => source.relative)).size, sources.length)
+    assert.equal(sources.find((source) => source.relative.endsWith('Shared.java'))?.module, 'common')
+    assert.equal(sources.find((source) => source.relative.endsWith('FabricEntry.kt'))?.language, 'kotlin')
+    assert.equal(sources.some((source) => source.module === undefined), false, 'root has no src/main sources in this fixture')
+
+    const limited = await projectSources(multiRoot, 2, undefined)
+    assert.equal(limited.length, 2, `maxFiles=2 returned ${limited.length}`)
+    assert.deepEqual(limited.map((source) => source.relative), sources.slice(0, 2).map((source) => source.relative))
+
+    const controller = new AbortController()
+    controller.abort()
+    assert.deepEqual(await projectSources(multiRoot, 100, controller.signal), [])
+  })
+
+  await check('cross-platform-precheck scans submodules without COMPAT_NO_SOURCES or platform-module leak false positives', async () => {
+    const report = await runForward(forwardArgs({
+      mode: 'cross-platform-precheck',
+      root: multiRoot,
+      targets: ['neoforge 26.1', 'fabric 1.21.1'],
+    }))
+    assert.equal(report.ok, true, codes(report).join(','))
+    assert.equal(codes(report).includes('COMPAT_NO_SOURCES'), false)
+    assert.equal(codes(report).includes('COMPAT_NEOFORGE_LEAK'), false)
+    assert.equal(codes(report).includes('COMPAT_TARGET_RISK'), false)
+    assert.equal(codes(report).includes('COMPAT_CLEAN'), true, codes(report).join(','))
+    assert.match(report.summary, /^0 hazard\(s\) \(0 hard\) across 5 file\(s\)/)
+    assert.match(report.notes.join('\n'), /platform-specific Gradle module/)
+
+    const empty = await project('no-sources', { 'settings.gradle': "rootProject.name = 'empty'\n" })
+    const missing = await runForward(forwardArgs({ mode: 'cross-platform-precheck', root: empty, targets: ['neoforge 26.1'] }))
+    const none = missing.findings.find((finding) => finding.code === 'COMPAT_NO_SOURCES')
+    assert.notEqual(none, undefined, codes(missing).join(','))
+    assert.match(none.message, /root module or its Gradle submodules/)
+    assert.match(none.message, /<module>\/src\/main\/\{java,kotlin\}/)
+  })
+
+  await check('recipe-audit finds module recipes, registrations and tags without RECIPE_NONE_FOUND', async () => {
+    const report = await runForward(forwardArgs({
+      mode: 'recipe-audit',
+      root: multiRoot,
+      target: 'neoforge 26.1',
+    }))
+    assert.equal(report.ok, true, codes(report).join(','))
+    assert.equal(codes(report).includes('RECIPE_NONE_FOUND'), false)
+    assert.equal(codes(report).includes('RECIPE_UNKNOWN_ID'), false, codes(report).join(','))
+    assert.equal(codes(report).includes('RECIPE_UNKNOWN_TAG'), false, codes(report).join(','))
+    assert.equal(codes(report).includes('RECIPE_CLEAN'), true, codes(report).join(','))
+    assert.match(report.summary, /^2 recipe file\(s\)/)
+    const recipes = report.data.tables.find((table) => table.title === 'Recipes')
+    assert.notEqual(recipes, undefined, 'Recipes table missing')
+    const files = recipes.rows.map((row) => row[0]).sort()
+    assert.deepEqual(files, [
+      'Debug/src/main/resources/data/multi/recipe/diamond_shield_decoration.json',
+      'fabric/src/main/resources/data/multi/recipe/gold_shield_decoration.json',
+    ])
+  })
+
+  await check('single-module projectSources and recipe-audit keep their relative paths and findings', async () => {
+    const singleRoot = await project('single', {
+      'gradle.properties': [
+        'mod_id=single',
+        'mod_group_id=com.example',
+        'mod_version=1.0.0',
+        'minecraft_version=1.20.1',
+        '',
+      ].join('\n'),
+      'src/main/java/com/example/single/A.java': sharedJava('single', 'A'),
+      'src/main/java/com/example/single/ModItems.java': [
+        'package com.example.single;',
+        'public final class ModItems {',
+        '  static void init() {',
+        '    register("demo_ingot");',
+        '    register("demo_block");',
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+      'src/main/kotlin/com/example/single/K.kt': [
+        'package com.example.single',
+        'class K',
+        '',
+      ].join('\n'),
+      'src/main/resources/data/single/recipes/demo_block.json': recipeJson(
+        { item: 'single:demo_block', count: 1 },
+        { item: 'single:demo_ingot' },
+      ),
+    })
+    const sources = await projectSources(singleRoot, 100, undefined)
+    assert.deepEqual(sources.map((source) => source.relative), [
+      'com/example/single/A.java',
+      'com/example/single/ModItems.java',
+      'com/example/single/K.kt',
+    ])
+    assert.equal(sources.some((source) => 'module' in source), false, 'root sources must not grow a module field')
+    assert.deepEqual(Object.keys(sources[0]).sort(), ['absolute', 'language', 'relative', 'text'])
+    assert.deepEqual((await projectSources(singleRoot, 2, undefined)).map((source) => source.relative), [
+      'com/example/single/A.java',
+      'com/example/single/ModItems.java',
+    ])
+
+    const report = await runForward(forwardArgs({
+      mode: 'recipe-audit',
+      root: singleRoot,
+      target: 'forge 1.20.1',
+    }))
+    assert.equal(report.ok, true, codes(report).join(','))
+    assert.deepEqual([...new Set(codes(report))].sort(), ['RECIPE_CLEAN'])
+    assert.equal(report.data.recipes, 1)
+    const recipes = report.data.tables.find((table) => table.title === 'Recipes')
+    assert.equal(recipes.rows[0][0], 'single/recipes/demo_block.json')
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`\nv4.7.0 multimodule scan: ${passed} passed, ${failed} failed`)
+process.exitCode = failed === 0 ? 0 : 1
 ```
 
 ## tsconfig.json

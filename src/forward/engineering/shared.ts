@@ -14,7 +14,7 @@ import { readTextFile, walkFiles } from '../../toolkit/javasource.js'
 import type { ForwardTarget } from '../types.js'
 import { profileFor } from '../types.js'
 import type { ForwardToolArgs } from '../schema.js'
-import { detectFlavor, detectModId, packageToPath } from '../util.js'
+import { detectFlavor, detectModId, discoverModuleDirs, packageToPath } from '../util.js'
 
 export interface EngineeringContext {
   root: string
@@ -66,6 +66,8 @@ export function targetSlug(target: ForwardTarget): string {
 export interface ProjectSource {
   /** `com/example/mod/Foo.java` relative to the source root. */
   relative: string
+  /** Gradle subproject directory relative to the project root; omitted for root sources. */
+  module?: string
   absolute: string
   text: string
   /**
@@ -86,28 +88,66 @@ export const SOURCE_ROOTS = [
  * Every Java and Kotlin file under `src/main/java` and `src/main/kotlin`, in
  * walk order; Java first so a mixed project keeps a stable type order. A pure
  * Java project walks exactly the files it walked before 1.7.0.
+ *
+ * The project root is scanned first and keeps its package-relative `relative`,
+ * so a single-module project returns byte-for-byte what it returned before
+ * multi-module support. Gradle subprojects discovered by `discoverModuleDirs`
+ * follow in the same Java-then-Kotlin order, with `relative` prefixed by the
+ * module directory (`common/com/example/Foo.java`): equal package paths in two
+ * modules stay distinct and a finding can be traced to the module that owns it.
+ * Files are de-duplicated by absolute path, and one total `maxFiles` budget and
+ * abort signal cover every module.
  */
 export async function projectSources(
   root: string,
   maxFiles: number | undefined,
   signal?: AbortSignal,
 ): Promise<ProjectSource[]> {
+  const aborted = (): boolean => signal?.aborted === true
+  if (aborted()) return []
   const out: ProjectSource[] = []
   const budget = maxFiles ?? 20_000
-  for (const sourceRoot of SOURCE_ROOTS) {
-    if (out.length >= budget) break
-    const directory = path.join(root, sourceRoot.directory)
-    const relatives = await walkFiles(directory, (relative) => relative.toLowerCase().endsWith(sourceRoot.extension), {
-      maxFiles: budget - out.length,
-      ...(signal === undefined ? {} : { signal }),
-    })
-    for (const relative of relatives) {
-      if (signal?.aborted === true) return out
+  const rootAbsolute = path.resolve(root)
+  const seenModules = new Set<string>()
+  const modules: string[] = []
+  for (const moduleDir of await discoverModuleDirs(root)) {
+    const absoluteModule = path.resolve(moduleDir)
+    if (seenModules.has(absoluteModule)) continue
+    seenModules.add(absoluteModule)
+    modules.push(absoluteModule)
+  }
+  const seenFiles = new Set<string>()
+  for (const moduleDir of modules) {
+    if (aborted()) return out
+    if (out.length >= budget) return out
+    const moduleRelative = path.relative(rootAbsolute, moduleDir)
+    const outsideRoot = moduleRelative === '..' || moduleRelative.startsWith(`..${path.sep}`) || path.isAbsolute(moduleRelative)
+    const modulePrefix = moduleRelative === '' || outsideRoot ? '' : `${moduleRelative.split(path.sep).join('/')}/`
+    for (const sourceRoot of SOURCE_ROOTS) {
+      if (aborted()) return out
       if (out.length >= budget) return out
-      const absolute = path.join(directory, relative)
-      const text = await readTextFile(absolute)
-      if (text === undefined) continue
-      out.push({ relative, absolute, text, language: sourceRoot.language })
+      const directory = path.join(moduleDir, sourceRoot.directory)
+      const relatives = await walkFiles(directory, (relative) => relative.toLowerCase().endsWith(sourceRoot.extension), {
+        maxFiles: budget - out.length,
+        ...(signal === undefined ? {} : { signal }),
+      })
+      for (const relative of relatives) {
+        if (aborted()) return out
+        if (out.length >= budget) return out
+        const absolute = path.join(directory, relative)
+        const key = path.resolve(absolute)
+        if (seenFiles.has(key)) continue
+        seenFiles.add(key)
+        const text = await readTextFile(absolute)
+        if (text === undefined) continue
+        out.push({
+          relative: modulePrefix === '' ? relative : `${modulePrefix}${relative}`,
+          ...(modulePrefix === '' ? {} : { module: modulePrefix.slice(0, -1) }),
+          absolute,
+          text,
+          language: sourceRoot.language,
+        })
+      }
     }
   }
   return out

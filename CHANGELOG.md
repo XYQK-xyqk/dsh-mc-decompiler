@@ -2,6 +2,34 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.7.0] — 2027-01-02
+
+主题：**多模块 Gradle 工程的共享源码扫描与配方审计不再只看工程根目录**。修复 v4.6.0 真实多加载器验收暴露的 `projectSources` / `recipe-audit` 假阴性；不改变 v3.x 别名策略，不改动 `FORWARD_TARGETS`。
+
+### 1. `projectSources()` 支持 Gradle 子模块（`src/forward/engineering/shared.ts`）
+
+- 复用 `discoverModuleDirs(root)`（来自 `src/forward/util.ts`）并按模块遍历 `src/main/java` 与 `src/main/kotlin`。根模块始终先扫，`relative` 保持原来的包内相对路径，单模块工程输出与旧版逐字节一致；子模块的 `relative` 为 `<module>/<包内相对路径>`（例如 `common/com/example/Shared.java`），避免不同模块同名包/文件冲突并保留定位能力。
+- `ProjectSource` 增加可选 `module?: string`（仅子模块设置）；用 `Set` 按绝对路径去重；所有模块共享 `maxFiles` 总预算并在 `signal` 中止时返回已收集结果。下游 `apicompat` / `semver` / `mkdocs` / `refactor` / `split` 按包声明或 basename 消费，单模块路径不变，`compareRoot` 与 `currentRoot` 规则对称。
+- `COMPAT_NO_SOURCES`（`src/forward/engineering/compat.ts`）文案改为提示根模块与 Gradle 子模块的 `<module>/src/main/{java,kotlin}`，不再只写死根 `src/main/java`；同时把平台专用模块（`NeoForge/`、`Forge/`、`platforms/...`）纳入泄漏过滤规则，并让 `perTarget` / `COMPAT_TARGET_RISK` 只统计过滤后的共享命中，避免把在平台子模块里的 `NeoForge` 合法引用误判为泄漏。
+
+### 2. `recipe-audit` 扫描多模块资源与注册表（`src/forward/recipes.ts`）
+
+- `scanProject()` 复用 `discoverModuleDirs(root)`：根模块保留原来的递归遍历与相对路径/表格短路径（单模块行为与 finding 不变），每个子模块额外扫描自己的 `<module>/src/main/resources/data/**` JSON（Java 注册表源码由根递归遍历覆盖，模块 Java 也参与 ID 扫描），绝对路径去重并共享 `maxFiles`。
+- `TAG_PATH` / `POTION_PATH` 兼容可选模块前缀；`displayResourcePath()` 仅剥离根路径前缀 `src/main/resources/data/`，子模块表格行保留完整可追溯路径（如 `Debug/src/main/resources/data/jei/recipe/diamond_shield_decoration.json`）。
+- `RECIPE_NONE_FOUND` 文案兼容根与 `<module>/src/main/resources/data/<namespace>/recipe/` 写法。
+
+### 3. 真实样本复测（Cloth Config / JEI，显式 `fabric 1.21.1` / `neoforge 26.1`）
+
+- **JEI `neoforge 26.1`**：`recipe-audit` 由 v4.6 的 `0 recipe file(s)` / `RECIPE_NONE_FOUND` 变为 **2 个**（`Debug/src/main/resources/data/jei/recipe/diamond_shield_decoration.json`、`gold_shield_decoration.json`），目标格式 `RECIPE_CLEAN` + `RECIPE_VANILLA_UNCHECKED`，0 error / 0 warning；`cross-platform-precheck` 由 `COMPAT_NO_SOURCES` 的 `nothing to check` 变为覆盖 **854** 个 `projectSources`（`src/main/{java,kotlin}`；semantic-migrate 统计全部 1296 个 `.java`，含自定义 source set）且 **0 hazards**，无 `COMPAT_NO_SOURCES` / `COMPAT_NEOFORGE_LEAK`。
+- **Cloth Config `fabric 1.21.1`**：`cross-platform-precheck` 由 `COMPAT_NO_SOURCES` 变为实际扫描 **150** 个 `.java` 并报告 12 条 `COMPAT_RESOURCELOCATION_CTOR`（均在 `common/src/main/java/...`，是 `ResourceLocation` 旧构造器在显式 1.21.1 目标下的真实规则命中，不是扫描误报）；`recipe-audit` 仍为 0 个配方并给 `RECIPE_NONE_FOUND`（该工程确实无配方 JSON，属正确结果）；整体 `ok:false`（4/4 阶段跑完，1 个阶段有 error issue），不再是 v4.6 的假阴性 `ok:true`。
+- `dependency-check` / `semantic-migrate` 数字保持不变；复测未见新的 semantic 异常。完整前后对照见 `docs/reports/2027-01-02-v470-multimodule-scan.md`。
+
+### 4. 回归测试与版本文档
+
+- 新增 `test/v470-multimodule-scan.mjs`（4 项离线合成检查）：多模块 `projectSources`（java/kotlin、去重、`maxFiles`、abort）、多模块 `cross-platform-precheck`（无 `COMPAT_NO_SOURCES` 且平台模块不泄漏）、多模块 `recipe-audit`（命中 `Debug/...` 配方路径且无 `RECIPE_NONE_FOUND`）、纯单模块 `projectSources` 与 `recipe-audit` 的 `relative` / findings 回归守卫。
+- `package.json` 与 `src/common/version.ts` 升至 `4.7.0`；`scripts.test` 接入新套件并增加 `features-v470-multimodule-scan` 独立脚本。
+- 全量实测 **2439 checks, 0 failed**（83 套件）；README 目录树、测试命令/求和式、`docs/maintenance/checklist.md` 与 `docs/reports/README.md` 索引/checks 链同步为 2439。
+
 ## [4.6.0] — 2027-01-02
 
 主题：**Forge 发布线核对、粗版本提示可执行化，以及真实多加载器 Gradle 工程的 migration-check 验收**。这一版没有扩大工具契约，也没有移除任何 v3.x 弃用参数别名；只优化引导文案并用真实工程钉住行为。

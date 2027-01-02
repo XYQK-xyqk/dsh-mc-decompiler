@@ -29,6 +29,12 @@ interface CompatRule {
   applies: (mcVersion: string, javaVersion: 17 | 21 | 25) => boolean
 }
 
+function isPlatformSource(source: ProjectSource): boolean {
+  const module = source.module ?? ''
+  if (/^platforms[\\/]/i.test(module) || /^(?:forge|neoforge)(?:$|[-_.])/i.test(module)) return true
+  return /platforms[\\/]|\/src\/main\/java\/.*\/(forge|neoforge)[\\/]/i.test(source.relative)
+}
+
 function versionAtLeast(version: string, floor: string): boolean {
   const a = version.split('.').map((part) => Number.parseInt(part, 10) || 0)
   const b = floor.split('.').map((part) => Number.parseInt(part, 10) || 0)
@@ -135,8 +141,9 @@ export async function runCrossPlatformPrecheck(args: ForwardToolArgs, signal?: A
   const sources = await projectSources(context.root, args.maxFiles, signal)
   if (sources.length === 0) {
     report.findings.push(
-      finding('warning', 'COMPAT_NO_SOURCES', `no Java sources under ${path.join(context.root, 'src/main/java')}`, {
-        suggestion: 'Point `root` at the mod project.',
+      finding('warning', 'COMPAT_NO_SOURCES',
+        `no Java or Kotlin sources under the root module or its Gradle submodules (looked for src/main/java and src/main/kotlin in ${context.root} and <module>/src/main/{java,kotlin})`, {
+        suggestion: 'Point `root` at a Gradle root or module directory that contains src/main/java or src/main/kotlin.',
       }),
     )
     report.summary = 'nothing to check'
@@ -159,14 +166,16 @@ export async function runCrossPlatformPrecheck(args: ForwardToolArgs, signal?: A
         })
         if (affected.length === 0) continue
         hits.push({ rule, source, line: index + 1, text: line.trim(), targets: affected })
-        for (const target of affected) perTarget.set(target, (perTarget.get(target) ?? 0) + 1)
       }
     }
   }
 
   // Only the platform-agnostic source set can be wrong for "every" target; a file
   // already inside a platform project is allowed to name its own loader.
-  const sharedHits = hits.filter((hit) => !/platforms[\\/]|\/src\/main\/java\/.*\/(forge|neoforge)[\\/]/i.test(hit.source.relative))
+  const sharedHits = hits.filter((hit) => !isPlatformSource(hit.source))
+  for (const hit of sharedHits) {
+    for (const target of hit.targets) perTarget.set(target, (perTarget.get(target) ?? 0) + 1)
+  }
   const findings: ModuleFinding[] = sharedHits.slice(0, 60).map((hit) =>
     finding(hit.rule.severity, `COMPAT_${hit.rule.id}`, `${hit.rule.message} — fails on ${hit.targets.map(targetSlug).join(', ')}`, {
       file: hit.source.absolute,
@@ -196,7 +205,7 @@ export async function runCrossPlatformPrecheck(args: ForwardToolArgs, signal?: A
   const errors = sharedHits.filter((hit) => hit.rule.severity === 'error').length
   report.summary = `${sharedHits.length} hazard(s) (${errors} hard) across ${sources.length} file(s) and ${context.targets.length} target(s)`
   report.notes.push(
-    'A file inside `platforms/<slug>/` is allowed to name its own loader; only the shared source set is checked for leaks.',
+    'A file inside `platforms/<slug>/` or a platform-specific Gradle module (forge/neoforge) is allowed to name its own loader; only shared modules are checked for leaks.',
     'The API rules cover a handful of well-known removals, not the whole Minecraft surface: a clean result means "no known hazard", not "compiles everywhere".',
     'Behaviour is not modelled — a method that exists on both versions with different semantics will not be flagged.',
   )

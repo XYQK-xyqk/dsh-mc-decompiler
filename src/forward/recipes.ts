@@ -32,7 +32,7 @@ import { makeReport, finishReport, type ModuleFinding, type ModuleReport } from 
 import { applyReportTier } from '../common/tiers.js'
 import { walkFiles, readTextFile } from '../toolkit/javasource.js'
 import { parseJsonLoose, isTable } from '../util/text.js'
-import { detectFlavor, detectModId } from './util.js'
+import { detectFlavor, detectModId, discoverModuleDirs } from './util.js'
 import {
   bareVanillaName,
   describeCoverage,
@@ -90,6 +90,15 @@ interface RecipeScan {
 
 const RESOURCE_PREFIX = 'src/main/resources/data/'
 
+/**
+ * Display a data-file path. Root module paths keep the pre-multi-module short
+ * form (`ns/recipe/foo.json`); submodule paths stay fully traceable
+ * (`<module>/src/main/resources/data/ns/recipe/foo.json`).
+ */
+function displayResourcePath(relative: string): string {
+  return relative.startsWith(RESOURCE_PREFIX) ? relative.slice(RESOURCE_PREFIX.length) : relative
+}
+
 /** `minecraft:stick`, `mod:thing`, `#mod:tag` → `{namespace, name, tag}`. */
 export function parseRecipeId(raw: unknown): { namespace: string; name: string; tag: boolean } | undefined {
   if (typeof raw !== 'string') return undefined
@@ -126,7 +135,7 @@ function collectOwnedIds(sources: ReadonlyArray<string>): Set<string> {
   return ids
 }
 
-const TAG_PATH = /^src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/
+const TAG_PATH = /^(?:[^/]+\/)*src\/main\/resources\/data\/([^/]+)\/tags\/([^/]+)\/(.+)\.json$/
 
 /** `data/<ns>/tags/<kind>/<name>.json` → `<ns>:<name>` (kind stripped). */
 function tagKeyOf(relative: string): string | undefined {
@@ -156,7 +165,7 @@ function tagFolderKindOf(relative: string): RegistryTagKind | undefined {
   return TAG_FOLDER_KINDS[match[2] as string]
 }
 
-const POTION_PATH = /^src\/main\/resources\/data\/([^/]+)\/potion\/(.+)\.json$/
+const POTION_PATH = /^(?:[^/]+\/)*src\/main\/resources\/data\/([^/]+)\/potion\/(.+)\.json$/
 
 /**
  * The only keys an effect id hides behind: `id` in the list form, and `effect` /
@@ -262,15 +271,48 @@ function describeRecipe(relative: string, text: string): RecipeFile | string {
 }
 
 async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> {
-  // Registered ids live in src/main/java, recipes in src/main/resources/data,
-  // so one walk covers both trees and the predicate decides which is which.
-  const files = await walkFiles(
-    root,
-    (relative) =>
-      !relative.includes('/build/')
-      && (relative.endsWith('.java') || (relative.startsWith(RESOURCE_PREFIX) && relative.endsWith('.json'))),
-    { maxFiles },
-  )
+  // Registered ids live in src/main/java, recipes in src/main/resources/data.
+  // The root walk keeps its original recursive predicate (Java anywhere under
+  // the root, data JSON under the root's own src/main/resources/data), so a
+  // single-module project enumerates exactly the same files in the same order.
+  // Submodules discovered by Gradle then contribute their own
+  // `<module>/src/main/resources/data/**` JSON; their `.java` files are already
+  // reached by the root recursive walk. Every path is de-duplicated by its
+  // absolute location and the combined list shares one maxFiles budget.
+  const rootAbsolute = path.resolve(root)
+  const seenModules = new Set<string>()
+  const modules: string[] = []
+  for (const moduleDir of await discoverModuleDirs(root)) {
+    const absoluteModule = path.resolve(moduleDir)
+    if (seenModules.has(absoluteModule)) continue
+    seenModules.add(absoluteModule)
+    modules.push(absoluteModule)
+  }
+  const files: Array<{ absolute: string; relative: string }> = []
+  const seenFiles = new Set<string>()
+  for (const moduleDir of modules) {
+    if (files.length >= maxFiles) break
+    const moduleRelative = path.relative(rootAbsolute, moduleDir)
+    const outsideRoot = moduleRelative === '..' || moduleRelative.startsWith(`..${path.sep}`) || path.isAbsolute(moduleRelative)
+    const isRootModule = moduleRelative === ''
+    const prefix = moduleRelative === '' || outsideRoot ? '' : `${moduleRelative.split(path.sep).join('/')}/`
+    const relatives = await walkFiles(
+      moduleDir,
+      (relative) =>
+        !relative.includes('/build/')
+        && ((isRootModule && relative.endsWith('.java'))
+          || (relative.startsWith(RESOURCE_PREFIX) && relative.endsWith('.json'))),
+      { maxFiles: maxFiles - files.length },
+    )
+    for (const relative of relatives) {
+      if (files.length >= maxFiles) break
+      const absolute = path.join(moduleDir, relative)
+      const key = path.resolve(absolute)
+      if (seenFiles.has(key)) continue
+      seenFiles.add(key)
+      files.push({ absolute, relative: `${prefix}${relative}` })
+    }
+  }
   const recipes: RecipeFile[] = []
   const unparseable: RecipeScan['unparseable'] = []
   const declaredTags = new Set<string>()
@@ -278,9 +320,10 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
   const potions: PotionFile[] = []
   const potionUnparseable: RecipeScan['potionUnparseable'] = []
   const javaSources: string[] = []
-  for (const relative of files) {
+  for (const file of files) {
+    const relative = file.relative
     if (relative.endsWith('.java')) {
-      const text = await readTextFile(path.join(root, relative))
+      const text = await readTextFile(file.absolute)
       if (text !== undefined) javaSources.push(text)
       continue
     }
@@ -288,7 +331,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
     if (tag !== undefined) declaredTags.add(tag)
     const tagKind = tagFolderKindOf(relative)
     if (tagKind !== undefined) {
-      const text = await readTextFile(path.join(root, relative))
+      const text = await readTextFile(file.absolute)
       if (text !== undefined) {
         let payload: unknown
         try {
@@ -305,7 +348,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
       }
     }
     if (POTION_PATH.test(relative)) {
-      const potionText = await readTextFile(path.join(root, relative))
+      const potionText = await readTextFile(file.absolute)
       if (potionText === undefined) {
         potionUnparseable.push({ relative, reason: 'the file could not be read' })
         continue
@@ -330,7 +373,7 @@ async function scanProject(root: string, maxFiles: number): Promise<RecipeScan> 
       continue
     }
     if (!/\/(recipe|recipes)\//.test(relative)) continue
-    const text = await readTextFile(path.join(root, relative))
+    const text = await readTextFile(file.absolute)
     if (text === undefined) {
       unparseable.push({ relative, reason: 'the file could not be read' })
       continue
@@ -396,8 +439,9 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
 
   if (scan.scannedRecipes === 0) {
     report.findings.push(
-      finding('warning', 'RECIPE_NONE_FOUND', `no recipe JSON under ${RESOURCE_PREFIX}<namespace>/{recipe,recipes} in ${root}`, {
-        suggestion: 'Check that the project keeps recipes under src/main/resources/data/<namespace>/recipe/.',
+      finding('warning', 'RECIPE_NONE_FOUND',
+        `no recipe JSON under ${RESOURCE_PREFIX}<namespace>/{recipe,recipes} or <module>/${RESOURCE_PREFIX}<namespace>/{recipe,recipes} in ${root}`, {
+        suggestion: 'Check that the project keeps recipes under src/main/resources/data/<namespace>/recipe/ or <module>/src/main/resources/data/<namespace>/recipe/.',
       }),
     )
   }
@@ -672,7 +716,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
         headers: ['File', 'Type', 'Result'],
         rows: scan.recipes
           .slice(0, 40)
-          .map((recipe) => [recipe.relative.replace(RESOURCE_PREFIX, ''), recipe.type, `${recipe.resultCount}x ${recipe.resultId ?? '?'}`]),
+          .map((recipe) => [displayResourcePath(recipe.relative), recipe.type, `${recipe.resultCount}x ${recipe.resultId ?? '?'}`]),
       },
       {
         title: 'Tags referenced',
@@ -697,7 +741,7 @@ export async function runRecipeAudit(args: ForwardToolArgs, signal?: AbortSignal
                   snapshot === undefined || !snapshotCovers(snapshot, 'potion_effect')
                     ? '-'
                     : String(potion.effectIds.filter((name) => !snapshotKnows(snapshot, ['potion_effect'], name)).length)
-                return [potion.relative.replace(RESOURCE_PREFIX, ''), potion.effectIds.join(', '), unknown]
+                return [displayResourcePath(potion.relative), potion.effectIds.join(', '), unknown]
               }),
             },
           ]),
