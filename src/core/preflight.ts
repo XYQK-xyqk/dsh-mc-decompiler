@@ -315,13 +315,14 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
    * minimum, and taking it at face value downloads 1.18 mappings — the members
    * added since stay obfuscated, which looks like a broken rename rather than
    * the wrong table. Say so instead of choosing silently.
-   */
+  */
   const selectedVersion = selectMinecraftVersion(versionHints)
-  if (selectedVersion !== undefined && isCoarseMinecraftVersionHint(selectedVersion.kind)) {
+  const coarseVersionHint = selectedVersion !== undefined && isCoarseMinecraftVersionHint(selectedVersion.kind)
+  if (coarseVersionHint) {
     risks.push({
       level: 'low',
       code: 'MC_VERSION_COARSE',
-      message: `Minecraft ${selectedVersion.value} comes from "${selectedVersion.constraint}" (${selectedVersion.source}), which is a bound rather than a target; mappings downloaded for it may be older than the jar.`,
+      message: `Minecraft ${selectedVersion.value} comes from "${selectedVersion.constraint}" (${selectedVersion.source}), which is a lower bound or coarse range rather than a target version; pass mcVersion explicitly to mode="decompile", or mappings for this bound may be too old and members added since will stay obfuscated.`,
     })
   }
   for (const note of metadata?.notes ?? []) {
@@ -331,11 +332,17 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   }
 
   const recommendation: string[] = []
-  recommendation.push(
-    obfuscation.native
-      ? 'Run mode="decompile" without mappingsSource: this artifact is already unobfuscated, so a mapping table would add nothing.'
-      : `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
-  )
+  if (coarseVersionHint && !obfuscation.native && obfuscation.verdict !== 'clean') {
+    recommendation.push(
+      'Run mode="decompile" with mappingsSource (auto) and an explicit mcVersion to write sources — do not rely on the lower bound, or newer members may stay obfuscated.',
+    )
+  } else {
+    recommendation.push(
+      obfuscation.native
+        ? 'Run mode="decompile" without mappingsSource: this artifact is already unobfuscated, so a mapping table would add nothing.'
+        : `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
+    )
+  }
   if (obfuscation.verdict === 'protected') {
     recommendation.push('Commercial protector: only inspect what is visible; the plugin will not remove protection. Treat the licence before any use.')
   }

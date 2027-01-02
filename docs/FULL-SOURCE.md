@@ -1,16 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v4.5.0
+# FULL SOURCE — dsh-mc-decompiler v4.6.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（274 files，共 98880 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（275 files，共 99116 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3705 |
+| CHANGELOG.md | 3733 |
 | CHANGELOG_6.md | 146 |
 | LICENSE | 28 |
-| README.md | 2392 |
+| README.md | 2394 |
 | cordis.patch.yml | 60 |
-| package.json | 141 |
+| package.json | 142 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -97,7 +97,7 @@
 | src/core/mixin.ts | 381 |
 | src/core/nested-jars.ts | 291 |
 | src/core/packaging.ts | 146 |
-| src/core/preflight.ts | 385 |
+| src/core/preflight.ts | 392 |
 | src/core/preview.ts | 219 |
 | src/core/refmap.ts | 295 |
 | src/core/rename.ts | 963 |
@@ -277,6 +277,7 @@
 | test/v430-gradle-deps.mjs | 316 |
 | test/v440-mapping-chain.mjs | 230 |
 | test/v450-version-hints.mjs | 209 |
+| test/v460-polish.mjs | 198 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -301,6 +302,34 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.6.0] — 2027-01-02
+
+主题：**Forge 发布线核对、粗版本提示可执行化，以及真实多加载器 Gradle 工程的 migration-check 验收**。这一版没有扩大工具契约，也没有移除任何 v3.x 弃用参数别名；只优化引导文案并用真实工程钉住行为。
+
+### 1. `FORGE_MAJOR_MINECRAFT` 发布线核对（`src/core/minecraft-version.ts`）
+
+- 2027-01-02 核对官方 `files.minecraftforge.net/.../promotions_slim.json` 与 `maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml`：**已核对至 `'68'` (`26.4.1`)，暂无新增唯一映射**，本次不增表项。
+- 现有表末项 `'68': '26.4.1'` 与官方最新 `26.4.1` 发布线（`68.0.4`）一致；`26.4-latest` 为 `67.0.8`；Maven 元数据共 5140 个版本，没有已发布主版本号大于 `68`。歧义线 `'49'`（同时服务 1.20.3 与 1.20.4）继续故意留空，未知主版本号仍由调用方显式传 `mcVersion`。
+- `test/v460-polish.mjs` 增加黑盒守卫：`67 → 26.4`、`68 → 26.4.1`，而尚未发布的 `69` 不猜测版本。
+
+### 2. `MC_VERSION_COARSE` 用户引导文案（`src/core/preflight.ts`）
+
+- `message` 保留 `selectedVersion.value`、`constraint` 与 `source`，明确写出这是 "a lower bound or coarse range rather than a target version"，并直接提示 `pass mcVersion explicitly to mode="decompile"`，否则映射可能过旧、之后新增的成员仍保持混淆。
+- 同一条检查结果里的 `recommendation` 联动：当存在 `MC_VERSION_COARSE` 且 `!obfuscation.native` 且 `obfuscation.verdict !== 'clean'` 时，第一条建议升级为 `with mappingsSource (auto) and an explicit mcVersion … do not rely on the lower bound`；clean 与非混淆 native 分支保持原建议。
+- `test/v460-polish.mjs` 覆盖非干净混淆 JAR、洁净 JAR 与 native 不可混淆 JAR 三种分支；`test/v450-version-hints.mjs` 8 项继续全绿。
+
+### 3. 真实多加载器 `migration-check` 验收（`docs/reports/2027-01-02-v460-migration-acceptance.md`）
+
+- 用 Cloth Config（commit `23892946…`，4 个模块 / 4 个 `build.gradle` / 16 条依赖声明）与 JustEnoughItems（commit `7ddc4983…`，10 个模块 / 10 个 `build.gradle.kts` / 8 条依赖声明）实测 `migration-check`。两者都没有 `gradle/libs.versions.toml`，catalog 解析继续由 `test/v430-gradle-deps.mjs` 的 7 项合成验收覆盖。
+- autoProbe 对 Cloth 得到 `loaders=[fabric, forge]` / `modId=cloth-config` / `mcVersion=1.19.1`，对 JEI 得到 `loaders=[neoforge, fabric]` / `modId=jei` / `mcVersion=26.4`；这些默认目标不在 `FORWARD_TARGETS`，auto 模式如实只跑 `dependency-check`（1/4），其余三阶段以 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` 跳过。
+- 显式传入受支持的 `loader + mcVersion` 后，Cloth（`fabric 1.21.1`、`forge 1.20.1`）与 JEI（`neoforge 26.1`、`1.21.1`）四次运行均 **4/4 阶段完成**，`target` 透传到 recipe-audit / semantic-migrate / cross-platform-precheck，无报错；逐阶段耗时与 findings 见验收报告。
+- 验收发现一处范围较大的既有限制并如实记录：recipe-audit 与 cross-platform-precheck 的扫描谓词只匹配工程根下的 `src/main/...`，不会进入多模块子目录。JEI 的 `Debug/src/main/resources/data/jei/recipe/` 有 2 个配方 JSON、子模块共有 1286 个 `.java`，但两者分别报 `RECIPE_NONE_FOUND` / `COMPAT_NO_SOURCES`；本版不扩大修改范围，留待后续版本处理。
+
+### 4. 版本、测试与文档
+
+- `package.json` 与 `src/common/version.ts` 均为 `4.6.0`；新增 `test/v460-polish.mjs`（5 项检查，含 `features-v460-polish` 独立脚本），接在 `scripts.test` 的 `v450-version-hints` 之后。
+- 全量实测 **2435 checks, 0 failed**（82 套件）。README 目录树、测试命令/求和式、`docs/maintenance/checklist.md` 与 `docs/reports/README.md` 的索引/checks 链同步为 2435；验收报告写入 `docs/reports/2027-01-02-v460-migration-acceptance.md`。
 
 ## [4.5.0] — 2026-12-30
 
@@ -4527,6 +4556,7 @@ dsh-mc-decompiler/
 │   ├── v430-gradle-deps.mjs # 7 项检查（v4.3.0：多模块 Gradle、Kotlin/Groovy DSL、libs.versions.toml 与跨模块冲突降级）
 │   ├── v440-mapping-chain.mjs # 10 项检查（v4.4.0：Fabric intermediary + yarn 链式映射改写类与成员名）
 │   ├── v450-version-hints.mjs # 8 项检查（v4.5.0：Forge/NeoForge 加载器版本推导、粗下界提示与 MC_VERSION_COARSE）
+│   ├── v460-polish.mjs    # 5 项检查（v4.6.0：Forge 发布线截止校验、MC_VERSION_COARSE 指引与 recommendation 联动）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -4734,9 +4764,10 @@ node test/v422-string-noise.mjs   # 4 项（v4.2.2：shaded 库 / 未使用解�
 node test/v430-gradle-deps.mjs    # 7 项（v4.3.0：多模块 Gradle + Kotlin/Groovy DSL + libs.versions.toml）
 node test/v440-mapping-chain.mjs  # 10 项（v4.4.0：Fabric 链式映射类与成员改写）
 node test/v450-version-hints.mjs  # 8 项（v4.5.0：加载器版本推导与 MC_VERSION_COARSE）
+node test/v460-polish.mjs         # 5 项（v4.6.0：Forge 发布线、MC_VERSION_COARSE 文案与 recommendation 联动）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2430 项检查
-本机实测结果：**2430 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2435 项检查
+本机实测结果：**2435 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -6651,7 +6682,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6680,7 +6711,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/v460-polish.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6761,7 +6792,8 @@ livedemo/
     "features-v422-string-noise": "node test/v422-string-noise.mjs",
     "features-v430-gradle-deps": "node test/v430-gradle-deps.mjs",
     "features-v440-mapping-chain": "node test/v440-mapping-chain.mjs",
-    "features-v450-version-hints": "node test/v450-version-hints.mjs"
+    "features-v450-version-hints": "node test/v450-version-hints.mjs",
+    "features-v460-polish": "node test/v460-polish.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -24211,7 +24243,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.5.0'
+export const PLUGIN_VERSION = '4.6.0'
 ```
 
 ## src/config.ts
@@ -35068,13 +35100,14 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
    * minimum, and taking it at face value downloads 1.18 mappings — the members
    * added since stay obfuscated, which looks like a broken rename rather than
    * the wrong table. Say so instead of choosing silently.
-   */
+  */
   const selectedVersion = selectMinecraftVersion(versionHints)
-  if (selectedVersion !== undefined && isCoarseMinecraftVersionHint(selectedVersion.kind)) {
+  const coarseVersionHint = selectedVersion !== undefined && isCoarseMinecraftVersionHint(selectedVersion.kind)
+  if (coarseVersionHint) {
     risks.push({
       level: 'low',
       code: 'MC_VERSION_COARSE',
-      message: `Minecraft ${selectedVersion.value} comes from "${selectedVersion.constraint}" (${selectedVersion.source}), which is a bound rather than a target; mappings downloaded for it may be older than the jar.`,
+      message: `Minecraft ${selectedVersion.value} comes from "${selectedVersion.constraint}" (${selectedVersion.source}), which is a lower bound or coarse range rather than a target version; pass mcVersion explicitly to mode="decompile", or mappings for this bound may be too old and members added since will stay obfuscated.`,
     })
   }
   for (const note of metadata?.notes ?? []) {
@@ -35084,11 +35117,17 @@ export async function scanPreflight(input: PreflightInput): Promise<PreflightRep
   }
 
   const recommendation: string[] = []
-  recommendation.push(
-    obfuscation.native
-      ? 'Run mode="decompile" without mappingsSource: this artifact is already unobfuscated, so a mapping table would add nothing.'
-      : `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
-  )
+  if (coarseVersionHint && !obfuscation.native && obfuscation.verdict !== 'clean') {
+    recommendation.push(
+      'Run mode="decompile" with mappingsSource (auto) and an explicit mcVersion to write sources — do not rely on the lower bound, or newer members may stay obfuscated.',
+    )
+  } else {
+    recommendation.push(
+      obfuscation.native
+        ? 'Run mode="decompile" without mappingsSource: this artifact is already unobfuscated, so a mapping table would add nothing.'
+        : `Run mode="decompile"${obfuscation.verdict === 'clean' ? '' : ' with mappingsSource (auto) and mcVersion'} to write sources.`,
+    )
+  }
   if (obfuscation.verdict === 'protected') {
     recommendation.push('Commercial protector: only inspect what is visible; the plugin will not remove protection. Treat the licence before any use.')
   }
@@ -100310,6 +100349,208 @@ await check('preflight flags a bound it had to trust', async () => {
 })
 
 /* ------------------------------------------------------------------- cleanup */
+
+await rm(base, { recursive: true, force: true })
+
+process.stdout.write(`\n${passed} passed, ${failed} failed\n`)
+if (failed > 0) process.exitCode = 1
+```
+
+## test/v460-polish.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.6.0 — coarse Minecraft version hints must give actionable guidance, and
+ * the Forge release-line table must not guess past its verified range.
+ *
+ * Everything here is synthetic and offline: the jars and class files are
+ * written by the test itself.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const libRoot = process.env.DSH_MC_LIB === undefined
+  ? path.join(here, '..', 'lib')
+  : path.resolve(process.env.DSH_MC_LIB)
+const libUrl = pathToFileURL(libRoot.endsWith(path.sep) ? libRoot : `${libRoot}${path.sep}`).href
+const load = (relative) => import(new URL(relative, libUrl).href)
+
+const minecraftVersion = await load('core/minecraft-version.js')
+const toolExecute = await load('tool/execute.js')
+const configModule = await load('config.js')
+const zipper = await load('core/zipper.js')
+const { ZipArchive } = await load('core/zip.js')
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v460-polish-'))
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    process.stdout.write(`  ok   ${name}\n`)
+  } catch (error) {
+    failed += 1
+    process.stdout.write(`  FAIL ${name}\n         ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+}
+
+const u1 = (value) => Buffer.from([value & 0xff])
+const u2 = (value) => {
+  const buffer = Buffer.alloc(2)
+  buffer.writeUInt16BE(value & 0xffff)
+  return buffer
+}
+const u4 = (value) => {
+  const buffer = Buffer.alloc(4)
+  buffer.writeUInt32BE(value >>> 0)
+  return buffer
+}
+
+/** One minimal class file: enough for the preflight name sampler. */
+function minimalClass(internalName) {
+  const entries = []
+  let next = 1
+  const utf8 = (text) => {
+    const bytes = Buffer.from(text, 'utf8')
+    entries.push(Buffer.concat([u1(1), u2(bytes.length), bytes]))
+    return next++
+  }
+  const classRef = (name) => {
+    entries.push(Buffer.concat([u1(7), u2(utf8(name))]))
+    return next++
+  }
+  const thisClass = classRef(internalName)
+  const superClass = classRef('java/lang/Object')
+  return Buffer.concat([
+    u4(0xcafebabe),
+    u2(0),
+    u2(52),
+    u2(next),
+    ...entries,
+    u2(0x0021),
+    u2(thisClass),
+    u2(superClass),
+    u2(0),
+    u2(0),
+    u2(0),
+    u2(0),
+  ])
+}
+
+const fabricMetadata = `{
+  "schemaVersion": 1,
+  "id": "polish-demo",
+  "version": "1.0.0",
+  "depends": { "minecraft": ">1.18", "fabricloader": ">=0.7.0" }
+}`
+
+async function fabricJar(fileName, classNames) {
+  const jarPath = path.join(base, fileName)
+  await zipper.writeZip(jarPath, [
+    { name: 'fabric.mod.json', data: fabricMetadata },
+    ...classNames.map((internalName) => ({ name: `${internalName}.class`, data: minimalClass(internalName) })),
+  ])
+  return jarPath
+}
+
+async function preflight(jarPath) {
+  const report = await toolExecute.executeDecompileTool(
+    { jarPath, iOwnTheRights: true, mode: 'preflight' },
+    {
+      cwd: base,
+      pluginRoot: path.join(here, '..'),
+      config: configModule.normalizeConfig({ taskCacheDir: path.join(base, 'cache') }),
+    },
+  )
+  return report.preflight
+}
+
+const forgeToml = (loaderVersion, dependency) => `modLoader="javafml"
+loaderVersion="${loaderVersion}"
+license="MIT"
+
+[[mods]]
+modId="polish-demo"
+version="1.0.0"
+
+[[dependencies.polish-demo]]
+    modId="forge"
+    mandatory=true
+    versionRange="${dependency}"
+    ordering="NONE"
+    side="BOTH"
+`
+
+/* ------------------------------------------------------------------ checks */
+
+await check('Forge 68 resolves 26.4.1, 67 resolves 26.4, and 69 is not guessed', async () => {
+  for (const [major, expected] of [['67', '26.4'], ['68', '26.4.1'], ['69', undefined]]) {
+    const jarPath = path.join(base, `forge-${major}.jar`)
+    await zipper.writeZip(jarPath, [
+      { name: 'META-INF/mods.toml', data: forgeToml(`[${major},)`, `[${major}.0.0,)`) },
+    ])
+    const archive = await ZipArchive.open(jarPath)
+    try {
+      const selected = minecraftVersion.selectMinecraftVersion(await minecraftVersion.collectMinecraftVersionHints(archive))
+      assert.equal(selected?.value, expected, `Forge ${major}`)
+    } finally {
+      await archive.close?.()
+    }
+  }
+})
+
+await check('MC_VERSION_COARSE explains the risk and how to pass mcVersion', async () => {
+  const jarPath = await fabricJar('obfuscated-coarse.jar', ['a', 'com/example/mod/Readable'])
+  const report = await preflight(jarPath)
+  const risk = report.risks.find((entry) => entry.code === 'MC_VERSION_COARSE')
+  assert.ok(risk, `missing MC_VERSION_COARSE in ${report.risks.map((entry) => entry.code).join(', ')}`)
+  assert.ok(risk.message.includes('Minecraft 1.18'), 'selected value: ' + risk.message)
+  assert.ok(risk.message.includes('">1.18"'), 'constraint: ' + risk.message)
+  assert.ok(risk.message.includes('fabric.mod.json'), 'source: ' + risk.message)
+  assert.ok(risk.message.includes('lower bound or coarse range'), 'bound/coarse reminder: ' + risk.message)
+  assert.ok(risk.message.includes('pass mcVersion explicitly to mode="decompile"'), 'explicit mcVersion instruction: ' + risk.message)
+  assert.ok(risk.message.includes('too old') && risk.message.includes('obfuscated'), 'consequence: ' + risk.message)
+})
+
+await check('recommendation asks for an explicit mcVersion when the jar is not clean', async () => {
+  const jarPath = await fabricJar('obfuscated-coarse.jar', ['a', 'com/example/mod/Readable'])
+  const report = await preflight(jarPath)
+  assert.notEqual(report.obfuscation.verdict, 'clean')
+  assert.equal(report.obfuscation.native, false)
+  assert.ok(report.recommendation[0].includes('mappingsSource (auto)'), 'keeps mappingsSource hint: ' + report.recommendation[0])
+  assert.ok(report.recommendation[0].includes('explicit mcVersion'), 'explicit mcVersion: ' + report.recommendation[0])
+  assert.ok(report.recommendation[0].includes('do not rely on the lower bound'), 'lower-bound warning: ' + report.recommendation[0])
+})
+
+await check('a clean jar keeps the ordinary recommendation', async () => {
+  const jarPath = await fabricJar('clean-coarse.jar', ['com/example/mod/Readable', 'com/example/mod/Helper'])
+  const report = await preflight(jarPath)
+  assert.equal(report.obfuscation.verdict, 'clean')
+  assert.ok(report.risks.some((entry) => entry.code === 'MC_VERSION_COARSE'), 'coarse risk still shown')
+  assert.equal(report.recommendation[0], 'Run mode="decompile" to write sources.')
+})
+
+await check('a native unobfuscated jar does not get mapping advice', async () => {
+  const jarPath = await fabricJar('native-coarse.jar', [
+    'net/minecraft/client/Minecraft',
+    'net/minecraft/world/level/Level',
+    'net/minecraft/server/MinecraftServer',
+    'com/example/mod/Readable',
+  ])
+  const report = await preflight(jarPath)
+  assert.equal(report.obfuscation.native, true)
+  assert.ok(report.risks.some((entry) => entry.code === 'MC_VERSION_COARSE'), 'coarse risk still shown')
+  assert.ok(report.recommendation[0].includes('without mappingsSource'), 'native branch: ' + report.recommendation[0])
+  assert.ok(!report.recommendation[0].includes('explicit mcVersion'), 'no mapping advice: ' + report.recommendation[0])
+})
 
 await rm(base, { recursive: true, force: true })
 

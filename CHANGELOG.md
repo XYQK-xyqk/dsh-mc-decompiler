@@ -2,6 +2,34 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.6.0] — 2027-01-02
+
+主题：**Forge 发布线核对、粗版本提示可执行化，以及真实多加载器 Gradle 工程的 migration-check 验收**。这一版没有扩大工具契约，也没有移除任何 v3.x 弃用参数别名；只优化引导文案并用真实工程钉住行为。
+
+### 1. `FORGE_MAJOR_MINECRAFT` 发布线核对（`src/core/minecraft-version.ts`）
+
+- 2027-01-02 核对官方 `files.minecraftforge.net/.../promotions_slim.json` 与 `maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml`：**已核对至 `'68'` (`26.4.1`)，暂无新增唯一映射**，本次不增表项。
+- 现有表末项 `'68': '26.4.1'` 与官方最新 `26.4.1` 发布线（`68.0.4`）一致；`26.4-latest` 为 `67.0.8`；Maven 元数据共 5140 个版本，没有已发布主版本号大于 `68`。歧义线 `'49'`（同时服务 1.20.3 与 1.20.4）继续故意留空，未知主版本号仍由调用方显式传 `mcVersion`。
+- `test/v460-polish.mjs` 增加黑盒守卫：`67 → 26.4`、`68 → 26.4.1`，而尚未发布的 `69` 不猜测版本。
+
+### 2. `MC_VERSION_COARSE` 用户引导文案（`src/core/preflight.ts`）
+
+- `message` 保留 `selectedVersion.value`、`constraint` 与 `source`，明确写出这是 "a lower bound or coarse range rather than a target version"，并直接提示 `pass mcVersion explicitly to mode="decompile"`，否则映射可能过旧、之后新增的成员仍保持混淆。
+- 同一条检查结果里的 `recommendation` 联动：当存在 `MC_VERSION_COARSE` 且 `!obfuscation.native` 且 `obfuscation.verdict !== 'clean'` 时，第一条建议升级为 `with mappingsSource (auto) and an explicit mcVersion … do not rely on the lower bound`；clean 与非混淆 native 分支保持原建议。
+- `test/v460-polish.mjs` 覆盖非干净混淆 JAR、洁净 JAR 与 native 不可混淆 JAR 三种分支；`test/v450-version-hints.mjs` 8 项继续全绿。
+
+### 3. 真实多加载器 `migration-check` 验收（`docs/reports/2027-01-02-v460-migration-acceptance.md`）
+
+- 用 Cloth Config（commit `23892946…`，4 个模块 / 4 个 `build.gradle` / 16 条依赖声明）与 JustEnoughItems（commit `7ddc4983…`，10 个模块 / 10 个 `build.gradle.kts` / 8 条依赖声明）实测 `migration-check`。两者都没有 `gradle/libs.versions.toml`，catalog 解析继续由 `test/v430-gradle-deps.mjs` 的 7 项合成验收覆盖。
+- autoProbe 对 Cloth 得到 `loaders=[fabric, forge]` / `modId=cloth-config` / `mcVersion=1.19.1`，对 JEI 得到 `loaders=[neoforge, fabric]` / `modId=jei` / `mcVersion=26.4`；这些默认目标不在 `FORWARD_TARGETS`，auto 模式如实只跑 `dependency-check`（1/4），其余三阶段以 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` 跳过。
+- 显式传入受支持的 `loader + mcVersion` 后，Cloth（`fabric 1.21.1`、`forge 1.20.1`）与 JEI（`neoforge 26.1`、`1.21.1`）四次运行均 **4/4 阶段完成**，`target` 透传到 recipe-audit / semantic-migrate / cross-platform-precheck，无报错；逐阶段耗时与 findings 见验收报告。
+- 验收发现一处范围较大的既有限制并如实记录：recipe-audit 与 cross-platform-precheck 的扫描谓词只匹配工程根下的 `src/main/...`，不会进入多模块子目录。JEI 的 `Debug/src/main/resources/data/jei/recipe/` 有 2 个配方 JSON、子模块共有 1286 个 `.java`，但两者分别报 `RECIPE_NONE_FOUND` / `COMPAT_NO_SOURCES`；本版不扩大修改范围，留待后续版本处理。
+
+### 4. 版本、测试与文档
+
+- `package.json` 与 `src/common/version.ts` 均为 `4.6.0`；新增 `test/v460-polish.mjs`（5 项检查，含 `features-v460-polish` 独立脚本），接在 `scripts.test` 的 `v450-version-hints` 之后。
+- 全量实测 **2435 checks, 0 failed**（82 套件）。README 目录树、测试命令/求和式、`docs/maintenance/checklist.md` 与 `docs/reports/README.md` 的索引/checks 链同步为 2435；验收报告写入 `docs/reports/2027-01-02-v460-migration-acceptance.md`。
+
 ## [4.5.0] — 2026-12-30
 
 主题：**只有加载器声明的 Forge / NeoForge 包认不出游戏版本，Fabric 链式表的成员名只链上一半，无类 jar 被报成后端故障**。三项缺陷来自 10 个明确开源许可的 mod JAR 的实测（AppleSkin / JEI / KubeJS / Trinkets / ModMenu / EMI / Cloth Config / Architectury / Farmer's Delight / Fabric API）；工具名、模式名、参数名不变，只新增一个错误码 `E_NO_CLASSES` 与一个 finding 码 `MC_VERSION_COARSE`。
