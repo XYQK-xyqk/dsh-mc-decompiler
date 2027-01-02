@@ -93,6 +93,85 @@ export const FORWARD_LOADERS = ['forge', 'neoforge', 'fabric'] as const
 
 export type ForwardLoader = (typeof FORWARD_LOADERS)[number]
 
+/** Result of suggesting a supported forward target without changing the caller's target. */
+export interface ForwardTargetSuggestion {
+  /** Whether `loader` appears in at least one FORWARD_TARGETS entry. */
+  knownLoader: boolean
+  /** Same-loader targets when the loader is known, otherwise every FORWARD_TARGETS entry. */
+  choices: readonly ForwardTarget[]
+  /** Nearest same-loader target by dotted numeric distance, or null when it cannot be inferred. */
+  nearest: ForwardTarget | null
+}
+
+interface ParsedForwardTarget {
+  target: ForwardTarget
+  loader: string
+  version: readonly number[]
+}
+
+function parseDottedVersion(value: string): readonly number[] | null {
+  const trimmed = value.trim()
+  if (!/^\d+(?:\.\d+)*$/.test(trimmed)) return null
+  return trimmed.split('.').map((part) => Number.parseInt(part, 10))
+}
+
+const PARSED_FORWARD_TARGETS: readonly ParsedForwardTarget[] = FORWARD_TARGETS.map((target) => {
+  const separator = target.indexOf(' ')
+  return {
+    target,
+    loader: target.slice(0, separator),
+    version: parseDottedVersion(target.slice(separator + 1)) ?? [],
+  }
+})
+
+function versionDistance(left: readonly number[], right: readonly number[]): readonly number[] {
+  const length = Math.max(left.length, right.length)
+  const distance: number[] = []
+  for (let index = 0; index < length; index += 1) {
+    distance.push(Math.abs((left[index] ?? 0) - (right[index] ?? 0)))
+  }
+  return distance
+}
+
+function compareVersionDistance(left: readonly number[], right: readonly number[]): number {
+  const length = Math.max(left.length, right.length)
+  for (let index = 0; index < length; index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+/**
+ * Suggest the closest supported forward target for a probed loader/version pair.
+ * Pure: it only reads FORWARD_TARGETS and never rewrites the probe or widens the table.
+ * Same-era candidates (for example 26.x for 26.x) win over a closer numeric neighbour
+ * from another era; ties keep FORWARD_TARGETS order.
+ */
+export function suggestForwardTarget(loader: string | null, mcVersion: string | null): ForwardTargetSuggestion {
+  const normalizedLoader = loader?.trim().toLowerCase() ?? ''
+  const sameLoader = PARSED_FORWARD_TARGETS.filter((entry) => entry.loader === normalizedLoader)
+  if (sameLoader.length === 0) {
+    return { knownLoader: false, choices: [...FORWARD_TARGETS], nearest: null }
+  }
+  const choices = sameLoader.map((entry) => entry.target)
+  const wanted = mcVersion === null ? null : parseDottedVersion(mcVersion)
+  if (wanted === null) return { knownLoader: true, choices, nearest: null }
+  const sameEra = sameLoader.filter((entry) => entry.version[0] === wanted[0])
+  const pool = sameEra.length > 0 ? sameEra : sameLoader
+  let best = pool[0]
+  if (best === undefined) return { knownLoader: true, choices, nearest: null }
+  let bestDistance = versionDistance(best.version, wanted)
+  for (const entry of pool.slice(1)) {
+    const distance = versionDistance(entry.version, wanted)
+    if (compareVersionDistance(distance, bestDistance) < 0) {
+      best = entry
+      bestDistance = distance
+    }
+  }
+  return { knownLoader: true, choices, nearest: best.target }
+}
+
 /** Which Gradle plugin shape a platform project gets. */
 export type ForwardGradleDsl = 'forgegradle' | 'userdev' | 'moddev' | 'loom'
 

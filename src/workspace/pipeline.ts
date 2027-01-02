@@ -41,7 +41,7 @@ import { toSarifLog } from '../common/tiers.js'
 import { runAudit } from '../audit/run.js'
 import { parseAuditArgs } from '../audit/schema.js'
 import type { AuditMode } from '../audit/types.js'
-import { FORWARD_TARGETS, isEngineeringMode, type ForwardMode } from '../forward/types.js'
+import { FORWARD_TARGETS, isEngineeringMode, suggestForwardTarget, type ForwardMode } from '../forward/types.js'
 import { runForward } from '../forward/run.js'
 import { parseForwardArgs } from '../forward/schema.js'
 import { runBridge } from '../bridge/run.js'
@@ -742,6 +742,61 @@ function restorePipelineResults(
   return restored
 }
 
+function quoteForwardTargets(targets: readonly string[]): string {
+  return targets.map((target) => `"${target}"`).join(', ')
+}
+
+function forwardTargetPair(target: string): { loader: string; mcVersion: string } {
+  const separator = target.indexOf(' ')
+  if (separator < 0) return { loader: target, mcVersion: '' }
+  return { loader: target.slice(0, separator), mcVersion: target.slice(separator + 1) }
+}
+
+function describeForwardTargetSuggestion(loader: string | null, mcVersion: string | null): { short?: string; full: string } {
+  const suggestion = suggestForwardTarget(loader, mcVersion)
+  const fallback =
+    'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.'
+  const choices = quoteForwardTargets(suggestion.choices)
+  if (suggestion.nearest !== null) {
+    const pair = forwardTargetPair(suggestion.nearest)
+    const others = suggestion.choices.filter((entry) => entry !== suggestion.nearest)
+    const othersClause =
+      others.length > 0
+        ? `other supported ${pair.loader} targets in FORWARD_TARGETS: ${quoteForwardTargets(others)}`
+        : `the only supported ${pair.loader} target in FORWARD_TARGETS is "${suggestion.nearest}"`
+    return {
+      short: `nearest supported target: "${suggestion.nearest}" (pass loader="${pair.loader}", mcVersion="${pair.mcVersion}" to override autoProbe)`,
+      full:
+        `nearest supported target: "${suggestion.nearest}"; pass loader="${pair.loader}", mcVersion="${pair.mcVersion}" to override autoProbe ` +
+        `(${othersClause}); ${fallback}`,
+    }
+  }
+  if (suggestion.knownLoader) {
+    const normalizedLoader = (loader ?? '').trim().toLowerCase()
+    const pairs = suggestion.choices
+      .map((target) => {
+        const pair = forwardTargetPair(target)
+        return `loader="${pair.loader}", mcVersion="${pair.mcVersion}"`
+      })
+      .join(' | ')
+    return {
+      full:
+        `supported ${normalizedLoader} targets in FORWARD_TARGETS: ${choices}; ` +
+        `pass one of ${pairs} to override autoProbe; ${fallback}`,
+    }
+  }
+  const rawLoader = (loader ?? '').trim()
+  const loaderClause = rawLoader === '' ? '' : `loader "${rawLoader}" is not modeled by FORWARD_TARGETS; `
+  const example = suggestion.choices[0] === undefined ? undefined : forwardTargetPair(suggestion.choices[0])
+  const exampleClause =
+    example === undefined ? '' : ` (for example loader="${example.loader}", mcVersion="${example.mcVersion}")`
+  return {
+    full:
+      `${loaderClause}supported targets in FORWARD_TARGETS: ${choices}; ` +
+      `pass an explicit loader and mcVersion pair from those targets${exampleClause} to override autoProbe; ${fallback}`,
+  }
+}
+
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
   const custom = args.workflow !== undefined
   const definition: WorkflowDefinition = custom ? normalizeWorkflowDefinition(args.workflow) : workflowFor(args.preset)
@@ -867,21 +922,27 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   // `neoforge 1.21.1`.
   let forwardTarget: string | undefined
   let forwardTargetProblem: string | undefined
+  let forwardTargetSuggestion: string | undefined
   if (probe !== undefined && probe.kind === 'workspace') {
     if (probe.loader === null || probe.mcVersion === null) {
       const unknown = [probe.loader === null ? 'loader' : null, probe.mcVersion === null ? 'Minecraft version' : null].filter(
         (part): part is string => part !== null,
       )
+      const advice = describeForwardTargetSuggestion(probe.loader, probe.mcVersion)
       forwardTargetProblem =
         `autoProbe could not resolve the forward target for this project (${unknown.join(' and ')} unknown); ` +
         `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+      forwardTargetSuggestion = advice.full
     } else {
       const candidate = `${probe.loader} ${probe.mcVersion}`
       if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
       else {
+        const advice = describeForwardTargetSuggestion(probe.loader, probe.mcVersion)
         forwardTargetProblem =
           `probed target "${candidate}" is not in FORWARD_TARGETS (unsupported); ` +
-          `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+          `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"` +
+          (advice.short === undefined ? '' : `; ${advice.short}`)
+        forwardTargetSuggestion = advice.full
       }
     }
   } else if (probe !== undefined) {
@@ -1075,8 +1136,9 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       result.findings.push(
         finding('warning', 'PIPELINE_FORWARD_TARGET_UNSUPPORTED', forwardTargetProblem, {
           suggestion:
+            forwardTargetSuggestion ??
             'Use a loader + Minecraft version pair supported by FORWARD_TARGETS (pass loader / mcVersion to override autoProbe), ' +
-            'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.',
+              'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.',
         }),
       )
     }

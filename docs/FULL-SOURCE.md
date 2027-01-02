@@ -1,16 +1,16 @@
-# FULL SOURCE — dsh-mc-decompiler v4.7.0
+# FULL SOURCE — dsh-mc-decompiler v4.8.0
 
-本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（276 files，共 99486 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
+本文件由 `scripts/gen-full-source.mjs` 生成，收录插件全部源码、测试与配置（277 files，共 99924 行）。已排除 `lib/`、`node_modules/`、`vendor/`、`docs/` 与二进制产物（`.jar` / `.class` / 图片）。改动源码后请重新运行该脚本，不要手改本文件。
 
 | 文件 | 行数 |
 | --- | --- |
 | .gitignore | 12 |
-| CHANGELOG.md | 3761 |
+| CHANGELOG.md | 3790 |
 | CHANGELOG_6.md | 146 |
 | LICENSE | 28 |
-| README.md | 2396 |
+| README.md | 2398 |
 | cordis.patch.yml | 60 |
-| package.json | 143 |
+| package.json | 144 |
 | scripts/check-mode-registry.mjs | 185 |
 | scripts/check-vendor.mjs | 91 |
 | scripts/gen-full-source.mjs | 146 |
@@ -139,7 +139,7 @@
 | src/forward/schema.ts | 275 |
 | src/forward/semantic-migrate.ts | 295 |
 | src/forward/translate.ts | 228 |
-| src/forward/types.ts | 147 |
+| src/forward/types.ts | 226 |
 | src/forward/update.ts | 227 |
 | src/forward/util.ts | 601 |
 | src/forward/vanilla-ids.ts | 330 |
@@ -189,7 +189,7 @@
 | src/workspace/conditions.ts | 198 |
 | src/workspace/explain.ts | 186 |
 | src/workspace/index.ts | 95 |
-| src/workspace/pipeline.ts | 1657 |
+| src/workspace/pipeline.ts | 1719 |
 | src/workspace/run.ts | 923 |
 | src/workspace/schema.ts | 286 |
 | src/workspace/store.ts | 168 |
@@ -279,6 +279,7 @@
 | test/v450-version-hints.mjs | 209 |
 | test/v460-polish.mjs | 198 |
 | test/v470-multimodule-scan.mjs | 243 |
+| test/v480-target-suggest.mjs | 265 |
 | tsconfig.json | 28 |
 
 ## .gitignore
@@ -303,6 +304,35 @@ tsconfig.emit.json
 # Changelog
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
+
+## [4.8.0] — 2027-01-02
+
+主题：**`PIPELINE_FORWARD_TARGET_UNSUPPORTED` 的跳过提示现在能直接照着改**。不扩 `FORWARD_TARGETS`、不静默回退，只新增纯函数推荐并升级 `suggestion`。
+
+### 1. 纯函数 `suggestForwardTarget`（`src/forward/types.ts`）
+
+- 直接从 `FORWARD_TARGETS` 派生解析，不重复硬编码目标列表；导出 `suggestForwardTarget(loader, mcVersion)` 与 `ForwardTargetSuggestion { knownLoader, choices, nearest }`，无副作用、不改 probe、不扩 `FORWARD_TARGETS` 的 11 项。
+- `loader` 命中受支持加载器且版本可解析时，只在同加载器候选里挑最近目标：优先同大版本时代（`26.x` 对 `26.x`、`1.x` 对 `1.x`），再按 `.` 分段的 `major`/`minor`/`patch` 数值距离最小；平局保持 `FORWARD_TARGETS` 顺序。实测 `fabric 1.19.1` → `fabric 1.20.1`，`neoforge 26.4` → `neoforge 26.1`。
+- `mcVersion` 为 `null`（或非纯点分数字）：返回该加载器的全部 `choices`，`nearest` 为 `null`；`loader` 未知：返回全部 `FORWARD_TARGETS`，`nearest` 为 `null`。
+
+### 2. 提示文案升级（`src/workspace/pipeline.ts`）
+
+- 探测到的 `loader + mcVersion` 不在 `FORWARD_TARGETS` 时仍保守跳过所有 `usesForwardTarget` 阶段，保留 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` finding 码与原有跳过原因；`forwardTargetProblem` 在原文后追加最近推荐与覆盖参数，`suggestion` 改为可执行提示：
+  - 最近目标：`nearest supported target: "fabric 1.20.1"; pass loader="fabric", mcVersion="1.20.1" to override autoProbe (other supported fabric targets in FORWARD_TARGETS: "fabric 1.21.1", "fabric 1.21.4", "fabric 26.1"); or run the stage without usesForwardTarget and pass an explicit supported target in args.target.`
+  - 单候选加载器（如 Forge）：说明这是 `FORWARD_TARGETS` 里该加载器唯一支持目标。
+  - `loader` 已知但 `mcVersion` 为 `null`：列出该加载器全部目标与逐对 `loader="…", mcVersion="…"` 覆盖参数，不声称某个最近版本。
+  - `loader` 与 `mcVersion` 均未知（或加载器未建模）：列出全部 `FORWARD_TARGETS` 及可复制的 `loader`/`mcVersion` 示例。
+- 非 `workspace` probe 与 `probe.kind` 不匹配分支保持原行为；未移除任何 v3.x 弃用参数别名。
+
+### 3. 回归测试
+
+- 新增 `test/v480-target-suggest.mjs`（6 项离线合成检查）：`fabric 1.19.1` 推荐 `fabric 1.20.1` 且 `FORWARD_TARGETS` 仍为 11 项；`neoforge 26.4` 推荐 `neoforge 26.1`（优先 `26.x`）；已知加载器 + `null` 版本列出该加载器目标；未知加载器/版本列出全部 `FORWARD_TARGETS`；完整多加载器 `migration-check` 仍以 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` 跳过 `recipe-audit` / `semantic-migrate` / `cross-platform-precheck`（1/4 阶段运行），并验证 `suggestion` 含 `loader="fabric", mcVersion="1.20.1"` 与其它可用目标；`loader` 或版本无法解析时验证显式组合列表。
+- `test/v400-workflow.mjs`（31 项）、`test/v420-autoprobe.mjs`（7 项）、`test/v400-features.mjs`（36 项）继续全部通过。
+
+### 4. 版本与文档
+
+- `package.json` 与 `src/common/version.ts` 升至 `4.8.0`；`scripts.test` 接入 `test/v480-target-suggest.mjs` 并新增 `features-v480-target-suggest` 独立脚本。
+- 全量实测 **2445 checks, 0 failed**（84 套件）；README 目录树、测试命令/求和式、`docs/maintenance/checklist.md` 与 `docs/reports/README.md` checks 链同步为 2445，`docs/FULL-SOURCE.md` 重新生成。
 
 ## [4.7.0] — 2027-01-02
 
@@ -4587,6 +4617,7 @@ dsh-mc-decompiler/
 │   ├── v450-version-hints.mjs # 8 项检查（v4.5.0：Forge/NeoForge 加载器版本推导、粗下界提示与 MC_VERSION_COARSE）
 │   ├── v460-polish.mjs    # 5 项检查（v4.6.0：Forge 发布线截止校验、MC_VERSION_COARSE 指引与 recommendation 联动）
 │   ├── v470-multimodule-scan.mjs # 4 项检查（v4.7.0：多模块 projectSources 与 recipe-audit 扫描、单模块兼容守卫）
+│   ├── v480-target-suggest.mjs # 6 项检查（v4.8.0：PIPELINE_FORWARD_TARGET_UNSUPPORTED 最近受支持目标推荐与可执行覆盖提示）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -4796,9 +4827,10 @@ node test/v440-mapping-chain.mjs  # 10 项（v4.4.0：Fabric 链式映射类与�
 node test/v450-version-hints.mjs  # 8 项（v4.5.0：加载器版本推导与 MC_VERSION_COARSE）
 node test/v460-polish.mjs         # 5 项（v4.6.0：Forge 发布线、MC_VERSION_COARSE 文案与 recommendation 联动）
 node test/v470-multimodule-scan.mjs # 4 项（v4.7.0：多模块 projectSources、cross-platform-precheck 与 recipe-audit 扫描）
+node test/v480-target-suggest.mjs # 6 项（v4.8.0：最近受支持目标推荐、未知/空版本候选与 migration-check 跳过建议）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2439 项检查
-本机实测结果：**2439 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 4 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2445 项检查
+本机实测结果：**2445 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 4 + 6 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -6713,7 +6745,7 @@ livedemo/
 ```json
 {
   "name": "dsh-mc-decompiler",
-  "version": "4.7.0",
+  "version": "4.8.0",
   "private": false,
   "description": "DSH tool plugin for Minecraft Java mod jars: Vineflower/CFR/Fernflower/Procyon decompilation, mixin and mapping analysis, plus a mod authoring and maintenance toolkit.",
   "type": "module",
@@ -6742,7 +6774,7 @@ livedemo/
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "fixtures": "node test/build-fixtures.mjs",
     "smoke": "node test/smoke.mjs",
-    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/v460-polish.mjs && node test/v470-multimodule-scan.mjs && node test/load.mjs",
+    "test": "npm run build && npm run fixtures && node test/smoke.mjs && node test/features.mjs && node test/features-advanced.mjs && node test/features-v4.mjs && node test/features-v5.mjs && node test/features-v6.mjs && node test/features-v7.mjs && node test/features-v8.mjs && node test/features-v9.mjs && node test/features-v10.mjs && node test/features-v11.mjs && node test/features-v12.mjs && node test/features-v110.mjs && node test/features-v170.mjs && node test/features-v180.mjs && node test/features-v190.mjs && node test/features-v1100.mjs && node test/features-v1110.mjs && node test/features-v1120.mjs && node test/features-v1130.mjs && node test/features-v1140.mjs && node test/features-v1150.mjs && node test/features-v1160.mjs && node test/features-v1170.mjs && node test/features-v1180.mjs && node test/features-v1190.mjs && node test/features-v1200.mjs && node test/features-v200.mjs && node test/features-v210.mjs && node test/features-v220.mjs && node test/features-v230.mjs && node test/features-v240.mjs && node test/features-v250.mjs && node test/features-v260.mjs && node test/features-v270.mjs && node test/features-v280.mjs && node test/features-v290.mjs && node test/features-v2100.mjs && node test/features-v2110.mjs && node test/features-v2120.mjs && node test/features-v2130.mjs && node test/features-v2140.mjs && node test/features-v2150.mjs && node test/features-v2160.mjs && node test/features-v2170.mjs && node test/features-v2180.mjs && node test/features-v2190.mjs && node test/features-v2200.mjs && node test/features-v2210.mjs && node test/features-v2220.mjs && node test/features-v2230.mjs && node test/features-v2240.mjs && node test/features-v2250.mjs && node test/features-v2260.mjs && node test/features-v2270.mjs && node test/features-v2280.mjs && node test/features-v2290.mjs && node test/features-v2300.mjs && node test/features-v2310.mjs && node test/features-v2320.mjs && node test/features-v2330.mjs && node test/features-v2340.mjs && node test/features-v2350.mjs && node test/features-v300.mjs && node test/regressions-v110.mjs && node test/regressions-v100.mjs && node test/maintenance.mjs && node test/v400-routing.mjs && node test/v400-workflow.mjs && node test/v400-features.mjs && node test/v400-resume.mjs && node test/v410-convergence.mjs && node test/v420-obfuscation.mjs && node test/v420-autoprobe.mjs && node test/v420-route.mjs && node test/v421-fixes.mjs && node test/v422-string-noise.mjs && node test/v430-gradle-deps.mjs && node test/v440-mapping-chain.mjs && node test/v450-version-hints.mjs && node test/v460-polish.mjs && node test/v470-multimodule-scan.mjs && node test/v480-target-suggest.mjs && node test/load.mjs",
     "features": "node test/features.mjs",
     "features-advanced": "node test/features-advanced.mjs",
     "maintenance": "node test/maintenance.mjs",
@@ -6825,7 +6857,8 @@ livedemo/
     "features-v440-mapping-chain": "node test/v440-mapping-chain.mjs",
     "features-v450-version-hints": "node test/v450-version-hints.mjs",
     "features-v460-polish": "node test/v460-polish.mjs",
-    "features-v470-multimodule-scan": "node test/v470-multimodule-scan.mjs"
+    "features-v470-multimodule-scan": "node test/v470-multimodule-scan.mjs",
+    "features-v480-target-suggest": "node test/v480-target-suggest.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.7 <2",
@@ -24275,7 +24308,7 @@ export function tierBasePath(outputDir: string, mode: string, stamp = new Date()
  * asserts this constant equals `package.json`, so the only way to bump the
  * version is to keep them together.
  */
-export const PLUGIN_VERSION = '4.7.0'
+export const PLUGIN_VERSION = '4.8.0'
 ```
 
 ## src/config.ts
@@ -52280,6 +52313,85 @@ export const FORWARD_LOADERS = ['forge', 'neoforge', 'fabric'] as const
 
 export type ForwardLoader = (typeof FORWARD_LOADERS)[number]
 
+/** Result of suggesting a supported forward target without changing the caller's target. */
+export interface ForwardTargetSuggestion {
+  /** Whether `loader` appears in at least one FORWARD_TARGETS entry. */
+  knownLoader: boolean
+  /** Same-loader targets when the loader is known, otherwise every FORWARD_TARGETS entry. */
+  choices: readonly ForwardTarget[]
+  /** Nearest same-loader target by dotted numeric distance, or null when it cannot be inferred. */
+  nearest: ForwardTarget | null
+}
+
+interface ParsedForwardTarget {
+  target: ForwardTarget
+  loader: string
+  version: readonly number[]
+}
+
+function parseDottedVersion(value: string): readonly number[] | null {
+  const trimmed = value.trim()
+  if (!/^\d+(?:\.\d+)*$/.test(trimmed)) return null
+  return trimmed.split('.').map((part) => Number.parseInt(part, 10))
+}
+
+const PARSED_FORWARD_TARGETS: readonly ParsedForwardTarget[] = FORWARD_TARGETS.map((target) => {
+  const separator = target.indexOf(' ')
+  return {
+    target,
+    loader: target.slice(0, separator),
+    version: parseDottedVersion(target.slice(separator + 1)) ?? [],
+  }
+})
+
+function versionDistance(left: readonly number[], right: readonly number[]): readonly number[] {
+  const length = Math.max(left.length, right.length)
+  const distance: number[] = []
+  for (let index = 0; index < length; index += 1) {
+    distance.push(Math.abs((left[index] ?? 0) - (right[index] ?? 0)))
+  }
+  return distance
+}
+
+function compareVersionDistance(left: readonly number[], right: readonly number[]): number {
+  const length = Math.max(left.length, right.length)
+  for (let index = 0; index < length; index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+/**
+ * Suggest the closest supported forward target for a probed loader/version pair.
+ * Pure: it only reads FORWARD_TARGETS and never rewrites the probe or widens the table.
+ * Same-era candidates (for example 26.x for 26.x) win over a closer numeric neighbour
+ * from another era; ties keep FORWARD_TARGETS order.
+ */
+export function suggestForwardTarget(loader: string | null, mcVersion: string | null): ForwardTargetSuggestion {
+  const normalizedLoader = loader?.trim().toLowerCase() ?? ''
+  const sameLoader = PARSED_FORWARD_TARGETS.filter((entry) => entry.loader === normalizedLoader)
+  if (sameLoader.length === 0) {
+    return { knownLoader: false, choices: [...FORWARD_TARGETS], nearest: null }
+  }
+  const choices = sameLoader.map((entry) => entry.target)
+  const wanted = mcVersion === null ? null : parseDottedVersion(mcVersion)
+  if (wanted === null) return { knownLoader: true, choices, nearest: null }
+  const sameEra = sameLoader.filter((entry) => entry.version[0] === wanted[0])
+  const pool = sameEra.length > 0 ? sameEra : sameLoader
+  let best = pool[0]
+  if (best === undefined) return { knownLoader: true, choices, nearest: null }
+  let bestDistance = versionDistance(best.version, wanted)
+  for (const entry of pool.slice(1)) {
+    const distance = versionDistance(entry.version, wanted)
+    if (compareVersionDistance(distance, bestDistance) < 0) {
+      best = entry
+      bestDistance = distance
+    }
+  }
+  return { knownLoader: true, choices, nearest: best.target }
+}
+
 /** Which Gradle plugin shape a platform project gets. */
 export type ForwardGradleDsl = 'forgegradle' | 'userdev' | 'moddev' | 'loom'
 
@@ -69060,7 +69172,7 @@ import { toSarifLog } from '../common/tiers.js'
 import { runAudit } from '../audit/run.js'
 import { parseAuditArgs } from '../audit/schema.js'
 import type { AuditMode } from '../audit/types.js'
-import { FORWARD_TARGETS, isEngineeringMode, type ForwardMode } from '../forward/types.js'
+import { FORWARD_TARGETS, isEngineeringMode, suggestForwardTarget, type ForwardMode } from '../forward/types.js'
 import { runForward } from '../forward/run.js'
 import { parseForwardArgs } from '../forward/schema.js'
 import { runBridge } from '../bridge/run.js'
@@ -69761,6 +69873,61 @@ function restorePipelineResults(
   return restored
 }
 
+function quoteForwardTargets(targets: readonly string[]): string {
+  return targets.map((target) => `"${target}"`).join(', ')
+}
+
+function forwardTargetPair(target: string): { loader: string; mcVersion: string } {
+  const separator = target.indexOf(' ')
+  if (separator < 0) return { loader: target, mcVersion: '' }
+  return { loader: target.slice(0, separator), mcVersion: target.slice(separator + 1) }
+}
+
+function describeForwardTargetSuggestion(loader: string | null, mcVersion: string | null): { short?: string; full: string } {
+  const suggestion = suggestForwardTarget(loader, mcVersion)
+  const fallback =
+    'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.'
+  const choices = quoteForwardTargets(suggestion.choices)
+  if (suggestion.nearest !== null) {
+    const pair = forwardTargetPair(suggestion.nearest)
+    const others = suggestion.choices.filter((entry) => entry !== suggestion.nearest)
+    const othersClause =
+      others.length > 0
+        ? `other supported ${pair.loader} targets in FORWARD_TARGETS: ${quoteForwardTargets(others)}`
+        : `the only supported ${pair.loader} target in FORWARD_TARGETS is "${suggestion.nearest}"`
+    return {
+      short: `nearest supported target: "${suggestion.nearest}" (pass loader="${pair.loader}", mcVersion="${pair.mcVersion}" to override autoProbe)`,
+      full:
+        `nearest supported target: "${suggestion.nearest}"; pass loader="${pair.loader}", mcVersion="${pair.mcVersion}" to override autoProbe ` +
+        `(${othersClause}); ${fallback}`,
+    }
+  }
+  if (suggestion.knownLoader) {
+    const normalizedLoader = (loader ?? '').trim().toLowerCase()
+    const pairs = suggestion.choices
+      .map((target) => {
+        const pair = forwardTargetPair(target)
+        return `loader="${pair.loader}", mcVersion="${pair.mcVersion}"`
+      })
+      .join(' | ')
+    return {
+      full:
+        `supported ${normalizedLoader} targets in FORWARD_TARGETS: ${choices}; ` +
+        `pass one of ${pairs} to override autoProbe; ${fallback}`,
+    }
+  }
+  const rawLoader = (loader ?? '').trim()
+  const loaderClause = rawLoader === '' ? '' : `loader "${rawLoader}" is not modeled by FORWARD_TARGETS; `
+  const example = suggestion.choices[0] === undefined ? undefined : forwardTargetPair(suggestion.choices[0])
+  const exampleClause =
+    example === undefined ? '' : ` (for example loader="${example.loader}", mcVersion="${example.mcVersion}")`
+  return {
+    full:
+      `${loaderClause}supported targets in FORWARD_TARGETS: ${choices}; ` +
+      `pass an explicit loader and mcVersion pair from those targets${exampleClause} to override autoProbe; ${fallback}`,
+  }
+}
+
 export async function runPipeline(args: WorkspaceToolArgs, context: PipelineContext): Promise<ModuleReport> {
   const custom = args.workflow !== undefined
   const definition: WorkflowDefinition = custom ? normalizeWorkflowDefinition(args.workflow) : workflowFor(args.preset)
@@ -69886,21 +70053,27 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
   // `neoforge 1.21.1`.
   let forwardTarget: string | undefined
   let forwardTargetProblem: string | undefined
+  let forwardTargetSuggestion: string | undefined
   if (probe !== undefined && probe.kind === 'workspace') {
     if (probe.loader === null || probe.mcVersion === null) {
       const unknown = [probe.loader === null ? 'loader' : null, probe.mcVersion === null ? 'Minecraft version' : null].filter(
         (part): part is string => part !== null,
       )
+      const advice = describeForwardTargetSuggestion(probe.loader, probe.mcVersion)
       forwardTargetProblem =
         `autoProbe could not resolve the forward target for this project (${unknown.join(' and ')} unknown); ` +
         `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+      forwardTargetSuggestion = advice.full
     } else {
       const candidate = `${probe.loader} ${probe.mcVersion}`
       if ((FORWARD_TARGETS as readonly string[]).includes(candidate)) forwardTarget = candidate
       else {
+        const advice = describeForwardTargetSuggestion(probe.loader, probe.mcVersion)
         forwardTargetProblem =
           `probed target "${candidate}" is not in FORWARD_TARGETS (unsupported); ` +
-          `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"`
+          `this stage needs a forward target and was skipped instead of falling back to the default "neoforge 1.21.1"` +
+          (advice.short === undefined ? '' : `; ${advice.short}`)
+        forwardTargetSuggestion = advice.full
       }
     }
   } else if (probe !== undefined) {
@@ -70094,8 +70267,9 @@ export async function runPipeline(args: WorkspaceToolArgs, context: PipelineCont
       result.findings.push(
         finding('warning', 'PIPELINE_FORWARD_TARGET_UNSUPPORTED', forwardTargetProblem, {
           suggestion:
+            forwardTargetSuggestion ??
             'Use a loader + Minecraft version pair supported by FORWARD_TARGETS (pass loader / mcVersion to override autoProbe), ' +
-            'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.',
+              'or run the stage without usesForwardTarget and pass an explicit supported target in args.target.',
         }),
       )
     }
@@ -100927,6 +101101,275 @@ try {
 }
 
 console.log(`\nv4.7.0 multimodule scan: ${passed} passed, ${failed} failed`)
+process.exitCode = failed === 0 ? 0 : 1
+```
+
+## test/v480-target-suggest.mjs
+
+```javascript
+#!/usr/bin/env node
+/**
+ * v4.8.0 — nearest supported forward target suggestions for
+ * PIPELINE_FORWARD_TARGET_UNSUPPORTED. Every project tree here is synthesized
+ * from plain strings; nothing third-party is opened or downloaded.
+ */
+
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+
+import { FORWARD_TARGETS, suggestForwardTarget } from '../lib/forward/types.js'
+import { parseWorkspaceArgs } from '../lib/workspace/schema.js'
+import { runWorkspace } from '../lib/workspace/run.js'
+
+const base = await mkdtemp(path.join(os.tmpdir(), 'dsh-v480-target-suggest-'))
+process.env.MC_WORKSPACE_HOME = path.join(base, 'home')
+
+let passed = 0
+let failed = 0
+
+async function check(name, body) {
+  try {
+    await body()
+    passed += 1
+    console.log(`  ok  ${name}`)
+  } catch (error) {
+    failed += 1
+    console.log(`  FAIL ${name} — ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+async function project(name, files) {
+  const root = path.join(base, name)
+  await mkdir(root, { recursive: true })
+  for (const [relative, text] of Object.entries(files)) {
+    const absolute = path.join(root, relative)
+    await mkdir(path.dirname(absolute), { recursive: true })
+    await writeFile(absolute, text, 'utf8')
+  }
+  return root
+}
+
+const workspaceArgs = (raw) => parseWorkspaceArgs({ ...raw }, { cwd: base, enabled: true })
+
+const fabricJson = (id, minecraft) =>
+  JSON.stringify({
+    schemaVersion: 1,
+    id,
+    version: '1.0.0',
+    ...(minecraft === undefined ? {} : { depends: { minecraft, fabricloader: '>=0.15.0' } }),
+  })
+
+const forgeToml = (id, range) =>
+  [
+    'modLoader="javafml"',
+    'loaderVersion="[47,)"',
+    'license="MIT"',
+    '[[mods]]',
+    `modId="${id}"`,
+    'version="1.0.0"',
+    'displayName="Synthetic Mod"',
+    `[[dependencies.${id}]]`,
+    'modId="forge"',
+    'mandatory=true',
+    'versionRange="[47,)"',
+    'ordering="NONE"',
+    'side="BOTH"',
+    `[[dependencies.${id}]]`,
+    'modId="minecraft"',
+    'mandatory=true',
+    `versionRange="${range}"`,
+    'ordering="NONE"',
+    'side="BOTH"',
+    '',
+  ].join('\n')
+
+const javaClass = (packageName, className) =>
+  `package ${packageName};\n\npublic class ${className} {\n}\n`
+
+const unsupportedMultiRoot = await project('multi-unsupported', {
+  'settings.gradle': "rootProject.name = 'multi-unsupported'\ninclude 'common', 'fabric', 'forge'\n",
+  'gradle.properties': 'minecraft_version=1.19.1\n',
+  'build.gradle': "allprojects {\n    group = 'com.example.multi'\n}\n",
+  'common/src/main/java/com/example/multi/Common.java': javaClass('com.example.multi', 'Common'),
+  'fabric/build.gradle': "plugins {\n    id 'fabric-loom' version '1.7-SNAPSHOT'\n}\n",
+  'fabric/src/main/resources/fabric.mod.json': fabricJson('multi_loader', '>=1.19.1'),
+  'forge/build.gradle': "dependencies {\n    implementation 'net.minecraftforge:forge:1.19.1-47.2.0'\n}\n",
+  'forge/src/main/resources/META-INF/mods.toml': forgeToml('multi_loader', '[1.19.1,1.20)'),
+})
+
+const fabricNoVersionRoot = await project('fabric-no-version', {
+  'gradle.properties': 'mod_id=fabric_no_version\n',
+  'build.gradle': "plugins {\n    id 'fabric-loom' version '1.10-SNAPSHOT'\n}\n",
+  'src/main/resources/fabric.mod.json': fabricJson('fabric_no_version', undefined),
+  'src/main/java/com/example/noversion/NoVersion.java': javaClass('com.example.noversion', 'NoVersion'),
+})
+
+const unknownRoot = await project('unknown-target', {
+  'build.gradle': "plugins {\n    id 'java'\n}\n",
+})
+
+const stageOf = (report, mode) => (report.data?.stages ?? []).find((entry) => entry.mode === mode)
+const warningsOf = (report) =>
+  (report.findings ?? []).filter((entry) => entry.code === 'PIPELINE_FORWARD_TARGET_UNSUPPORTED')
+
+try {
+  console.log('\n[1] nearest target suggestions')
+
+  await check('fabric 1.19.1 recommends fabric 1.20.1 without widening FORWARD_TARGETS', async () => {
+    const suggestion = suggestForwardTarget('fabric', '1.19.1')
+    assert.equal(suggestion.knownLoader, true)
+    assert.equal(suggestion.nearest, 'fabric 1.20.1')
+    assert.deepEqual(suggestion.choices, ['fabric 1.20.1', 'fabric 1.21.1', 'fabric 1.21.4', 'fabric 26.1'])
+    assert.equal(FORWARD_TARGETS.includes('fabric 1.19.1'), false, 'unsupported fabric target must not be added to FORWARD_TARGETS')
+    assert.equal(FORWARD_TARGETS.length, 11, 'FORWARD_TARGETS must keep its modeled target set')
+    assert.equal(suggestForwardTarget('Fabric', '1.19.1').nearest, 'fabric 1.20.1', 'loader matching is case-insensitive')
+    assert.equal(suggestForwardTarget('fabric', '26.0').nearest, 'fabric 26.1', 'same-era target wins')
+  })
+
+  await check('neoforge 26.4 recommends neoforge 26.1, preferring the 26.x era', async () => {
+    const suggestion = suggestForwardTarget('neoforge', '26.4')
+    assert.equal(suggestion.knownLoader, true)
+    assert.equal(suggestion.nearest, 'neoforge 26.1')
+    assert.deepEqual(suggestion.choices, [
+      'neoforge 1.20.4',
+      'neoforge 1.20.6',
+      'neoforge 1.21.1',
+      'neoforge 1.21.4',
+      'neoforge 1.21.11',
+      'neoforge 26.1',
+    ])
+    assert.equal(FORWARD_TARGETS.includes('neoforge 26.4'), false, 'unsupported neoforge target must not be added to FORWARD_TARGETS')
+    assert.equal(suggestForwardTarget('neoforge', '1.21.0').nearest, 'neoforge 1.21.1', 'closest patch wins within the same era')
+  })
+
+  await check('a known loader with an unknown version lists every supported target for that loader', async () => {
+    const fabric = suggestForwardTarget('fabric', null)
+    assert.equal(fabric.knownLoader, true)
+    assert.equal(fabric.nearest, null)
+    assert.deepEqual(fabric.choices, ['fabric 1.20.1', 'fabric 1.21.1', 'fabric 1.21.4', 'fabric 26.1'])
+    const forge = suggestForwardTarget('forge', null)
+    assert.equal(forge.knownLoader, true)
+    assert.equal(forge.nearest, null)
+    assert.deepEqual(forge.choices, ['forge 1.20.1'])
+  })
+
+  await check('unknown loader or version lists all FORWARD_TARGETS options', async () => {
+    const both = suggestForwardTarget(null, null)
+    assert.equal(both.knownLoader, false)
+    assert.equal(both.nearest, null)
+    assert.deepEqual(both.choices, [...FORWARD_TARGETS])
+    const quilt = suggestForwardTarget('quilt', '1.21.1')
+    assert.equal(quilt.knownLoader, false)
+    assert.equal(quilt.nearest, null)
+    assert.deepEqual(quilt.choices, [...FORWARD_TARGETS])
+    const noLoader = suggestForwardTarget(null, '1.21.1')
+    assert.equal(noLoader.knownLoader, false)
+    assert.equal(noLoader.nearest, null)
+    assert.deepEqual(noLoader.choices, [...FORWARD_TARGETS])
+  })
+
+  console.log('\n[2] migration-check skips with actionable suggestions')
+
+  await check('multi-loader fabric 1.19.1 skips forward stages and suggests loader/mcVersion override', async () => {
+    const report = await runWorkspace(workspaceArgs({
+      mode: 'pipeline',
+      preset: 'migration-check',
+      target: unsupportedMultiRoot,
+      write: false,
+    }))
+    assert.equal(report.data?.preset, 'migration-check')
+    const probe = report.data.probe
+    assert.equal(probe.kind, 'workspace')
+    assert.equal(probe.loader, 'fabric')
+    assert.equal(probe.mcVersion, '1.19.1')
+    assert.deepEqual(probe.loaders, ['fabric', 'forge'])
+    assert.equal(report.summary.startsWith('migration-check: 1/4 stage(s) ran'), true, `summary ${report.summary}`)
+    assert.notEqual(stageOf(report, 'dependency-check').skipped, true, 'dependency-check should still run')
+    assert.equal(stageOf(report, 'dependency-check').ok, true)
+    for (const mode of ['recipe-audit', 'semantic-migrate', 'cross-platform-precheck']) {
+      const stage = stageOf(report, mode)
+      assert.ok(stage !== undefined, `${mode} stage missing`)
+      assert.equal(stage.skipped, true, `${mode} must still be skipped`)
+      assert.equal(stage.skipTerminal, true, `${mode} must stay terminally skipped`)
+      assert.notEqual(stage.resumed, true)
+      assert.equal(stage.reason.includes('probed target "fabric 1.19.1" is not in FORWARD_TARGETS (unsupported)'), true, stage.reason)
+      assert.equal(stage.reason.includes('nearest supported target: "fabric 1.20.1"'), true, stage.reason)
+    }
+    const warnings = warningsOf(report)
+    assert.equal(warnings.length, 3, 'one warning per skipped target-dependent stage')
+    assert.equal(warnings.every((entry) => entry.severity === 'warning'), true)
+    for (const warning of warnings) {
+      assert.equal(warning.suggestion.includes('nearest supported target: "fabric 1.20.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('loader="fabric", mcVersion="1.20.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('other supported fabric targets in FORWARD_TARGETS:'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('"fabric 1.21.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('"fabric 1.21.4"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('"fabric 26.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('without usesForwardTarget'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('args.target'), true, warning.suggestion)
+    }
+    assert.equal(report.ok, true, report.summary)
+    const codes = report.findings.map((entry) => entry.code)
+    for (const misleading of ['RECIPE_LOADER_MISMATCH', 'RECIPE_CLEAN', 'COMPAT_NO_SOURCES', 'RECIPE_NONE_FOUND']) {
+      assert.equal(codes.includes(misleading), false, `unexpected finding ${misleading}`)
+    }
+  })
+
+  await check('unresolved loader or version still skips and lists explicit supported pairs in the suggestion', async () => {
+    const fabricReport = await runWorkspace(workspaceArgs({
+      mode: 'pipeline',
+      preset: 'migration-check',
+      target: fabricNoVersionRoot,
+      write: false,
+    }))
+    assert.equal(fabricReport.data?.probe.kind, 'workspace')
+    assert.equal(fabricReport.data.probe.loader, 'fabric')
+    assert.equal(fabricReport.data.probe.mcVersion, null)
+    assert.equal(fabricReport.summary.startsWith('migration-check: 1/4 stage(s) ran'), true, fabricReport.summary)
+    assert.equal(stageOf(fabricReport, 'recipe-audit').skipped, true)
+    assert.equal(stageOf(fabricReport, 'recipe-audit').reason.includes('Minecraft version unknown'), true)
+    const fabricWarnings = warningsOf(fabricReport)
+    assert.equal(fabricWarnings.length, 3)
+    for (const warning of fabricWarnings) {
+      assert.equal(warning.suggestion.includes('supported fabric targets in FORWARD_TARGETS:'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('loader="fabric", mcVersion="1.20.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('loader="fabric", mcVersion="1.21.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('loader="fabric", mcVersion="1.21.4"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('loader="fabric", mcVersion="26.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('nearest supported target:'), false, 'no concrete version is known')
+    }
+
+    const unknownReport = await runWorkspace(workspaceArgs({
+      mode: 'pipeline',
+      preset: 'migration-check',
+      target: unknownRoot,
+      write: false,
+    }))
+    assert.equal(unknownReport.data?.probe.kind, 'workspace')
+    assert.equal(unknownReport.data.probe.loader, null)
+    assert.equal(unknownReport.data.probe.mcVersion, null)
+    assert.equal(unknownReport.summary.startsWith('migration-check: 1/4 stage(s) ran'), true, unknownReport.summary)
+    assert.equal(stageOf(unknownReport, 'semantic-migrate').reason.includes('loader and Minecraft version unknown'), true)
+    const unknownWarnings = warningsOf(unknownReport)
+    assert.equal(unknownWarnings.length, 3)
+    for (const warning of unknownWarnings) {
+      assert.equal(warning.suggestion.includes('supported targets in FORWARD_TARGETS:'), true, warning.suggestion)
+      for (const target of FORWARD_TARGETS) {
+        assert.equal(warning.suggestion.includes(`"${target}"`), true, `missing ${target} in ${warning.suggestion}`)
+      }
+      assert.equal(warning.suggestion.includes('for example loader="forge", mcVersion="1.20.1"'), true, warning.suggestion)
+      assert.equal(warning.suggestion.includes('nearest supported target:'), false, 'no concrete target is known')
+    }
+    assert.equal(unknownReport.ok, true)
+    assert.equal(fabricReport.ok, true)
+  })
+} finally {
+  await rm(base, { recursive: true, force: true })
+}
+
+console.log(`\nv4.8.0 target suggestions: ${passed} passed, ${failed} failed`)
 process.exitCode = failed === 0 ? 0 : 1
 ```
 

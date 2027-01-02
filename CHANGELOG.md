@@ -2,6 +2,35 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [4.8.0] — 2027-01-02
+
+主题：**`PIPELINE_FORWARD_TARGET_UNSUPPORTED` 的跳过提示现在能直接照着改**。不扩 `FORWARD_TARGETS`、不静默回退，只新增纯函数推荐并升级 `suggestion`。
+
+### 1. 纯函数 `suggestForwardTarget`（`src/forward/types.ts`）
+
+- 直接从 `FORWARD_TARGETS` 派生解析，不重复硬编码目标列表；导出 `suggestForwardTarget(loader, mcVersion)` 与 `ForwardTargetSuggestion { knownLoader, choices, nearest }`，无副作用、不改 probe、不扩 `FORWARD_TARGETS` 的 11 项。
+- `loader` 命中受支持加载器且版本可解析时，只在同加载器候选里挑最近目标：优先同大版本时代（`26.x` 对 `26.x`、`1.x` 对 `1.x`），再按 `.` 分段的 `major`/`minor`/`patch` 数值距离最小；平局保持 `FORWARD_TARGETS` 顺序。实测 `fabric 1.19.1` → `fabric 1.20.1`，`neoforge 26.4` → `neoforge 26.1`。
+- `mcVersion` 为 `null`（或非纯点分数字）：返回该加载器的全部 `choices`，`nearest` 为 `null`；`loader` 未知：返回全部 `FORWARD_TARGETS`，`nearest` 为 `null`。
+
+### 2. 提示文案升级（`src/workspace/pipeline.ts`）
+
+- 探测到的 `loader + mcVersion` 不在 `FORWARD_TARGETS` 时仍保守跳过所有 `usesForwardTarget` 阶段，保留 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` finding 码与原有跳过原因；`forwardTargetProblem` 在原文后追加最近推荐与覆盖参数，`suggestion` 改为可执行提示：
+  - 最近目标：`nearest supported target: "fabric 1.20.1"; pass loader="fabric", mcVersion="1.20.1" to override autoProbe (other supported fabric targets in FORWARD_TARGETS: "fabric 1.21.1", "fabric 1.21.4", "fabric 26.1"); or run the stage without usesForwardTarget and pass an explicit supported target in args.target.`
+  - 单候选加载器（如 Forge）：说明这是 `FORWARD_TARGETS` 里该加载器唯一支持目标。
+  - `loader` 已知但 `mcVersion` 为 `null`：列出该加载器全部目标与逐对 `loader="…", mcVersion="…"` 覆盖参数，不声称某个最近版本。
+  - `loader` 与 `mcVersion` 均未知（或加载器未建模）：列出全部 `FORWARD_TARGETS` 及可复制的 `loader`/`mcVersion` 示例。
+- 非 `workspace` probe 与 `probe.kind` 不匹配分支保持原行为；未移除任何 v3.x 弃用参数别名。
+
+### 3. 回归测试
+
+- 新增 `test/v480-target-suggest.mjs`（6 项离线合成检查）：`fabric 1.19.1` 推荐 `fabric 1.20.1` 且 `FORWARD_TARGETS` 仍为 11 项；`neoforge 26.4` 推荐 `neoforge 26.1`（优先 `26.x`）；已知加载器 + `null` 版本列出该加载器目标；未知加载器/版本列出全部 `FORWARD_TARGETS`；完整多加载器 `migration-check` 仍以 `PIPELINE_FORWARD_TARGET_UNSUPPORTED` 跳过 `recipe-audit` / `semantic-migrate` / `cross-platform-precheck`（1/4 阶段运行），并验证 `suggestion` 含 `loader="fabric", mcVersion="1.20.1"` 与其它可用目标；`loader` 或版本无法解析时验证显式组合列表。
+- `test/v400-workflow.mjs`（31 项）、`test/v420-autoprobe.mjs`（7 项）、`test/v400-features.mjs`（36 项）继续全部通过。
+
+### 4. 版本与文档
+
+- `package.json` 与 `src/common/version.ts` 升至 `4.8.0`；`scripts.test` 接入 `test/v480-target-suggest.mjs` 并新增 `features-v480-target-suggest` 独立脚本。
+- 全量实测 **2445 checks, 0 failed**（84 套件）；README 目录树、测试命令/求和式、`docs/maintenance/checklist.md` 与 `docs/reports/README.md` checks 链同步为 2445，`docs/FULL-SOURCE.md` 重新生成。
+
 ## [4.7.0] — 2027-01-02
 
 主题：**多模块 Gradle 工程的共享源码扫描与配方审计不再只看工程根目录**。修复 v4.6.0 真实多加载器验收暴露的 `projectSources` / `recipe-audit` 假阴性；不改变 v3.x 别名策略，不改动 `FORWARD_TARGETS`。
