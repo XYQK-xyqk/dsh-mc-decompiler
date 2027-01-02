@@ -88,13 +88,13 @@ async function project(files) {
 }
 
 async function compat(older, current) {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareTarget: older }))
   const rows = report.data?.tables?.find((table) => table.title === 'Breaking changes')?.rows ?? []
   return { report, rows, breaking: Number(report.data?.breaking ?? 0) }
 }
 
 async function nextVersion(older, current) {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareWith: older }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareTarget: older }))
   return report.data?.next
 }
 
@@ -246,7 +246,7 @@ await check('a jar path that does not exist is rejected with a clear message', a
   } catch (error) {
     message = error && error.message ? error.message : String(error)
   }
-  assert(message.includes('compareWith does not exist'), `unexpected message: ${message}`)
+  assert(message.includes('compareTarget does not exist'), `unexpected message: ${message}`)
 })
 
 console.log('\n[2] SARIF')
@@ -484,7 +484,7 @@ await check('build-matrix puts a fabric and a neoforge platform side by side', a
     mode: 'build-matrix',
     root: matrixRoot,
     targets: ['fabric 1.21.1', 'neoforge 1.21.4'],
-    dryRun: false,
+    write: true,
   }))
   assert(report.ok === true, 'the matrix should generate')
   const settings = await readFile(path.join(matrixRoot, 'settings.gradle.kts'), 'utf8')
@@ -498,7 +498,7 @@ console.log('\n[5] contract')
 
 await check('the forward contract names the jar side', async () => {
   const description = String(forward.FORWARD_DESCRIPTION)
-  assert(description.includes('compareWith') && description.includes('jar'), 'the description does not mention a jar older side')
+  assert(description.includes('compareTarget') && description.includes('jar'), 'the description does not mention a jar older side')
 })
 
 await check('sarif and fix-loop are part of the workspace vocabulary', async () => {

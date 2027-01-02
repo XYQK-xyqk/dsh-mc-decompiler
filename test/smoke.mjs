@@ -65,14 +65,14 @@ async function main() {
   process.stdout.write('[1] argument and copyright guards\n')
   check('tool name is registered as decompile_mc_mod_jar', tool.name === 'decompile_mc_mod_jar', tool.name)
   check('parameters require iOwnTheRights (jarPath is mode-dependent)', JSON.stringify(tool.parameters.required) === '["iOwnTheRights"]')
-  await expectError('missing iOwnTheRights is rejected', { jarPath: fabricJar }, 'E_OWNERSHIP_NOT_CONFIRMED')
-  await expectError('iOwnTheRights: false is rejected', { jarPath: fabricJar, iOwnTheRights: false }, 'E_OWNERSHIP_NOT_CONFIRMED')
-  await expectError('missing jar is reported', { jarPath: path.join(here, 'nope.jar'), iOwnTheRights: true, mode: 'inspect' }, 'E_JAR_NOT_FOUND')
-  await expectError('bad mode is reported', { jarPath: fabricJar, iOwnTheRights: true, mode: 'explode' }, 'E_BAD_ARGUMENT')
+  await expectError('missing iOwnTheRights is rejected', { target: fabricJar }, 'E_OWNERSHIP_NOT_CONFIRMED')
+  await expectError('iOwnTheRights: false is rejected', { target: fabricJar, iOwnTheRights: false }, 'E_OWNERSHIP_NOT_CONFIRMED')
+  await expectError('missing jar is reported', { target: path.join(here, 'nope.jar'), iOwnTheRights: true, mode: 'inspect' }, 'E_JAR_NOT_FOUND')
+  await expectError('bad mode is reported', { target: fabricJar, iOwnTheRights: true, mode: 'explode' }, 'E_BAD_ARGUMENT')
 
   process.stdout.write('\n[2] inspect a Fabric jar\n')
   const fabric = await tool.execute(
-    { jarPath: fabricJar, iOwnTheRights: true, mode: 'inspect' },
+    { target: fabricJar, iOwnTheRights: true, mode: 'inspect' },
     { cwd: pluginRoot },
   )
   check('ok', fabric.ok === true)
@@ -91,7 +91,7 @@ async function main() {
   check('inspect writes nothing', fabric.output === undefined)
 
   process.stdout.write('\n[3] inspect a Forge jar\n')
-  const forge = await tool.execute({ jarPath: forgeJar, iOwnTheRights: true, mode: 'inspect' }, { cwd: pluginRoot })
+  const forge = await tool.execute({ target: forgeJar, iOwnTheRights: true, mode: 'inspect' }, { cwd: pluginRoot })
   check('loader is forge', forge.loader.type === 'forge', forge.loader.type)
   check('mods.toml mod id parsed', forge.metadata?.modId === 'demo_forge_fixture', forge.metadata?.modId)
   check('loaderVersion parsed', forge.metadata?.loaderVersion === '[47,)', forge.metadata?.loaderVersion)
@@ -104,7 +104,7 @@ async function main() {
   const outputDir = path.join(workspace, 'src')
   try {
     const result = await tool.execute(
-      { jarPath: fabricJar, iOwnTheRights: true, mode: 'decompile', outputDir, threads: 2 },
+      { target: fabricJar, iOwnTheRights: true, mode: 'decompile', outputDir, threads: 2 },
       { cwd: pluginRoot },
     )
     check('ok', result.ok === true)
@@ -129,12 +129,12 @@ async function main() {
   process.stdout.write('\n[5] failure modes\n')
   await expectError(
     'missing vineflower is reported',
-    { jarPath: fabricJar, iOwnTheRights: true, mode: 'decompile', outputDir: path.join(tmpdir(), 'mc-nope'), vineflowerPath: path.join(here, 'missing-vineflower.jar') },
+    { target: fabricJar, iOwnTheRights: true, mode: 'decompile', outputDir: path.join(tmpdir(), 'mc-nope'), vineflowerPath: path.join(here, 'missing-vineflower.jar') },
     'E_VINEFLOWER_MISSING',
   )
   await expectError(
     'non-empty output dir without overwrite is refused',
-    { jarPath: fabricJar, iOwnTheRights: true, mode: 'decompile', outputDir: pluginRoot },
+    { target: fabricJar, iOwnTheRights: true, mode: 'decompile', outputDir: pluginRoot },
     'E_OUTPUT_EXISTS',
   )
 

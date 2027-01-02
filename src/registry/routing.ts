@@ -100,25 +100,25 @@ export function probePrimaryTarget(tool: ToolName, mode: string, raw: Record<str
       if (mode === 'search') hit = firstString(raw, ['outputDir'])
       else if (mode === 'preview') hit = firstString(raw, ['previewPath', 'outputDir'])
       else if (mode === 'diff' || mode === 'package' || mode === 'history' || mode === 'batch' || mode === 'batch-status' || mode === 'batch-control') hit = undefined
-      else hit = firstString(raw, ['target', 'jarPath', 'root', 'sourceDir'])
+      else hit = firstString(raw, ['target'])
       break
     }
     case 'mc_mod_audit':
-      hit = firstString(raw, ['target', 'jarPath', 'root', 'sourceDir'])
+      hit = firstString(raw, ['target'])
       break
     case 'mc_mod_forward':
       hit = firstString(raw, ['root'])
       break
     case 'mc_mod_toolkit': {
       if (mode === 'logs') hit = firstString(raw, ['logPath'])
-      else if (mode === 'changelog') hit = firstString(raw, ['left', 'leftPath']) ?? firstString(raw, ['root'])
+      else if (mode === 'changelog') hit = firstString(raw, ['left']) ?? firstString(raw, ['root'])
       else hit = firstString(raw, ['root'])
       break
     }
     case 'mc_mod_bridge': {
       if (mode === 'cleanup' || mode === 'version-diff' || mode === 'extract-logic' || mode === 'semantic-diff') hit = firstString(raw, ['sourceDir'])
-      else if (mode === 'search') hit = firstString(raw, ['sourceDir']) ?? firstString(raw, ['target', 'root'])
-      else hit = firstString(raw, ['target', 'root'])
+      else if (mode === 'search') hit = firstString(raw, ['sourceDir']) ?? firstString(raw, ['target'])
+      else hit = firstString(raw, ['target'])
       break
     }
     case 'mc_mod_workspace': {

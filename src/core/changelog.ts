@@ -80,7 +80,7 @@ export async function buildChangelog(jarPath: string, options: ChangelogOptions 
     return {
       source: 'none',
       version: options.version,
-      warnings: ['no CHANGELOG file inside the jar; pass compareWith (an older jar) to build a structural summary'],
+      warnings: ['no CHANGELOG file inside the jar; pass compareTarget (an older jar) to build a structural summary'],
     }
   }
 

@@ -136,8 +136,8 @@ function preconditionsFor(
   const missing: string[] = []
   if (tool === 'decompile_mc_mod_jar' || tool === 'mc_mod_audit') missing.push('iOwnTheRights: true — only for a jar you wrote or are licensed to study')
   if (tool === 'mc_mod_toolkit' && ['migrate', 'splitmerge', 'rename', 'api'].includes(mode)) missing.push('iUnderstandOriginality: true for generated/rewritten code')
-  if ((tool === 'mc_mod_forward' && mode === 'api-compat') || (tool === 'mc_mod_bridge' && mode === 'version-diff')) missing.push('compareWith / compareTarget — the older source tree to compare against')
-  if (tool === 'mc_mod_audit' && mode === 'bytecode-diff') missing.push('compareJarPath — the second jar to diff')
+    if ((tool === 'mc_mod_forward' && mode === 'api-compat') || (tool === 'mc_mod_bridge' && mode === 'version-diff')) missing.push('compareTarget — the older source tree to compare against')
+    if (tool === 'mc_mod_audit' && mode === 'bytecode-diff') missing.push('compareTarget — the second jar to diff')
   if (tool === 'decompile_mc_mod_jar' && (mode === 'search' || mode === 'preview')) missing.push('outputDir / previewPath — the decompiled source tree from a decompile run')
   if (tool === 'mc_mod_bridge' && ['cleanup', 'version-diff', 'extract-logic', 'semantic-diff'].includes(mode)) missing.push('sourceDir — a decompiled source tree (run decompile with outputDir first)')
   if (targetKind !== undefined && kind !== 'unknown' && targetKind !== 'both' && targetKind !== kind) {

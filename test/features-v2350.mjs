@@ -155,7 +155,7 @@ async function main() {
     { name: 'data/demo/recipe/fake.mixins.json', data: JSON.stringify(DECOY_SHAPED, null, 2) },
   ])
 
-  const deps = await run({ mode: 'dependencies', jarPath })
+  const deps = await run({ mode: 'dependencies', target: jarPath })
   const report = deps.dependencies
   check('the jar is read as neoforge', deps.loader?.type === 'neoforge', JSON.stringify(deps.loader))
   check('every declared block is counted', report.total === 5, JSON.stringify(report.entries.map((e) => e.id)))
@@ -176,7 +176,7 @@ async function main() {
   // ------------------------------------------------------------------------
   process.stdout.write('\n[3] C — the decoys are not mixin configs\n')
 
-  const inspect = await run({ mode: 'inspect', jarPath })
+  const inspect = await run({ mode: 'inspect', target: jarPath })
   const files = (inspect.mixins?.configurations ?? []).map((entry) => entry.file)
   check('exactly one config is found', files.length === 1, JSON.stringify(files))
   check('the real config is the one found', files[0] === 'demo.mixins.json', JSON.stringify(files))
@@ -199,7 +199,7 @@ async function main() {
     { name: 'META-INF/neoforge.mods.toml', data: NEOFORGE_TOML.replace(/\[\[mixins\]\][\s\S]*$/, '') },
     { name: 'demo.mixins.json', data: JSON.stringify(MIXIN_CONFIG, null, 2) },
   ])
-  const undeclared = await run({ mode: 'inspect', jarPath: strictJar })
+  const undeclared = await run({ mode: 'inspect', target: strictJar })
   const flagged = (undeclared.warnings ?? []).filter((warning) => warning.includes('not declared by the mod metadata'))
   check('an undeclared but real config is still flagged', flagged.length === 1, JSON.stringify(undeclared.warnings))
   check('the undeclared config is still parsed', (undeclared.mixins?.configurations ?? []).length === 1, JSON.stringify(undeclared.mixins?.configurations))
@@ -211,7 +211,7 @@ async function main() {
     { name: 'META-INF/neoforge.mods.toml', data: NEOFORGE_TOML.replace(/\[\[mixins\]\][\s\S]*$/, '') },
     { name: 'demo.mixins.json', data: JSON.stringify({ type: 'demo:crafting', results: [] }, null, 2) },
   ])
-  const empty = await run({ mode: 'inspect', jarPath: emptyJar })
+  const empty = await run({ mode: 'inspect', target: emptyJar })
   check('a mixin-named recipe is not flagged', !(empty.warnings ?? []).some((warning) => warning.includes('not declared')), JSON.stringify(empty.warnings))
   check('a mixin-named recipe is not a configuration', (empty.mixins?.configurations ?? []).length === 0, JSON.stringify(empty.mixins?.configurations))
 
@@ -239,14 +239,14 @@ async function main() {
     check('a library workspace is created', created?.data?.workspace?.slug === 'probe-lib', JSON.stringify(created?.data))
     await ws({ mode: 'workspace', action: 'switch', name: 'probe-lib' })
 
-    const attachedRun = await ws({ mode: 'pipeline', preset: 'audit-full', jarPath: pipelineJar, iOwnTheRights: true })
+  const attachedRun = await ws({ mode: 'pipeline', preset: 'audit-full', jarPath: pipelineJar, iOwnTheRights: true })
     const attached = attachedRun?.data?.attached
     check('an active workspace receives the overview', attached?.slug === 'probe-lib' && typeof attached?.file === 'string', JSON.stringify(attached))
     const reportDir = path.join(storeHome, 'probe-lib', 'reports')
     const written = attached?.file !== undefined && existsSync(path.join(reportDir, attached.file))
     check('the attached report really exists on disk', written, reportDir)
 
-    const bogus = await ws({ mode: 'pipeline', preset: 'audit-full', jarPath: pipelineJar, iOwnTheRights: true, name: 'no-such-workspace' })
+  const bogus = await ws({ mode: 'pipeline', preset: 'audit-full', jarPath: pipelineJar, iOwnTheRights: true, name: 'no-such-workspace' })
     const notes = bogus?.notes ?? []
     check('a missing named workspace is not called "no active workspace"', !notes.some((note) => note.startsWith('No workspace is active')), JSON.stringify(notes))
     check('the note names the workspace that was not found', notes.some((note) => note.includes('"no-such-workspace"') && note.includes('not in the store')), JSON.stringify(notes))

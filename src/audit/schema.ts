@@ -10,8 +10,8 @@ import { DecompileError } from '../core/errors.js'
 import { expandPath } from '../tool/schema.js'
 import { COPYRIGHT_REMINDER } from '../copyright.js'
 import { AUDIT_MODES, isDeepMode, type AuditMode } from './types.js'
-import { asBoolean, asNumber, asString, deprecationNotes, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
-import { COMMON_DESCRIPTIONS, DEPRECATED_ALIAS_DESCRIPTION } from '../common/coerce.js'
+import { asBoolean, asNumber, asString, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
+import { COMMON_DESCRIPTIONS } from '../common/coerce.js'
 import { asReportTier, REPORT_TIERS, type ReportTier } from '../common/tiers.js'
 
 export const AUDIT_TOOL_NAME = 'mc_mod_audit'
@@ -101,17 +101,17 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
   }
 
   const target = resolveTarget(raw, {
-    aliases: ['jarPath', 'root', 'sourceDir'],
+    removedAliases: ['jarPath', 'root', 'sourceDir', 'path'],
     required: true,
-    label: 'the mod jar to analyse, e.g. jarPath: "D:/mods/mymod-1.0.0.jar"',
+    label: 'the mod jar to analyse, e.g. target: "D:/mods/mymod-1.0.0.jar"',
   }) as ReturnType<typeof resolveTarget> & { value: string }
   const jarRaw = target.value
 
-  const compareTarget = resolveCompareTarget(raw, { aliases: ['compareJarPath', 'compareWith', 'libraryDir'] })
+  const compareTarget = resolveCompareTarget(raw)
   const compareRaw = compareTarget === undefined ? undefined : compareTarget.value
   if (mode === 'bytecode-diff' && compareRaw === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'compareJarPath is required for bytecode-diff.', {
-      hint: 'Pass the older jar as compareJarPath; `jarPath` is the newer side.',
+    throw new DecompileError('E_BAD_ARGUMENT', 'compareTarget is required for bytecode-diff.', {
+      hint: 'Pass the older jar as compareTarget; target is the newer side.',
     })
   }
 
@@ -155,10 +155,7 @@ export function parseAuditArgs(raw: Record<string, unknown>, options: ParseAudit
     })
   }
 
-  const notes = [
-    ...deprecationNotes(target, 'target'),
-    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
-  ]
+  const notes: string[] = []
 
   const cwd = options.cwd
   return {
@@ -206,9 +203,6 @@ export const auditParameters = {
     },
     target: { type: 'string', description: COMMON_DESCRIPTIONS.target },
     compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
-    jarPath: { type: 'string', description: `Mod jar to analyse. ${DEPRECATED_ALIAS_DESCRIPTION}` },
-    compareJarPath: { type: 'string', description: `A second jar: bytecode-diff's older side, or the partner mod for mixin-conflict / mixin-trace. ${DEPRECATED_ALIAS_DESCRIPTION}` },
-    compareWith: { type: 'string', description: DEPRECATED_ALIAS_DESCRIPTION },
     rulesPath: {
       type: 'string',
       description: 'rules mode: JSON rule file to load. Omit to scan with the built-in baseline; pass exportRules to write a template.',

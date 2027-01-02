@@ -71,7 +71,7 @@ async function main() {
 
   // ------------------------------------------------------------------------
   process.stdout.write('[1] preflight\n')
-  const preflight = await run({ mode: 'preflight', jarPath: fabricJar })
+  const preflight = await run({ mode: 'preflight', target: fabricJar })
   check('preflight succeeds', preflight.ok === true)
   check('zip reported healthy', preflight.preflight.zipOk === true)
   check('class count sampled', preflight.preflight.classCount >= 2, String(preflight.preflight?.classCount))
@@ -86,7 +86,7 @@ async function main() {
   await writeFile(brokenJar, Buffer.from('not a zip at all'))
   let brokenCode
   try {
-    await run({ mode: 'preflight', jarPath: brokenJar })
+    await run({ mode: 'preflight', target: brokenJar })
   } catch (error) {
     brokenCode = error.code
   }
@@ -94,13 +94,13 @@ async function main() {
 
   // ------------------------------------------------------------------------
   process.stdout.write('\n[2] resources\n')
-  const listed = await run({ mode: 'resources', jarPath: fabricJar, outputDir: path.join(workDir, 'res-list'), listOnly: true })
+  const listed = await run({ mode: 'resources', target: fabricJar, outputDir: path.join(workDir, 'res-list'), listOnly: true })
   check('resources matched', listed.resources.matched > 0, String(listed.resources?.matched))
   check('resources list-only writes nothing', listed.resources.written === 0)
   check('json resources counted', (listed.resources.types.json ?? 0) > 0, JSON.stringify(listed.resources.types))
 
   const resDir = path.join(workDir, 'res-out')
-  const extracted = await run({ mode: 'resources', jarPath: fabricJar, outputDir: resDir })
+  const extracted = await run({ mode: 'resources', target: fabricJar, outputDir: resDir })
   check('resources written', extracted.resources.written > 0, String(extracted.resources?.written))
   const lang = path.join(resDir, 'assets', 'demo_decompiler_fixture', 'lang', 'en_us.json')
   check('lang file extracted', await exists(lang))
@@ -137,7 +137,7 @@ async function main() {
   process.stdout.write('\n[4] decompile with each backend\n')
   for (const [kind, dirName] of [['cfr', 'out-cfr'], ['fernflower', 'out-ff'], ['procyon', 'out-pc']]) {
     const outputDir = path.join(workDir, dirName)
-    const report = await run({ mode: 'decompile', jarPath: fabricJar, outputDir, decompiler: kind, overwrite: true })
+    const report = await run({ mode: 'decompile', target: fabricJar, outputDir, decompiler: kind, overwrite: true })
     check(`${kind} produced sources`, report.output.filesWritten > 0, String(report.output?.filesWritten))
     check(`${kind} wrote DemoMod.java`, await exists(path.join(outputDir, 'com', 'example', 'demo', 'DemoMod.java')))
     check(`${kind} reported in the report`, report.decompiler?.kind === kind, String(report.decompiler?.kind))
@@ -146,13 +146,13 @@ async function main() {
   // ------------------------------------------------------------------------
   process.stdout.write('\n[5] task cache\n')
   const cacheOut = path.join(workDir, 'out-cache')
-  const first = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: cacheOut, overwrite: true })
+  const first = await run({ mode: 'decompile', target: fabricJar, outputDir: cacheOut, overwrite: true })
   check('first run is a cache miss', first.cache.hit === false, JSON.stringify(first.cache))
-  const second = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: `${cacheOut}-2`, overwrite: true })
+  const second = await run({ mode: 'decompile', target: fabricJar, outputDir: `${cacheOut}-2`, overwrite: true })
   check('second run is a cache hit', second.cache.hit === true, JSON.stringify(second.cache))
   check('cache hit is instant', second.output.durationMs === 0, String(second.output?.durationMs))
   check('cache hit restores files', second.output.filesWritten === first.output.filesWritten, `${first.output.filesWritten} vs ${second.output.filesWritten}`)
-  const forced = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: `${cacheOut}-3`, overwrite: true, force: true })
+  const forced = await run({ mode: 'decompile', target: fabricJar, outputDir: `${cacheOut}-3`, overwrite: true, force: true })
   check('force bypasses the cache', forced.cache.hit === false, JSON.stringify(forced.cache))
   const cacheKey = taskCacheKey({ sha256: 'a'.repeat(64), mode: 'decompile', decompiler: 'vineflower', outputFormat: 'directory' })
   check('cache key is stable', cacheKey === taskCacheKey({ sha256: 'a'.repeat(64), mode: 'decompile', decompiler: 'vineflower', outputFormat: 'directory' }))
@@ -188,7 +188,7 @@ async function main() {
   }
   check('empty preview refused', emptyPreviewCode === 'E_PREVIEW_EMPTY', String(emptyPreviewCode))
 
-  const toolPreview = await run({ mode: 'preview', jarPath: fabricJar, previewPath: path.join(workDir, 'out-cfr') })
+  const toolPreview = await run({ mode: 'preview', target: fabricJar, previewPath: path.join(workDir, 'out-cfr') })
   check('preview mode returns files', toolPreview.preview.files >= 3, String(toolPreview.preview?.files))
 
   // ------------------------------------------------------------------------
@@ -249,7 +249,7 @@ async function main() {
   const cancelled = await cancelBatch(paused.id, { outputRoot: pauseRoot, cwd: workDir })
   check('batch can be cancelled', cancelled.cancelledAll === true, JSON.stringify(cancelled.cancelledAll))
 
-  const toolBatch = await run({ mode: 'batch', jarPath: fabricJar, jobs: [fabricJar], outputDir: path.join(workDir, 'batch-tool') })
+  const toolBatch = await run({ mode: 'batch', target: fabricJar, jobs: [fabricJar], outputDir: path.join(workDir, 'batch-tool') })
   check('batch mode returns a summary', toolBatch.batch !== undefined && toolBatch.batch.total === 1, JSON.stringify(toolBatch.batch?.total))
   await new Promise((resolve) => setTimeout(resolve, 1500))
   const toolStatus = await run({ mode: 'batch-status', batchId: toolBatch.batch.id })

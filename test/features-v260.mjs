@@ -169,7 +169,7 @@ await zipper.writeZip(hostJar, [
   { name: 'META-INF/jars/mit-lib.jar', data: await readFile(mitPayload) },
 ])
 
-const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: hostJar }))
 const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
 
 await check('a dual payload is not a conflict and is reported as a choice', async () => {
@@ -239,7 +239,7 @@ await check('a payload without a declared licence falls back to its file', async
     { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'texthost', version: '1.0.0', license: 'MIT' }) },
     { name: 'META-INF/jars/text-lib.jar', data: await readFile(target) },
   ])
-  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: host }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: host }))
   const row = report.data.matrix.find((entry) => entry.component.includes('text-lib'))
   assert(row !== undefined && row.copyleft === 'noncommercial', 'the file fallback did not reach the noncommercial tier: ' + (row && row.copyleft))
   assert(byCode(report, 'LICENSE_NONCOMMERCIAL').length === 1, 'the file-only payload produced no warning')

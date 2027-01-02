@@ -102,7 +102,7 @@ async function fabricJar(fileName, classNames) {
 
 async function preflight(jarPath) {
   const report = await toolExecute.executeDecompileTool(
-    { jarPath, iOwnTheRights: true, mode: 'preflight' },
+    { target: jarPath, iOwnTheRights: true, mode: 'preflight' },
     {
       cwd: base,
       pluginRoot: path.join(here, '..'),

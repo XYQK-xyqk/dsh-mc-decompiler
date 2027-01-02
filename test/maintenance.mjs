@@ -120,7 +120,7 @@ try {
   const bigJar = jarFrom(bigDir, path.join(work, 'big.jar'))
   const guardedTool = makeTool(normalizeConfig({ maxJarMb: 1 }), pluginRoot)
   const guarded = await captureError(() =>
-    guardedTool.execute({ iOwnTheRights: true, jarPath: bigJar, mode: 'inspect' }, { cwd: pluginRoot }),
+    guardedTool.execute({ iOwnTheRights: true, target: bigJar, mode: 'inspect' }, { cwd: pluginRoot }),
   )
   check('jar above maxJarMb is refused', guarded?.code === 'E_JAR_TOO_LARGE', String(guarded?.code))
   check('size guard hint names the config knob', /maxJarMb/.test(guarded?.message ?? ''), guarded?.message)
@@ -142,7 +142,7 @@ try {
   const nestedJar = jarFrom(outerDir, path.join(work, 'nested.jar'))
 
   const tool = makeTool(normalizeConfig({}), pluginRoot)
-  const report = await tool.execute({ iOwnTheRights: true, jarPath: nestedJar, mode: 'inspect' }, { cwd: pluginRoot })
+  const report = await tool.execute({ iOwnTheRights: true, target: nestedJar, mode: 'inspect' }, { cwd: pluginRoot })
   check(
     'nested payload is called out with a count',
     report.warnings.some((warning) => /1 nested jar\(s\) were found/.test(warning)),
@@ -152,7 +152,7 @@ try {
   /* ------------------------------------------------------------ tool errors -- */
   process.stdout.write('\n[6] hints survive the tool boundary\n')
   const emptyThroughTool = await captureError(() =>
-    tool.execute({ iOwnTheRights: true, jarPath: emptyJar, mode: 'inspect' }, { cwd: pluginRoot }),
+    tool.execute({ iOwnTheRights: true, target: emptyJar, mode: 'inspect' }, { cwd: pluginRoot }),
   )
   check('tool error keeps the error code', emptyThroughTool?.code === 'E_JAR_INVALID', String(emptyThroughTool?.code))
   check(
@@ -166,7 +166,7 @@ try {
   await mkdir(brokenMetaDir, { recursive: true })
   await writeFile(path.join(brokenMetaDir, 'fabric.mod.json'), '{"schemaVersion":1,"id":"trunc","version":')
   const brokenMetaJar = jarFrom(brokenMetaDir, path.join(work, 'broken-meta.jar'))
-  const brokenMetaReport = await tool.execute({ iOwnTheRights: true, jarPath: brokenMetaJar, mode: 'inspect' }, { cwd: pluginRoot })
+  const brokenMetaReport = await tool.execute({ iOwnTheRights: true, target: brokenMetaJar, mode: 'inspect' }, { cwd: pluginRoot })
   check('truncated fabric.mod.json still inspects', brokenMetaReport.ok === true)
   check('parse failure becomes a note', (brokenMetaReport.metadata?.notes ?? []).some((note) => /could not be parsed/.test(note)))
   check('parse failure is surfaced as a warning', brokenMetaReport.warnings.some((warning) => /could not be parsed/.test(warning)))
@@ -179,7 +179,7 @@ try {
   )
   await writeFile(path.join(brokenMixinsDir, 'bad.mixins.json'), '{"package":"com.example.mixin","mixins":[')
   const brokenMixinsJar = jarFrom(brokenMixinsDir, path.join(work, 'broken-mixins.jar'))
-  const brokenMixinsReport = await tool.execute({ iOwnTheRights: true, jarPath: brokenMixinsJar, mode: 'inspect' }, { cwd: pluginRoot })
+  const brokenMixinsReport = await tool.execute({ iOwnTheRights: true, target: brokenMixinsJar, mode: 'inspect' }, { cwd: pluginRoot })
   check('truncated mixins.json still inspects', brokenMixinsReport.ok === true)
   check(
     'mixin parse failure is a warning',
@@ -198,7 +198,7 @@ try {
   await budgetTool.execute(
     {
       iOwnTheRights: true,
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'decompile',
       outputDir: path.join(work, 'budget-out'),
       overwrite: true,
@@ -263,7 +263,7 @@ try {
   }
   const jijJar = jarFrom(jijDir, path.join(work, 'jij-host.jar'))
   const jijTool = makeTool(normalizeConfig({}), pluginRoot)
-  const jijReport = await jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'inspect' }, { cwd: pluginRoot })
+  const jijReport = await jijTool.execute({ iOwnTheRights: true, target: jijJar, mode: 'inspect' }, { cwd: pluginRoot })
   check('every payload is counted, not just the sample', jijReport.jar?.nestedJarCount === 27, String(jijReport.jar?.nestedJarCount))
   check('the name sample stays bounded at 25', (jijReport.jar?.nestedJars ?? []).length === 25)
   check(
@@ -278,7 +278,7 @@ try {
     JSON.stringify(jijReport.nextSteps),
   )
 
-  const jijStructure = await jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'structure' }, { cwd: pluginRoot })
+  const jijStructure = await jijTool.execute({ iOwnTheRights: true, target: jijJar, mode: 'structure' }, { cwd: pluginRoot })
   check(
     'structure on a class-free host stays ok and outlines zero classes',
     jijStructure.ok === true && jijStructure.mode === 'structure' && (jijStructure.structure?.classes ?? []).length === 0,
@@ -296,7 +296,7 @@ try {
   )
 
   const jijBytecode = await captureError(() =>
-    jijTool.execute({ iOwnTheRights: true, jarPath: jijJar, mode: 'bytecode' }, { cwd: pluginRoot }),
+    jijTool.execute({ iOwnTheRights: true, target: jijJar, mode: 'bytecode' }, { cwd: pluginRoot }),
   )
   check('bytecode on a class-free host stays E_BAD_ARGUMENT', jijBytecode?.code === 'E_BAD_ARGUMENT', String(jijBytecode?.code))
   check(
@@ -307,7 +307,7 @@ try {
 
   const jijUml = await captureError(() =>
     jijTool.execute(
-      { iOwnTheRights: true, jarPath: jijJar, mode: 'uml', outputDir: path.join(work, 'jij-uml') },
+      { iOwnTheRights: true, target: jijJar, mode: 'uml', outputDir: path.join(work, 'jij-uml') },
       { cwd: pluginRoot },
     ),
   )
@@ -318,7 +318,7 @@ try {
     jijTool.execute(
       {
         iOwnTheRights: true,
-        jarPath: jijJar,
+        target: jijJar,
         mode: 'decompile',
         outputDir: path.join(work, 'jij-decompile'),
         overwrite: true,
@@ -346,7 +346,7 @@ try {
   // even though the schema promises <outputRoot>/packages.
   const jijPackageDir = path.join(work, 'jij-package')
   await jijTool.execute(
-    { iOwnTheRights: true, jarPath: jijJar, mode: 'package', outputDir: jijPackageDir },
+    { iOwnTheRights: true, target: jijJar, mode: 'package', outputDir: jijPackageDir },
     { cwd: pluginRoot },
   )
   check(

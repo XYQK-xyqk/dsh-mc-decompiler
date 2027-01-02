@@ -95,7 +95,7 @@ async function main() {
   process.stdout.write(`plugin root: ${pluginRoot}\n\n`)
 
   process.stdout.write('[1] Quilt loader detection\n')
-  const quilt = await tool.execute({ iOwnTheRights: true, jarPath: quiltJar, mode: 'inspect' }, { cwd: pluginRoot })
+  const quilt = await tool.execute({ iOwnTheRights: true, target: quiltJar, mode: 'inspect' }, { cwd: pluginRoot })
   check('loader is quilt', quilt.loader.type === 'quilt', quilt.loader.type)
   check('quilt detection is high confidence', quilt.loader.confidence === 'high', quilt.loader.confidence)
   check('quilt.mod.json mod id parsed', quilt.metadata?.modId === 'demo_quilt_fixture', quilt.metadata?.modId)
@@ -110,7 +110,7 @@ async function main() {
   )
 
   process.stdout.write('\n[2] class structure preview\n')
-  const structure = await tool.execute({ iOwnTheRights: true, jarPath: fabricJar, mode: 'structure' }, { cwd: pluginRoot })
+  const structure = await tool.execute({ iOwnTheRights: true, target: fabricJar, mode: 'structure' }, { cwd: pluginRoot })
   const classes = structure.structure?.classes ?? []
   const demo = classes.find((entry) => entry.name === 'com.example.demo.DemoMod')
   check('mode is reported as structure', structure.mode === 'structure', structure.mode)
@@ -128,7 +128,7 @@ async function main() {
   const onlyRun = await tool.execute(
     {
       iOwnTheRights: true,
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'decompile',
       outputDir: onlyDir,
       overwrite: true,
@@ -144,7 +144,7 @@ async function main() {
   await rm(onlyDir, { recursive: true, force: true })
 
   const mixinView = await tool.execute(
-    { iOwnTheRights: true, jarPath: fabricJar, mode: 'structure', className: 'ServerPlayerMixin' },
+    { iOwnTheRights: true, target: fabricJar, mode: 'structure', className: 'ServerPlayerMixin' },
     { cwd: pluginRoot },
   )
   const mixinClass = (mixinView.structure?.classes ?? [])[0]
@@ -189,14 +189,14 @@ async function main() {
   check('tsrg method mapped', tsrg.methods.get('net/minecraft/server/level/ServerPlayer.tick') === 'tickServer', tsrg.methods.get('net/minecraft/server/level/ServerPlayer.tick'))
   const direct = parseTsrg('a/A b/B\n\tf x\n', { source: 'file', format: 'tsrg', origin: 'inline', classes: new Map(), aliases: new Map(), fields: new Map(), methods: new Map(), stats: { classes: 0, fields: 0, methods: 0 } })
   check('parseTsrg works standalone', direct.classes.get('a/A') === 'b/B', direct.classes.get('a/A'))
-  await expectError('mappingsSource file without path is refused', { iOwnTheRights: true, jarPath: fabricJar, mode: 'inspect', mappingsSource: 'file' }, 'E_MAPPINGS_MISSING')
+  await expectError('mappingsSource file without path is refused', { iOwnTheRights: true, target: fabricJar, mode: 'inspect', mappingsSource: 'file' }, 'E_MAPPINGS_MISSING')
 
   process.stdout.write('\n[4] decompile + rename + content rewrite\n')
   const outputDir = path.join(workDir, 'sources')
   const renamed = await tool.execute(
     {
       iOwnTheRights: true,
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'decompile',
       outputDir,
       mappingsSource: 'file',
@@ -218,7 +218,7 @@ async function main() {
 
   process.stdout.write('\n[5] source search\n')
   const hits = await tool.execute(
-    { iOwnTheRights: true, jarPath: fabricJar, mode: 'search', outputDir, query: 'switch' },
+    { iOwnTheRights: true, target: fabricJar, mode: 'search', outputDir, query: 'switch' },
     { cwd: pluginRoot },
   )
   check('search reports matches', (hits.search?.matches ?? 0) >= 1, String(hits.search?.matches))
@@ -226,14 +226,14 @@ async function main() {
   check('search mode is reported', hits.mode === 'search', hits.mode)
 
   const regexHits = await tool.execute(
-    { iOwnTheRights: true, jarPath: fabricJar, mode: 'search', outputDir, query: 'class\\s+Readable\\w+', regex: true },
+    { iOwnTheRights: true, target: fabricJar, mode: 'search', outputDir, query: 'class\\s+Readable\\w+', regex: true },
     { cwd: pluginRoot },
   )
   check('regex search matches the renamed class', (regexHits.search?.matches ?? 0) >= 1, String(regexHits.search?.matches))
   check('search renders a markdown section', /Search/.test(tool.output.render({}, hits)[0].text))
 
-  await expectError('search without a query is refused', { iOwnTheRights: true, jarPath: fabricJar, mode: 'search', outputDir }, 'E_BAD_ARGUMENT')
-  await expectError('unknown mode is refused', { iOwnTheRights: true, jarPath: fabricJar, mode: 'nope' }, 'E_BAD_ARGUMENT')
+  await expectError('search without a query is refused', { iOwnTheRights: true, target: fabricJar, mode: 'search', outputDir }, 'E_BAD_ARGUMENT')
+  await expectError('unknown mode is refused', { iOwnTheRights: true, target: fabricJar, mode: 'nope' }, 'E_BAD_ARGUMENT')
 
   process.stdout.write('\n[6] rendering new report sections\n')
   const structureText = tool.output.render({}, structure)[0].text

@@ -93,7 +93,7 @@ async function rejects(fn, code) {
 console.log('audit')
 
 await check('obfuscation scores the fixture jar and explains itself', async () => {
-  const report = await runAudit(auditArgs({ mode: 'obfuscation', jarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'obfuscation', target: forgeJar }))
   assert.equal(report.ok, true)
   assert.equal(report.data.metrics.classes, 3)
   assert.ok(['none', 'proguard', 'allatori', 'custom-control-flow'].includes(report.data.verdict))
@@ -104,35 +104,35 @@ await check('obfuscation scores the fixture jar and explains itself', async () =
 })
 
 await check('strings distinguishes plaintext from encryption', async () => {
-  const report = await runAudit(auditArgs({ mode: 'strings', jarPath: forgeJar, minStringLength: 4 }))
+  const report = await runAudit(auditArgs({ mode: 'strings', target: forgeJar, minStringLength: 4 }))
   assert.ok(['plaintext', 'string-encryption', 'strong-encryption'].includes(report.data.verdict))
   assert.ok(Array.isArray(report.data.samples))
   assert.ok(codes(report).some((code) => code.startsWith('STRINGS_')))
 })
 
 await check('native reports the surface even when there is none', async () => {
-  const report = await runAudit(auditArgs({ mode: 'native', jarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'native', target: forgeJar }))
   assert.ok(Array.isArray(report.data.methods))
   assert.ok(Array.isArray(report.data.loads))
   assert.ok(codes(report).some((code) => code.startsWith('NATIVE_')))
 })
 
 await check('reflection lists call sites and dynamic targets', async () => {
-  const report = await runAudit(auditArgs({ mode: 'reflection', jarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'reflection', target: forgeJar }))
   assert.ok(Array.isArray(report.data.calls))
   assert.ok(Array.isArray(report.data.chains))
   assert.ok(codes(report).some((code) => code.startsWith('REFLECTION_')))
 })
 
 await check('rules runs the built-in baseline', async () => {
-  const report = await runAudit(auditArgs({ mode: 'rules', jarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'rules', target: forgeJar }))
   assert.equal(report.data.rules.length >= 7, true)
   assert.ok(codes(report).some((code) => code.startsWith('RULES_') || code.startsWith('STRING_') || code.startsWith('CLASS_')))
 })
 
 await check('rules exports a loadable template', async () => {
   const outputDir = path.join(base, 'rules-out')
-  const report = await runAudit(auditArgs({ mode: 'rules', jarPath: forgeJar, outputDir, exportRules: true }))
+  const report = await runAudit(auditArgs({ mode: 'rules', target: forgeJar, outputDir, exportRules: true }))
   const written = path.join(outputDir, 'mc-mod-audit-rules.json')
   assert.equal(await exists(written), true)
   const parsed = JSON.parse(await readFile(written, 'utf8'))
@@ -154,21 +154,21 @@ async function subsetJar(outputName, limit) {
 
 await check('bytecode-diff reports a class that only exists in the newer jar', async () => {
   const older = await subsetJar('older.jar', 2)
-  const report = await runAudit(auditArgs({ mode: 'bytecode-diff', jarPath: forgeJar, compareJarPath: older }))
+  const report = await runAudit(auditArgs({ mode: 'bytecode-diff', target: forgeJar, compareTarget: older }))
   assert.equal(report.data.counts.added, 1)
   assert.ok(Array.isArray(report.data.added))
   assert.ok(codes(report).includes('CLASS_ADDED'))
 })
 
 await check('bytecode-diff reports nothing for a jar compared with itself', async () => {
-  const report = await runAudit(auditArgs({ mode: 'bytecode-diff', jarPath: forgeJar, compareJarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'bytecode-diff', target: forgeJar, compareTarget: forgeJar }))
   const { added, removed, changed } = report.data.counts
   assert.deepEqual([added, removed, changed], [0, 0, 0])
   assert.equal(codes(report).some((code) => code.startsWith('CLASS_')), false)
 })
 
 await check('risk-report grades without writing when asked not to', async () => {
-  const report = await runAudit(auditArgs({ mode: 'risk-report', jarPath: forgeJar, writeReport: false }))
+  const report = await runAudit(auditArgs({ mode: 'risk-report', target: forgeJar, writeReport: false }))
   assert.match(report.data.grade, /^[A-F]$/)
   assert.ok(typeof report.data.score === 'number')
   assert.ok(report.data.markdown.includes('# Audit report'))
@@ -177,14 +177,14 @@ await check('risk-report grades without writing when asked not to', async () => 
 
 await check('risk-report writes the markdown dossier when asked', async () => {
   const outputDir = path.join(base, 'report-out')
-  const report = await runAudit(auditArgs({ mode: 'risk-report', jarPath: forgeJar, outputDir }))
+  const report = await runAudit(auditArgs({ mode: 'risk-report', target: forgeJar, outputDir }))
   assert.ok(report.data.markdownPath.endsWith('-audit.md'))
   assert.equal(await exists(report.data.markdownPath), true)
   assert.equal(report.data.markdownPath.startsWith(outputDir), true)
 })
 
 await check('classloader reports loaders or their absence', async () => {
-  const report = await runAudit(auditArgs({ mode: 'classloader', jarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'classloader', target: forgeJar }))
   assert.ok(Array.isArray(report.data.loaders))
   assert.ok(Array.isArray(report.data.defineCalls))
   assert.ok(codes(report).some((code) => code.startsWith('CLASSLOADER_') || code.startsWith('CUSTOM_') || code.startsWith('DYNAMIC_')))
@@ -192,21 +192,21 @@ await check('classloader reports loaders or their absence', async () => {
 
 await check('audit refuses to run without the ownership acknowledgement', async () => {
   await rejects(
-    () => Promise.resolve(parseAuditArgs({ mode: 'obfuscation', jarPath: forgeJar }, { cwd: base, enabled: true })),
+    () => Promise.resolve(parseAuditArgs({ mode: 'obfuscation', target: forgeJar }, { cwd: base, enabled: true })),
     'E_OWNERSHIP_NOT_CONFIRMED',
   )
 })
 
 await check('audit rejects bytecode-diff without a comparison jar', async () => {
   await rejects(
-    () => Promise.resolve(parseAuditArgs({ mode: 'bytecode-diff', jarPath: forgeJar, iOwnTheRights: true }, { cwd: base, enabled: true })),
+    () => Promise.resolve(parseAuditArgs({ mode: 'bytecode-diff', target: forgeJar, iOwnTheRights: true }, { cwd: base, enabled: true })),
     'E_BAD_ARGUMENT',
   )
 })
 
 await check('audit can be switched off by config', async () => {
   await rejects(
-    () => Promise.resolve(parseAuditArgs({ mode: 'strings', jarPath: forgeJar, iOwnTheRights: true }, { cwd: base, enabled: false })),
+    () => Promise.resolve(parseAuditArgs({ mode: 'strings', target: forgeJar, iOwnTheRights: true }, { cwd: base, enabled: false })),
     'E_AUDIT_DISABLED',
   )
 })
@@ -274,7 +274,7 @@ await check('translate fills a locale from a table and falls back otherwise', as
     root: projectRoot,
     locales: ['zh_cn'],
     translationTablePath: table,
-    dryRun: false,
+    write: true,
   }))
   const json = JSON.parse(await read(`${project}/src/main/resources/assets/demo/lang/zh_cn.json`))
   assert.equal(json['item.demo.ingot'], '铁锭')
@@ -283,7 +283,7 @@ await check('translate fills a locale from a table and falls back otherwise', as
 })
 
 await check('jei generates a plugin class for the right API', async () => {
-  const report = await runForward(forwardArgs({ mode: 'jei', root: projectRoot, integration: 'jei', dryRun: false, overwrite: true }))
+  const report = await runForward(forwardArgs({ mode: 'jei', root: projectRoot, integration: 'jei', write: true, overwrite: true }))
   const rel = 'fwd/src/main/java/com/example/demo/compat/DemoJeiPlugin.java'
   const text = await read(rel)
   assert.ok(text.includes('@JeiPlugin'))
@@ -292,7 +292,7 @@ await check('jei generates a plugin class for the right API', async () => {
 })
 
 await check('emi generates an entrypoint class instead', async () => {
-  await runForward(forwardArgs({ mode: 'jei', root: projectRoot, integration: 'emi', dryRun: false, overwrite: true }))
+  await runForward(forwardArgs({ mode: 'jei', root: projectRoot, integration: 'emi', write: true, overwrite: true }))
   const text = await read('fwd/src/main/java/com/example/demo/compat/DemoEmiPlugin.java')
   assert.ok(text.includes('@EmiEntrypoint'))
   assert.ok(text.includes('dev.emi.emi.api'))
@@ -304,7 +304,7 @@ await check('datapack writes into the singular 1.21 folder', async () => {
     root: projectRoot,
     datapackKind: 'advancement',
     name: 'root',
-    dryRun: false,
+    write: true,
     overwrite: true,
   }))
   const text = await read('fwd/src/main/resources/data/demo/advancement/root.json')
@@ -319,14 +319,14 @@ await check('datapack uses the plural folder before 1.21', async () => {
     datapackKind: 'loot-table',
     target: 'forge 1.20.1',
     name: 'blocks',
-    dryRun: false,
+    write: true,
     overwrite: true,
   }))
   assert.equal(await exists(path.join(base, 'fwd/src/main/resources/data/demo/loot_tables/blocks.json')), true)
 })
 
 await check('config generates a spec and a screen with range checks', async () => {
-  const report = await runForward(forwardArgs({ mode: 'config', root: projectRoot, dryRun: false, overwrite: true }))
+  const report = await runForward(forwardArgs({ mode: 'config', root: projectRoot, write: true, overwrite: true }))
   const spec = await read('fwd/src/main/java/com/example/demo/config/DemoConfig.java')
   const screen = await read('fwd/src/main/java/com/example/demo/config/DemoConfigScreen.java')
   assert.ok(spec.includes('ModConfigSpec'))
@@ -348,7 +348,7 @@ await check('update-check generates an opt-in HTTP checker', async () => {
     root: projectRoot,
     updateSource: 'github',
     name: 'DemoUpdate',
-    dryRun: false,
+    write: true,
     overwrite: true,
   }))
   const text = await read('fwd/src/main/java/com/example/demo/update/DemoUpdateChecker.java')
@@ -360,7 +360,7 @@ await check('update-check generates an opt-in HTTP checker', async () => {
 await check('multiloader scaffolds the three project layout', async () => {
   const target = path.join(base, 'multi')
   await mkdir(target, { recursive: true })
-  const report = await runForward(forwardArgs({ mode: 'multiloader', root: target, dryRun: false, overwrite: true }))
+  const report = await runForward(forwardArgs({ mode: 'multiloader', root: target, write: true, overwrite: true }))
   assert.equal(await exists(path.join(target, 'settings.gradle')), true)
   assert.equal(await exists(path.join(target, 'common/build.gradle')), true)
   assert.equal(await exists(path.join(target, 'neoforge/build.gradle')), true)
@@ -415,14 +415,14 @@ await check('cleanup strips markers in memory', async () => {
 })
 
 await check('cleanup plans a template tree without writing', async () => {
-  const report = await runBridge(bridgeArgs({ mode: 'cleanup', sourceDir: path.join(base, decompiled), dryRun: true }))
+  const report = await runBridge(bridgeArgs({ mode: 'cleanup', sourceDir: path.join(base, decompiled), write: false }))
   assert.equal(report.ok, true)
   assert.equal(report.data.stripped >= 2, true)
   assert.equal(await exists(path.join(base, `${decompiled}-template`)), false)
 })
 
 await check('cleanup writes a cleaned copy and leaves the input alone', async () => {
-  const report = await runBridge(bridgeArgs({ mode: 'cleanup', sourceDir: path.join(base, decompiled), dryRun: false }))
+  const report = await runBridge(bridgeArgs({ mode: 'cleanup', sourceDir: path.join(base, decompiled), write: true }))
   const cleaned = await read(`${decompiled}-template/com/example/old/Legacy.java`)
   assert.equal(cleaned.includes('$VF'), false)
   assert.equal(cleaned.includes('/* synthetic */'), false)
@@ -447,7 +447,7 @@ await check('search finds the overlap between library and project', async () => 
   const report = await runBridge(bridgeArgs({
     mode: 'search',
     sourceDir: path.join(base, libTree),
-    root: projectRoot,
+    target: projectRoot,
     query: 'AttackGoal',
   }))
   assert.ok(codes(report).includes('SEARCH_OVERLAP'))
@@ -460,7 +460,7 @@ await check('search reports a library-only symbol', async () => {
   const report = await runBridge(bridgeArgs({
     mode: 'search',
     sourceDir: path.join(base, libTree),
-    root: projectRoot,
+    target: projectRoot,
     query: 'OnlyHere',
   }))
   assert.ok(codes(report).includes('SEARCH_LIBRARY_ONLY'))
@@ -477,7 +477,7 @@ await check('guard flags a dangerous call and writes its ruleset', async () => {
     '}',
     '',
   ].join('\n'))
-  const report = await runBridge(bridgeArgs({ mode: 'guard', root: projectRoot }))
+  const report = await runBridge(bridgeArgs({ mode: 'guard', target: projectRoot }))
   const violating = report.findings.filter((finding) => finding.code === 'GUARD_RUNTIME_EXEC')
   assert.equal(violating.length, 1)
   assert.equal(violating[0].severity, 'error')
@@ -502,7 +502,7 @@ await check('guard accepts a custom rule library', async () => {
     pattern: 'TODO',
     message: 'house rule: no TODO',
   }] }), 'utf8')
-  const report = await runBridge(bridgeArgs({ mode: 'guard', root: projectRoot, rulesPath, writeRules: false }))
+  const report = await runBridge(bridgeArgs({ mode: 'guard', target: projectRoot, rulesPath, writeRules: false }))
   assert.equal(report.data.rules, 1)
 })
 
@@ -523,7 +523,7 @@ await check('bridge refuses to run when disabled', async () => {
 console.log('wiring')
 
 await check('the shared renderer prints the mode header, tables and copyright notice', async () => {
-  const report = await runBridge(bridgeArgs({ mode: 'guard', root: projectRoot }))
+  const report = await runBridge(bridgeArgs({ mode: 'guard', target: projectRoot }))
   const text = renderModuleReport({}, report)[0].text
   assert.ok(text.includes('### guard'))
   assert.ok(text.includes('Findings:'))

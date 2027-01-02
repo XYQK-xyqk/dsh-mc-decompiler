@@ -294,8 +294,8 @@ export async function runMixinTrace(scan: AuditScan, args: AuditToolArgs, signal
       }
     } catch (error) {
       report.findings.push(
-        finding('warning', 'MIXIN_TRACE_COMPARE_UNREADABLE', `cannot read compareJarPath: ${(error as Error).message}`, {
-          suggestion: 'Point compareJarPath at another mod jar (not a directory); the trace carries on with the audited jar alone.',
+        finding('warning', 'MIXIN_TRACE_COMPARE_UNREADABLE', `cannot read compareTarget: ${(error as Error).message}`, {
+          suggestion: 'Point compareTarget at another mod jar (not a directory); the trace carries on with the audited jar alone.',
         }),
       )
     }
@@ -458,7 +458,7 @@ function fillTrace(
   report.nextSteps.push('Anything in the external column is a compatibility cliff: it is the part most likely to break on a game or library update.')
   report.nextSteps.push('Pass a second jar to mixin-conflict when the question is "does this collide", not "what does it reach".')
   if (partner === undefined) {
-    report.nextSteps.push('Pass compareJarPath to trace through the other half of a mod pair: calls into that jar stop being external.')
+    report.nextSteps.push('Pass compareTarget to trace through the other half of a mod pair: calls into that jar stop being external.')
   }
   return finishReport(report)
 }

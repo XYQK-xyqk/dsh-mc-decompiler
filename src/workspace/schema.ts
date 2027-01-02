@@ -7,7 +7,6 @@ import {
   asNumber,
   asString,
   COMMON_DESCRIPTIONS,
-  deprecationNotes,
   oneOf,
   resolveWrite,
 } from '../common/coerce.js'
@@ -89,7 +88,7 @@ export function parseWorkspaceArgs(raw: Record<string, unknown>, options: ParseW
   // v3.0.0 contracts. `root` and `jarPath` stay as they are: this tool is the one
   // where `path` already means three different things depending on the action.
   const write = resolveWrite(raw, { defaultWhenOmitted: true })
-  const notes = deprecationNotes(write, 'write')
+  const notes: string[] = []
 
   const args: WorkspaceToolArgs = {
     mode,
@@ -279,7 +278,6 @@ export const workspaceParameters = {
     resume: { type: 'boolean', description: 'pipeline: continue from the checkpoint named by `checkpoint` (same workflow, target and options). Completed stages are reported with status "resumed" and are not re-run; a mismatched checkpoint is rejected with PIPELINE_CHECKPOINT_MISMATCH.' },
     sarifPath: { type: 'string', description: 'pipeline: also write the merged workflow findings as a SARIF 2.1.0 log to this path (relative paths resolve against cwd). Honours write:false as a dry run (PIPELINE_SARIF_DRY_RUN).' },
     write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
-    dryRun: { type: 'boolean', description: 'Report what would be recorded without writing the store. Deprecated in v3.0.0 — use `write` (the inverse).' },
     maxFiles: { type: 'number', description: 'explain: cap on project files read while looking for the symbol (default 2000).' },
   },
 } as const

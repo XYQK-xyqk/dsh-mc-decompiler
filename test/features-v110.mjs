@@ -69,7 +69,7 @@ const decompile = (args) =>
 
 const auditArgs = (raw) =>
   auditSchema.parseAuditArgs(
-    { jarPath: jijHost, iOwnTheRights: true, ...raw },
+    { target: jijHost, iOwnTheRights: true, ...raw },
     { cwd: base, enabled: true, deep: true },
   )
 
@@ -134,14 +134,14 @@ await check('a filter that matches nothing leaves the payload list empty', async
 process.stdout.write('\n[2] decompile_mc_mod_jar\n')
 
 await check('without the flag a class-free host keeps the manual next step', async () => {
-  const report = await decompile({ mode: 'inspect', jarPath: jijHost })
+  const report = await decompile({ mode: 'inspect', target: jijHost })
   const text = JSON.stringify(report)
   assert(report.nestedJarResults === undefined, 'nestedJarResults appeared without the flag')
   assert(/Extract one and decompile it separately/.test(text), 'the manual hint disappeared')
 })
 
 await check('with the flag every payload is inspected and reported', async () => {
-  const report = await decompile({ mode: 'inspect', jarPath: jijHost, includeNestedJars: true })
+  const report = await decompile({ mode: 'inspect', target: jijHost, includeNestedJars: true })
   const results = report.nestedJarResults ?? []
   assert(results.length === 2, `expected 2 payload results, got ${results.length}`)
   assert(results.every((item) => item.ok === true), 'a payload failed during inspect')
@@ -153,7 +153,7 @@ await check('with the flag every payload is inspected and reported', async () =>
 await check('nestedJarFilter narrows the decompile run', async () => {
   const report = await decompile({
     mode: 'inspect',
-    jarPath: jijHost,
+    target: jijHost,
     includeNestedJars: true,
     nestedJarFilter: 'api-base*.jar',
   })
@@ -173,7 +173,7 @@ await check('the extraction scratch directory is gone afterwards', async () => {
 })
 
 await check('parse defaults the flag to false and keeps the filter optional', async () => {
-  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'inspect' }, { cwd: base })
+  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, target: jijHost, mode: 'inspect' }, { cwd: base })
   assert(parsed.includeNestedJars === false, 'includeNestedJars did not default to false')
   assert(parsed.nestedJarFilter === undefined, 'nestedJarFilter was not optional')
 })
@@ -210,7 +210,7 @@ await check('a cached parent run still decompiles its payloads', async () => {
   const firstDir = path.join(base, 'jij-cache-1')
   const first = await decompileWithCache({
     mode: 'decompile',
-    jarPath: cachedHost,
+    target: cachedHost,
     includeNestedJars: true,
     outputDir: firstDir,
     overwrite: true,
@@ -227,7 +227,7 @@ await check('a cached parent run still decompiles its payloads', async () => {
   const secondDir = path.join(base, 'jij-cache-2')
   const second = await decompileWithCache({
     mode: 'decompile',
-    jarPath: cachedHost,
+    target: cachedHost,
     includeNestedJars: true,
     outputDir: secondDir,
     overwrite: true,
@@ -324,7 +324,7 @@ await check('a refmap turns two spellings into one comparison key', async () => 
 })
 
 await check('mixin-conflict compares through the refmap and says so', async () => {
-  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: refmapJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', target: refmapJar }))
   assert(report.ok === true, 'the conflict report failed')
   assert(report.findings.some((item) => item.code === 'MIXIN_REMAP_APPLIED'), 'no remap note was emitted')
   assert(report.data?.refmapPairs === 2, `expected 2 pairs, got ${report.data?.refmapPairs}`)
@@ -334,7 +334,7 @@ await check('mixin-conflict compares through the refmap and says so', async () =
 })
 
 await check('mixin-trace walks the target through the refmap', async () => {
-  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: refmapJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', target: refmapJar }))
   assert(report.ok === true, 'the trace report failed')
   const remapped = Number(report.data?.remapped ?? 0)
   assert(remapped > 0, 'nothing was reported as remapped')
@@ -378,7 +378,7 @@ const pairPartnerJar = path.join(base, 'trace-partner.jar')
 }
 
 await check('mixin-trace stops at a target that lives in another jar', async () => {
-  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', target: pairSoloJar }))
   assert(report.ok === true, 'the trace report failed')
   assert(report.data?.partner === undefined, 'no partner was passed but one was reported')
   assert(Number(report.data?.remapped ?? 0) === 0, 'the solo half has no refmap to resolve anything through')
@@ -387,7 +387,7 @@ await check('mixin-trace stops at a target that lives in another jar', async () 
 
 await check('mixin-trace walks through the partner jar and merges its refmap', async () => {
   const report = await auditRun.runAudit(
-    auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar, compareJarPath: pairPartnerJar }),
+    auditArgs({ mode: 'mixin-trace', target: pairSoloJar, compareTarget: pairPartnerJar }),
   )
   assert(report.ok === true, 'the trace report failed')
   const merged = report.data?.refmapMerged
@@ -435,10 +435,10 @@ const traceAddonJar = path.join(base, 'trace-addon.jar')
 }
 
 await check("mixin-trace traces the partner jar's own hooks", async () => {
-  const alone = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: traceHostJar }))
+  const alone = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', target: traceHostJar }))
   assert(alone.data?.traces === 0, `the host alone should have no hook, got ${alone.data?.traces}`)
   assert(alone.findings.some((item) => item.code === 'TRACE_NO_MIXIN_CONFIG'), 'a jar without a mixin config should say so')
-  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: traceHostJar, compareJarPath: traceAddonJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', target: traceHostJar, compareTarget: traceAddonJar }))
   assert(report.ok === true, 'the paired trace failed')
   assert(report.data?.partner?.hooks === 1, `expected one partner hook, got ${JSON.stringify(report.data?.partner)}`)
   assert(report.data?.partner?.mixins === 1, 'the partner mixin class was not counted')
@@ -452,7 +452,7 @@ await check("mixin-trace traces the partner jar's own hooks", async () => {
 })
 
 await check('a partner without a mixin config contributes no hooks', async () => {
-  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', jarPath: pairSoloJar, compareJarPath: pairPartnerJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-trace', target: pairSoloJar, compareTarget: pairPartnerJar }))
   assert(report.data?.partner?.hooks === 0, `expected no partner hooks, got ${JSON.stringify(report.data?.partner)}`)
   assert(!report.findings.some((item) => item.code === 'MIXIN_TRACE_PARTNER_HOOKS'), 'a partner hook was invented')
 })
@@ -475,7 +475,7 @@ await check('mergeRefmaps folds two jars into one equivalence', async () => {
 
 await check('a jar with no refmap is compared through the other jar\'s refmap', async () => {
   const plainJar = path.join(fixtures, 'demo-mixins.jar')
-  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: refmapJar, compareJarPath: plainJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'mixin-conflict', target: refmapJar, compareTarget: plainJar }))
   // A cross-jar clash is fatal, so the report must not claim success.
   assert(report.ok === false, 'a fatal cross-jar clash was reported as ok')
   assert(report.findings.some((item) => item.code === 'MIXIN_REMAP_MERGED'), 'no merge note was emitted')
@@ -1023,11 +1023,11 @@ await check('recover with an executor restarts the queue instead of only rewriti
 })
 
 await check('batch-control accepts the recover action', async () => {
-  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'batch-control', batchId: 'batchrecover01', batchAction: 'recover' }, { cwd: base })
+  const parsed = toolSchema.parseToolArgs({ iOwnTheRights: true, target: jijHost, mode: 'batch-control', batchId: 'batchrecover01', batchAction: 'recover' }, { cwd: base })
   assert(parsed.batchAction === 'recover', 'the action was not accepted')
   let rejected = false
   try {
-    toolSchema.parseToolArgs({ iOwnTheRights: true, jarPath: jijHost, mode: 'batch-control', batchAction: 'nonsense' }, { cwd: base })
+    toolSchema.parseToolArgs({ iOwnTheRights: true, target: jijHost, mode: 'batch-control', batchAction: 'nonsense' }, { cwd: base })
   } catch {
     rejected = true
   }

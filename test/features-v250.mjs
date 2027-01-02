@@ -93,7 +93,7 @@ async function kotlinSurface(text) {
 }
 
 async function compat(older, current) {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareTarget: older }))
   const rows = report.data?.tables?.find((table) => table.title === 'Breaking changes')?.rows ?? []
   return { report, rows, breaking: Number(report.data?.breaking ?? 0) }
 }

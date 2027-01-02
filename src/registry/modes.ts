@@ -238,7 +238,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     dispositions: [
       { mode: 'mc_mod_audit/bytecode-diff', action: 'authority', note: '常量池/成员/方法体摘要/访问标志/major version 的字节码级差异。' },
       { mode: 'decompile_mc_mod_jar/changelog', action: 'keep', note: '读 jar 内 CHANGELOG 或两 jar 条目级增删的结构性变更记录，与字节码级 diff 互补。' },
-      { mode: 'mc_mod_bridge/version-diff', action: 'keep', note: '目标其实是 jar 时的跨层落点（sourceDir→compareJarPath、libraryDir→target，转发到字节码 diff）；目标为源码树时仍归 api-surface 的 api-compat。' },
+      { mode: 'mc_mod_bridge/version-diff', action: 'keep', note: '目标其实是 jar 时的跨层落点（更旧树的 sourceDir→compareTarget，较新树的 target 保持 target，转发到字节码 diff）；目标为源码树时仍归 api-surface 的 api-compat。' },
     ],
   },
   {
@@ -349,7 +349,7 @@ export const OVERLAP_CLUSTERS: readonly OverlapCluster[] = [
     question: '升级 loader / MC 版本要改什么',
     authority: null,
     dispositions: [
-      { mode: 'mc_mod_toolkit/migrate', action: 'keep', note: '机械补丁权威：import/API 规则 + 版本规则，逐行 before/after 补丁，apply:true 才落盘。' },
+      { mode: 'mc_mod_toolkit/migrate', action: 'keep', note: '机械补丁权威：import/API 规则 + 版本规则，逐行 before/after 补丁，write:true 才落盘。' },
       { mode: 'mc_mod_forward/semantic-migrate', action: 'keep', note: '行为变化权威：重命名看不见的语义变更 + 重构方案与工作量排序。' },
       { mode: 'mc_mod_forward/cross-platform-precheck', action: 'keep', note: '多目标共享源码的线级危害权威。' },
     ],
@@ -534,7 +534,7 @@ export const MODE_REGISTRY = [
   {
     name: 'changelog', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
     overlaps: [{ cluster: 'compiled-diff', with: ['mc_mod_audit/bytecode-diff'], relation: 'complementary', note: '读 jar 内 CHANGELOG 或两 jar 条目级增删；bytecode-diff 做常量池/成员/方法摘要级差异。' }],
-    note: 'compareWith 是一个更旧的 jar（不是源码树）。',
+    note: 'compareTarget 是一个更旧的 jar（不是源码树）。',
   },
   {
     name: 'gradle', tool: 'decompile_mc_mod_jar', inputKind: 'jar', analysisLayer: 'bytecode',
@@ -647,7 +647,7 @@ export const MODE_REGISTRY = [
   {
     name: 'bytecode-diff', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
     overlaps: [{ cluster: 'compiled-diff', with: ['decompile_mc_mod_jar/changelog', 'decompile_mc_mod_jar/diff', 'mc_mod_bridge/version-diff'], relation: 'distinct-layer', note: '字节码级（常量池/成员/方法摘要）差异权威；文本行级看 decompile.diff，API 签名级看 forward.api-compat。' }],
-    note: '需要 compareJarPath（更旧的 jar）。',
+    note: '需要 compareTarget（更旧的 jar）。',
   },
   {
     name: 'risk-report', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
@@ -676,7 +676,7 @@ export const MODE_REGISTRY = [
   {
     name: 'mixin-conflict', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
     overlaps: [{ cluster: 'mixin', with: ['decompile_mc_mod_jar/mixin', 'mc_mod_audit/mixin-trace'], relation: 'complementary', note: '冲突判定权威：同目标同 @At、@Overwrite 压钩子、跨 jar 同名 mixin 类；注入清单来自 decompile.mixin。' }],
-    note: 'compareJarPath 可选：作为 partner jar 参与跨 jar 同名类冲突检查。',
+    note: 'compareTarget 可选：作为 partner jar 参与跨 jar 同名类冲突检查。',
   },
   {
     name: 'dataflow', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
@@ -692,7 +692,7 @@ export const MODE_REGISTRY = [
   {
     name: 'mixin-trace', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
     overlaps: [{ cluster: 'mixin', with: ['decompile_mc_mod_jar/mixin', 'mc_mod_audit/callchain'], relation: 'complementary', note: '连通链追踪权威：vanilla 目标→注入点→mod 逻辑→出 jar 调用；注入清单来自 mixin，出 jar 边与 callchain 共享数据。' }],
-    note: 'compareJarPath 可选：作为 partner mod 一起追踪其 hook。',
+    note: 'compareTarget 可选：作为 partner mod 一起追踪其 hook。',
   },
   {
     name: 'interpret', tool: 'mc_mod_audit', inputKind: 'jar', analysisLayer: 'bytecode',
@@ -811,7 +811,7 @@ export const MODE_REGISTRY = [
   {
     name: 'api-compat', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'hybrid',
     overlaps: [{ cluster: 'api-surface', with: ['mc_mod_forward/mkdocs', 'mc_mod_toolkit/api', 'mc_mod_forward/semver', 'mc_mod_bridge/version-diff'], relation: 'superset', note: 'API 表面模型与破坏性变更判定的唯一权威，基于共享 apisurface.ts（Java/Kotlin、旧侧可读 jar）。version-diff 应重定向至此；mkdocs/api 是同一表面的文档视图；semver 是下游消费者。' }],
-    note: 'compareWith 旧侧可以是源码树或编译好的 jar（extractJarSurface），故归 hybrid。',
+    note: 'compareTarget 旧侧可以是源码树或编译好的 jar（extractJarSurface），故归 hybrid。',
   },
   {
     name: 'mkdocs', tool: 'mc_mod_forward', inputKind: 'workspace', analysisLayer: 'ast-source',

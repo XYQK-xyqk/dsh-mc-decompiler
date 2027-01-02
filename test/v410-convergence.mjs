@@ -51,13 +51,13 @@ async function check(name, body) {
   }
 }
 
-const auditArgs = (raw) => parseAuditArgs({ jarPath, iOwnTheRights: true, ...raw }, { cwd, enabled: true, deep: true })
+const auditArgs = (raw) => parseAuditArgs({ target: jarPath, iOwnTheRights: true, ...raw }, { cwd, enabled: true, deep: true })
 const toolkitArgs = (raw) => parseToolkitArgs({ iUnderstandOriginality: true, root: base, ...raw }, { cwd, enabled: true })
 const decompile = (args) => executeDecompileTool({ iOwnTheRights: true, ...args }, { cwd, pluginRoot, config: normalizeConfig({}) })
 
 try {
   await check('graph absorbs UML export and still emits the graph files', async () => {
-    const report = await decompile({ mode: 'graph', jarPath, outputDir: path.join(base, 'graph-uml') })
+    const report = await decompile({ mode: 'graph', target: jarPath, outputDir: path.join(base, 'graph-uml') })
     assert.ok(report.graph, 'graph missing')
     assert.ok(report.uml, 'uml view missing from graph')
     assert.ok(report.uml.plantUmlPath?.endsWith('.puml'), 'PlantUML output missing')
@@ -65,7 +65,7 @@ try {
   })
 
   await check('legacy uml mode remains a compatible alias', async () => {
-    const report = await decompile({ mode: 'uml', jarPath, outputDir: path.join(base, 'uml-legacy'), umlFormat: 'plantuml' })
+    const report = await decompile({ mode: 'uml', target: jarPath, outputDir: path.join(base, 'uml-legacy'), umlFormat: 'plantuml' })
     assert.ok(report.uml?.plantUmlPath?.endsWith('.puml'), 'legacy PlantUML missing')
     assert.equal(report.uml.markdownPath, undefined, 'plantuml-only should not write Markdown')
   })
@@ -91,7 +91,7 @@ try {
     await writeFile(canaryMd, 'untouched-md')
     await writeFile(canaryPuml, 'untouched-puml')
     const outDir = path.join(base, 'graph-evil-out')
-    const report = await decompile({ mode: 'graph', jarPath: evilJar, outputDir: outDir })
+    const report = await decompile({ mode: 'graph', target: evilJar, outputDir: outDir })
     assert.ok(report.uml, 'uml view missing from graph')
     const md = path.resolve(report.uml.markdownPath)
     const puml = path.resolve(report.uml.plantUmlPath)
@@ -102,7 +102,7 @@ try {
   })
 
   await check('dataflow view=usages exposes the absorbed constants scan', async () => {
-    const report = await runAudit(auditArgs({ jarPath: forgeJar, mode: 'dataflow', value: 'zero', view: 'usages' }))
+    const report = await runAudit(auditArgs({ target: forgeJar, mode: 'dataflow', value: 'zero', view: 'usages' }))
     assert.equal(report.mode, 'dataflow')
     assert.equal(report.data.view, 'usages')
     assert.ok(Array.isArray(report.data.hits), 'constant hits missing')
@@ -111,7 +111,7 @@ try {
   })
 
   await check('legacy constants mode keeps its report mode and shape', async () => {
-    const report = await runAudit(auditArgs({ jarPath: forgeJar, mode: 'constants', value: 'zero' }))
+    const report = await runAudit(auditArgs({ target: forgeJar, mode: 'constants', value: 'zero' }))
     assert.equal(report.mode, 'constants')
     assert.ok(Array.isArray(report.data.hits))
     assert.equal(typeof report.data.scannedMethods, 'number')

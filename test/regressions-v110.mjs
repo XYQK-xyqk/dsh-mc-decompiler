@@ -359,7 +359,7 @@ await check('a finding whose file is a slash path still locates the source', asy
     }],
   }))
   const args = forwardSchema.parseForwardArgs(
-    { mode: 'refactor-patch', root, reportPath, dryRun: false },
+    { mode: 'refactor-patch', root, reportPath, write: true },
     { cwd: base, enabled: true, engineering: true },
   )
   const report = await forwardRun.runForward(args)

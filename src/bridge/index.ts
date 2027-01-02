@@ -41,7 +41,7 @@ export const BRIDGE_DESCRIPTION = [
   '',
   'BOUNDARIES: cleanup copies, never edits in place; mappings are applied only to the copy. Guard matches lines of source text — it is a lint, not a proof, and it does not replace audit mode="rules" on the built jar. version-diff reads source signatures only: it cannot see a change that keeps the signature but alters behaviour. extract-logic copies whole classes only — it never cuts a method out of one, because a half-copied class is worse than none — and it does not deobfuscate, so run cleanup first. semantic-diff compares shapes, not meaning: two genuinely different implementations of the same idea can share a shape, and a renamed constant can look like a rewrite. Nothing here decompiles, downloads or executes.',
   '',
-  'Args: sourceDir (cleanup/extract-logic: the decompiled tree; version-diff/semantic-diff: the older tree), libraryDir / root (search/version-diff: the newer tree or project), query (search), mappingsSource + mcVersion / mappingsPath (cleanup), rulesPath (guard), outputDir, regex, caseSensitive, writeRules, dryRun, overwrite, maxFiles, iOwnTheRights (extract-logic).',
+  'Args: sourceDir (cleanup/extract-logic: the decompiled tree; version-diff/semantic-diff: the older tree), target (search/version-diff/semantic-diff: the newer tree or project; defaults to cwd), compareTarget (search/version-diff/semantic-diff: the newer tree or project), query (search), mappingsSource + mcVersion / mappingsPath (cleanup), rulesPath (guard), outputDir, regex, caseSensitive, writeRules, write, overwrite, maxFiles, iOwnTheRights (extract-logic).',
   `Allowed modes: ${BRIDGE_MODES.join(', ')}.`,
   '',
   '> ' + COPYRIGHT_NOTICE,

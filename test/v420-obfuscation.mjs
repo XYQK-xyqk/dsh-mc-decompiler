@@ -195,7 +195,7 @@ try {
 
   await check('boundary score with moderate pipeline layers is promoted to lightly-obfuscated', async () => {
     moderateJar = await writeBoundaryJar('moderate.jar', { singleCharacter: 4, sourceFile: undefined, syntheticMethods: 1 })
-    const report = await decompile({ mode: 'preflight', jarPath: moderateJar })
+    const report = await decompile({ mode: 'preflight', target: moderateJar })
     assert.ok(report.preflight, 'preflight report missing')
     const obf = report.preflight.obfuscation
     assert.equal(obf.score, 0.18, `expected ratio 18/100, got ${obf.score}`)
@@ -272,7 +272,7 @@ try {
       sourceFile: 'Boundary.java',
       syntheticMethods: 1,
     })
-    const report = await decompile({ mode: 'preflight', jarPath: cleanJar })
+    const report = await decompile({ mode: 'preflight', target: cleanJar })
     const obf = report.preflight.obfuscation
     assert.equal(obf.score, 0.18)
     assert.equal(obf.verdict, 'clean')

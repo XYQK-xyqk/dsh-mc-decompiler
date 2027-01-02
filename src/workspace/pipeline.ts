@@ -217,7 +217,7 @@ async function auditStage(
   const auditArgs = parseAuditArgs(
     // writeReport stays off: a pipeline must not drop <jar>-audit.md next to the
     // user's jar — everything the pipeline produces lives in the merged overview.
-    { ...extra, mode, jarPath, cwd, iOwnTheRights: true, reportTier: 'summary', writeReport: false },
+    { ...extra, mode, target: jarPath, cwd, iOwnTheRights: true, reportTier: 'summary', writeReport: false },
     { cwd, enabled: true, deep: deep === true },
   )
   const stage = await runAudit(auditArgs, { signal })
@@ -275,7 +275,7 @@ async function bridgeStage(
 ): Promise<PipelineStageResult> {
   const started = Date.now()
   const bridgeArgs = parseBridgeArgs(
-    { ...extra, mode, cwd, root },
+    { ...extra, mode, cwd, target: root },
     { cwd, enabled: true },
   )
   const stage = await runBridge(bridgeArgs, { signal })
@@ -319,7 +319,7 @@ export async function decompileStage(
   const raw: Record<string, unknown> = {
     ...inputs,
     mode: 'decompile',
-    jarPath,
+    target: jarPath,
     outputDir,
     iOwnTheRights: true,
     ...(spec.usesMapping === true ? mappingArgs : {}),
@@ -379,7 +379,7 @@ async function decompilerModeStage(
   const raw: Record<string, unknown> = {
     ...inputs,
     mode: spec.mode,
-    jarPath,
+    target: jarPath,
     iOwnTheRights: true,
     ...(spec.usesMapping === true ? mappingArgs : {}),
     ...(spec.args ?? {}),
@@ -436,7 +436,7 @@ async function fixLoopStage(
   }))
   await writeFile(reportPath, JSON.stringify({ mode: 'fix-loop', root, findings: reparsed }, null, 2) + '\n', 'utf8')
   const forwardArgs = parseForwardArgs(
-    { mode: 'refactor-patch', cwd, root, modId, reportPath, patchMode: 'autofix' as const, reportTier: 'summary' as const, dryRun: false },
+    { mode: 'refactor-patch', cwd, root, modId, reportPath, patchMode: 'autofix' as const, reportTier: 'summary' as const, write: true },
     { cwd, enabled: true, engineering: true },
   )
   const stage = await runForward(forwardArgs, { signal })

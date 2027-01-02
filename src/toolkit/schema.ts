@@ -11,8 +11,6 @@ import {
   asString,
   asStringArray,
   COMMON_DESCRIPTIONS,
-  DEPRECATED_ALIAS_DESCRIPTION,
-  deprecationNotes,
   resolveCompareTarget,
   resolveWrite,
 } from '../common/coerce.js'
@@ -111,11 +109,13 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
   }
   const root = expandPath(rootRaw, cwd)
   const writeResolved = resolveWrite(raw, { defaultWhenOmitted: true })
-  const compareResolved = resolveCompareTarget(raw, { aliases: ['right', 'compareWith', 'rightPath'] })
-  const notes = [
-    ...deprecationNotes(writeResolved, 'write'),
-    ...(compareResolved === undefined ? [] : deprecationNotes(compareResolved, 'compareTarget')),
-  ]
+  const compareResolved = resolveCompareTarget(raw)
+  if (raw.leftPath !== undefined) {
+    throw new DecompileError('E_BAD_ARGUMENT', '`leftPath` was removed in v5.0.0.', {
+      hint: 'Use `left` instead; the v3.x parameter aliases are no longer accepted.',
+    })
+  }
+  const notes: string[] = []
 
   const args: ToolkitToolArgs = {
     mode,
@@ -200,11 +200,11 @@ export function parseToolkitArgs(raw: Record<string, unknown>, options: ParseToo
   }
 
   if (mode === 'changelog') {
-    const left = resolvePath(asString(raw.left) ?? asString(raw.leftPath), cwd)
+    const left = resolvePath(asString(raw.left), cwd)
     const right = compareResolved === undefined ? undefined : resolvePath(compareResolved.value, cwd)
     if (left === undefined || right === undefined) {
       throw new DecompileError('E_BAD_ARGUMENT', 'left and right are required for mode "changelog".', {
-        hint: 'Both should be source directories (or use compareWith for the right side).',
+        hint: 'Pass the older source directory as left and the newer one as compareTarget.',
       })
     }
     args.left = left
@@ -283,13 +283,12 @@ export const toolkitParameters = {
       description: 'Which toolkit module to run.',
     },
     compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
-    write: { type: 'boolean', description: 'Write the generated or modified files. Omitted keeps the tool default: rename and migrate describe their plan without writing. Deprecated spellings: apply (same meaning), dryRun (inverted).' },
+    write: { type: 'boolean', description: 'Write the generated or modified files. Omitted keeps the tool default: rename and migrate describe their plan without writing.' },
     root: {
       type: 'string',
       description: 'Mod project directory (contains src/main/java). Relative paths resolve from the session cwd.',
     },
     outputDir: { type: 'string', description: 'Where generated files go. Defaults to the project directory.' },
-    dryRun: { type: 'boolean', description: `Report what would change without writing anything; same as write: false. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     overwrite: { type: 'boolean', description: 'Allow overwriting existing generated files.' },
     maxFiles: { type: 'integer', minimum: 1, maximum: 200000, description: 'Cap on files scanned.' },
     fromLoader: { type: 'string', enum: ['forge', 'neoforge'], description: 'migrate: source loader.' },
@@ -306,8 +305,6 @@ export const toolkitParameters = {
     includeTags: { type: 'boolean', description: 'assets: also emit block/item tags.' },
     reportUnused: { type: 'boolean', description: 'textures: also list unreferenced textures.' },
     left: { type: 'string', description: 'changelog: older source directory.' },
-    right: { type: 'string', description: `changelog: newer source directory. ${DEPRECATED_ALIAS_DESCRIPTION}` },
-    compareWith: { type: 'string', description: `changelog: alias for right. ${DEPRECATED_ALIAS_DESCRIPTION}` },
     title: { type: 'string', description: 'changelog: document title.' },
     version: { type: 'string', description: 'changelog: version heading.' },
     organizeImports: { type: 'boolean', description: 'format: sort and dedupe imports.' },

@@ -270,7 +270,7 @@ await check('changelog mode writes Markdown with added files', async () => {
   const right = path.join(base, 'changelog-right')
   await mkdir(path.join(right, 'src/main/java/com/example/demo'), { recursive: true })
   await writeFile(path.join(right, 'src/main/java/com/example/demo/New.java'), 'class New {}\n')
-  const report = await runToolkit(toolkitArgs({ mode: 'changelog', root: base, left: demo.dir, right, title: 'Demo', version: '1.0' }))
+  const report = await runToolkit(toolkitArgs({ mode: 'changelog', root: base, left: demo.dir, compareTarget: right, title: 'Demo', version: '1.0' }))
   const markdown = String(report.data?.markdown ?? '')
   assert(markdown.includes('# Demo'), 'title missing from changelog')
   assert(report.data?.added >= 1, 'added counter is zero')

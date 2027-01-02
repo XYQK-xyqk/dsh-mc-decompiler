@@ -31,7 +31,7 @@ v1.1.0 起共注册 **7 个工具、105 个模式**（各自独立开关，可�
 
 > **从 v2 升级到 v3？** 参数名、报告形状与四处读取行为变了，大多数旧调用仍能跑（旧名会解析并在报告的 `notes` 里提示新写法）。一页看完：[docs/migration-v3.md](docs/migration-v3.md)。
 
-> **从 v3 升级到 v4？** 7 个工具与 105 个模式不变；新增意图路由、DAG 工作流引擎与跨工具路由的 `meta.redirectedFrom`。旧参数别名（`jarPath` / `compareWith` / `apply` / `dryRun` 等）在整个 4.x 继续接受，计划到 5.0.0 才移除。`diff` 的 `target` 现在也可以是源码目录，`mc_mod_toolkit` 的 `changelog`（带 `iOwnTheRights: true` 时）会自动转发到 `decompile_mc_mod_jar/diff`。一页看完：[docs/migration-v4.md](docs/migration-v4.md)。
+> **从 v4 升级到 v5？** 7 个工具与 105 个模式不变，`meta.redirectedFrom` 与报告信封结构不变；v3.x 弃用参数别名已按契约移除：`target`/`compareTarget`/`compareJarPath`/`libraryDir`/`dryRun` 等改用规范名 `target` / `compareTarget` / `write`。`mc_mod_forward` 与 `mc_mod_toolkit` 的路径参数 `root` 保留（forward 的 `target` 是 loader + MC 版本枚举）；bridge 的 `sourceDir` 与 toolkit 的 `left` 也保留。旧别名会得到 `E_BAD_ARGUMENT` 迁移提示。一页看完：[docs/migration-v5.md](docs/migration-v5.md)；v3→v4 历史见 [docs/migration-v4.md](docs/migration-v4.md)。
 
 | 能力 | 说明 |
 | --- | --- |
@@ -339,6 +339,7 @@ dsh-mc-decompiler/
 │   ├── v460-polish.mjs    # 5 项检查（v4.6.0：Forge 发布线截止校验、MC_VERSION_COARSE 指引与 recommendation 联动）
 │   ├── v470-multimodule-scan.mjs # 4 项检查（v4.7.0：多模块 projectSources 与 recipe-audit 扫描、单模块兼容守卫）
 │   ├── v480-target-suggest.mjs # 6 项检查（v4.8.0：PIPELINE_FORWARD_TARGET_UNSUPPORTED 最近受支持目标推荐与可执行覆盖提示）
+│   ├── v500-contract.mjs # 7 项检查（v5.0.0：移除 v3.x 参数别名、schema 瘦身与规范名路由/DAG 契约）
 │   ├── load.mjs           # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
 │   └── fixtures/          # build-fixtures 生成的 demo-fabric / demo-forge / demo-quilt / demo-mixins(-b) / demo-deep.jar
 ```
@@ -549,9 +550,10 @@ node test/v450-version-hints.mjs  # 8 项（v4.5.0：加载器版本推导与 MC
 node test/v460-polish.mjs         # 5 项（v4.6.0：Forge 发布线、MC_VERSION_COARSE 文案与 recommendation 联动）
 node test/v470-multimodule-scan.mjs # 4 项（v4.7.0：多模块 projectSources、cross-platform-precheck 与 recipe-audit 扫描）
 node test/v480-target-suggest.mjs # 6 项（v4.8.0：最近受支持目标推荐、未知/空版本候选与 migration-check 跳过建议）
+node test/v500-contract.mjs      # 7 项（v5.0.0：7 个 schema 移除旧别名/体积下降、规范名与路由/DAG 端到端）
 node test/load.mjs                # 25 项加载契约检查（模拟 Cordis ctx，含七工具注册）
-npm test             # 以上全部，共 2445 项检查
-本机实测结果：**2445 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 4 + 6 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareWith` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
+npm test             # 以上全部，共 2452 项检查
+本机实测结果：**2452 checks, 0 failed**（37 + 92 + 70 + 42 + 48 + 28 + 32 + 29 + 41 + 31 + 41 + 50 + 46 + 14 + 37 + 39 + 27 + 39 + 25 + 26 + 26 + 34 + 31 + 37 + 35 + 29 + 32 + 30 + 43 + 17 + 21 + 32 + 34 + 19 + 30 + 20 + 18 + 31 + 15 + 18 + 24 + 19 + 19 + 26 + 43 + 27 + 23 + 19 + 20 + 14 + 31 + 16 + 22 + 20 + 28 + 41 + 23 + 28 + 20 + 22 + 27 + 31 + 34 + 136 + 14 + 47 + 41 + 78 + 31 + 36 + 30 + 13 + 6 + 7 + 10 + 4 + 4 + 7 + 10 + 8 + 5 + 4 + 6 + 7 + 25；`features-v110` 是 v1.1.0 新增、v1.2.0 补齐到 36 项、v1.3.0 到 38 项、v1.4.0 到 40 项、v1.5.0 到 44 项、v1.6.0 到 46 项；`features-v170` 是 v1.7.0 新增的 14 项、`features-v180` 是 v1.8.0 新增的 37 项（Kotlin 注解与 @JvmStatic 桥接、表达式体返回类型、typealias、Java↔Kotlin 类型归一）、`features-v190` 是 v1.9.0 新增的 39 项（顶层声明与文件门面类、`@file:JvmName`、跨文件 typealias 按包隔离、when·if 全分支同型）、`features-v1100` 是 v1.10.0 新增的 27 项（扩展函数接收者、声明类型参数、跨语言成员匹配）、`features-v1110` 是 v1.11.0 新增的 39 项（泛型参数不再拍平、装箱与 raw·通配符等价、typealias 参数替换）、`features-v1120` 是 v1.12.0 新增的 25 项（跨包 typealias 按 import 跟随、解析顺序与歧义、作用域传递）、`features-v1130` 是 v1.13.0 新增的 26 项（数组按形状比较、基础类型数组与装箱数组不合并、vararg 即数组）、`features-v1140` 是 v1.14.0 新增的 26 项（完全限定写法解析 typealias、限定符只看那个包、泛型参数内也跟随）、`features-v1150` 是 v1.15.0 新增的 34 项（空安全标记在读到时丢掉、可空函数类型连着括号一起剥、只改空安全不报差异），`features-v1160` 是 v1.16.0 新增的 31 项（星投影与 Java 通配符都读成 `?`、函数类型里带泛型不再被截断），`features-v1170` 是 v1.17.0 新增的 37 项（值类按底层类型比较、泛型参数与数组与函数类型里保持装箱、同名不同底层不折、换底层仍报），`features-v1180` 是 v1.18.0 新增的 35 项（扩展属性按访问器读取、接收者作第一参数、getter 与 setter 命名与 is 前缀、Java getter 与扩展属性同签名）、`features-v1190` 是 v1.19.0 新增的 29 项（`@JvmName` 与 `@get:` / `@set:` 决定 Java 调用方链接的名字、单行花括号体后的作用域、改名不报成移除），`features-v1200` 是 v1.20.0 新增的 32 项（`const val` 的字面量值被记下并在变化时单列、`@JvmOverloads` 每个尾部默认值产出一 个 Java 入口点、合成 `$default` 桥不属于表面），`features-v200` 是 v2.0.0 新增的 30 项（编译 jar 可以当 `compareTarget` 的旧侧、SARIF 2.1.0 导出、fix-loop 端到端补丁、fabric 与 neoforge 1.21.4 的 scaffold·build-matrix·check）、`features-v210` 是 v2.1.0 新增的 43 项（变型按它编译到的上界比较、方向反转与换界报出、投影对普通类型不报、数组丢投影、jar 侧 `+`/`-` 读回上界）、`features-v220` 是 v2.2.0 新增的 17 项（类内属性读成访问器、`const` 与 `@JvmField` 保持字段、顶层属性落在文件门面类上、空安全与值类折叠仍在访问器上成立），`features-v230` 是 v2.3.0 新增的 21 项（值类在泛型实参·数组元素·可空·函数类型里保持装箱、按值的位置才折成底层类型、jar 里 `take-<hashcode>` 认回 `take`、两个同底层值类重载仍不猜），`features-v240` 是 v2.4.0 新增的 32 项（函数类型归一成 `FunctionN`、接收者是第一个类型实参、`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object`、改接收者与改 suspend 从此报出、源码对自己 jar 全形状 0 报），`features-v250` 是 v2.5.0 新增的 34 项（值类在函数类型·泛型实参·数组·可空里保持装箱、底层链跟随到底、泛型底层按上界擦除·无界用 `Object`、构造器属性读成访问器、源码对自己 jar 0 报），`features-v260` 是 v2.6.0 新增的 19 项（`MIT OR Apache-2.0` 这类声明按「可任选一臂」处理、取最宽松那一臂判传染性、GPL + Classpath Exception 自成 weak 一族、CC-BY-NC 一档 `noncommercial` 且只报 warning、许可文本里也能认出这两族），`features-v270` 是 v2.7.0 新增的 30 项（声明按 SPDX 表达式求值：`AND` 各臂取最严、`OR` 取最宽松、`AND` 比 `OR` 更紧、括号只在需要时补；`-only` 与 `-or-later` 的版本轴决定能不能与 GPL-3.0 组合；认不出的臂让整条声明变 `unknown` 而不是被悄悄丢掉；`MIT/Apache-2.0` 与 `and/or` 仍走斜杠简写），`features-v280` 是 v2.8.0 新增的 20 项（`WITH` 进入语法：`GPL-2.0 WITH Classpath-exception-2.0` 不再读成 plain strong copyleft；三个例外只把传染档位往下挪、不替换许可证本身；例外只能挂单个许可证，挂在合取或整组上只报 `review`；认不出或挂错许可证的例外保持原档位并请人读条款），`features-v290` 是 v2.9.0 新增的 18 项（GCC-exception-3.1 / Autoconf-exception-3.0 / Bison-exception 三条是**工具产出**例外而不是链接例外，所以理由句必须说「覆盖工具生成或随附的东西」而不能说 covers linking；例外名归一到规则里的写法，作者写 `Bison-exception` 或被写成散文的 `GCC Runtime Library Exception` 都落到同一名字），`features-v2100` 是 v2.10.0 新增的 31 项（`LicenseRef-<idstring>` 只认规范允许的字母数字点横线，所以 `LicenseRef-` 与带空格的**不是**引用；命中后不再让前缀规则在 idstring 上开火，`LicenseRef-gpl-3.0` 不再是 GPL-3.0；报告与 `report.data` 保留作者写的原名可回查；只有 `proprietary` / `proprietary-license` / `arr` / `all-rights-reserved` 四个确切 idstring 仍按约定读成闭源，理由写明是按名字读的），`features-v2110` 是 v2.11.0 新增的 15 项（词法改成整文件一次扫：Kotlin raw string 与 Java text block 都是跨行字面量，里面的孤立 `{` 曾让后面的声明消失、孤立 `}` 曾把成员搬到文件门面类上，现在都被抹平；掩码逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 一律不动；嵌套块注释按 Kotlin 规则处理，Java 仍按第一个 `*/` 结束），`features-v2130` 是 v2.13.0 新增的 24 项（注解的边界从「第一个 `)`」改成按 token 数括号，所以 `@JvmName("a)b")` 给出 `a)b` 而不是落回原名；类型的边界从「行尾」改成花括号，声明行上开合的体也读出成员，单行 `enum`/`object`/`interface` 一并收；同一形状在 Java 读器里也补了，并修掉一个更深的老缺陷——一行开合的类型把 `bodyDepth` 记成花括号之后的深度，于是永不弹栈、后面的类型被塞进它），`features-v2140` 是 v2.14.0 新增的 19 项（Kotlin 侧从行扫描改成声明级递归：先答「这个声明到哪结束」再分类，`class Outer { class Inner }` 里的 `Inner` 从此是独立类型、`val label = when (…) { … }` 与跨四行的签名与跨三行的类头都读得出、通配 `import` 不再吞掉紧随的类；行扫描本来读对的 7 个形状由守卫钉住，回归基线的 421 组源码集合从 596 个类型变成 614 个而既有成员一个没变），`features-v2150` 是 v2.15.0 新增的 19 项（Java 侧也改成声明级递归：声明结束在括号外的 `;` 或关掉自己那个体的 `}`，开在下一行的 `{`、跨三行的签名、一行里的两个方法都读得出；`(` 之前出现 `=` 就是初始化器而不是参数表，所以 `List<String> NAMES = List.of(…)` 与匿名类字段都仍是字段；enum 常量区结束在体内第一个 `;`，常量可以带参数与体；回归基线 421 组源码集合一行都没变，这一版改的是读法不是答案），`features-v2160` 是 v2.16.0 新增的 26 项（四个模块各写了一遍「数括号」，而各自对「括号」的定义不同：`branchtests` 直接在原文上数，方法体里一个 `}` 就让该方法整个消失；`rename.ts` 一个文件里带了两份「跳注释、跳引号」；`mixin-analysis` 自己走括号切逗号；`javasource` 按行数。现在统一收进 `scan.ts`——先掩码再计数，掩码与原文等长，所以掩码里的下标就是原文里的下标），`features-v2170` 是 v2.17.0 新增的 43 项（v2.16.0 说收掉了四份手写扫描，可 `bridge/` 里还留着两份一模一样的 `sliceBody()`，都在原文上数花括号：`semantic-diff` 于是把一个字的字面量改动报成「整个方法体被删除」、新加一行 `// }` 让方法消失；`extract-logic` 在字面量处截断 body，看不见下面的平台类型，把碰 `net.minecraft.*` 的方法判成纯方法复制进模板。`scan.ts` 补 `blockBody`/`blockBodyMasked`/`braceBalance`/`splitAtTopLevelMatch`，两份 `sliceBody` 收进；`license.ts` 两个计数器与 `checker.ts` 的花括号平衡一并收，这两处是纯去重、四条许可声明前后对拍逐字相同），`features-v2180` 是 v2.18.0 新增的 27 项（`apisurface.ts` 里最后一份手写 `splitTopLevel` 收进 `scan.ts`，十六个调用点全部改道；尖括号从「谁想数谁自己数」变成 `splitAtTopLevel(text, ",", { angles: true })` 一个显式开关，`>` 在开关里夹零所以 `->` 与 `>=` 不会把深度打成负数。收的过程中掉出两个真缺陷，都不是这次重构带来的：`extends Base<String, Integer> implements Runnable, Comparable<Wide>` 的父类型只读出两个——`implements` 那段被第一个类型一起吞了，丢接口等于漏报破坏性变更；`fun <K : Comparable<K>, V> pairOf(…)` 整个成员消失，因为 `/^<[^>]*>/` 在自引用上界里那个 `>` 处截断，残渣 `, V>` 被当成接收者。两处都修了，回归基线只有一个源码集合变了：`demo.ExtKt maxOf(> T)` → `maxOf(T)`，那个 `>` 本来就是残渣），`features-v2190` 是 v2.19.0 新增的 23 项（父类型子句的边界不再来自文本搜索：v2.18.0 用一条正则把整段里的 `extends` / `implements` 换成逗号，而 Java 头部还有两组括号根本不是子句——类型参数表 `<T extends Comparable<T>>` 与 record 组件表 `(int a, String b)`，后者被原样报成父类型。现在 `supertypeClauseText()` 用 `tokenizeSource()` 走一遍，两组括号按配对整组跳过，两个关键字只在角度深度零、且 token 是 word 时才算分隔。Kotlin 读器是同一个病的另一面：它按**最后一个** `)` 切头、父类型列表用裸逗号切，于是 `class K<T : Comparable<T>> : Base<T>(), Other` 只剩 `Other`、`class G : Map<String, Int>(), Other` 只剩 `Other`、`class D : Base by helper, Other()` 一个都没有；改成 `kotlinSupertypeTail()` 按配对依次跳过类型参数与主构造器（先吃掉 `private constructor`），列表改用 `splitAtTopLevel(tail, ",", { angles: true })`，每个条目再去掉尾部的构造调用与 `by` 委托。定向探针 11 个形状里 5 处读数改变、6 处不变；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种头部，所以这次修复的证据是探针不是语料），`features-v2200` 是 v2.20.0 新增的 19 项（record 的组件从此是 API：`record R(int a, String b)` 声明的是两个 private final 字段和两个 public 访问器，另一个类只能叫 `a()` 与 `b()`，而读 class 文件的那一侧一直就是这样报的——源码侧却报「没有成员」，于是两侧就每一个 record 互相报两个移除加两个新增。组件从头部读，类型参数表按配对跳过，`String... xs` 读成 `String[]`，注解不算类型，泛型实参整段保留；写出来的访问器与隐含的按「种类 + 名字 + 参数表」去重，只留一条。顺手掉出两个同族的旧伤：紧凑构造器没有参数表，声明跨度跑过它到第一个 `;`，体里的 `if (…)` 被读成一个叫 `if`、返回类型叫 `Compact {` 的方法；注解类型的元素 `int value();` 在「缺省可见性按接口一样是 public」这条上被漏掉，整个注解类型从源码侧读成零成员。两处都修了，回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——语料里没有这两种形状，证据是探针与真实 javac 编出的 jar），`features-v2220` 是 v2.22.0 新增的 14 项（record 的 `equals`/`hashCode`/`toString` 是编译器写进 class 文件的，源码里一个字都没有：v2.20.0 把组件访问器补上之后，一对未改动的源码与 jar 仍差这三个成员。按名字丢会把作者手写的 `toString` 一起丢掉，所以判据改从字节码来——引导方法表里指向 `java.lang.runtime.ObjectMethods.bootstrap` 的条目成集合，某方法的 `invokedynamic` 落在集合里就记名，`compiledType()` 跳过它们；顺手修掉一处同族旧伤：record 判定拿斜杠形 `java/lang/Record` 比点号形的 `structure.superName`，所以 jar 里每个 record 都被报成普通 class。该套件自己按字节写 class 文件，不需要 JDK；回归基线 421 组源码集合 / 614 个类型改前改后 digest 相同——解析器只读 `.java`，证据是真 javac 25 编出的 jar 对拍），`features-v2230` 是 v2.23.0 新增的 31 项（v2.18.0 交接里留的那句「只有顶层函数的 `.kt` 文件返回空数组」这一版查清了：它记的是当时正在修的缺陷的中间态——自引用上界 `fun <K : Comparable<K>, V>` 把成员吃掉，成员没了门面自然也没有；语料自己判了这一点，421 组里 60 组「只有顶层声明」的 Kotlin 用例有 53 组带门面。真正剩下的是`@file:JvmMultifileClass`：几个文件共享一个 JVM 类，按文件名读就得到几个同 fqn 的类型、各带一半成员，jar 侧是一个类带全部——每一半都被报成一半移除一半新增。现在 `extractApi()` 收集门面、按 fqn 合并成员并去重；只合门面，门面撞真类那种非法写法仍报两个）`features-v2240` 是 v2.24.0 新增的 16 项（v2.23.0 把共享一个 JVM 类的几个文件合并成一个门面，可合并在**到达顺序**上做：谁先被列出来，它的成员就排在前面、`relative` 就是它、`line` 也从它来。`extractApi()` 是导出函数，五个模块把它交给自己走目录得到的那份顺序，而同一份源码集合换个顺序就能读出另一种结果——本仓库自己的 `walkFiles` 结尾有 `found.sort()`，所以真实报告里一次都没翻过，可这个函数的答案不是它输入的纯函数，这本身就是缺陷。现在合并前先按 `relative` 排序：成员顺序、自称的 `relative`、以及两份文件声明同一签名时活下来的那一条，都只取决于源码本身；仍跟着调用方的只有合并后类型在返回列表里的位置，因为那个列表里每一个类型的顺序都是调用方的，单独给门面定第二套排法比现在更难读），
 `features-v2340` 是 v2.34.0 新增的 31 项（三件事，都是「缓存或读取器信了一个不该信的数」。`slim` 与 `gradle` 不在缓存键里，这本身没问题 —— 前提是载荷里别装它们派生的东西。可填充跑在 slim 删完文件、Gradle 脚手架写完**之后**，命中路径又把 `gradle` 重放一遍而完全不跑 `slim`：于是 `slim: true` 命中一次之后 `slim: false` 拿到的是删过 `package-info` / `module-info` 的树，`slim: true` 一旦命中就等于没打开，`gradle: false` 凭空得到 `build.gradle` 且 `filesWritten` 虚高。填充现在挪到第 5 步反混淆之后、`slim` 与 Gradle 之前 —— 载荷只放「反编译 + 反混淆」这一层，两个派生物在两条路径上都各自算一次，键仍然不必认识它们。第二件：`read()` 直接拿中央目录里的 `compressedSize` 分配缓冲区，而上限只管 `uncompressedSize`，所以声明 2 GiB 压缩尺寸的条目炸成 `RangeError` 或干脆 OOM，用户拿不到可读的错误。现在压缩尺寸按「上限 + 64 KiB」判（deflate 在不可压数据上只涨零点几个百分点，真正的理由是分配发生在解压之前），本地头偏移与「数据偏移 + 压缩尺寸」都必须落在文件长度之内，三处都抛 `E_JAR_INVALID` 并说明是谁越界。第三件：键里记的是 `decompiler.kind`，而 `vineflower` 是后端名不是构建 —— 升级一次 jar，所有热条目继续喂上一版产出的源码。现在版本跟着进键，取不到版本时空串自成一档）。
 `features-v2350` 是 v2.35.0 新增的 34 项（两处都是**把真实 jar 里写明白的字读反了**，起因是从 Modrinth 拉了 11 个开源模组跑全部只读模式。第一处：Forge / NeoForge 的 `[[dependencies.<modId>]]` 里 `type` 是权威字段（`required` / `optional` / `incompatible` / `discouraged`），读取器只认 `type = "optional"`，其余一律落进 `required` —— Create 的 `radium`、`palladium` 挂着 `type = "incompatible"` 和一段 `reason`（作者明说同时装会崩），报告写成「6 required / 4 optional / 0 incompatible」，两条冲突依赖变成「必须装」，`reason` 被整条丢掉。现在 `type` 决定 kind、`incompatible` 优先、`discouraged` 与 `optional` 同归 optional、`reason` 进 `DependencyEntry` 并在渲染时截到 80 字，格式未定义的 `type` 值记一条 note 而不是静默当 required；Create 变成 4 required / 4 optional / 2 incompatible，GeckoLib 的 `geckoanimfix` 从 required 变成 incompatible。第二处：mixin 配置的发现用 `/[^/]*mixins?[^/]*\.json$/`，只要文件名**含有** `mixin` 就算 —— Create 的 `data/create/recipe/mixing/mud_by_mixing.json`、`dough_by_mixing.json` 是两张数据包配方，`mixing` 以 `mixin` 开头，于是被当成配置解析，各刷一条「未声明」警告再带出「无 package」「无 mixin 类」的连带噪声。现在 `mixin` / `mixins` 必须是 basename 里完整的点分段，并且对**未被元数据声明**的候选再加一道形状闸门：JSON 里既没有 `package` 字符串、也没有 `mixins` / `client` / `server` 字符串数组的静默跳过，「未声明」警告移到闸门之后。Create 的配置数 3 → 1、inspect 警告一串 → 0，而真未声明的配置仍照旧告警并解析；第三处是 pipeline 归档时的提示：收不进 workspace 有「没有活跃的」与「`name` 指名的那个不在库里」两种原因，报告曾把后者也写成前者——活跃 workspace 明明在，报告却说没有；现在两种分开说，指名的那个不存在时点名它、并指出当前活跃的是谁）
 `features-v2330` 是 v2.33.0 新增的 27 项（两处都是**不看输出就看不见**的失败。`taskCacheKey()` 把映射表描述成 `${source}:${classes}`，`args.mappingsPath` 从不进 key：换一份类数相同的 `.tsrg` —— 调试映射时最常做的事 —— key 逐字节相同，缓存把上一次的 rename 结果 `cp` 回输出目录，审计日志写 `cache hit`、`logTail` 写 `Restored from task cache`，一个字都不提示；被 `refresh` 更新过的官方映射同理。现在 `MappingTable` 记着自己那段文本的 sha256 前 16 位（合成表记 `a+b`，`chainTables()` 与 `buildSrgReadable()` 各记一次），缓存键改成 `${source}:${classes}:${digest ?? origin}`，于是「同一张表换个路径」仍命中、「同名路径换了内容」不再命中。另一处 `mode: "resources"` 开归档时不传 `maxEntryBytes`，走归档默认的 16 MiB，而 `extractResources()` 是先读后判 32 MiB —— 16–32 MiB 的条目在 `read()` 里抛 `E_JAR_INVALID`，一张 17 MiB 的贴图让整单失败，尽管提取器本来就打算跳过超限条目；`resources.ts` 自己开归档时设的却是 32 MiB，行为随「谁开的归档」分叉。现在上限导出、调用方传同一个数，大小判断提到 `read()` 之前用 `entry.uncompressedSize`，读后的长度检查留作头尺寸骗人时的第二道防线。第三、四处不是失败、是同一件事做了两遍：`zip.ts` 里 `readAt` 写了两份逐字相同（私有方法给 `read()` 用，模块级那份给中央目录解析用），而一次调用会把同一个 jar 的中央目录解析两遍 —— 第一遍 inspect，第二遍是各自分支自己开的归档（`preflight` / `resources` / `metadata` / `mixin` / `bytecode` 各开一次，`decompile` 是加密扫描那次），每遍都要重找 EOCD 再整段读出目录（上限 64 MiB 分配）。现在 `ZipArchivePool` 在一次工具调用里只开一个归档（键是「路径 + 条目上限」，失败不缓存），`executeDecompileTool` 建池、在 `finally` 里一次性关掉所有句柄，八处开归档的地方改成 `borrowArchive()` 借用，借来的归档由池子关；借第三次仍是同一个对象，关池之后再借抛 `E_JAR_INVALID`），
@@ -689,12 +691,12 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 > 本节只列逆向工具 `decompile_mc_mod_jar`。另外五个工具的必填项、默认值与模式表分别见 §11（`author_mc_mod_code`）、§12（`mc_mod_toolkit`）、§13（`mc_mod_audit` / `mc_mod_forward` / `mc_mod_bridge`）；v0.10.0 的 8 个结构分析模式见 §14。
 
-工具名：`decompile_mc_mod_jar`。`required: ["iOwnTheRights"]`（除 `batch` 三个模式外 `jarPath` 也必填），`additionalProperties: false`。
+工具名：`decompile_mc_mod_jar`。`required: ["iOwnTheRights"]`（除 `batch` 三个模式外 `target` 也必填），`additionalProperties: false`。
 
 | 参数 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `iOwnTheRights` | boolean | **必填** | 版权闸门。必须为 `true`；缺失或 `false` → `E_OWNERSHIP_NOT_CONFIRMED` |
-| `jarPath` | string | **必填** | 模组 jar 路径。相对路径按会话工作目录解析；`~` 会展开 |
+| `target` | string | **必填** | 模组 jar 路径（也可为源码目录，用于 `diff`）。相对路径按会话工作目录解析；`~` 会展开 |
 | `includeNestedJars` | boolean | `false` | v1.1.0：把 `META-INF/jars/*.jar`（JiJ）与 `META-INF/jarjar/*.jar` 解到受控临时目录后逐个分析，结果写进 `nestedJarResults`；`decompile` 时每个 payload 输出到父目录下的同名子目录（`outputFormat=jar` 时是 `<父名>-nested/`）。默认关闭，行为与 v1.0.x 完全一致 |
 | `nestedJarFilter` | string | — | v1.1.0：只分析匹配该 glob 的 payload（逗号分隔多个模式，如 `api-*.jar,fabric-*.jar`）；被滤掉的条目会在 `warnings` 里说明原因 |
 | `mode` | `decompile` \| `inspect` \| `structure` \| `search` \| `preflight` \| `resources` \| `diff` \| `preview` \| `dependencies` \| `metadata` \| `uml` \| `package` \| `history` \| `mixin` \| `bytecode` \| `strings` \| `risks` \| `signature` \| `graph` \| `changelog` \| `gradle` \| `batch` \| `batch-status` \| `batch-control` | `decompile` | 共 24 个模式，见下方「模式一览」；除 `decompile` / `batch` 外都不需要 Java |
@@ -723,12 +725,12 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `vineflowerPath` | string | — | 本次调用使用的 vineflower.jar，优先级最高（指错即报错，不回退） |
 | `decompiler` | `auto` \| `vineflower` \| `fernflower` \| `cfr` \| `procyon` | 配置值（默认 `auto`） | 选反编译器；`auto` 按 vineflower→fernflower→cfr→procyon 顺序挑第一个可用的 |
 | `decompilerPath` | string | — | 仅当 `decompiler` 为具体后端时有效，覆盖该 jar 路径 |
-| `compareWith` | string | — | `diff` 模式必填：另一棵源码目录，或第二个 jar（会先反编译再比对）；左侧由 `target` 给源码目录或 jar |
+| `compareTarget` | string | — | `diff` 模式必填：另一棵源码目录，或第二个 jar（会先反编译再比对）；左侧由 `target` 给源码目录或 jar |
 | `diffMaxFiles` | integer 1–10000 | `1200` | diff 最多比较多少个 `.java` |
 | `diffContext` | integer 0–20 | `3` | diff 输出保留的上下文行数 |
 | `resourceTypes` | string[] | 全部 | `resources` 模式只提取这些类别（`json`/`lang`/`model`/`texture`/`shader`/`sound`/`structure`/`text`/`other`） |
 | `listOnly` | boolean | `false` | `resources` 模式只列清单、不写文件 |
-| `jobs` | string[] | `[jarPath]` | `batch` 模式的 jar 列表 |
+| `jobs` | string[] | `[target]` | `batch` 模式的 jar 列表 |
 | `batchAction` | `status` \| `pause` \| `resume` \| `cancel` \| `recover` | `status` | `batch-control` 模式的动作；`recover` 把上个进程遗留的 failed/cancelled 任务重置为 pending 并解除暂停（v1.1.0），v1.2.0 起还会**自动把 worker 重新挂上继续跑**，无需第二次调用 |
 | `batchId` | string | — | `batch-status`/`batch-control` 必填：队列 id（也接受状态文件路径） |
 | `batchConcurrency` | integer 1–4 | 配置值 `1` | `batch` 模式同时跑几个任务 |
@@ -762,7 +764,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 | `metadata` | 否 | Markdown | 把模组元文件渲染成可视化表格（`metadataView.markdownPath`） |
 | `uml` | 否 | `.puml` / `.md` | 类继承 UML（PlantUML + Markdown） |
 | `package` | 否 | zip | 分层打包：`sources/` + `resources/` + `meta/` |
-| `history` | 否 | 否 | 读取任务历史（不需要 `jarPath`） |
+| `history` | 否 | 否 | 读取任务历史（不需要 `target`） |
 | `batch` / `batch-status` / `batch-control` | 是（后台 worker 里） | 是 | 多 jar 排队、查询、暂停/取消/重启后恢复（`batchAction: "recover"`） |
 | `mixin` | 否 | Markdown | Mixin 关系清单：配置、注入点、Hook 方法、目标类 |
 | `bytecode` | 否 | 可选 | 单类字节码反汇编（反编译失败时看原始指令） |
@@ -781,7 +783,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "mode": "inspect"
 }
@@ -793,7 +795,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "mode": "decompile",
   "outputDir": "D:/works/out/my-awesome-mod",
@@ -806,7 +808,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "only": ["com/example/awesome/client", "com/example/awesome/mixin/client"],
   "extraLibs": [
@@ -820,7 +822,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "outputFormat": "jar",
   "outputDir": "D:/works/out/my-awesome-mod-src.jar",
@@ -857,7 +859,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "mode": "structure",
   "className": "mixin",
@@ -871,7 +873,7 @@ Cordis bundle 的注册入口文件名是 **`cordis.patch.yml`**（`cordis.yml` 
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "mode": "decompile",
   "mcVersion": "1.20.1",
@@ -892,7 +894,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "mode": "decompile",
   "mappingsSource": "file",
@@ -907,7 +909,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```jsonc
 {
-  "jarPath": "D:/mods/my-awesome-mod-1.0.0.jar",
+  "target": "D:/mods/my-awesome-mod-1.0.0.jar",
   "iOwnTheRights": true,
   "mode": "search",
   "outputDir": "D:/decompiled/my-awesome-mod-1.0.0",
@@ -923,7 +925,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```json
 { "iOwnTheRights": true, "mode": "preflight",
-  "jarPath": "D:/mods/example.jar" }
+  "target": "D:/mods/example.jar" }
 ```
 
 返回 `**Preflight** zip=ok, 3 classes, loader=fabric (high)`、`obfuscation: clean (score 0.00)`、`bytecode target: Java 17`、`Minecraft candidate(s): 1.20`，以及 `risks[]` 与 `recommendation[]`。加固/商业混淆会报 `protected` 并在 risks 里标 `COMMERCIAL_PROTECTION`（**不支持**继续破解）。
@@ -932,7 +934,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```json
 { "iOwnTheRights": true, "mode": "decompile", "decompiler": "cfr",
-  "jarPath": "D:/mods/example.jar", "outputDir": "D:/out-cfr" }
+  "target": "D:/mods/example.jar", "outputDir": "D:/out-cfr" }
 ```
 
 `decompiler` 可选 `vineflower` / `fernflower` / `cfr` / `procyon`；报告里 `**Decompiler** CFR 0.152 at …/vendor/cfr.jar` 告诉你实际用的是谁。Fernflower 的输出会被自动从它生成的 jar 里解包出来。
@@ -941,7 +943,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```json
 { "iOwnTheRights": true, "mode": "resources",
-  "jarPath": "D:/mods/example.jar", "outputDir": "D:/res",
+  "target": "D:/mods/example.jar", "outputDir": "D:/res",
   "resourceTypes": ["lang", "json", "model", "texture"] }
 ```
 
@@ -951,9 +953,9 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```json
 { "iOwnTheRights": true, "mode": "diff",
-  "jarPath": "D:/mods/v1.jar",
+  "target": "D:/mods/v1.jar",
   "outputDir": "D:/out-v1",
-  "compareWith": "D:/out-v2" }
+  "compareTarget": "D:/out-v2" }
 ```
 
 返回每个文件 added/removed/changed/unchanged 与 hunk 数；`outputDir` 以 `.html` 结尾时写一份带高亮的对比页。
@@ -962,7 +964,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```json
 { "iOwnTheRights": true, "mode": "preview",
-  "jarPath": "D:/mods/example.jar",
+  "target": "D:/mods/example.jar",
   "previewPath": "D:/out-v1/preview",
   "previewMaxFiles": 20 }
 ```
@@ -994,13 +996,13 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 
 ```json
 {"ts":"2026-11-15T03:0:0.000Z","tool":"decompile_mc_mod_jar","mode":"decompile","decision":"allowed",
- "jarPath":"D:/mods/example.jar","sha256":"…","decompiler":"vineflower","outputDir":"D:/out"}
+ "target":"D:/mods/example.jar","sha256":"…","decompiler":"vineflower","outputDir":"D:/out"}
 ```
 
 ### 7.17 依赖清单（不需要 Java）
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "dependencies" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "dependencies" }
 ```
 
 返回 `**Dependencies**` 段：`minecraft — required · >=1.20.1 (fabric.mod.json)`、`fabricloader — required · >=0.15.0`，以及 optional / incompatible 条目。
@@ -1008,7 +1010,7 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 ### 7.18 类继承 UML
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "uml",
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "uml",
   "outputDir": "./uml", "umlFormat": "both" }
 ```
 
@@ -1017,11 +1019,11 @@ Mixin 用字符串点名成员（`@Inject(method = ...)`、`@Accessor("...")`、
 ### 7.19 元数据可视化 + 分层打包
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "metadata", "outputDir": "./meta" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "metadata", "outputDir": "./meta" }
 ```
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "package",
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "package",
   "outputDir": "./decompiled/mymod", "packagePath": "./mymod-src.zip", "includeResources": true }
 ```
 
@@ -1030,7 +1032,7 @@ zip 内固定三层：`sources/…`（反编译源码，slim 之后）、`resour
 ### 7.20 加密 jar 会被直接拦下
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./locked.jar", "mode": "decompile" }
+{ "iOwnTheRights": true, "target": "./locked.jar", "mode": "decompile" }
 ```
 
 ```text
@@ -1041,19 +1043,19 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### 7.21 精简 + 历史
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "decompile", "slim": true }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "decompile", "slim": true }
 ```
 
 ```json
 { "iOwnTheRights": true, "mode": "history", "historyLimit": 10 }
 ```
 
-`history` 不需要 `jarPath`，返回 `**History** 12 record(s)` 与最近条目（时间 / 模式 / 是否成功 / 耗时 / 文件数）。
+`history` 不需要 `target`，返回 `**History** 12 record(s)` 与最近条目（时间 / 模式 / 是否成功 / 耗时 / 文件数）。
 
 ### 7.22 Mixin 关系清单（不需要 Java）
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "mixin" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "mixin" }
 ```
 
 返回 `**Mixin analysis** 1 config(s), 3 class(es), 12 hook(s)`，每条 hook 带 `kind`（inject/redirect/modify-arg/…）、`member`、`target`、`at`（如 `INVOKE net.minecraft.client.gui.Screen#init`），同时写 `mixin-report.md`。被 `exclude` 命中的 mixin 类会跳过。
@@ -1061,7 +1063,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### 7.23 反编译失败时看字节码
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "bytecode", "className": "com.example.DemoMod", "limit": 3 }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "bytecode", "className": "com.example.DemoMod", "limit": 3 }
 ```
 
 `**Bytecode** com.example.DemoMod — 2 method(s), 96 instruction(s)`，正文逐条列出 `0: aload_0`、`invokedynamic #12 // StringConcatFactory` 这类指令，并带行号注释；这就是 `javap -c` 的输出形态（本插件不依赖 ASM，见 §10）。
@@ -1069,11 +1071,11 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### 7.24 字符串清单与风险扫描
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "strings", "minLength": 6 }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "strings", "minLength": 6 }
 ```
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "risks" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "risks" }
 ```
 
 `strings` 返回唯一字符串数与前 20 条（重复次数、出现类数），并写 `strings.json`/`strings.txt`；`risks` 按 `command|file-io|network|reflection|classloading|native` 分类，每条带 `severity` 与 `ClassName#method` 证据。
@@ -1081,11 +1083,11 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### 7.25 签名校验与类引用图
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "signature" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "signature" }
 ```
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "graph", "graphFormat": "both" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "graph", "graphFormat": "both" }
 ```
 
 签名校验返回 `unsigned` / `valid` / `modified`（列出被篡改的条目，因为 `.SF` 是签在 manifest 摘要上的，单改条目必然失配）；有 `keytool` 时附带 Owner / Issuer / 有效期。`graph` 输出 `<jar>-graph.mmd` 与 `.md`。
@@ -1093,7 +1095,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### 7.26 Gradle 工程（可直接开进 IDEA）
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "decompile", "outputDir": "./out/demo" }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "decompile", "outputDir": "./out/demo" }
 ```
 
 反编译成功后自动在 `out/demo` 写 `settings.gradle`、`build.gradle`（`sourceSets.main.java.srcDirs = ['.']`、`resources.srcDirs = ['resources']`、UTF-8、`-nowarn`）、`gradle.properties`、`.gitignore`、`README.md`。用 IDEA「Open」选中该目录即可索引源码；不需要时传 `"gradle": false`。缓存命中时同样会补写（缓存只存源码树）。
@@ -1101,14 +1103,14 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 ### 7.27 黑名单与 changelog
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod.jar", "mode": "decompile", "exclude": ["com/example/internal/**", "**/*Mixin.class"] }
+{ "iOwnTheRights": true, "target": "./mymod.jar", "mode": "decompile", "exclude": ["com/example/internal/**", "**/*Mixin.class"] }
 ```
 
 ```json
-{ "iOwnTheRights": true, "jarPath": "./mymod-v2.jar", "mode": "changelog", "compareWith": "./mymod-v1.jar" }
+{ "iOwnTheRights": true, "target": "./mymod-v2.jar", "mode": "changelog", "compareTarget": "./mymod-v1.jar" }
 ```
 
-`exclude` 支持 `**`（跨目录）、`*`（单段）、尾部 `/`（整个子树）、点号写法（`com.example.*`）。若 `only` 里的类全被黑名单命中，工具会直接返回 0 文件并给出明确 warning，不会偷偷反编译整包。`changelog` 优先读 jar 内 `CHANGELOG*/CHANGES*/HISTORY*/NEWS*`；没有则与 `compareWith` 旧 jar 做类集合 diff，生成「新增/删除类 + 条目数变化」摘要。
+`exclude` 支持 `**`（跨目录）、`*`（单段）、尾部 `/`（整个子树）、点号写法（`com.example.*`）。若 `only` 里的类全被黑名单命中，工具会直接返回 0 文件并给出明确 warning，不会偷偷反编译整包。`changelog` 优先读 jar 内 `CHANGELOG*/CHANGES*/HISTORY*/NEWS*`；没有则与 `compareTarget` 旧 jar 做类集合 diff，生成「新增/删除类 + 条目数变化」摘要。
 
 ## 8. 报告字段
 
@@ -1270,7 +1272,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **依赖只读元数据**：不解析字节码引用，JiJ 内嵌依赖写在 `notes`。
 - **`package` 的 `sources/` 依赖已有反编译目录**：目录不存在时 zip 只有资源与元信息（带 warning）。
 - **历史日志 best-effort**：写盘失败不影响调用，极少数情况下会缺记录。
-- **`history` 模式不需要 `jarPath`**，其余模式（除 `batch` 三兄弟）仍必填。
+- **`history` 模式不需要 `target`**，其余模式（除 `batch` 三兄弟）仍必填。
 
 ### v0.5.0 追加限制
 
@@ -1296,7 +1298,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **审计不反编译、不执行、不联网**：只读 `.class` 常量池与 Code 属性；混淆判定、字符串加密判定、反射链都是**带信号的启发式**，报告里给出置信度与命中信号，不是证明。
 - **强加密不支持静态还原**：命中 `Cipher`/`SecretKeySpec`/RC4/AES 时只判 `strong-encryption` 并提示需动态方案，不尝试模拟解密。
 - **原生库只报告**：`native` 模式列签名、调用点、`System.load*` 与 jar 内库文件，不审计 `.so/.dll` 内部实现。
-- **正向工具默认 `dryRun: true`**：一个文件都不写，需要显式 `dryRun: false`；它也不跑 Gradle、不装依赖、不访问网络（`update-check` 只生成代码，生成的代码才是 opt-in 的网络调用）。
+- **正向工具默认 `write: false`**：一个文件都不写，需要显式 `write: true`；它也不跑 Gradle、不装依赖、不访问网络（`update-check` 只生成代码，生成的代码才是 opt-in 的网络调用）。
 - **生成物是起点不是成品**：JEI/EMI 模板、配置界面、数据包 JSON、多加载器脚手架都留 `TODO`；`multiloader` 的加载器插件版本、`update-check` 的仓库 slug 是占位符，需对照官方 MDK 与你的仓库改。
 - **`cleanup` 只写副本**：输出到 `<sourceDir>-template`，输入树永不被改；映射表重命名沿用逆向工具的 `loadMappings`，离线可传 `mappingsPath`。
 - **`guard` 是逐行 lint**：识别 exec/ProcessBuilder/exit/forName/setAccessible/URL/绝对路径/sleep 等基线写法，不做数据流分析；规则可在 `mc-mod-guard-rules.json` 里改，成品仍建议用 `audit mode="rules"` 复核。
@@ -1340,7 +1342,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **`bytecode-rules` 证明的是指令顺序，不是数据流语义**：规则里 `any` 步骤按 `minGap..maxGap` 跳，普通步骤允许隐式 gap（末尾步骤必须相邻）；它不能证明「这个参数确实来自那条指令」，那要 `taint-flow`。
 - **`encrypted-constants` 只解指令流里看得见的常量**：数组拆分（`newarray` + index/value 常量对）、异或（`ixor` 前 5 条内的常量键）、Base64/hex 字面量、Base64 分段拼接；键在运行时计算（`System.currentTimeMillis`、`getClass().getName()` 之类）就 `ENC_UNRESOLVED`，不解密 AES/RC4 级保护。
 - **`build-matrix` / `ci-pipeline` 的版本号是占位符**：NeoForge / Forge / Gradle 插件版本带 `// TODO: pin` 注释，`gradlew` 是否存在只做提醒（`CI_NO_GRADLE_WRAPPER`），不下载也不执行 Gradle。
-- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按声明递归（v2.14.0 起 Kotlin 侧、v2.15.0 起 Java 侧），先定「这个声明到哪结束」再分类，类型体里的嵌套类型也读；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareWith` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。v2.3.0 起值类的装箱位置写成显式规则并被测试钉住：泛型实参、数组元素、可空类型、函数类型里都是包装类（`Box<Meter>` 不等于 `Box<Int>`、`Meter?` 不等于 `Meter`），只有按值传递的位置（参数、返回、接收者）才折成底层类型；同时 jar 里被 Kotlin 改名成 `take-<hashcode>` 的函数能认回源码的 `take`——`-` 不可能是作者写的标识符，所以只比第一个 `-` 之前的部分，而两个同底层值类的重载看起来一样，仍报为移除。v2.4.0 起函数类型也按它编译出的接口比：表面仍写 `(Int) -> String`，比较时折成 `Function1<Int,String>`；接收者是第一个类型实参（`String.(Int) -> Unit` 即 `Function2<String,Int,Unit>`），`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object` —— 于是改接收者、改 suspend 从此都报，而源码对自己 jar 不再报描述符变更。v2.5.0 起值类的底层类型按编译器内联的样子读：链跟随到底（`value class Outer(val inner: Meter)` 就是 `int`，不是 `Meter`），声明在类型参数上的值类读成那个参数的上界、没有上界就是 `Object`（`kotlin.Result<T>` 的字段是 `Object`，`throwOnFailure(Result<T>)` 编成 `throwOnFailure(java.lang.Object)`），而值类一旦被当作另一种类型使用就装箱 —— 泛型实参、数组、函数类型、可空里都保留类名，所以 `(Meter) -> Unit` 里 `Meter` 的底层改了不报（那是对的），`StrId?` 这类可空引用型底层保持旧行为。同一版把主构造器里的 `val` / `var` 也按访问器读：它此前被读成字段，而且只在类没有花括号体时读得到，于是「Kotlin 源码 vs 它自己编出的 jar」对每个把状态放在构造器里的类都报 `getCount()` 被移除。v2.11.0 起词法改成整文件一次扫（`toolkit/mask.ts`）：Kotlin 的 raw string 与 Java 的 text block 都是跨行字面量，此前按行抹字符串、再让调用方用 `endsWith('/*')` 猜块注释状态，字面量里的孤立 `{` 会让后面的声明消失、孤立 `}` 会让成员出现在文件门面类上；掩码现在逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 的算术一行都不用改。v2.12.0 起词法又多了一层可供下游用的产物（`toolkit/tokens.ts`）：`tokenizeSource()` 把文件切成带种类与坐标的 token，`space` / `comment` / `string` / `char` / `word` / `number` / `punct` 七类，只说「这是什么」不说「这意味什么」，并且**无损**（依次拼接即原文，`line` 从 1 起、`column` 从 0 起）—— 更重要的一条是它与掩码同一套分类：把三类文本 token 抹成空格就重建出 `maskSource`，这条在套件自己用过的 554 个文件上逐一对拍过。这一版没有任何调用点引用它，所以读法没有任何变化；它是把行扫描换成语法判断的地基。v2.14.0 起 Kotlin 侧换成声明级递归：声明结束在关掉体的 `}`、顶层 `;` 或「顶层换行且什么都没开着」，于是嵌套类型（任意深度）、`when`/lambda/`by lazy` 初始化器、跨行签名与跨行类头都读得出，v1.10.0 以来为这一类形状加的七条特例随之退休。v2.15.0 起 Java 侧同形状：声明结束在括号外的 `;` 或关掉自己那个体的 `}`（紧跟其后的 `;` 也归这一段，所以 `Runnable r = new Runnable() { … };` 仍是一条字段），`joinSignature` 与 `countBraces` 退休；`parseMember` 不再把每个 `(` 当参数表——`=` 在 `(` 之前就是初始化器，方法名不成立时退回字段（`Logger LOG = LoggerFactory.get();` 是字段），enum 常量区结束在体内第一个 `;`，常量可以带参数与体。两侧都仍不是 parser：只递归类型体，函数体里的类型不读。
+- **`semver` / `api-compat` / `mkdocs` 共用同一个轻量解析器**（`apisurface.ts`）：按声明递归（v2.14.0 起 Kotlin 侧、v2.15.0 起 Java 侧），先定「这个声明到哪结束」再分类，类型体里的嵌套类型也读；注解、泛型被压平成 simple name，构造器链只部分可见。**认不出的类型一律留空，空类型不参与比较**（未知 ≠ 已知）：这样「表达式体改写成显式返回类型」这类等价改写不会被当成破坏，代价是真正的类型改动若恰好落在读不出的一侧就会被漏报——`api-compat` 报的是**保守的破坏清单**（漏报可能，误报较少）。v1.9.0 起顶层声明按它编译到的文件门面类读（`Utils.kt` → `UtilsKt`），`when`/`if` 只在全部分支落成同一类型时才给类型；v1.10.0 起扩展函数的接收者按 JVM 规则算作第一个参数（`fun Block.reset(n: Int)` 就是 `reset(Block, int)`），写成声明类型参数的返回类型算未知；v1.11.0 起泛型参数不再拍平（`List<String>` 不会读成 `List`），比较期把装箱、raw 类型与通配符当作等价；v1.12.0 起 `typealias` 按 Kotlin 的名字解析顺序跟随（本文件 → 本包 → 显式 `import` → 唯一的 `.*` 导入），别名 body 用**声明文件**的作用域，跨包别名链也能收敛；v1.13.0 起数组按形状比较（`ByteArray` 就是 `byte[]`、`Array<String>` 就是 `String[]`），但 `IntArray` 与 `Array<Int>` 仍是两个类型；v1.14.0 起写成 `demo.types.RegistryRef` 的限定名也会在它那个包里解析，import 不参与；空安全标记在读到时丢掉（`String?` 与 `String`、Java 的平台类型是同一个类型），类型外面多写的括号也一并剥掉。v1.16.0 起函数类型里带泛型不再被截断（`(List<String>) -> Unit` 整条读出来，改前截在 `>`），星投影（`Foo<*>`）与 Java 通配符（`Foo<?>`）都读成 `?`，`?` 接受任何参数，所以 `Foo<*>` 与 `Foo<Any?>` 同格。v1.17.0 起值类按它包住的类型参与比较（`@JvmInline value class Meter(val value: Int)` 的 `take(Meter)` 与 Java `take(int)` 是一个签名），但只在按值传递的位置折：泛型参数、数组、函数类型里 JVM 会装箱，类名保持不动；两个包用不同底层类型声明同一个名字时不折。v1.19.0 起注解的参数会被读：`@JvmName("takeNow")` 的方法按 `takeNow` 入表，扩展属性上的 `@get:` / `@set:` 分别改 getter 与 setter 的 JVM 名 —— 这些正是 Java 调用方链接的名字，所以改名不会被报成移除。v1.20.0 起 `const val` 的字面量值也会被记下（值被编译器内联进每个调用点，改值比改类型更隐蔽），值变化列进 `changed constants` 而不是 breaking；`@JvmOverloads` 的每个尾部默认值产出一个 Java 入口点，合成 `$default` 桥不进表面，单独加或删默认值不算变化。v2.0.0 起 `compareTarget` 可以指向一个编译好的 jar：旧侧直接读字节码（public / protected、去掉 synthetic 与 bridge、保留泛型的 `Signature` 信息、按 `comparableType` 归一），比的是「编译过的消费者真正链接到的东西」。v2.1.0 起泛型变型按它编译到的上界参与比较：Kotlin 的 `List<out Foo>` 就是 Java 的 `List<? extends Foo>`、`List<in Foo>` 就是 `List<? super Foo>`，方向反过来或换一个上界都报破坏；`?` 只留给不携带信息的写法（星投影、无界通配符、`out T` 这种上界本身读不出的投影），一方有投影而另一方没有则不报（Kotlin 的 `List<Foo>` 参数到 JVM 可能就带 `? extends`），数组丢掉元素上的投影（签名里本来就是 `[L…;`）。v2.2.0 起类内属性也按它编译出的访问器读：`val count` 是 `getCount()`、`var` 再加 `setCount(int)`、`val isOpen` 是 `isOpen()`，只有 `const val` 与 `@JvmField` 仍是字段（它们真的有字段），顶层 `val` 落在文件门面类的静态访问器上 —— 这条让「Kotlin 源码 vs 它自己编出的 jar」不再报出一堆假破坏，代价是 Java 的 `public int width` 与 Kotlin 的 `val width: Int` 从此是两个链接目标，改写会被报成破坏。v2.3.0 起值类的装箱位置写成显式规则并被测试钉住：泛型实参、数组元素、可空类型、函数类型里都是包装类（`Box<Meter>` 不等于 `Box<Int>`、`Meter?` 不等于 `Meter`），只有按值传递的位置（参数、返回、接收者）才折成底层类型；同时 jar 里被 Kotlin 改名成 `take-<hashcode>` 的函数能认回源码的 `take`——`-` 不可能是作者写的标识符，所以只比第一个 `-` 之前的部分，而两个同底层值类的重载看起来一样，仍报为移除。v2.4.0 起函数类型也按它编译出的接口比：表面仍写 `(Int) -> String`，比较时折成 `Function1<Int,String>`；接收者是第一个类型实参（`String.(Int) -> Unit` 即 `Function2<String,Int,Unit>`），`suspend` 多一个 `Continuation<? super R>` 且结果槽是 `Object` —— 于是改接收者、改 suspend 从此都报，而源码对自己 jar 不再报描述符变更。v2.5.0 起值类的底层类型按编译器内联的样子读：链跟随到底（`value class Outer(val inner: Meter)` 就是 `int`，不是 `Meter`），声明在类型参数上的值类读成那个参数的上界、没有上界就是 `Object`（`kotlin.Result<T>` 的字段是 `Object`，`throwOnFailure(Result<T>)` 编成 `throwOnFailure(java.lang.Object)`），而值类一旦被当作另一种类型使用就装箱 —— 泛型实参、数组、函数类型、可空里都保留类名，所以 `(Meter) -> Unit` 里 `Meter` 的底层改了不报（那是对的），`StrId?` 这类可空引用型底层保持旧行为。同一版把主构造器里的 `val` / `var` 也按访问器读：它此前被读成字段，而且只在类没有花括号体时读得到，于是「Kotlin 源码 vs 它自己编出的 jar」对每个把状态放在构造器里的类都报 `getCount()` 被移除。v2.11.0 起词法改成整文件一次扫（`toolkit/mask.ts`）：Kotlin 的 raw string 与 Java 的 text block 都是跨行字面量，此前按行抹字符串、再让调用方用 `endsWith('/*')` 猜块注释状态，字面量里的孤立 `{` 会让后面的声明消失、孤立 `}` 会让成员出现在文件门面类上；掩码现在逐字符等长、行数不变，所以行号与 `indexOf`/`slice`/`fromColumn` 的算术一行都不用改。v2.12.0 起词法又多了一层可供下游用的产物（`toolkit/tokens.ts`）：`tokenizeSource()` 把文件切成带种类与坐标的 token，`space` / `comment` / `string` / `char` / `word` / `number` / `punct` 七类，只说「这是什么」不说「这意味什么」，并且**无损**（依次拼接即原文，`line` 从 1 起、`column` 从 0 起）—— 更重要的一条是它与掩码同一套分类：把三类文本 token 抹成空格就重建出 `maskSource`，这条在套件自己用过的 554 个文件上逐一对拍过。这一版没有任何调用点引用它，所以读法没有任何变化；它是把行扫描换成语法判断的地基。v2.14.0 起 Kotlin 侧换成声明级递归：声明结束在关掉体的 `}`、顶层 `;` 或「顶层换行且什么都没开着」，于是嵌套类型（任意深度）、`when`/lambda/`by lazy` 初始化器、跨行签名与跨行类头都读得出，v1.10.0 以来为这一类形状加的七条特例随之退休。v2.15.0 起 Java 侧同形状：声明结束在括号外的 `;` 或关掉自己那个体的 `}`（紧跟其后的 `;` 也归这一段，所以 `Runnable r = new Runnable() { … };` 仍是一条字段），`joinSignature` 与 `countBraces` 退休；`parseMember` 不再把每个 `(` 当参数表——`=` 在 `(` 之前就是初始化器，方法名不成立时退回字段（`Logger LOG = LoggerFactory.get();` 是字段），enum 常量区结束在体内第一个 `;`，常量可以带参数与体。两侧都仍不是 parser：只递归类型体，函数体里的类型不读。
 - **`split-modules` 只按包分组**：不读模块化 `module-info`，不移动任何文件，只生成 `settings.gradle.kts` / 子模块脚本 / README；环依赖只告警（`SPLIT_CYCLE`）。
 - **`refactor-patch` 生成的是注释补丁，不改逻辑**：审计 finding 只有类名 + 字节码偏移，没有你的源码行号，所以按「类名匹配源文件 + 行号夹紧」定位，补丁只插入 `// TODO(refactor): …` 注释，可 `git apply` 后人工改。
 - **`cross-platform-precheck` 是文本规则**：10 条已知坑（loader import 泄漏、`new ResourceLocation`、`FMLJavaModLoadingContext`、`@Mod.EventBusSubscriber`、pattern switch 等）逐行匹配；`platforms/` 目录下的命中不计入共性风险（平台目录允许 import 自己的 loader）。
@@ -1414,7 +1416,7 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 - **Java 签名跨行也算一个成员**：`apisurface.ts` 原来一行一个成员，`public int compute(` 后面两行参数会被整条丢掉；现在按圆括号/泛型层级把后续行接到括号平衡为止（最多 40 行），多行方法/构造器签名、`enum` 常量声明（`RED,` / `GREEN(1, 2)`）都读得出来。
 - **Kotlin 工程能答 api-compat / semver / mkdocs**：`projectSources` 同时收 `src/main/kotlin/**/*.kt`，解析器认 `class` / `object` / `interface` / `enum class` / `fun` / `val` / `var` 与 `public`（默认）/ `private` / `internal` / `protected`；`registry-graph` 认 `val BLOCKS: DeferredRegister<T> = DeferredRegister.create(...)` 与 `val X by DeferredRegister.create(...)`，`config-drift` 对 `.kt` 里的 `define` / `defineInRange` 使用同一套文本规则。
 - **`mc_mod_audit` 新增 `license-audit`（审计模式 25 → 26，总 103 → 105）**：只读元数据与许可文本（`fabric.mod.json` / `mods.toml` / `neoforge.mods.toml` 的 `license`，以及归档内 `LICENSE*` / `COPYING*`），对主 jar 与每个 JiJ payload（`META-INF/jars/*.jar`）分别判定，输出主模组 vs 内嵌依赖的兼容矩阵。语义冲突报 `LICENSE_CONFLICT`（error）、闭源 payload 报 `LICENSE_ARR_EMBEDDED`（error）、识别不出报 `LICENSE_UNKNOWN`（warning）、弱传染只报 `LICENSE_REVIEW`（info）。v2.6.0 起声明按 `OR` / Classpath Exception / CC-BY-NC 三族读（`LICENSE_DUAL` info、`LICENSE_NONCOMMERCIAL` warning），v2.7.0 起再按 SPDX 表达式求值（`AND` 取最严、`OR` 取最宽松）并认 `-only` / `-or-later` 的版本轴。v2.8.0 起 `WITH` 进入语法：三个例外（`Classpath-exception-2.0`、`OpenJDK-assembly-exception-1.0`、`LLVM-exception`）只把传染档位往下挪、不替换许可证本身，认不出或挂错许可证的例外保持原档位并报 `review`。v2.9.0 起例外分两类：`Classpath` / `OpenJDK-assembly` / `LLVM` 是**链接**例外，`GCC-exception-3.1` / `Autoconf-exception-3.0` / `Bison-exception` 是**工具产出**例外（覆盖编译器运行时、生成的 `configure`、生成的 parser），两类降到同一个 weak 档但理由句必须说明是哪种。v2.10.0 起 `LicenseRef-*` 按名字读：形状（含 `DocumentRef-…:` 前缀）认得出来，但**名字不构成分类** —— 报告保留作者写的原名，只有四个约定 idstring 仍读成闭源。**判定来自策略表，不是法律意见**；它不反编译、不读 class。
-- **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `jarPath` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
+- **`mc_mod_workspace` 新增 `pipeline`（工作区模式 5 → 6）**：`preset: "audit-full"` 依次跑 preflight → obfuscation-pipeline → risk-report → license-audit；`preset: "release-full"` 跑 dependency-check → recipe-audit → cross-platform-precheck → release-check。每个阶段都走与独立工具相同的解析器与 runner，全部只读；结果合并成一份总览（分阶段 summary + 带前缀的 findings）并自动挂到当前工作区的 `reports`。`audit-full` 要 `target` + `iOwnTheRights: true`，`release-full` 要 `root`；单阶段失败不会吞掉其它阶段（`PIPELINE_STAGE_FAILED` 记下原因）。
 - **`refactor-patch` 可选 `patchMode: "autofix"`（默认 `comment`，与 v0.12.0 完全一致）**：`autofix` 对能由源码行本身决定的重写生成真 `-`/`+` hunk（`new ResourceLocation(ns, path)` → `ResourceLocation.fromNamespaceAndPath(ns, path)`、`getOrCreateTag()` → `getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag()`），其余仍降级成 `// TODO(refactor):` 注释。**它只写 patch 文件，不在原地改源码**；需要新 import 的行仍要你审一遍。
 - **计数**：工具 7、模式 105（audit 26 / forward 24 / workspace 6 / 其余不变）、检查 697 → **711**。
 ### v1.8.0 追加限制：Kotlin 解析补强
@@ -1699,10 +1701,10 @@ Hint: pass force:true only if you are certain you may analyse this jar; the outp
 
 - **信封是套上去的，不是重写的。** `decompile_mc_mod_jar` 有 24 个模式分支，逐个改成返回信封会把「反编译能不能跑」和「报告长什么样」搅在一起。所以信封在**工具边界**加：`envelopDecompileReport(native)` 摊开原生报告，补上 `toolVersion` / `tool` / `summary` / `findings` / `data`。代价是**顶层字段变多了，没有变少** —— 模型读到的仍是原来那些段落，只是前面多了五行。
 - **`data` 是空的，这不是漏了。** 设计稿里写的是 `data.native` 装原生报告，实现时改了：原生段落本来就在顶层，再嵌一层等于把几百 KB 的报告在 JSON 里复制两遍，而渲染器与 26 处既有调用都读顶层。`data` 留给将来真有独立载荷的工具，空对象比重复一份更诚实。
-- **`target` 没有铺到全部七个工具。** `mc_mod_forward` 与 `mc_mod_toolkit` 的 `target` 早就是 loader + MC 版本枚举（`neoforge 1.21.1` 这类），再拿它当路径用，同一个名字会有两种含义 —— 比不做统一更糟。这两个工具保留 `root` 作路径参数，只接 `compareTarget` 与 `write`；`mc_mod_workspace` 同理（它的 `path` 按 action 已经是三义）。真正接 `target` 的是反编译器（别名 `jarPath`）、`mc_mod_audit`（别名 `jarPath`/`root`/`sourceDir`）、`mc_mod_bridge`（别名 `root`）。
-- **两个别名给了不同的值，报错，不猜。** `jarPath: "a.jar"` 与 `root: "b.jar"` 同时出现时抛 `E_BAD_ARGUMENT`；规范名压过**同义**的旧名（压制的那个进 `ignored`），但压不过**相反**的指令：`write: true` 配 `dryRun: true` 是两句话，只有调用方知道哪句是真心话，所以也报错。
-- **旧名字仍然解析，并把迁移提示写回报告。** 用 `jarPath` 调用会成功，报告的 `notes` 里多一行「v3.0.0 的写法是 `target`」。说是 deprecated，而不是弃用：v3.x 全程保留。
-- **schema 的指标是按 JSON 字节算的，不是文件字节。** 设计稿里「81 KB → 55 KB」量的是七个 `schema.ts` 的**文件**（含注释与缩进）；模型实际看到的入参 JSON 是 **31.6 KB**，v3.0.0 加入规范参数后是 **34.6 KB**。所以这个上限现在写成 `≤ 55000` 字节的守卫（`features-v300`），去重做的是**文案**：七个 schema 里剩下的重复描述只有两条，都是 `COMMON_DESCRIPTIONS` 有意共用的。
+- **`target` 没有铺到全部七个工具。** `mc_mod_forward` 与 `mc_mod_toolkit` 的 `target` 是 loader + MC 版本枚举（`neoforge 1.21.1` 这类），再拿它当路径用会撞名。这两个工具保留 `root` 作路径参数，并接 `compareTarget` / `write`；`mc_mod_workspace` 同理（它的 `path` 按 action 已经是三义）。真正接 `target` 路径参数的是 `decompile_mc_mod_jar`、`mc_mod_audit` 与 `mc_mod_bridge`；`mc_mod_bridge` 的旧侧目录参数 `sourceDir` 与 `mc_mod_toolkit` 的 `left` 仍是规范名。
+- **v5.0.0 起旧别名一律拒绝，不压制也不猜。** `target`、`compareTarget`、`compareJarPath`、`libraryDir`、`dryRun` 等已移除别名（含内部解析层曾接受的 `root`/`sourceDir`/`path` 作为 `target` 的旧写法）传入即抛 `E_BAD_ARGUMENT`；即使同时给出规范名也拒绝。需要写盘统一用 `write`，需要对比目标统一用 `compareTarget`。
+- **旧名字不再解析，也不再写入 `notes`。** v3.x 迁移期已结束；报告的 `notes` 仍为空数组保留在信封中，但不再生成弃用提示。迁移表见 [docs/migration-v5.md](docs/migration-v5.md)。
+- **schema 的指标是按 JSON 字节算的，不是文件字节。** 设计稿里「81 KB → 55 KB」量的是七个 `schema.ts` 的**文件**（含注释与缩进）；模型实际看到的入参 JSON 在 v3.0.0 是 **34.6 KB**，v4.8.0 实测 **39916 字节（39.0 KiB）**，v5.0.0 移除旧别名后降到 **36389 字节（35.5 KiB，−3527 字节）**。上限仍写成 `≤ 55000` 字节守卫（`features-v300`）；7 个工具逐项字节见 [docs/migration-v5.md](docs/migration-v5.md) 与 `test/v500-contract.mjs`。
 - **`ModuleReport` 多了一个必填字段。** `toolVersion` 进了 `required`，每个用 `makeReport()` 造报告的工具自动带上；authoring 的报告结构与别人不同（`ok: true` 字面量、warnings 是字符串），没有改它的类型，而是在边界上摊进信封 —— 原生字段（`target`、`files`）留在顶层，因为 `renderAuthorReport` 与骨架测试读的就是它们。
 - **SARIF 两种报告都吃。** `toSarifLog()` 接受 `ModuleReport` 与信封，判据是 `tool` 字段（`ModuleReport` 也有 `toolVersion` 与 `findings`，用它们判会把每份模块报告都读成信封，这一版的实际教训）。信封进来的驱动名是 `dsh-mc-decompiler/<tool>`，版本取 `toolVersion`；`SARIF_DRIVER_VERSION` 不再是第二个字面量，直接取 `common/version.ts` 的 `PLUGIN_VERSION`。
 ### v2.34.0 追加限制：载荷停在反混淆，声明的尺寸先要过账
@@ -1957,19 +1959,19 @@ livedemo/
 
 | mode | 需要的输入 | 产出 |
 | --- | --- | --- |
-| `migrate` | `root`、`fromLoader`/`fromMcVersion`、`loader`/`mcVersion`（目标） | 补丁清单 + 变更记录；`apply:true` 才写盘 |
+| `migrate` | `root`、`fromLoader`/`fromMcVersion`、`loader`/`mcVersion`（目标）、`write` | 补丁清单 + 变更记录；`write: true` 才写盘 |
 | `splitmerge` | `root`、`action:split` + `packages[]`，或 `action:merge` + `sources[]` | 复制/合并后的目录树 + 冲突清单 |
 | `junittest` | `root`（+ `testKind`、`className`） | `<Class>Test.java`、`<Class>GameTests.java` |
 | `logs` | `logPath` 或 `text` | 诊断、证据、修复建议 |
 | `assets` | `root`、`loader`、`mcVersion` | blockstates/models/lang/配方/标签 |
 | `textures` | `root` | 缺失贴图、缺失父模型、未引用贴图 |
 | `api` | `root`（+ `iOwnTheRights:true`） | Markdown API 文档 |
-| `format` | `root`（`dryRun` 可只看不写） | 格式化后的源码 |
+| `format` | `root`（`write: false` 可只看不写） | 格式化后的源码 |
 | `toml` | `root` 或 `text` | 校验结果与补全建议 |
 | `changelog` | `left`、`right` 两个源码目录 | Markdown 变更记录 |
 | `packcheck` | `root` | 打包前风险清单 |
 | `gradledeps` | `text`（`gradle dependencies` 的输出） | Mermaid 依赖图 + 清单 |
-| `rename` | `root`、`renameKind`（`class`/`package`/`registryId`/`langKey`）、`renameFrom`、`renameTo` | `file:line` 补丁表 + 移动清单；默认 dry run，`dryRun:false` 才写盘 |
+| `rename` | `root`、`renameKind`（`class`/`package`/`registryId`/`langKey`）、`renameFrom`、`renameTo` | `file:line` 补丁表 + 移动清单；默认 dry run，`write: true` 才写盘 |
 | `langcheck` | `root`（+ `defaultLocale`，默认 `en_us`） | 缺键 / 缺 locale / 占位符不一致 / 未使用键 |
 | `arch` | `root`（+ `godClassLines`，默认 `600`） | 包依赖 Mermaid 图、包级循环、类规模排行、外部依赖 |
 
@@ -2029,14 +2031,14 @@ livedemo/
 
 | 工具 | 模式 | 输入 | 产出 |
 | --- | --- | --- | --- |
-| `mc_mod_audit` | `obfuscation` | `jarPath`（`iOwnTheRights: true`） | 混淆类型（ProGuard / Allatori / 自定义控制流 / 无）、0–100 难度、置信度、三类得分、信号、指标 |
-| | `strings` | `jarPath`、`minStringLength` | 解密方法 + 调用点数、加密字面量样本、明文线索；或 `strong-encryption` 判定 |
-| | `native` | `jarPath` | native 方法与签名、调用类、`System.load*`、jar 内原生库 |
-| | `reflection` | `jarPath` | 反射调用点（按 code 分）、动态目标、按类调用链 |
-| | `rules` | `jarPath`、可选 `rulesPath`、`exportRules` | 命中规则明细；`exportRules: true` 写出规则模板 JSON |
-| | `bytecode-diff` | `jarPath` + `compareJarPath` | 新增/删除/变化类，常量池、成员、方法体 sha1、访问标志级差异 |
-| | `risk-report` | `jarPath`、`writeReport`、`outputDir` | A–F 等级 + 分数 + Markdown 审计报告（可落盘） |
-| | `classloader` | `jarPath` | 自定义 ClassLoader、`defineClass` 调用、动态注入链 |
+| `mc_mod_audit` | `obfuscation` | `target`（`iOwnTheRights: true`） | 混淆类型（ProGuard / Allatori / 自定义控制流 / 无）、0–100 难度、置信度、三类得分、信号、指标 |
+| | `strings` | `target`、`minStringLength` | 解密方法 + 调用点数、加密字面量样本、明文线索；或 `strong-encryption` 判定 |
+| | `native` | `target` | native 方法与签名、调用类、`System.load*`、jar 内原生库 |
+| | `reflection` | `target` | 反射调用点（按 code 分）、动态目标、按类调用链 |
+| | `rules` | `target`、可选 `rulesPath`、`exportRules` | 命中规则明细；`exportRules: true` 写出规则模板 JSON |
+| | `bytecode-diff` | `target` + `compareJarPath` | 新增/删除/变化类，常量池、成员、方法体 sha1、访问标志级差异 |
+| | `risk-report` | `target`、`writeReport`、`outputDir` | A–F 等级 + 分数 + Markdown 审计报告（可落盘） |
+| | `classloader` | `target` | 自定义 ClassLoader、`defineClass` 调用、动态注入链 |
 | `mc_mod_forward` | `translate` | `root`、`locale`、`locales`、`translationTablePath`、`exportPath` | 补全后的 lang JSON（按需写出翻译表），回退条数 |
 | | `jei` | `root`、`integration`（`jei`/`emi`）、`target` | 插件类源码（`@JeiPlugin` 或 `@EmiEntrypoint`） |
 | | `datapack` | `root`、`datapackKind`、`name`、`target` | `data/<ns>/<folder>/<name>.json` |
@@ -2056,20 +2058,20 @@ livedemo/
 
 ```jsonc
 // 1) 混淆与加固评估
-{ "mode": "obfuscation", "jarPath": "mods/example.jar", "iOwnTheRights": true }
+{ "mode": "obfuscation", "target": "mods/example.jar", "iOwnTheRights": true }
 
 // 2) 字节码级 diff：看常量池与合成成员变化
-{ "mode": "bytecode-diff", "jarPath": "mods/example-1.2.jar", "compareJarPath": "mods/example-1.1.jar", "iOwnTheRights": true }
+{ "mode": "bytecode-diff", "target": "mods/example-1.2.jar", "compareTarget": "mods/example-1.1.jar", "iOwnTheRights": true }
 
 // 3) 分级审计报告（写 <jar>-audit.md）
-{ "mode": "risk-report", "jarPath": "mods/example.jar", "iOwnTheRights": true, "writeReport": true }
+{ "mode": "risk-report", "target": "mods/example.jar", "iOwnTheRights": true, "writeReport": true }
 
 // 4) 自定义规则库扫描
-{ "mode": "rules", "jarPath": "mods/example.jar", "iOwnTheRights": true, "rulesPath": "audit-rules.json" }
+{ "mode": "rules", "target": "mods/example.jar", "iOwnTheRights": true, "rulesPath": "audit-rules.json" }
 
 // 5) 补全中文翻译（先看计划，再落盘）
 { "mode": "translate", "root": "D:/repo/mymod", "locale": "en_us", "locales": ["zh_cn"] }
-{ "mode": "translate", "root": "D:/repo/mymod", "locale": "en_us", "locales": ["zh_cn"], "dryRun": false }
+{ "mode": "translate", "root": "D:/repo/mymod", "locale": "en_us", "locales": ["zh_cn"], "write": true }
 
 // 6) EMI 插件模板
 { "mode": "jei", "root": "D:/repo/mymod", "integration": "emi", "target": "neoforge 1.21.1" }
@@ -2133,38 +2135,38 @@ livedemo/
 
 | 工具 | 模式 | 必填 | 产出 | 一句话 |
 | --- | --- | --- | --- | --- |
-| `mc_mod_audit` | `cfg` | `jarPath`、`className`（+ `method`、`maxNodes`） | Mermaid `flowchart` + 基本块表 + 边表 | 方法拆成基本块，标分支 / goto / fall-through / catch 四类边与圈复杂度 |
-| | `locate` | `jarPath`、`sample` 或 `samplePath` | 候选类排行 + 命中原因 | 读崩溃报告，按栈帧、类名、`SourceFile` 行号、方法归属给候选类打分 |
-| | `constants` | `jarPath`、`value`（+ `exact`） | 命中清单 + 上一层调用者 | 一个字符串或数字字面量出现在哪个类 / 方法 / 偏移，谁调用了它们 |
-| | `callchain` | `jarPath`、`fromClass`（+ `toClass`、`depth`） | Mermaid 调用图 + 出界清单 + 路径 | 类级调用图，单列「目标不在本 jar 里」的边 —— 版本升级先断这些 |
-| | `mixin-conflict` | `jarPath`（+ `compareJarPath`） | 冲突清单（按目标方法 / 注入点分组） | 同名 mixin 类、@Overwrite 吞钩子、同点双 @Redirect、可取消 @Inject 先后、priority 离群 |
+| `mc_mod_audit` | `cfg` | `target`、`className`（+ `method`、`maxNodes`） | Mermaid `flowchart` + 基本块表 + 边表 | 方法拆成基本块，标分支 / goto / fall-through / catch 四类边与圈复杂度 |
+| | `locate` | `target`、`sample` 或 `samplePath` | 候选类排行 + 命中原因 | 读崩溃报告，按栈帧、类名、`SourceFile` 行号、方法归属给候选类打分 |
+| | `constants` | `target`、`value`（+ `exact`） | 命中清单 + 上一层调用者 | 一个字符串或数字字面量出现在哪个类 / 方法 / 偏移，谁调用了它们 |
+| | `callchain` | `target`、`fromClass`（+ `toClass`、`depth`） | Mermaid 调用图 + 出界清单 + 路径 | 类级调用图，单列「目标不在本 jar 里」的边 —— 版本升级先断这些 |
+| | `mixin-conflict` | `target`（+ `compareJarPath`） | 冲突清单（按目标方法 / 注入点分组） | 同名 mixin 类、@Overwrite 吞钩子、同点双 @Redirect、可取消 @Inject 先后、priority 离群 |
 | `mc_mod_forward` | `registry-graph` | `root` | Mermaid 图 + 注册表表 + 环 | 注册项引用关系、静态初始化环、缺模型 / 缺文案 / 孤立项 |
 | | `config-drift` | `root`（+ `configPath`、`samplePath`） | 漂移表 + 声明键表 | 代码里的 `define*` 与随包示例 TOML / 文档表格比对：缺键、旧键、默认值、范围、类型 |
-| `mc_mod_bridge` | `version-diff` | `sourceDir`（旧树）、`libraryDir`（新树） | 变更清单 + 兼容性判定 | 签名级对比（类 / 方法 / 字段 / 可见性 / static），不做文本 hunk |
+| `mc_mod_bridge` | `version-diff` | `sourceDir`（旧树）、`compareTarget`（新树） | 变更清单 + 兼容性判定 | 签名级对比（类 / 方法 / 字段 / 可见性 / static），不做文本 hunk |
 
 ### 14.2 示例
 
 ```jsonc
 // 1) 看 run() 的控制流图与圈复杂度
-{ "mode": "cfg", "jarPath": "mods/example.jar", "className": "com.example.demo.DemoMod", "iOwnTheRights": true }
+{ "mode": "cfg", "target": "mods/example.jar", "className": "com.example.demo.DemoMod", "iOwnTheRights": true }
 
 // 2) 只画一个方法，并把块数上限放到 120
-{ "mode": "cfg", "jarPath": "mods/example.jar", "className": "DemoMod", "method": "run", "maxNodes": 120, "iOwnTheRights": true }
+{ "mode": "cfg", "target": "mods/example.jar", "className": "DemoMod", "method": "run", "maxNodes": 120, "iOwnTheRights": true }
 
 // 3) 崩溃报告里到底该先看哪个类
-{ "mode": "locate", "jarPath": "mods/example.jar", "samplePath": "crash-reports/crash-2026-11-19.txt", "iOwnTheRights": true }
+{ "mode": "locate", "target": "mods/example.jar", "samplePath": "crash-reports/crash-2026-11-19.txt", "iOwnTheRights": true }
 
 // 4) 追踪一个翻译键或注册 id 的全部使用点
-{ "mode": "constants", "jarPath": "mods/example.jar", "value": "minecraft:diamond_sword", "iOwnTheRights": true }
+{ "mode": "constants", "target": "mods/example.jar", "value": "minecraft:diamond_sword", "iOwnTheRights": true }
 
 // 5) 子串匹配（默认就是子串；exact: true 才是全等）
-{ "mode": "constants", "jarPath": "mods/example.jar", "value": "config", "exact": false, "iOwnTheRights": true }
+{ "mode": "constants", "target": "mods/example.jar", "value": "config", "exact": false, "iOwnTheRights": true }
 
 // 6) 从入口类出发的调用图，找它怎么走到某个目标类
-{ "mode": "callchain", "jarPath": "mods/example.jar", "fromClass": "com.example.demo.DemoMod", "toClass": "com.example.demo.DemoMap", "depth": 4, "iOwnTheRights": true }
+{ "mode": "callchain", "target": "mods/example.jar", "fromClass": "com.example.demo.DemoMod", "toClass": "com.example.demo.DemoMap", "depth": 4, "iOwnTheRights": true }
 
 // 7) 两个 mixin 模组能不能共存
-{ "mode": "mixin-conflict", "jarPath": "mods/core-1.4.jar", "compareJarPath": "mods/addon-0.9.jar", "iOwnTheRights": true }
+{ "mode": "mixin-conflict", "target": "mods/core-1.4.jar", "compareTarget": "mods/addon-0.9.jar", "iOwnTheRights": true }
 
 // 8) 注册表依赖图（谁会因为删掉 ORE_BLOCK 而崩）
 { "mode": "registry-graph", "root": "D:/repo/mymod" }
@@ -2173,7 +2175,7 @@ livedemo/
 { "mode": "config-drift", "root": "D:/repo/mymod", "configPath": "src/main/java/com/example/demo/config/DemoConfig.java", "samplePath": "config/demo-common.toml" }
 
 // 10) 两个版本之间的 API 兼容性
-{ "mode": "version-diff", "sourceDir": "decompiled/example-1.1", "libraryDir": "decompiled/example-1.2" }
+{ "mode": "version-diff", "sourceDir": "decompiled/example-1.1", "compareTarget": "decompiled/example-1.2" }
 ```
 
 ### 14.3 实现选择（为什么这样算）
@@ -2203,12 +2205,12 @@ livedemo/
 
 | 工具 | 模式 | 输入 | 输出要点 |
 | --- | --- | --- | --- |
-| `mc_mod_audit` | `dataflow` | `jarPath` + `value`（种子常量） | 常量跨方法/类传递的 Mermaid 链路 + `DATAFLOW_GAPS` |
-| `mc_mod_audit` | `obfuscation-pipeline` | `jarPath` | 逐层拆解的混淆栈、0–100 加固评分、band、水印 |
-| `mc_mod_audit` | `mixin-trace` | `jarPath`（+`depth` / `compareJarPath`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图；给 `compareJarPath` 时合作模组的类、refmap 与它自己的钩子一并合入 |
-| `mc_mod_audit` | `interpret` | `jarPath` | 静态模拟简单解密器；恢复的字符串；强保护只标记 |
-| `mc_mod_audit` | `arch-map` | `jarPath` | 多层级包/类架构图、入口点、孤立包 |
-| `mc_mod_audit` | `semantic-rules` | `jarPath`（+`rulesPath`/`exportRules`） | 语义级命中（污点来源、调用序列、分支数）；可导出规则 |
+| `mc_mod_audit` | `dataflow` | `target` + `value`（种子常量） | 常量跨方法/类传递的 Mermaid 链路 + `DATAFLOW_GAPS` |
+| `mc_mod_audit` | `obfuscation-pipeline` | `target` | 逐层拆解的混淆栈、0–100 加固评分、band、水印 |
+| `mc_mod_audit` | `mixin-trace` | `target`（+`depth` / `compareJarPath`） | 原版目标 → 注入点 → mod 逻辑 → 出 jar 调用的四泳道图；给 `compareJarPath` 时合作模组的类、refmap 与它自己的钩子一并合入 |
+| `mc_mod_audit` | `interpret` | `target` | 静态模拟简单解密器；恢复的字符串；强保护只标记 |
+| `mc_mod_audit` | `arch-map` | `target` | 多层级包/类架构图、入口点、孤立包 |
+| `mc_mod_audit` | `semantic-rules` | `target`（+`rulesPath`/`exportRules`） | 语义级命中（污点来源、调用序列、分支数）；可导出规则 |
 | `mc_mod_forward` | `platform-wrapper` | `root` + `loaders` | `IPlatform` seam + 每 loader 实现 + `META-INF/services` + 文档 |
 | `mc_mod_forward` | `semantic-migrate` | `root` + `target`/`loader` | 10 条语义变更的命中、before→after、工作量排序、计划导出 |
 | `mc_mod_forward` | `branch-tests` | `root`（+`className`） | JUnit5 `@ParameterizedTest` 边界用例 |
@@ -2216,7 +2218,7 @@ livedemo/
 | `mc_mod_forward` | `pack-optimize` | `root`（+`apply`/`exportPath`） | PNG 无损重压缩、重复资源、缺失/孤立模型、体积计划 |
 | `mc_mod_forward` | `recipe-audit` | `root` + `target`（+可选 `vanillaIdsPath`） | 1.20.5 配方字段迁移、未知 tag/id（含原版快照核对：配方、标签条目、药水效果 id；快照带物品/方块/标签/配方类型/实体/附魔/药水效果七类）、1.21 目录单复数、合成链图 |
 | `mc_mod_bridge` | `extract-logic` | `sourceDir` + `iOwnTheRights` | 平台无关类复制成抽象模板（带强版权头）+ `TEMPLATE.md` |
-| `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `libraryDir`（新） | identical / rewrite / modified / logic-changed 分档 |
+| `mc_mod_bridge` | `semantic-diff` | `sourceDir`（旧）+ `compareTarget`（新） | identical / rewrite / modified / logic-changed 分档 |
 | `mc_mod_workspace` | `workspace` | `action` + `name`/`path` | 命名工作区：建/切/看/删、挂报告与草稿、记事实 |
 | `mc_mod_workspace` | `context` | 无（或 `name`） | 该项目的 loader / MC 版本 / 目标 + 可直接复用的 `arguments` 与 `readyCalls` |
 | `mc_mod_workspace` | `explain` | `error` 或 `path` | 14 条知识库匹配出的分步推理链 + 符号在工程里的位置 |
@@ -2225,22 +2227,22 @@ livedemo/
 
 ```jsonc
 // 常量从哪来、到哪去
-{ "mode": "dataflow", "jarPath": "mods/foo.jar", "value": "net.example.api", "iOwnTheRights": true }
+{ "mode": "dataflow", "target": "mods/foo.jar", "value": "net.example.api", "iOwnTheRights": true }
 
 // 这个 jar 到底套了几层壳
-{ "mode": "obfuscation-pipeline", "jarPath": "mods/foo.jar", "iOwnTheRights": true }
+{ "mode": "obfuscation-pipeline", "target": "mods/foo.jar", "iOwnTheRights": true }
 
 // 我的 mixin 注入之后调到了哪里（深度 3）
-{ "mode": "mixin-trace", "jarPath": "mods/addon-0.9.jar", "compareJarPath": "mods/core-1.4.jar", "depth": 3, "iOwnTheRights": true }
+{ "mode": "mixin-trace", "target": "mods/addon-0.9.jar", "compareTarget": "mods/core-1.4.jar", "depth": 3, "iOwnTheRights": true }
 
 // 试着读出一个简单解密器（强保护会直接说不支持）
-{ "mode": "interpret", "jarPath": "mods/foo.jar", "iOwnTheRights": true }
+{ "mode": "interpret", "target": "mods/foo.jar", "iOwnTheRights": true }
 
 // 整套包类结构图
-{ "mode": "arch-map", "jarPath": "mods/foo.jar", "iOwnTheRights": true }
+{ "mode": "arch-map", "target": "mods/foo.jar", "iOwnTheRights": true }
 
 // 语义规则：内置 10 条 + 自定义
-{ "mode": "semantic-rules", "jarPath": "mods/foo.jar", "exportRules": true, "iOwnTheRights": true }
+{ "mode": "semantic-rules", "target": "mods/foo.jar", "exportRules": true, "iOwnTheRights": true }
 
 // 一套业务代码适配三个加载器
 { "mode": "platform-wrapper", "root": "D:/mods/my-mod", "loaders": ["forge", "neoforge", "fabric"] }
@@ -2262,7 +2264,7 @@ livedemo/
 { "mode": "extract-logic", "sourceDir": "D:/decompiled/foo", "iOwnTheRights": true }
 
 // 两次改写到底哪个动了逻辑
-{ "mode": "semantic-diff", "sourceDir": "D:/trees/v1", "libraryDir": "D:/trees/v2" }
+{ "mode": "semantic-diff", "sourceDir": "D:/trees/v1", "compareTarget": "D:/trees/v2" }
 ```
 
 工作区（第 7 个工具）：
@@ -2307,9 +2309,9 @@ livedemo/
 | 6 | 统一加密常量识别 | `audit` · `encrypted-constants` | jar | 数组拆分/异或/Base64 字面量与分段拼接的**已还原字符串**，运行时键 → `ENC_UNRESOLVED` |
 | 7 | 多版本多加载器构建矩阵 | `mc_mod_forward` · `build-matrix` | 工程根 + `targets` | `settings.gradle.kts`、根/common/每平台 `build.gradle.kts`、平台依赖图 |
 | 8 | CI 流水线生成 | `forward` · `ci-pipeline` | 工程根 + `ci` / `targets` | `.github/workflows/build.yml` 或 `.gitlab-ci.yml`（矩阵 + 缓存 + 单测 + 产物上传） |
-| 9 | SemVer 辅助 | `forward` · `semver` | 工程根（+ `compareWith`） | 声明版本 vs 基线、改动足迹、推荐 bump 与原因、版本冲突告警 |
+| 9 | SemVer 辅助 | `forward` · `semver` | 工程根（+ `compareTarget`） | 声明版本 vs 基线、改动足迹、推荐 bump 与原因、版本冲突告警 |
 | 10 | 单体拆子模块 | `forward` · `split-modules` | 工程根 | 按包的分组表、`settings.gradle.kts` + `modules/<name>/build.gradle.kts`、依赖图与搬迁顺序 |
-| 11 | 对外 API 兼容检查 | `forward` · `api-compat` | 工程根 + `compareWith` | 破坏清单（类型/成员/返回类型/抽象方法/可见性）+ `build/reports/api-compat.md` |
+| 11 | 对外 API 兼容检查 | `forward` · `api-compat` | 工程根 + `compareTarget` | 破坏清单（类型/成员/返回类型/抽象方法/可见性）+ `build/reports/api-compat.md` |
 | 12 | Javadoc → MkDocs 站点 | `forward` · `mkdocs` | 工程根 | `mkdocs.yml`（Material）+ 每公开类型一页 + 按包分组的 nav + 缺 Javadoc 清单 |
 | 13 | 审计发现 → 重构补丁 | `forward` · `refactor-patch` | 工程根 + `reportPath`（v0.12 审计 JSON） | `docs/refactor-plan.md` + 只插注释的 `patches/refactor-suggestions.patch` |
 | 14 | 多版本跨平台静态预检 | `forward` · `cross-platform-precheck` | 工程根 + `targets` | 逐 target 的风险矩阵（10 条规则：loader 泄漏、API 消失、版本硬编码…） |
@@ -2321,34 +2323,34 @@ livedemo/
 深度静态分析（六项都在 `mc_mod_audit`，都需要版权确认）：
 
 ```jsonc
-{ "mode": "taint-flow", "jarPath": "mods/mymod.jar", "iOwnTheRights": true,
+{ "mode": "taint-flow", "target": "mods/mymod.jar", "iOwnTheRights": true,
   "checkpoint": "mymod-taint", "resume": true }
 
-{ "mode": "flatten-recover", "jarPath": "mods/mymod.jar", "iOwnTheRights": true,
+{ "mode": "flatten-recover", "target": "mods/mymod.jar", "iOwnTheRights": true,
   "className": "com.example.mymod.Core" }
 
-{ "mode": "reachability",  "jarPath": "mods/mymod.jar", "iOwnTheRights": true }
-{ "mode": "impl-graph",    "jarPath": "mods/mymod.jar", "iOwnTheRights": true }
+{ "mode": "reachability",  "target": "mods/mymod.jar", "iOwnTheRights": true }
+{ "mode": "impl-graph",    "target": "mods/mymod.jar", "iOwnTheRights": true }
 
-{ "mode": "bytecode-rules", "jarPath": "mods/mymod.jar", "iOwnTheRights": true,
+{ "mode": "bytecode-rules", "target": "mods/mymod.jar", "iOwnTheRights": true,
   "rulesPath": "audit-rules.json", "exportRules": true }
 
-{ "mode": "encrypted-constants", "jarPath": "mods/mymod.jar", "iOwnTheRights": true }
+{ "mode": "encrypted-constants", "target": "mods/mymod.jar", "iOwnTheRights": true }
 ```
 
-工程化（`mc_mod_forward`，`dryRun` 默认 `true`，要写盘需显式 `dryRun: false`）：
+工程化（`mc_mod_forward`，`write` 默认 `false`，要写盘需显式 `write: true`）：
 
 ```jsonc
 { "mode": "build-matrix", "root": "D:/works/mymod",
-  "targets": ["neoforge 1.21.1", "forge 1.20.1"], "dryRun": false }
+  "targets": ["neoforge 1.21.1", "forge 1.20.1"], "write": true }
 
 { "mode": "ci-pipeline", "root": "D:/works/mymod", "ci": "github",
-  "targets": ["neoforge 1.21.1"], "dryRun": false }
+  "targets": ["neoforge 1.21.1"], "write": true }
 
-{ "mode": "semver", "root": "D:/works/mymod", "compareWith": "D:/works/mymod-v1.2.0" }
-{ "mode": "split-modules", "root": "D:/works/mymod", "dryRun": false }
-{ "mode": "api-compat", "root": "D:/works/mymod", "compareWith": "D:/works/mymod-v1.2.0" }
-{ "mode": "mkdocs", "root": "D:/works/mymod", "dryRun": false }
+{ "mode": "semver", "root": "D:/works/mymod", "compareTarget": "D:/works/mymod-v1.2.0" }
+{ "mode": "split-modules", "root": "D:/works/mymod", "write": true }
+{ "mode": "api-compat", "root": "D:/works/mymod", "compareTarget": "D:/works/mymod-v1.2.0" }
+{ "mode": "mkdocs", "root": "D:/works/mymod", "write": true }
 { "mode": "refactor-patch", "root": "D:/works/mymod", "reportPath": "out/taint.raw.json" }
 { "mode": "cross-platform-precheck", "root": "D:/works/mymod",
   "targets": ["forge 1.20.1", "neoforge 1.21.11"] }

@@ -143,19 +143,19 @@ process.stdout.write('\n[2] independent toggles\n')
 
 await check('a deep mode is refused when enableDeepAnalysis is off', () => {
   assertThrowsCode(
-    () => auditSchema.parseAuditArgs({ mode: 'taint-flow', jarPath: deepJar, iOwnTheRights: true }, { cwd: base, enabled: true, deep: false }),
+    () => auditSchema.parseAuditArgs({ mode: 'taint-flow', target: deepJar, iOwnTheRights: true }, { cwd: base, enabled: true, deep: false }),
     'E_DEEP_ANALYSIS_DISABLED',
   )
 })
 
 await check('an original audit mode still works with deep analysis off', () => {
-  const args = auditSchema.parseAuditArgs({ mode: 'strings', jarPath: deepJar, iOwnTheRights: true }, { cwd: base, enabled: true, deep: false })
+  const args = auditSchema.parseAuditArgs({ mode: 'strings', target: deepJar, iOwnTheRights: true }, { cwd: base, enabled: true, deep: false })
   assert(args.mode === 'strings', 'mode changed')
 })
 
 await check('the copyright gate still fires before the deep gate', () => {
   assertThrowsCode(
-    () => auditSchema.parseAuditArgs({ mode: 'taint-flow', jarPath: deepJar }, { cwd: base, enabled: true, deep: false }),
+    () => auditSchema.parseAuditArgs({ mode: 'taint-flow', target: deepJar }, { cwd: base, enabled: true, deep: false }),
     'E_OWNERSHIP_NOT_CONFIRMED',
   )
 })
@@ -173,8 +173,8 @@ await check('an original forward mode still works with engineering off', () => {
 })
 
 await check('reportTier defaults to detailed and accepts summary', () => {
-  assert(auditArgs({ mode: 'strings', jarPath: deepJar }).reportTier === 'detailed', 'audit default changed')
-  assert(auditArgs({ mode: 'strings', jarPath: deepJar, reportTier: 'summary' }).reportTier === 'summary', 'summary not accepted')
+  assert(auditArgs({ mode: 'strings', target: deepJar }).reportTier === 'detailed', 'audit default changed')
+  assert(auditArgs({ mode: 'strings', target: deepJar, reportTier: 'summary' }).reportTier === 'summary', 'summary not accepted')
   assert(forwardArgs({ mode: 'semver', reportTier: 'raw' }).reportTier === 'raw', 'raw not accepted')
   assert(forwardArgs({ mode: 'semver', reportTier: 'nonsense' }).reportTier === 'detailed', 'bad tier should fall back')
 })
@@ -288,7 +288,7 @@ await check('listCheckpoints reports the saved sweep', async () => {
 
 process.stdout.write('\n[5] deep static analysis on the authored fixture\n')
 
-const deepReport = async (mode, extra = {}) => auditRun.runAudit(auditArgs({ mode, jarPath: deepJar, ...extra }))
+const deepReport = async (mode, extra = {}) => auditRun.runAudit(auditArgs({ mode, target: deepJar, ...extra }))
 
 await check('taint-flow returns a chain report with tables', async () => {
   const report = await deepReport('taint-flow')
@@ -430,7 +430,7 @@ await writeTree(oldTree, {
 const engineering = async (mode, extra = {}) => forwardRun.runForward(forwardArgs({ mode, root: project, ...extra }))
 
 await check('build-matrix writes a settings file and one platform per target', async () => {
-  const report = await engineering('build-matrix', { targets: ['neoforge 1.21.1', 'forge 1.20.1'], dryRun: false, overwrite: true })
+  const report = await engineering('build-matrix', { targets: ['neoforge 1.21.1', 'forge 1.20.1'], write: true, overwrite: true })
   assert(report.ok === true, `report not ok: ${codes(report).join(',')}`)
   const settings = await readFile(path.join(project, 'settings.gradle.kts'), 'utf8')
   assert(settings.includes('include(":common")'), 'common module not included')
@@ -442,7 +442,7 @@ await check('build-matrix writes a settings file and one platform per target', a
 })
 
 await check('build-matrix skips what already exists instead of overwriting', async () => {
-  const report = await engineering('build-matrix', { targets: ['neoforge 1.21.1'], dryRun: false })
+  const report = await engineering('build-matrix', { targets: ['neoforge 1.21.1'], write: true })
   // 'skipped' means "exists and differs, so left alone"; 'unchanged' means "exists
   // and already matches". Either way nothing was overwritten, which is the point.
   assert(report.files.every((file) => file.action === 'skipped' || file.action === 'unchanged'), report.files.map((file) => `${file.path}:${file.action}`).join(', '))
@@ -450,7 +450,7 @@ await check('build-matrix skips what already exists instead of overwriting', asy
 })
 
 await check('ci-pipeline writes a GitHub workflow with a platform matrix', async () => {
-  const report = await engineering('ci-pipeline', { ci: 'github', targets: ['neoforge 1.21.1'], dryRun: false, overwrite: true })
+  const report = await engineering('ci-pipeline', { ci: 'github', targets: ['neoforge 1.21.1'], write: true, overwrite: true })
   assert(report.ok === true, codes(report).join(','))
   const yaml = await readFile(path.join(project, '.github', 'workflows', 'build.yml'), 'utf8')
   assert(yaml.includes('matrix') && yaml.includes('setup-java'), 'workflow is missing the matrix or the JDK step')
@@ -458,7 +458,7 @@ await check('ci-pipeline writes a GitHub workflow with a platform matrix', async
 })
 
 await check('ci-pipeline can emit GitLab CI instead', async () => {
-  await engineering('ci-pipeline', { ci: 'gitlab', targets: ['neoforge 1.21.1'], dryRun: false, overwrite: true })
+  await engineering('ci-pipeline', { ci: 'gitlab', targets: ['neoforge 1.21.1'], write: true, overwrite: true })
   const yaml = await readFile(path.join(project, '.gitlab-ci.yml'), 'utf8')
   assert(yaml.includes('parallel') && yaml.includes('gradle'), 'GitLab pipeline looks wrong')
 })
@@ -471,14 +471,14 @@ await check('semver reads the declared version everywhere it appears', async () 
 })
 
 await check('semver recommends a major bump when the API lost a member', async () => {
-  const report = await engineering('semver', { compareWith: oldTree })
+  const report = await engineering('semver', { compareTarget: oldTree })
   assert(report.ok === true, codes(report).join(','))
   assert(report.data.bump === 'major', `bump=${report.data.bump}`)
   assert(codes(report).includes('SEMVER_MAJOR_EVIDENCE'), codes(report).join(','))
 })
 
 await check('split-modules proposes one module per package group', async () => {
-  const report = await engineering('split-modules', { dryRun: false, overwrite: true })
+  const report = await engineering('split-modules', { write: true, overwrite: true })
   assert(report.ok === true, codes(report).join(','))
   const settings = await readFile(path.join(project, 'settings.gradle.kts'), 'utf8')
   assert(settings.includes(':modules:'), 'no module includes')
@@ -486,7 +486,7 @@ await check('split-modules proposes one module per package group', async () => {
 })
 
 await check('api-compat lists the removed public member', async () => {
-  const report = await engineering('api-compat', { compareWith: oldTree, dryRun: false, overwrite: true })
+  const report = await engineering('api-compat', { compareTarget: oldTree, write: true, overwrite: true })
   assert(report.ok === false, 'a removed member should make the report not ok')
   assert(codes(report).includes('API_MEMBER_REMOVED'), codes(report).join(','))
 })
@@ -502,7 +502,7 @@ await check('api-compat needs an older tree to compare against', async () => {
 })
 
 await check('mkdocs generates a site from the Javadoc that exists', async () => {
-  const report = await engineering('mkdocs', { dryRun: false, overwrite: true })
+  const report = await engineering('mkdocs', { write: true, overwrite: true })
   assert(report.ok === true, codes(report).join(','))
   assert(report.data.pageCount >= 1, `pages=${report.data.pageCount}`)
   const config = await readFile(path.join(project, 'mkdocs.yml'), 'utf8')
@@ -519,7 +519,7 @@ await check('refactor-patch turns audit findings into an annotation patch', asyn
       { file: 'com/example/demoeng/ModItems.java', line: 3, severity: 'error', code: 'TAINT_REACHES_PROCESS', message: 'input reaches Runtime.exec', suggestion: 'validate first' },
     ],
   }, null, 2), 'utf8')
-  const report = await engineering('refactor-patch', { reportPath, dryRun: false, overwrite: true })
+  const report = await engineering('refactor-patch', { reportPath, write: true, overwrite: true })
   assert(report.ok === true, codes(report).join(','))
   const patch = await readFile(path.join(project, 'patches', 'refactor-suggestions.patch'), 'utf8')
   assert(patch.includes('TODO(refactor)'), 'the patch carries no annotation')
@@ -596,7 +596,7 @@ await check('reports export splits a saved report into three files', async () =>
 await check('reports export honours dryRun and writes nothing', async () => {
   const source = path.join(base, 'saved', 'taint-report.raw.json')
   const before = (await readdir(path.dirname(source))).length
-  const report = await workspaceRun.runWorkspace(workspaceArgs({ mode: 'reports', action: 'export', path: source, dryRun: true }))
+  const report = await workspaceRun.runWorkspace(workspaceArgs({ mode: 'reports', action: 'export', path: source, write: false }))
   assert(codes(report).includes('REPORT_EXPORT_DRY_RUN'), codes(report).join(','))
   assert((await readdir(path.dirname(source))).length === before, 'dry run wrote files')
 })

@@ -89,7 +89,7 @@ export async function runSemver(args: ForwardToolArgs, signal?: AbortSignal): Pr
   if (args.compareWith !== undefined) {
     const compareRoot = path.resolve(args.cwd, args.compareWith)
     if (!(await pathExists(compareRoot))) {
-      throw new DecompileError('E_BAD_ARGUMENT', `compareWith does not exist: ${compareRoot}`, {
+      throw new DecompileError('E_BAD_ARGUMENT', `compareTarget does not exist: ${compareRoot}`, {
         hint: 'Pass a checkout of the previous release; its `src/main/java` is compared with the current tree.',
       })
     }
@@ -104,8 +104,8 @@ export async function runSemver(args: ForwardToolArgs, signal?: AbortSignal): Pr
   const recommendation = recommend(footprint, declared ?? base ?? null)
   if (footprint === undefined) {
     report.findings.push(
-      finding('info', 'SEMVER_NO_COMPARE', 'no `compareWith` tree, so only a patch bump is evidenced', {
-        suggestion: 'Pass `compareWith` with a checkout of the previous release to detect major/minor changes.',
+      finding('info', 'SEMVER_NO_COMPARE', 'no `compareTarget` tree, so only a patch bump is evidenced', {
+        suggestion: 'Pass `compareTarget` with a checkout of the previous release to detect major/minor changes.',
       }),
     )
   }
@@ -141,7 +141,7 @@ export async function runSemver(args: ForwardToolArgs, signal?: AbortSignal): Pr
     ...(distinct.length > 1 ? [`Versions currently declared: ${declarations.map((declaration) => `${declaration.file} (${declaration.key}) = ${declaration.version}`).join('; ')}.`] : []),
   )
   report.notes.push(`Suggested changelog heading: \`## [${recommendation.next}] — ${new Date().toISOString().slice(0, 10)}\`.`)
-  if (args.compareWith !== undefined) report.nextSteps.push('Run `api-compat` with the same `compareWith` for the itemised break list.')
+  if (args.compareWith !== undefined) report.nextSteps.push('Run `api-compat` with the same `compareTarget` for the itemised break list.')
   report.nextSteps.push('Run `release-check` before tagging the release.')
 
   report.data = {

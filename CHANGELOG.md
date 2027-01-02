@@ -2,6 +2,39 @@
 
 所有日期为本地时间（Asia/Shanghai）。**1.0.0 起**工具名、模式名、参数名、错误码、finding 码按稳定 API 处理：只在主版本号变更时移除或改名，新增一律向后兼容。
 
+## [5.0.0] — 2027-01-02
+
+主题：**按 `docs/migration-v4.md` 的契约移除 v3.x 弃用参数别名，并瘦身 7 个工具的 JSON Schema**。工具名（7）、模式名（105）、跨工具路由的 `meta.redirectedFrom` 与报告顶层信封结构均不变；`mc_mod_forward` / `mc_mod_toolkit` 的路径参数 `root`、`mc_mod_bridge` 的 `sourceDir`、`mc_mod_toolkit` 的 `left` 是规范名，全部保留。
+
+### Breaking Changes
+
+- `src/common/coerce.ts` 不再解析别名：删除 `DEPRECATED_ALIAS_DESCRIPTION`、`deprecationNotes`、`notesForRawArgs` 与 `apply`/`dryRun` 与 `write` 的双向/反向兼容；规范名固定为 `target`、`compareTarget`、`write`。传入已移除旧别名时抛 `E_BAD_ARGUMENT`（例如 `` `jarPath` was removed in v5.0.0. ``），提示改用规范名；规范名与旧别名同时给也直接拒绝，不再静默压制或计算 `notes`。
+- 报告 `notes` 保留为空数组以维持信封结构；`index.ts` 不再从 raw args 生成弃用提示。
+- `write` 取代旧的 `dryRun` 反向开关：需要写盘传 `write: true`，只看不写传 `write: false`；各工具 `write` 的默认值保持 v4 行为（decompile/toolkit/workspace/bridge 默认 true，forward 默认 false，audit/author 无 `write` 开关）。`mc_mod_forward` 的 `mode: "pack-optimize"` 仍保留规范参数 `apply: true` 表示就地写回（它同时满足写盘语义）。
+
+### 旧 → 新对照（按工具）
+
+| 工具 | 移除的弃用别名（schema / 解析层） | 规范名 / 保留例外 |
+| --- | --- | --- |
+| `decompile_mc_mod_jar` | `jarPath`、`compareWith`（解析层同时拒绝 `root`/`sourceDir`/`path`、`compareJarPath`/`libraryDir` 等旧别名） | `target`、`compareTarget`；内部历史记录字段 `jarPath` 保留 |
+| `author_mc_mod_code` | 无 | schema 不变 |
+| `mc_mod_toolkit` | `dryRun`、`right`、`compareWith`；解析层同时拒绝 `leftPath`/`rightPath`/`apply` | `write`、`compareTarget`；保留 `root`、`left` |
+| `mc_mod_audit` | `jarPath`、`compareJarPath`、`compareWith`（解析层同时拒绝 `root`/`sourceDir`/`path`、`libraryDir`/`right`/`rightPath`） | `target`、`compareTarget` |
+| `mc_mod_forward` | `dryRun`、`compareWith`（解析层同时拒绝 `right`/`rightPath`） | `write`、`compareTarget`；保留 `root` 与 loader+MC 枚举 `target`；保留 `apply`（pack-optimize） |
+| `mc_mod_bridge` | `root`、`libraryDir`、`dryRun` | `target`、`compareTarget`、`write`；保留 `sourceDir` |
+| `mc_mod_workspace` | `dryRun` | `write`；保留 `root`、`jarPath`、`path` |
+
+### 路由、工作流与代码清理
+
+- `src/registry/routes.ts` 的转发对齐目标改为规范键（例如 bridge `version-diff` → forward `api-compat` 把旧侧 `sourceDir` 对到 `compareTarget`，新侧对到 `root`；bridge → audit `bytecode-diff` 使用 `target`/`compareTarget`；toolkit `changelog` → decompile `diff` 使用 `target`/`compareTarget`）；`routing.ts` 的目标探测只识别各工具规范路径键；`intent.ts` 的缺失前置条件与建议改用规范名。
+- `src/workspace/pipeline.ts` 的内部阶段入参改用 `target`/`write`；`src/tool/execute.ts` 的嵌套 JAR / inspect 回退在再次进入解析器前把内部字段 `jarPath`/`compareWith` 转回 `target`/`compareTarget`；工具描述、registry 模式备注与用户可见错误/提示同步清理旧别名措辞。内部数据结构字段（如 `args.jarPath`、`args.dryRun`）按下游兼容需要保留，不属于外部参数契约。
+- schema 体积（`JSON.stringify(parameters)` 字节）：decompile `10498 → 10076`、author `2736 → 2736`、toolkit `4643 → 3914`、audit `5375 → 4667`、forward `6238 → 5702`、bridge `3345 → 2429`、workspace `7081 → 6865`；合计 `39916 → 36389`（`−3527` 字节）。
+
+### 测试与文档
+
+- 新增 `test/v500-contract.mjs`（7 项，`features-v500-contract`）：7 个工具 schema 不含已移除别名且体积下降；`forward`/`toolkit` 保留 `root`（`forward` 的 `target` 仍为 11 项加载器+MC 枚举，`toolkit` 的加载器/版本参数不受影响）；规范名 `target`/`compareTarget`/`write` 在 7 个工具解析与关键路径可用、旧别名抛 `E_BAD_ARGUMENT`；路由转发与 `migration-check` / `reverse-inspect` / `security-audit` 三条 DAG 预设无旧别名端到端通过。
+- 既有测试批量迁移到规范名；`features-v300` 的 coerce 契约改为规范名成功 + 旧别名拒绝；`v400-features` / `v400-routing` 的仍接受别名/旧转发目标断言改为 v5 契约；新增 `docs/migration-v5.md`，更新 README、维护清单与 checks 链；`docs/FULL-SOURCE.md` 重新生成。
+
 ## [4.8.0] — 2027-01-02
 
 主题：**`PIPELINE_FORWARD_TARGET_UNSUPPORTED` 的跳过提示现在能直接照着改**。不扩 `FORWARD_TARGETS`、不静默回退，只新增纯函数推荐并升级 `suggestion`。

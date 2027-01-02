@@ -19,7 +19,6 @@ import { auditParameters } from '../lib/audit/schema.js'
 import { bridgeParameters } from '../lib/bridge/schema.js'
 import { forwardParameters } from '../lib/forward/schema.js'
 import {
-  notesForRawArgs,
   resolveCompareTarget,
   resolveTarget,
   resolveWrite,
@@ -138,27 +137,29 @@ async function main() {
   check('SARIF stamps the plugin version', sarifFromEnvelope.runs[0].tool.driver.version === PLUGIN_VERSION)
 
   // -- canonical spellings -------------------------------------------------
-  const canonical = resolveTarget({ target: 'D:/mods/a.jar' }, { aliases: ['jarPath', 'root'] })
-  check('target is read as itself', canonical.value === 'D:/mods/a.jar' && canonical.deprecated.length === 0)
-  const legacy = resolveTarget({ jarPath: 'D:/mods/a.jar' }, { aliases: ['jarPath', 'root'] })
-  check('jarPath still resolves', legacy.value === 'D:/mods/a.jar')
-  check('jarPath is reported as deprecated', legacy.deprecated.includes('jarPath'), JSON.stringify(legacy))
-  const both = resolveTarget({ target: 'D:/mods/a.jar', jarPath: 'D:/mods/b.jar' }, { aliases: ['jarPath'] })
-  check('an alias never overrides the canonical name', both.value === 'D:/mods/a.jar' && both.ignored.includes('jarPath'))
+  const canonical = resolveTarget({ target: 'D:/mods/a.jar' }, { removedAliases: ['jarPath', 'root'] })
+  check('target is read as itself', canonical.value === 'D:/mods/a.jar' && canonical.from === 'target')
+  check('jarPath alias was removed', throwsCode(() => resolveTarget({ jarPath: 'D:/mods/a.jar' }, { removedAliases: ['jarPath'] }), 'E_BAD_ARGUMENT'))
   check(
-    'two aliases with different values is an error, not a guess',
-    throwsCode(() => resolveTarget({ jarPath: 'a', root: 'b' }, { aliases: ['jarPath', 'root'] }), 'E_BAD_ARGUMENT'),
+    'removed alias is rejected even alongside target',
+    throwsCode(() => resolveTarget({ target: 'a', root: 'b' }, { removedAliases: ['jarPath', 'root'] }), 'E_BAD_ARGUMENT'),
   )
-  check('compareTarget reads the old names', resolveCompareTarget({ compareWith: 'x' }, { aliases: ['compareWith'] }).value === 'x')
+  check('compareTarget reads itself', resolveCompareTarget({ compareTarget: 'x' }).value === 'x')
+  check('compareWith alias was removed', throwsCode(() => resolveCompareTarget({ compareWith: 'x' }), 'E_BAD_ARGUMENT'))
   check('write is the positive form', resolveWrite({ write: true }, { defaultWhenOmitted: false }).value === true)
-  check('apply still means write', resolveWrite({ apply: true }, { defaultWhenOmitted: false }).value === true)
-  check('dryRun is the inverse', resolveWrite({ dryRun: false }, { defaultWhenOmitted: true }).value === true)
-  check('write and dryRun disagree is an error', throwsCode(() => resolveWrite({ write: true, dryRun: true }, { defaultWhenOmitted: false }), 'E_BAD_ARGUMENT'))
+  check('apply alias was removed', throwsCode(() => resolveWrite({ apply: true }, { defaultWhenOmitted: false }), 'E_BAD_ARGUMENT'))
+  check('dryRun alias was removed', throwsCode(() => resolveWrite({ dryRun: true }, { defaultWhenOmitted: true }), 'E_BAD_ARGUMENT'))
   check('an omitted write falls back to the default', resolveWrite({}, { defaultWhenOmitted: true }).value === true)
-
-  const notes = notesForRawArgs({ jarPath: 'a.jar', compareWith: 'old' })
-  check('the decompiler edge learns both deprecations', notes.some((n) => n.includes('jarPath')) && notes.some((n) => n.includes('compareWith')), JSON.stringify(notes))
-  check('canonical arguments produce no notes', notesForRawArgs({ target: 'a.jar', compareTarget: 'old' }).length === 0)
+  check('write false is the negative form', resolveWrite({ write: false }, { defaultWhenOmitted: true }).value === false)
+  check(
+    'missing required target fails with a migration-ready hint',
+    throwsCode(() => resolveTarget({}, { required: true, label: 'a jar' }), 'E_BAD_ARGUMENT'),
+  )
+  check(
+    'missing required compareTarget fails',
+    throwsCode(() => resolveCompareTarget({}, { required: true }), 'E_BAD_ARGUMENT'),
+  )
+  check('default target resolution rejects root', throwsCode(() => resolveTarget({ root: 'D:/mods/a' }), 'E_BAD_ARGUMENT'))
 
   // -- the schemas say the same thing --------------------------------------
   const schemas = [
@@ -429,7 +430,7 @@ async function main() {
     'src/main/kotlin/demo/Api.kt': 'package demo\n\nclass Api {\n    fun name(): String = ""\n    fun echo(value: String) = value\n}\n',
   })
   const compatReport = await runApiCompat(parseForwardArgs(
-    { mode: 'api-compat', root: newRoot, compareWith: oldRoot },
+    { mode: 'api-compat', root: newRoot, compareTarget: oldRoot },
     { cwd: newRoot, enabled: true, engineering: true },
   ))
   const nullability = compatReport.findings.filter((finding) => finding.code === 'API_NULLABILITY_NARROWED')
@@ -453,7 +454,7 @@ async function main() {
     nullability.every((finding) => finding.severity === 'warning'),
   )
   const unchangedReport = await runApiCompat(parseForwardArgs(
-    { mode: 'api-compat', root: newRoot, compareWith: newRoot },
+    { mode: 'api-compat', root: newRoot, compareTarget: newRoot },
     { cwd: newRoot, enabled: true, engineering: true },
   ))
   check(
@@ -582,7 +583,7 @@ async function main() {
     kind: 'class',
     from: 'com.example.util.Helper',
     to: 'Tool',
-    dryRun: false,
+    write: true,
   })
   const renamedMain = await read(mainFile)
   const renamedUser = await read(userFile)
@@ -607,7 +608,7 @@ async function main() {
     kind: 'method',
     from: 'Tool.of',
     to: 'create',
-    dryRun: false,
+    write: true,
   })
   const methodText = await read(renamedUtilFile)
   const methodCall = await read(mainFile)
@@ -824,7 +825,7 @@ async function main() {
     await mkdir(matrixRoot, { recursive: true })
     const matrixReport = await runForward(
       parseForwardArgs(
-        { mode: 'build-matrix', root: matrixRoot, targets: ['neoforge 26.1', 'fabric 26.1'], dryRun: false, overwrite: true },
+        { mode: 'build-matrix', root: matrixRoot, targets: ['neoforge 26.1', 'fabric 26.1'], write: true, overwrite: true },
         { cwd: calWork, enabled: true, engineering: true },
       ),
       { cwd: calWork },

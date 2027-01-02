@@ -120,8 +120,8 @@ async function compat(older, current) {
   const suffix = String(projectCounter)
   const oldRoot = await project({ 'gradle.properties': GRADLE, ...older })
   const newRoot = await project({ 'gradle.properties': GRADLE, ...current })
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareWith: oldRoot, dryRun: true }))
-  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareWith: oldRoot, dryRun: true }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: newRoot, compareTarget: oldRoot, write: false }))
+  const semver = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: newRoot, compareTarget: oldRoot, write: false }))
   const table = (title) => (report.data.tables ?? []).find((entry) => entry.title === title)?.rows ?? []
   return {
     report,

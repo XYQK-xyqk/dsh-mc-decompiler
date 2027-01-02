@@ -132,7 +132,7 @@ await check('api-compat reports a removed multi-line method as breaking', async 
     'gradle.properties': 'mod_id=demo\nmod_version=1.1.0\n',
     'src/main/java/demo/Bridge.java': 'package demo;\n\npublic class Bridge {\n    public int compute(String first) {\n        return 1;\n    }\n}\n',
   })
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older, dryRun: true }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareTarget: older, write: false }))
   assert(report.data.breaking >= 1, 'no breaking change was reported')
   const table = report.data.tables.find((entry) => entry.title === 'Breaking changes')
   assert(table !== undefined && table.rows.some((row) => row.join(' ').includes('compute')), 'the breaking row does not name compute')
@@ -186,7 +186,7 @@ await check('semver treats an added Kotlin member as a minor bump', async () => 
     'gradle.properties': 'mod_id=demo\nmod_version=1.0.0\n',
     'src/main/kotlin/com/example/kotlinmod/RubyBridge.kt': KOTLIN,
   })
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareWith: older, dryRun: true }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareTarget: older, write: false }))
   assert(report.data.declared === '1.0.0', 'the declared version was not read: ' + JSON.stringify(report.data.declared))
   assert(report.data.bump === 'minor', 'expected a minor bump, got ' + report.data.bump + ' (' + report.data.reason + ')')
   assert(report.data.next === '1.1.0', 'expected 1.1.0, got ' + report.data.next)
@@ -197,7 +197,7 @@ await check('mkdocs writes a page per Kotlin type', async () => {
     'gradle.properties': 'mod_id=kotlindemo\nmod_version=1.0.0\n',
     'src/main/kotlin/com/example/kotlinmod/RubyBridge.kt': KOTLIN,
   })
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'mkdocs', root, dryRun: false }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'mkdocs', root, write: true }))
   const packages = report.data.tables.find((entry) => entry.title === 'Packages')
   assert(packages !== undefined && packages.rows.some((row) => row[0] === 'com.example.kotlinmod'), 'no page was grouped under the Kotlin package')
   assert(report.files.some((entry) => entry.path.endsWith('.md')), 'no markdown page was written')
@@ -269,7 +269,7 @@ await zipper.writeZip(licenseJar, [
 ])
 
 await check('license-audit flags a GPL payload inside an MIT mod', async () => {
-  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: licenseJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: licenseJar }))
   const conflicts = byCode(report, 'LICENSE_CONFLICT')
   assert(conflicts.length === 1 && conflicts[0].severity === 'error', 'expected one LICENSE_CONFLICT error, got ' + conflicts.length)
   assert(conflicts[0].message.includes('gpl-lib'), 'the conflict does not name the payload: ' + conflicts[0].message)
@@ -278,7 +278,7 @@ await check('license-audit flags a GPL payload inside an MIT mod', async () => {
 })
 
 await check('license-audit flags an All Rights Reserved payload', async () => {
-  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: licenseJar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: licenseJar }))
   const closed = byCode(report, 'LICENSE_ARR_EMBEDDED')
   assert(closed.length === 1 && closed[0].severity === 'error', 'expected one LICENSE_ARR_EMBEDDED error')
   assert(report.data.license.arrEmbedded === 1, 'arrEmbedded is ' + report.data.license.arrEmbedded)
@@ -298,7 +298,7 @@ await check('license-audit falls back to the LICENSE text', async () => {
     { name: 'fabric.mod.json', data: JSON.stringify({ schemaVersion: 1, id: 'apachehost', version: '1.0.0' }) },
     { name: 'LICENSE', data: APACHE_TEXT },
   ])
-  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: jar }))
+  const report = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: jar }))
   assert(report.data.mainLicense === 'Apache-2.0', 'expected Apache-2.0 from the text, got ' + report.data.mainLicense)
   assert(has(report, 'LICENSE_AUDIT'), 'the overview finding is missing')
 })
@@ -360,7 +360,7 @@ await writeFile(auditReport, JSON.stringify({
 }, null, 2), 'utf8')
 
 await check('refactor-patch autofix rewrites a line the pattern decides', async () => {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'refactor-patch', root: refactorRoot, reportPath: auditReport, patchMode: 'autofix', dryRun: false }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'refactor-patch', root: refactorRoot, reportPath: auditReport, patchMode: 'autofix', write: true }))
   assert(report.data.patchMode === 'autofix', 'patchMode is ' + report.data.patchMode)
   assert(report.data.autofixed >= 1, 'no line was autofixed')
   assert(has(report, 'PATCH_AUTOFIXED'), 'the autofix finding is missing')
@@ -373,7 +373,7 @@ await check('refactor-patch autofix rewrites a line the pattern decides', async 
 })
 
 await check('refactor-patch default mode stays annotation-only', async () => {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'refactor-patch', root: refactorRoot, reportPath: auditReport, dryRun: false }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'refactor-patch', root: refactorRoot, reportPath: auditReport, write: true }))
   assert(report.data.patchMode === 'comment', 'default patchMode is ' + report.data.patchMode)
   assert(report.data.autofixed === 0, 'the default mode autofixed ' + report.data.autofixed + ' line(s)')
   const patch = await readFile(report.data.patchPath, 'utf8')

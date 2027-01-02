@@ -198,6 +198,26 @@ export async function executeDecompileTool(rawArgs: unknown, context: ExecuteCon
   }
 }
 
+/**
+ * Rebuild the raw tool-argument shape from parsed arguments for internal re-entry.
+ * Parsed arguments keep v3.x-era field names for downstream consumers; those are
+ * not accepted as input aliases in v5.0.0, so they must be mapped back to the
+ * canonical target / compareTarget keys before calling executeDecompileCore again.
+ */
+function canonicalDecompileArgs(
+  args: DecompileToolArgs,
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const { jarPath, compareWith, notes: _notes, ...rest } = args
+  const target = overrides.target ?? (jarPath === '' ? undefined : jarPath)
+  return {
+    ...rest,
+    ...(target !== undefined ? { target } : {}),
+    ...(compareWith !== undefined ? { compareTarget: compareWith } : {}),
+    ...overrides,
+  }
+}
+
 async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Promise<DecompileReport> {
   const args = parseToolArgsWithContext(rawArgs, context)
   let report: DecompileReport
@@ -211,7 +231,7 @@ async function runDecompileTool(rawArgs: unknown, context: ExecuteContext): Prom
     // only when the host really is class-free; a normal jar must surface its
     // own failure instead of hiding it behind the payload runs.
     report = await executeDecompileCore(
-      { ...args, mode: 'inspect', outputFormat: 'directory', includeNestedJars: false },
+      canonicalDecompileArgs(args, { mode: 'inspect', outputFormat: 'directory', includeNestedJars: false }),
       context,
     )
     if ((report.jar?.classCount ?? 0) > 0) throw error
@@ -310,7 +330,10 @@ async function runNestedPayload(
     warnings: [],
   }
   const stem = payload.fileName.replace(/\.jar$/i, '')
-  const childArgs: Record<string, unknown> = { ...args, jarPath: payload.path, includeNestedJars: false }
+  const childArgs: Record<string, unknown> = canonicalDecompileArgs(args, {
+    target: payload.path,
+    includeNestedJars: false,
+  })
   if (args.mode === 'decompile') {
     const baseDir = parent.output?.directory ?? args.outputDir
     if (baseDir === undefined) {
@@ -398,7 +421,7 @@ async function executeDecompileCore(rawArgs: unknown, context: ExecuteContext): 
 
   if (!jarStat.isFile()) {
     throw new DecompileError('E_JAR_NOT_A_FILE', `Path is not a file: ${args.jarPath}`, {
-      hint: 'Point jarPath at the .jar file itself (including its file name).',
+      hint: 'Point target at the .jar file itself (including its file name).',
     })
   }
 
@@ -2086,8 +2109,8 @@ async function runDiffMode(
   inspected?: InspectedJar,
 ): Promise<DecompileReport> {
   if (args.compareWith === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" needs compareWith (a decompiled tree or a second jar).', {
-      hint: 'Pass compareWith as the right-hand tree, and target (or outputDir) as the left-hand tree.',
+    throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" needs compareTarget (a decompiled tree or a second jar).', {
+      hint: 'Pass compareTarget as the right-hand tree, and target (or outputDir) as the left-hand tree.',
     })
   }
   const targetIsDirectory = await directoryExists(args.jarPath)
@@ -2231,7 +2254,7 @@ function buildRisksNextSteps(report: ImportedRiskReport, summary: string): strin
 
 function buildChangelogNextSteps(report: ImportedChangelogReport, summary: string): string[] {
   const steps = [summary]
-  if (report.source === 'none') steps.push('No bundled changelog: pass compareWith (an older jar) to build a diff-based summary.')
+  if (report.source === 'none') steps.push('No bundled changelog: pass compareTarget (an older jar) to build a diff-based summary.')
   return steps
 }
 

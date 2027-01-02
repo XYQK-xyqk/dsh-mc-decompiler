@@ -224,8 +224,8 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       report.findings.push(
-        finding('error', 'MIXIN_COMPARE_UNREADABLE', `cannot read compareJarPath: ${message}`, {
-          suggestion: 'Point compareJarPath at another mod jar (not a directory) to check cross-mod clashes.',
+        finding('error', 'MIXIN_COMPARE_UNREADABLE', `cannot read compareTarget: ${message}`, {
+          suggestion: 'Point compareTarget at another mod jar (not a directory) to check cross-mod clashes.',
         }),
       )
       second = undefined
@@ -444,7 +444,7 @@ export async function runMixinConflict(scan: AuditScan, args: AuditToolArgs, sig
       if (side.warnings.length > 0) report.notes.push(...side.warnings.slice(0, 4))
     }
     if (second === undefined && sides.length === 1) {
-      report.notes.push('Only one jar was analysed: pass compareJarPath to check clashes against another mod.')
+      report.notes.push('Only one jar was analysed: pass compareTarget to check clashes against another mod.')
     }
 
     const pairRows = conflicts.slice(0, 20).map((conflict) => [

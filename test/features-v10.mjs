@@ -189,7 +189,7 @@ const newRoot = path.join(base, 'new')
 console.log('\ncfg')
 
 await check('cfg graphs a class into basic blocks with cyclomatic complexity', async () => {
-  const report = await runAudit(auditArgs({ mode: 'cfg', jarPath: forgeJar, className: 'com.example.demo.DemoMod' }))
+  const report = await runAudit(auditArgs({ mode: 'cfg', target: forgeJar, className: 'com.example.demo.DemoMod' }))
   assert.equal(report.ok, true, JSON.stringify(report.findings))
   assert.ok(report.data.methods.length >= 3, `expected >=3 methods, got ${report.data.methods.length}`)
   const describe = report.data.methods.find((entry) => entry.method.startsWith('describe'))
@@ -202,7 +202,7 @@ await check('cfg graphs a class into basic blocks with cyclomatic complexity', a
 })
 
 await check('cfg filters to one method and keeps edges typed', async () => {
-  const report = await runAudit(auditArgs({ mode: 'cfg', jarPath: forgeJar, className: 'DemoMod', method: 'run' }))
+  const report = await runAudit(auditArgs({ mode: 'cfg', target: forgeJar, className: 'DemoMod', method: 'run' }))
   assert.equal(report.data.methods.length, 1)
   assert.equal(report.data.methods[0].method.startsWith('run'), true)
   assert.match(report.data.mermaid, /-->\|true\|/, 'branch edge label expected')
@@ -210,19 +210,19 @@ await check('cfg filters to one method and keeps edges typed', async () => {
 })
 
 await check('cfg reports a missing class instead of throwing', async () => {
-  const report = await runAudit(auditArgs({ mode: 'cfg', jarPath: forgeJar, className: 'com.example.Missing' }))
+  const report = await runAudit(auditArgs({ mode: 'cfg', target: forgeJar, className: 'com.example.Missing' }))
   assert.equal(report.ok, false)
   assert.ok(codes(report).includes('CFG_CLASS_NOT_FOUND'))
 })
 
 await check('cfg refuses to run without className', async () => {
-  await rejects(Promise.resolve().then(() => auditArgs({ mode: 'cfg', jarPath: forgeJar })), 'E_BAD_ARGUMENT')
+  await rejects(Promise.resolve().then(() => auditArgs({ mode: 'cfg', target: forgeJar })), 'E_BAD_ARGUMENT')
 })
 
 console.log('\nconstants')
 
 await check('constants finds every use of a string literal', async () => {
-  const report = await runAudit(auditArgs({ mode: 'constants', jarPath: forgeJar, value: 'zero' }))
+  const report = await runAudit(auditArgs({ mode: 'constants', target: forgeJar, value: 'zero' }))
   assert.equal(report.ok, true)
   assert.ok(report.data.hits.length >= 1, 'zero must appear in describe(I)')
   const hit = report.data.hits[0]
@@ -233,26 +233,26 @@ await check('constants finds every use of a string literal', async () => {
 })
 
 await check('constants switches between exact and substring matching', async () => {
-  const exact = await runAudit(auditArgs({ mode: 'constants', jarPath: forgeJar, value: 'on', exact: true }))
+  const exact = await runAudit(auditArgs({ mode: 'constants', target: forgeJar, value: 'on', exact: true }))
   assert.equal(exact.data.hits.length, 0, 'exact "on" must not match "one"')
-  const loose = await runAudit(auditArgs({ mode: 'constants', jarPath: forgeJar, value: 'on', exact: false }))
+  const loose = await runAudit(auditArgs({ mode: 'constants', target: forgeJar, value: 'on', exact: false }))
   assert.ok(loose.data.hits.length >= 1, 'substring "on" should match "one"')
 })
 
 await check('constants reports an empty trace as info, not an error', async () => {
-  const report = await runAudit(auditArgs({ mode: 'constants', jarPath: forgeJar, value: 'no-such-literal-anywhere' }))
+  const report = await runAudit(auditArgs({ mode: 'constants', target: forgeJar, value: 'no-such-literal-anywhere' }))
   assert.equal(report.ok, true)
   assert.ok(codes(report).includes('CONSTANT_NOT_FOUND'))
 })
 
 await check('constants refuses to run without a value', async () => {
-  await rejects(Promise.resolve().then(() => auditArgs({ mode: 'constants', jarPath: forgeJar })), 'E_BAD_ARGUMENT')
+  await rejects(Promise.resolve().then(() => auditArgs({ mode: 'constants', target: forgeJar })), 'E_BAD_ARGUMENT')
 })
 
 console.log('\ncallchain')
 
 await check('callchain reaches classes and reports jar crossings', async () => {
-  const report = await runAudit(auditArgs({ mode: 'callchain', jarPath: forgeJar, fromClass: 'com.example.demo.DemoMod' }))
+  const report = await runAudit(auditArgs({ mode: 'callchain', target: forgeJar, fromClass: 'com.example.demo.DemoMod' }))
   assert.equal(report.ok, true)
   assert.ok(report.data.reachable >= 1)
   assert.ok(report.data.edges >= 4, `expected a few call edges, got ${report.data.edges}`)
@@ -260,14 +260,14 @@ await check('callchain reaches classes and reports jar crossings', async () => {
 })
 
 await check('callchain reports a missing source class', async () => {
-  const report = await runAudit(auditArgs({ mode: 'callchain', jarPath: forgeJar, fromClass: 'com.example.Nope' }))
+  const report = await runAudit(auditArgs({ mode: 'callchain', target: forgeJar, fromClass: 'com.example.Nope' }))
   assert.equal(report.ok, false)
   assert.ok(codes(report).includes('CALLCHAIN_SOURCE_NOT_FOUND'))
 })
 
 await check('callchain warns when the destination is unreachable', async () => {
   const report = await runAudit(
-    auditArgs({ mode: 'callchain', jarPath: forgeJar, fromClass: 'com.example.demo.DemoMod', toClass: 'com.example.demo.DemoMod', depth: 1 }),
+    auditArgs({ mode: 'callchain', target: forgeJar, fromClass: 'com.example.demo.DemoMod', toClass: 'com.example.demo.DemoMod', depth: 1 }),
   )
   // Same class is the source, so no path is produced; the warning must appear.
   assert.ok(codes(report).includes('CALLCHAIN_NOT_FOUND') || report.data.paths.length === 0)
@@ -277,7 +277,7 @@ console.log('\nlocate')
 
 await check('locate ranks the crashing class first', async () => {
   const sample = await readFile(path.join(base, 'crash.txt'), 'utf8')
-  const report = await runAudit(auditArgs({ mode: 'locate', jarPath: forgeJar, sample }))
+  const report = await runAudit(auditArgs({ mode: 'locate', target: forgeJar, sample }))
   assert.equal(report.ok, true)
   assert.ok(report.data.candidates.length >= 1, 'a candidate is expected')
   assert.equal(report.data.candidates[0].className, 'com.example.demo.DemoMod')
@@ -286,18 +286,18 @@ await check('locate ranks the crashing class first', async () => {
 })
 
 await check('locate reads a sample from disk when samplePath is given', async () => {
-  const report = await runAudit(auditArgs({ mode: 'locate', jarPath: forgeJar, samplePath: path.join(base, 'crash.txt') }))
+  const report = await runAudit(auditArgs({ mode: 'locate', target: forgeJar, samplePath: path.join(base, 'crash.txt') }))
   assert.equal(report.data.candidates[0].className, 'com.example.demo.DemoMod')
 })
 
 await check('locate refuses to run without a sample', async () => {
-  await rejects(Promise.resolve().then(() => auditArgs({ mode: 'locate', jarPath: forgeJar })), 'E_BAD_ARGUMENT')
+  await rejects(Promise.resolve().then(() => auditArgs({ mode: 'locate', target: forgeJar })), 'E_BAD_ARGUMENT')
 })
 
 console.log('\nmixin-conflict')
 
 await check('mixin-conflict finds class collisions and overwrite clashes across two jars', async () => {
-  const report = await runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: mixinJar, compareJarPath: mixinJarB }))
+  const report = await runAudit(auditArgs({ mode: 'mixin-conflict', target: mixinJar, compareTarget: mixinJarB }))
   const found = codes(report)
   assert.ok(report.data.totalHooks >= 6, `expected the fixture hooks, got ${report.data.totalHooks}`)
   assert.ok(found.includes('MIXIN_CLASS_COLLISION'), 'same mixin class in both jars must collide')
@@ -306,7 +306,7 @@ await check('mixin-conflict finds class collisions and overwrite clashes across 
 })
 
 await check('mixin-conflict treats one jar\'s own clashes as warnings, not errors', async () => {
-  const report = await runAudit(auditArgs({ mode: 'mixin-conflict', jarPath: mixinJar }))
+  const report = await runAudit(auditArgs({ mode: 'mixin-conflict', target: mixinJar }))
   assert.equal(report.ok, true, JSON.stringify(report.findings))
   assert.ok(!codes(report).includes('MIXIN_CLASS_COLLISION'), 'a single jar cannot collide with itself')
   const clash = report.findings.find((entry) => entry.code === 'MIXIN_OVERWRITE_CONFLICT')
@@ -316,7 +316,7 @@ await check('mixin-conflict treats one jar\'s own clashes as warnings, not error
 
 await check('mixin-conflict requires the ownership acknowledgement', async () => {
   await rejects(
-    Promise.resolve().then(() => parseAuditArgs({ mode: 'mixin-conflict', jarPath: mixinJar }, { cwd: process.cwd(), enabled: true })),
+    Promise.resolve().then(() => parseAuditArgs({ mode: 'mixin-conflict', target: mixinJar }, { cwd: process.cwd(), enabled: true })),
     'E_OWNERSHIP_NOT_CONFIRMED',
   )
 })
@@ -390,7 +390,7 @@ await check('config-drift works without a sample file', async () => {
 console.log('\nversion-diff')
 
 await check('version-diff reports the removed method and the changed signature', async () => {
-  const report = await runBridge(bridgeArgs({ mode: 'version-diff', sourceDir: oldRoot, libraryDir: newRoot }))
+  const report = await runBridge(bridgeArgs({ mode: 'version-diff', sourceDir: oldRoot, compareTarget: newRoot }))
   const found = codes(report)
   assert.equal(report.data.compatibility, 'breaking')
   assert.ok(found.includes('DIFF_BREAKING'))
@@ -401,20 +401,20 @@ await check('version-diff reports the removed method and the changed signature',
 })
 
 await check('version-diff treats identical trees as compatible', async () => {
-  const report = await runBridge(bridgeArgs({ mode: 'version-diff', sourceDir: oldRoot, libraryDir: oldRoot }))
+  const report = await runBridge(bridgeArgs({ mode: 'version-diff', sourceDir: oldRoot, compareTarget: oldRoot }))
   assert.equal(report.data.compatibility, 'compatible')
   assert.ok(codes(report).includes('DIFF_IDENTICAL'))
   assert.equal(report.data.counts.total, 0)
 })
 
 await check('version-diff needs a baseline tree', async () => {
-  await rejects(Promise.resolve().then(() => bridgeArgs({ mode: 'version-diff', libraryDir: newRoot })), 'E_BAD_ARGUMENT')
+  await rejects(Promise.resolve().then(() => bridgeArgs({ mode: 'version-diff', compareTarget: newRoot })), 'E_BAD_ARGUMENT')
 })
 
 await check('version-diff reports a tree without sources', async () => {
   const empty = path.join(base, 'empty')
   await mkdir(empty, { recursive: true })
-  const report = await runBridge(bridgeArgs({ mode: 'version-diff', sourceDir: oldRoot, libraryDir: empty }))
+  const report = await runBridge(bridgeArgs({ mode: 'version-diff', sourceDir: oldRoot, compareTarget: empty }))
   assert.equal(report.ok, false)
   assert.ok(codes(report).includes('DIFF_NO_SOURCES'))
 })
@@ -439,7 +439,7 @@ await check('mode tables and report schemas cover the new modes', async () => {
 })
 
 await check('rendered reports carry the mermaid block and the tables', async () => {
-  const report = await runAudit(auditArgs({ mode: 'cfg', jarPath: forgeJar, className: 'DemoMod' }))
+  const report = await runAudit(auditArgs({ mode: 'cfg', target: forgeJar, className: 'DemoMod' }))
   const blocks = renderModuleReport({}, report)
   const text = blocks.map((block) => block.text).join('\n')
   assert.match(text, /flowchart TD/)
@@ -455,7 +455,7 @@ await check('forward accepts a signal without changing its result', async () => 
 
 await check('each tool still respects its enable flag', async () => {
   await rejects(
-    Promise.resolve().then(() => parseAuditArgs({ mode: 'cfg', jarPath: forgeJar, iOwnTheRights: true }, { cwd: process.cwd(), enabled: false })),
+    Promise.resolve().then(() => parseAuditArgs({ mode: 'cfg', target: forgeJar, iOwnTheRights: true }, { cwd: process.cwd(), enabled: false })),
     'E_AUDIT_DISABLED',
   )
   await rejects(

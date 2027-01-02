@@ -74,13 +74,13 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
   const report = makeReport('api-compat', context.root, '', COPYRIGHT_NOTICE)
 
   if (args.compareWith === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'api-compat needs `compareWith`: the older source tree to compare against', {
-      hint: 'Pass `compareWith` as the path to a checkout of the previous release (its `src/main/java` is read).',
+    throw new DecompileError('E_BAD_ARGUMENT', 'api-compat needs `compareTarget`: the older source tree to compare against', {
+      hint: 'Pass `compareTarget` as the path to a checkout of the previous release (its `src/main/java` is read).',
     })
   }
   const compareRoot = path.resolve(args.cwd, args.compareWith)
   if (!(await pathExists(compareRoot))) {
-    throw new DecompileError('E_BAD_ARGUMENT', `compareWith does not exist: ${compareRoot}`, {
+    throw new DecompileError('E_BAD_ARGUMENT', `compareTarget does not exist: ${compareRoot}`, {
       hint: 'Pass the previous release: either a source checkout or its compiled jar.',
     })
   }
@@ -107,7 +107,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
     if (oldSources.length === 0) {
       report.findings.push(
         finding('warning', 'API_NO_OLD_SOURCES', `no Java sources under ${path.join(compareRoot, 'src/main/java')}`, {
-          suggestion: 'Point `compareWith` at a source checkout or at the release jar.',
+          suggestion: 'Point `compareTarget` at a source checkout or at the release jar.',
         }),
       )
       report.summary = 'no sources to compare'
@@ -309,7 +309,7 @@ export async function runApiCompat(args: ForwardToolArgs, signal?: AbortSignal):
   const file = await writeGenerated(reportFile, markdown, { dryRun: args.dryRun, overwrite: true })
   report.files.push(file)
   if (args.dryRun) report.notes.push('dryRun is on: the markdown checklist was not written.')
-  report.nextSteps.push('Run `semver` with the same `compareWith` to turn this into a version bump recommendation.')
+  report.nextSteps.push('Run `semver` with the same `compareTarget` to turn this into a version bump recommendation.')
   report.nextSteps.push('Run `refactor-patch` if the audit side already produced findings worth a patch.')
 
   report.data = {

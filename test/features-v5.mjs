@@ -234,7 +234,7 @@ async function main() {
 
   const config = normalizeConfig({ outputRoot: outRoot, generateGradleProject: true, maxConcurrentTasks: 1 })
   const ctx = { cwd: pluginRoot, pluginRoot, config }
-  const call = (jarPath, args) => executeDecompileTool({ iOwnTheRights: true, jarPath, ...args }, ctx)
+  const call = (jarPath, args) => executeDecompileTool({ iOwnTheRights: true, target: jarPath, ...args }, ctx)
 
   /* ------------------------------ signature ------------------------------ */
   const unsigned = await call(jar0, { mode: 'signature' })
@@ -309,7 +309,7 @@ async function main() {
   const changelog = await call(changelogJar, { mode: 'changelog' })
   eq('changelog: bundled file used', changelog.changelog.source, 'jar')
   check('changelog: body returned', (changelog.changelog.text ?? '').includes('demo_changelog_marker'))
-  const changelogDiff = await call(changelogJar, { mode: 'changelog', compareWith: jar0 })
+  const changelogDiff = await call(changelogJar, { mode: 'changelog', compareTarget: jar0 })
   check('changelog: diff mode accepted', changelogDiff.changelog.source === 'jar' || changelogDiff.changelog.source === 'diff')
 
   /* -------------------------------- gradle ------------------------------- */

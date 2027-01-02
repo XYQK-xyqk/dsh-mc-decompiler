@@ -9,7 +9,7 @@
 import { homedir } from 'node:os'
 import path from 'node:path'
 
-import { deprecationNotes, resolveCompareTarget, resolveTarget } from '../common/coerce.js'
+import { resolveCompareTarget, resolveTarget } from '../common/coerce.js'
 import { DecompileError } from '../core/errors.js'
 import { OWNERSHIP_DENIED_MESSAGE } from '../copyright.js'
 
@@ -171,11 +171,7 @@ export const parameters: Record<string, unknown> = {
     target: {
       type: 'string',
       description:
-        'Path to the Minecraft Java Edition mod jar (Fabric / Quilt / Forge / NeoForge). Relative paths resolve against the session working directory. Required for every mode except batch / batch-status / batch-control.\n\nv3.0.0 spelling: `target`. The old `jarPath` still works and is reported back in notes.',
-    },
-    jarPath: {
-      type: 'string',
-      description: 'Path to the mod jar. Deprecated in v3.0.0 — use `target`.',
+        'Path to the Minecraft Java Edition mod jar (Fabric / Quilt / Forge / NeoForge). Relative paths resolve against the session working directory. Required for every mode except batch / batch-status / batch-control.',
     },
     mode: {
       type: 'string',
@@ -317,12 +313,7 @@ export const parameters: Record<string, unknown> = {
     },
     compareTarget: {
       type: 'string',
-      description:
-        'mode="diff": the other decompiled source directory (the left side is outputDir). Both trees are compared file by file.\n\nv3.0.0 spelling: `compareTarget`. The old `compareWith` still works and is reported back in notes.',
-    },
-    compareWith: {
-      type: 'string',
-      description: 'mode="diff": the other tree. Deprecated in v3.0.0 — use `compareTarget`.',
+      description: 'mode="diff": the other decompiled source directory (the left side is outputDir). Both trees are compared file by file.',
     },
     diffMaxFiles: {
       type: 'integer',
@@ -526,17 +517,9 @@ export function parseToolArgs(
     })
   }
 
-  // v3.0.0 contracts. `target` and `compareTarget` are the canonical spelling of
-  // the two paths; `jarPath` and `compareWith` still parse, and the deprecation
-  // note rides in `notes` so the caller learns the new name from the report.
-  const jarTarget = resolveTarget(source, { aliases: ['jarPath', 'root', 'sourceDir'] })
-  const compareTargetResolved = resolveCompareTarget(source, {
-    aliases: ['compareWith', 'compareJarPath', 'libraryDir'],
-  })
-  const notes = [
-    ...(jarTarget === undefined ? [] : deprecationNotes(jarTarget, 'target')),
-    ...(compareTargetResolved === undefined ? [] : deprecationNotes(compareTargetResolved, 'compareTarget')),
-  ]
+  const jarTarget = resolveTarget(source, { removedAliases: ['jarPath', 'root', 'sourceDir', 'path'] })
+  const compareTargetResolved = resolveCompareTarget(source)
+  const notes: string[] = []
 
   const jarPathRaw = jarTarget?.value
   const modeRaw = readString(source, 'mode') ?? 'decompile'
@@ -551,8 +534,8 @@ export function parseToolArgs(
   const jarOptional = batchMode || mode === 'history'
 
   if (jarPathRaw === undefined && !jarOptional) {
-    throw new DecompileError('E_BAD_ARGUMENT', `Argument "jarPath" is required for mode="${mode}".`, {
-      hint: 'Point jarPath at the mod jar you own or are licensed to study.',
+    throw new DecompileError('E_BAD_ARGUMENT', `Argument "target" is required for mode="${mode}".`, {
+      hint: 'Point target at the mod jar you own or are licensed to study.',
     })
   }
 
@@ -642,15 +625,15 @@ export function parseToolArgs(
   const compareWithRaw = compareTargetResolved?.value
   const compareWith = compareWithRaw === undefined ? undefined : expandPath(compareWithRaw, options.cwd)
   if (mode === 'diff' && compareWith === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" requires compareWith (the other decompiled source directory).', {
-      hint: 'Decompile both jars first, then diff their output directories: outputDir = left, compareWith = right.',
+    throw new DecompileError('E_BAD_ARGUMENT', 'mode="diff" requires compareTarget (the other decompiled source directory).', {
+      hint: 'Decompile both jars first, then diff their output directories: outputDir = target, compareTarget = other tree.',
     })
   }
 
   const jobsRaw = readStringArray(source, 'jobs')
   const jobs = jobsRaw?.map((entry) => expandPath(entry, options.cwd))
   if (mode === 'batch' && (jobs === undefined || jobs.length === 0) && jarPath === '') {
-    throw new DecompileError('E_BAD_ARGUMENT', 'mode="batch" requires jobs (or a jarPath for a single-job queue).', {
+    throw new DecompileError('E_BAD_ARGUMENT', 'mode="batch" requires jobs (or target for a single-job queue).', {
       hint: 'Example: { mode: "batch", jobs: ["D:/mods/a.jar", "D:/mods/b.jar"], iOwnTheRights: true }.',
     })
   }

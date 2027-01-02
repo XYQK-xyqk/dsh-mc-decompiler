@@ -1,8 +1,8 @@
 /**
  * Argument parsing for `mc_mod_forward` (fifth tool).
  *
- * Generators default to `dryRun: true` — writing Java into someone else's
- * source tree is the one irreversible thing this tool must not do by accident.
+ * Generators default to not writing — writing Java into someone else's source
+ * tree is the one irreversible thing this tool must not do by accident.
  */
 
 import { DecompileError } from '../core/errors.js'
@@ -11,12 +11,11 @@ import {
   asNumber,
   asString,
   asStringArray,
-  deprecationNotes,
   oneOf,
   resolveCompareTarget,
   resolveWrite,
 } from '../common/coerce.js'
-import { COMMON_DESCRIPTIONS, DEPRECATED_ALIAS_DESCRIPTION } from '../common/coerce.js'
+import { COMMON_DESCRIPTIONS } from '../common/coerce.js'
 import { asReportTier, REPORT_TIERS, type ReportTier } from '../common/tiers.js'
 import {
   FORWARD_MODES,
@@ -161,14 +160,15 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
 
   // v3.0.0 contracts. `root` stays the path argument here, because in this
   // tool `target` already names a loader and Minecraft version.
-  const compareTarget = resolveCompareTarget(raw, { aliases: ['compareWith', 'right', 'rightPath'] })
+  const compareTarget = resolveCompareTarget(raw)
   // Generators default to not writing: this tool must not put Java into
   // someone else's source tree by accident, so an omitted  means no.
-  const write = resolveWrite(raw, { defaultWhenOmitted: false })
-  const notes = [
-    ...(compareTarget === undefined ? [] : deprecationNotes(compareTarget, 'compareTarget')),
-    ...deprecationNotes(write, 'write'),
-  ]
+  const write = resolveWrite(raw, { defaultWhenOmitted: false, removedAliases: ['dryRun'] })
+  const apply = asBoolean(raw.apply)
+  // `apply` is the canonical pack-optimize flag (not a generic write alias):
+  // it still means "rewrite the PNGs in place" without also requiring write.
+  const writes = write.value || (mode === 'pack-optimize' && apply)
+  const notes: string[] = []
 
   const locales = asStringArray(raw.locales).map((value) => value.trim().toLowerCase()).filter((value) => /^[a-z]{2,3}(?:_[a-z0-9]{2,8})?$/.test(value))
 
@@ -186,7 +186,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     translationTablePath: asString(raw.translationTablePath),
     exportPath: asString(raw.exportPath),
     outputDir: asString(raw.outputDir),
-    dryRun: !write.value,
+    dryRun: !writes,
     overwrite: asBoolean(raw.overwrite, false),
     integration,
     updateSource,
@@ -196,7 +196,7 @@ export function parseForwardArgs(raw: Record<string, unknown>, options: ParseFor
     samplePath: asString(raw.samplePath),
     loaders,
     className: asString(raw.className),
-    apply: asBoolean(raw.apply),
+    apply,
     targets,
     ci: oneOf(raw, 'ci', ['github', 'gitlab'] as const, 'github') as ForwardToolArgs['ci'],
     version: asString(raw.version),
@@ -233,7 +233,6 @@ export const forwardParameters = {
     updateSource: { type: 'string', enum: ['modrinth', 'github'], description: 'update-check mode: where releases live.' },
     datapackKind: { type: 'string', enum: ['loot-table', 'advancement', 'predicate', 'dimension'], description: 'datapack mode: which JSON to generate.' },
     write: { type: 'boolean', description: COMMON_DESCRIPTIONS.write },
-    dryRun: { type: 'boolean', description: 'Report what would be written without writing (default true).' + DEPRECATED_ALIAS_DESCRIPTION + ' `write: true` is the v3.0.0 spelling.' },
     overwrite: { type: 'boolean', description: 'Allow replacing existing generated files.' },
     maxFiles: { type: 'number', description: 'Cap on scanned project files (default 20000).' },
     configPath: { type: 'string', description: 'config-drift: the config source file to read, relative to root. Auto-discovered from *config*.java when omitted.' },
@@ -251,7 +250,6 @@ export const forwardParameters = {
     baseVersion: { type: 'string', description: 'semver: the released version to base the recommendation on. Defaults to the declared version.' },
     moduleName: { type: 'string', description: 'split-modules: name of the module being planned, when the project does not already declare one.' },
     compareTarget: { type: 'string', description: COMMON_DESCRIPTIONS.compareTarget },
-    compareWith: { type: 'string', description: 'api-compat / semver: an older source tree (or jar-free source checkout) to compare the current tree against.' },
     reportPath: { type: 'string', description: 'refactor-patch: the audit report JSON whose findings become refactor suggestions.' },
     patchMode: {
       type: 'string',

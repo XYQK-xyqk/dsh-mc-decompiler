@@ -208,12 +208,12 @@ async function runPipelineRaw(raw, context = ctx) {
     assert(result.recommended.tool === 'author_mc_mod_code', 'canonical tool')
     assert(result.recommended.suggestedArgs.mode === 'scaffold', 'suggested mode')
   })
-  await check('api-compat suggestion lists compareWith as missing and never fills it', () => {
+  await check('api-compat suggestion lists compareTarget as missing and never fills it', () => {
     const result = intent.routeIntent({ text: '检查 api 兼容和破坏性变更', target: projectDir, cwd: base })
     const compat = result.candidates.find((candidate) => candidate.ref === 'mc_mod_forward/api-compat')
     assert(compat !== undefined, 'api-compat candidate')
-    assert(compat.missingPreconditions.some((entry) => entry.includes('compareWith')), 'compareWith precondition')
-    assert(compat.suggestedArgs.compareWith === undefined && compat.suggestedArgs.root === projectDir, 'suggested args')
+    assert(compat.missingPreconditions.some((entry) => entry.includes('compareTarget')), 'compareTarget precondition')
+    assert(compat.suggestedArgs.compareTarget === undefined && compat.suggestedArgs.root === projectDir, 'suggested args')
   })
   await check('no keyword and no target falls back to common entry points', () => {
     const result = intent.routeIntent({ cwd: base })
@@ -382,17 +382,27 @@ async function runPipelineRaw(raw, context = ctx) {
     assert(off.tools.length === 7, 'tools still registered')
   })
 
-  /* ------------------------------------------------- [7] contract: aliases still accepted */
-  process.stdout.write('\n[7] v4 contract: deprecated aliases stay accepted\n')
-  await check('legacy target aliases and write inverse still parse', () => {
-    const args = schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, apply: false }, { cwd: base, enabled: true })
-    assert(args.dryRun === true && args.notes.some((note) => note.includes('keeps working through 4.x')), 'note: ' + args.notes.join(' | '))
-    const legacy = schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, dryRun: true }, { cwd: base, enabled: true })
-    assert(legacy.dryRun === true, 'dryRun alias still accepted')
+  /* ------------------------------------------------- [7] v5 contract: removed aliases rejected */
+  process.stdout.write('\n[7] v5 contract: canonical write only; removed aliases are rejected\n')
+  await check('canonical write parses and removed workspace aliases fail with E_BAD_ARGUMENT', () => {
+    const args = schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, write: true }, { cwd: base, enabled: true })
+    assert(args.dryRun === false && args.notes.length === 0, 'write: true should be a real write with no notes')
+    const dry = schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, write: false }, { cwd: base, enabled: true })
+    assert(dry.dryRun === true, 'write: false should be the dry-run form')
+    for (const [key, value] of [['apply', false], ['dryRun', true]]) {
+      let code
+      try {
+        schema.parseWorkspaceArgs({ mode: 'pipeline', preset: 'release-full', root: projectDir, [key]: value }, { cwd: base, enabled: true })
+      } catch (error) {
+        code = error && error.code
+      }
+      assert(code === 'E_BAD_ARGUMENT', key + ' alias should be rejected, got ' + String(code))
+    }
   })
-  await check('coerce deprecation wording now points at 5.0.0, not 4.0.0', async () => {
+  await check('coerce no longer exports the deprecated alias mechanism', async () => {
     const coerce = await load('common/coerce.js')
-    assert(coerce.DEPRECATED_ALIAS_DESCRIPTION.includes('5.0.0') && !coerce.DEPRECATED_ALIAS_DESCRIPTION.includes('4.0.0'), 'description: ' + coerce.DEPRECATED_ALIAS_DESCRIPTION)
+    assert(coerce.DEPRECATED_ALIAS_DESCRIPTION === undefined, 'DEPRECATED_ALIAS_DESCRIPTION must be gone')
+    assert(coerce.deprecationNotes === undefined && coerce.notesForRawArgs === undefined, 'deprecation note helpers must be gone')
   })
 
   await rm(base, { recursive: true, force: true })

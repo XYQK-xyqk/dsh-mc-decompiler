@@ -266,7 +266,7 @@ function diffSets(left: readonly string[], right: readonly string[]): { added: s
 export async function runBytecodeDiff(args: AuditToolArgs): Promise<ModuleReport> {
   const olderPath = args.compareJarPath
   if (olderPath === undefined) {
-    throw new DecompileError('E_BAD_ARGUMENT', 'compareJarPath is required for bytecode-diff')
+    throw new DecompileError('E_BAD_ARGUMENT', 'compareTarget is required for bytecode-diff')
   }
   const newer = await scanJar(args.jarPath, { maxClasses: args.maxClasses, maxClassBytes: args.maxClassBytes })
   const older = await scanJar(olderPath, { maxClasses: args.maxClasses, maxClassBytes: args.maxClassBytes })

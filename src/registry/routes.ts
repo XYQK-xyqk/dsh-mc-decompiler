@@ -156,11 +156,11 @@ export const CONVERGENCE_REDIRECTS: readonly ConvergenceRule[] = [
     reason: 'convergence-redirect',
     cluster: 'api-surface',
     align: [
-      { to: 'compareWith', from: ['sourceDir'] },
-      { to: 'root', from: ['libraryDir', 'compareTarget', 'root', 'target'] },
+      { to: 'compareTarget', from: ['sourceDir'] },
+      { to: 'root', from: ['compareTarget', 'root', 'target'] },
     ],
     drop: ['sourceDir', 'libraryDir', 'compareTarget', 'root', 'target', 'compareWith', 'compareJarPath'],
-    note: 'API-signature compatibility grading is owned by mc_mod_forward/api-compat. sourceDir (the older tree) becomes compareWith; libraryDir / root (the newer tree) becomes root.',
+    note: 'API-signature compatibility grading is owned by mc_mod_forward/api-compat. sourceDir (the older tree) becomes compareTarget; compareTarget (the newer tree) becomes root.',
   },
   {
     from: 'mc_mod_toolkit/changelog',
@@ -168,12 +168,12 @@ export const CONVERGENCE_REDIRECTS: readonly ConvergenceRule[] = [
     reason: 'convergence-alias',
     cluster: 'source-diff',
     align: [
-      { to: 'target', from: ['left', 'leftPath'] },
-      { to: 'compareTarget', from: ['compareTarget', 'right', 'rightPath', 'compareWith', 'compareJarPath'] },
+      { to: 'target', from: ['left'] },
+      { to: 'compareTarget', from: ['compareTarget'] },
     ],
     drop: ['root', 'left', 'leftPath', 'right', 'rightPath', 'target', 'compareTarget', 'compareWith', 'compareJarPath', 'libraryDir', 'title', 'version'],
     requiresOwnershipConfirmation: true,
-    note: 'Two-tree text diff is owned by decompile_mc_mod_jar/diff; toolkit.changelog is its alias (a hash/churn summary). left becomes target (a source directory, no jar gate), right becomes compareTarget. The caller must already carry iOwnTheRights: true; without it the legacy changelog runs unchanged.',
+    note: 'Two-tree text diff is owned by decompile_mc_mod_jar/diff; toolkit.changelog is its alias (a hash/churn summary). left becomes target (a source directory, no jar gate), compareTarget stays compareTarget. The caller must already carry iOwnTheRights: true; without it the legacy changelog runs unchanged.',
   },
 ]
 
@@ -183,7 +183,7 @@ export const KIND_COUNTERPARTS: readonly KindCounterpartRule[] = [
     when: 'workspace',
     to: 'mc_mod_toolkit/arch',
     cluster: 'architecture',
-    align: [{ to: 'root', from: ['target', 'jarPath', 'root', 'sourceDir'] }],
+    align: [{ to: 'root', from: ['target'] }],
     drop: ['target', 'jarPath', 'root', 'sourceDir', 'compareTarget', 'compareWith', 'compareJarPath', 'libraryDir'],
     requiresOriginalityConfirmation: true,
     note: 'arch-map is the jar-side package architecture view; for a project directory the source-side counterpart is mc_mod_toolkit/arch.',
@@ -204,12 +204,12 @@ export const KIND_COUNTERPARTS: readonly KindCounterpartRule[] = [
     to: 'mc_mod_audit/bytecode-diff',
     cluster: 'compiled-diff',
     align: [
-      { to: 'compareJarPath', from: ['sourceDir'] },
-      { to: 'target', from: ['libraryDir', 'compareTarget', 'root', 'target'] },
+      { to: 'compareTarget', from: ['sourceDir'] },
+      { to: 'target', from: ['compareTarget', 'target'] },
     ],
-    drop: ['root', 'target', 'libraryDir', 'compareTarget', 'sourceDir'],
+    drop: ['root', 'target', 'libraryDir', 'compareTarget', 'sourceDir', 'compareWith', 'compareJarPath'],
     requiresOwnershipConfirmation: true,
-    note: 'version-diff grades two decompiled trees; when its sourceDir is a jar the compiled-artifact counterpart is mc_mod_audit/bytecode-diff. sourceDir (the older side) becomes compareJarPath; libraryDir (the newer side) becomes target. Requires the caller to pass iOwnTheRights: true.',
+    note: 'version-diff grades two decompiled trees; when its sourceDir is a jar the compiled-artifact counterpart is mc_mod_audit/bytecode-diff. sourceDir (the older side) becomes compareTarget; compareTarget (the newer side) becomes target. Requires the caller to pass iOwnTheRights: true.',
   },
 ]
 

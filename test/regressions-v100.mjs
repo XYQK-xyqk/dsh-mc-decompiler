@@ -49,7 +49,7 @@ const base = await mkdtemp(path.join(tmpdir(), 'dsh-v100-'))
 process.env.MC_WORKSPACE_HOME = path.join(base, 'ws')
 
 const auditArgs = (raw) =>
-  parseAuditArgs({ jarPath, iOwnTheRights: true, ...raw }, { cwd: base, enabled: true, deep: true })
+  parseAuditArgs({ target: jarPath, iOwnTheRights: true, ...raw }, { cwd: base, enabled: true, deep: true })
 
 try {
   process.stdout.write('[1] bytecode rule files round-trip\n')
@@ -72,13 +72,13 @@ try {
 
   process.stdout.write('[3] a capped scan says it was capped\n')
   const capped = await runAudit(
-    parseAuditArgs({ jarPath: forgeJar, iOwnTheRights: true, mode: 'strings', maxClasses: 1 }, { cwd: base, enabled: true, deep: true }),
+    parseAuditArgs({ target: forgeJar, iOwnTheRights: true, mode: 'strings', maxClasses: 1 }, { cwd: base, enabled: true, deep: true }),
   )
   const notice = capped.findings.find((item) => item.code === 'SCAN_TRUNCATED')
   check('truncation is reported', notice !== undefined)
   check('the notice counts what it dropped', /skipped \d+/.test(notice?.message ?? ''), notice?.message)
   const full = await runAudit(
-    parseAuditArgs({ jarPath: forgeJar, iOwnTheRights: true, mode: 'strings' }, { cwd: base, enabled: true, deep: true }),
+    parseAuditArgs({ target: forgeJar, iOwnTheRights: true, mode: 'strings' }, { cwd: base, enabled: true, deep: true }),
   )
   check('an uncapped scan stays quiet', full.findings.every((item) => item.code !== 'SCAN_TRUNCATED'))
 
@@ -111,7 +111,7 @@ try {
     const root = path.join(base, 'jei')
     await rm(root, { recursive: true, force: true })
     const args = parseForwardArgs(
-      { mode: 'jei', root, modId: 'demomod', target: 'forge 1.20.1', integration: 'jei', dryRun: false, overwrite: true },
+      { mode: 'jei', root, modId: 'demomod', target: 'forge 1.20.1', integration: 'jei', write: true, overwrite: true },
       { cwd: base, enabled: true },
     )
     const report = await runForward(args)
@@ -128,7 +128,7 @@ try {
     const root = path.join(base, 'matrix')
     await rm(root, { recursive: true, force: true })
     const args = parseForwardArgs(
-      { mode: 'build-matrix', root, modId: 'demomod', targets: ['neoforge 1.21.11', 'forge 1.20.1'], dryRun: false, overwrite: true },
+      { mode: 'build-matrix', root, modId: 'demomod', targets: ['neoforge 1.21.11', 'forge 1.20.1'], write: true, overwrite: true },
       { cwd: base, enabled: true, engineering: true },
     )
     const report = await runForward(args)
@@ -179,7 +179,7 @@ try {
 
   const encodedStrings = await runAudit(
     parseAuditArgs(
-      { jarPath: path.join(here, 'fixtures', 'demo-encoded.jar'), iOwnTheRights: true, mode: 'strings' },
+      { target: path.join(here, 'fixtures', 'demo-encoded.jar'), iOwnTheRights: true, mode: 'strings' },
       { cwd: base, enabled: true, deep: true },
     ),
   )
@@ -212,15 +212,13 @@ try {
   // A JiJ wrapper (Fabric API, multi-version jars) holds every class inside a
   // nested jar, so a bare "0 class(es)" reads as a broken plugin.
   const inspectNested = await (async () => {
-    const { parseToolArgs } = await import('../lib/tool/schema.js')
     const { executeDecompileTool } = await import('../lib/tool/execute.js')
     const { normalizeConfig } = await import('../lib/config.js')
     const context = { cwd: base, pluginRoot: path.join(here, '..'), enabled: true, config: normalizeConfig({}) }
-    const args = parseToolArgs(
-      { iOwnTheRights: true, jarPath: path.join(here, 'fixtures', 'demo-nested.jar'), mode: 'inspect' },
+    return executeDecompileTool(
+      { iOwnTheRights: true, target: path.join(here, 'fixtures', 'demo-nested.jar'), mode: 'inspect' },
       context,
     )
-    return executeDecompileTool(args, context)
   })()
   check(
     'a nested-jar-only jar explains the 0 classes',

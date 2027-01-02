@@ -199,7 +199,7 @@ await zipper.writeZip(hostJar, [
   { name: 'META-INF/jars/bison-lib.jar', data: new Uint8Array(await readFile(bisonPayload)) },
 ])
 
-const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: hostJar }))
 const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
 
 await check('an output exception is a review row, not a conflict', async () => {

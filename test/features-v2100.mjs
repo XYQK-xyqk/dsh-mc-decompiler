@@ -217,7 +217,7 @@ await zipper.writeZip(hostJar, [
   { name: 'META-INF/jars/closed-lib.jar', data: new Uint8Array(await readFile(closedPayload)) },
 ])
 
-const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', jarPath: hostJar }))
+const bundle = await auditRun.runAudit(auditArgs({ mode: 'license-audit', target: hostJar }))
 const rowOf = (fragment) => bundle.data.matrix.find((row) => row.component.includes(fragment))
 
 await check('a custom reference is a warning that names it, not a guess', async () => {

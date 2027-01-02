@@ -77,13 +77,13 @@ async function project(files) {
 }
 
 async function compat(older, current) {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareTarget: older }))
   const rows = report.data?.tables?.find((table) => table.title === 'Breaking changes')?.rows ?? []
   return { report, rows, breaking: Number(report.data?.breaking ?? 0) }
 }
 
 async function nextVersion(older, current) {
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareWith: older }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'semver', root: current, compareTarget: older }))
   return report.data?.next
 }
 
@@ -271,7 +271,7 @@ process.stdout.write('\n[4] contract')
 await check('the api-compat notes name the bound a variance compiles to', async () => {
   const older = await project(kotlinApi('    fun covariant(): List<out Foo> = emptyList()'))
   const current = await project(kotlinApi('    fun covariant(): List<in Foo> = emptyList()'))
-  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareWith: older }))
+  const report = await forwardRun.runForward(forwardArgs({ mode: 'api-compat', root: current, compareTarget: older }))
   const text = (report.notes ?? []).join('\n')
   assert(text.includes('List<out Foo>') && text.includes('? extends Foo'), 'the notes do not explain the projection')
   assert(text.includes('direction'), 'the notes do not mention the direction')

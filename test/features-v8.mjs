@@ -220,7 +220,7 @@ await check('class rename plans every reference without touching the disk', asyn
 })
 
 await check('class rename applies the plan when dryRun is false', async () => {
-  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'class', renameFrom: 'OldThing', renameTo: 'NewThing', dryRun: false }))
+  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'class', renameFrom: 'OldThing', renameTo: 'NewThing', write: true }))
   assert(report.data.applied === true, `not applied: ${JSON.stringify(report.findings)}`)
   assert(!(await exists(renameDir, `${R_JAVA}/OldThing.java`)), 'old file must be removed')
   assert(await exists(renameDir, `${R_JAVA}/NewThing.java`), 'new file must exist')
@@ -234,7 +234,7 @@ await check('class rename applies the plan when dryRun is false', async () => {
 
 await check('class rename refuses to overwrite an existing type', async () => {
   await write(renameDir, `${R_JAVA}/Taken.java`, 'package com.example.demo;\npublic class Taken {}\n')
-  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'class', renameFrom: 'NewThing', renameTo: 'Taken', dryRun: false }))
+  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'class', renameFrom: 'NewThing', renameTo: 'Taken', write: true }))
   assert(report.data.applied === false, 'conflict must block the write')
   assert(report.findings.some((entry) => entry.code === 'RENAME_CONFLICT'), 'RENAME_CONFLICT missing')
   assert(await exists(renameDir, `${R_JAVA}/NewThing.java`), 'the source must stay in place on conflict')
@@ -264,7 +264,7 @@ await check('registryId rename derives the namespace from assets when metadata i
 })
 
 await check('registryId rename applies and rewrites the texture path', async () => {
-  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'registryId', renameFrom: 'old_thing', renameTo: 'new_ingot', dryRun: false }))
+  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'registryId', renameFrom: 'old_thing', renameTo: 'new_ingot', write: true }))
   assert(report.data.applied === true, `not applied: ${JSON.stringify(report.findings)}`)
   const model = JSON.parse(await read(renameDir, 'src/main/resources/assets/demo/models/item/new_ingot.json'))
   assert(model.textures.layer0 === 'demo:item/new_ingot', `texture path was ${model.textures.layer0}`)
@@ -275,7 +275,7 @@ await check('registryId rename applies and rewrites the texture path', async () 
 })
 
 await check('langKey rename edits both the lang files and the code call', async () => {
-  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'langKey', renameFrom: 'gui.demo.title', renameTo: 'gui.demo.heading', dryRun: false }))
+  const report = await runToolkit(args({ mode: 'rename', root: renameDir, renameKind: 'langKey', renameFrom: 'gui.demo.title', renameTo: 'gui.demo.heading', write: true }))
   assert(report.data.applied === true, `not applied: ${JSON.stringify(report.findings)}`)
   const lang = JSON.parse(await read(renameDir, 'src/main/resources/assets/demo/lang/en_us.json'))
   assert('gui.demo.heading' in lang, 'lang key not renamed')
@@ -295,7 +295,7 @@ await check('langKey rename rewrites translatable calls', async () => {
     '',
   ].join('\n'))
   await write(target, 'src/main/resources/assets/demo/lang/en_us.json', JSON.stringify({ 'gui.demo.title': 'Demo' }, null, 2))
-  const report = await runToolkit(args({ mode: 'rename', root: target, renameKind: 'langKey', renameFrom: 'gui.demo.title', renameTo: 'gui.demo.heading', dryRun: false }))
+  const report = await runToolkit(args({ mode: 'rename', root: target, renameKind: 'langKey', renameFrom: 'gui.demo.title', renameTo: 'gui.demo.heading', write: true }))
   assert(report.data.applied === true, `not applied: ${JSON.stringify(report.findings)}`)
   assert((await read(target, `${R_JAVA}/Screen.java`)).includes('"gui.demo.heading"'), 'translatable call not rewritten')
   assert('gui.demo.heading' in JSON.parse(await read(target, 'src/main/resources/assets/demo/lang/en_us.json')), 'lang key not rewritten')
@@ -307,7 +307,7 @@ await check('package rename moves the tree and rewrites the declaration', async 
   await write(target, 'src/main/java/com/example/other/User.java', 'package com.example.other;\n\nimport com.example.oldmod.Thing;\n\npublic class User {}\n')
   const planned = await runToolkit(args({ mode: 'rename', root: target, renameKind: 'package', renameFrom: 'com.example.oldmod', renameTo: 'com.example.newmod' }))
   assert(planned.data.renames.some((entry) => entry.to === 'src/main/java/com/example/newmod/Thing.java'), 'package move not planned')
-  const applied = await runToolkit(args({ mode: 'rename', root: target, renameKind: 'package', renameFrom: 'com.example.oldmod', renameTo: 'com.example.newmod', dryRun: false }))
+  const applied = await runToolkit(args({ mode: 'rename', root: target, renameKind: 'package', renameFrom: 'com.example.oldmod', renameTo: 'com.example.newmod', write: true }))
   assert(applied.data.applied === true, `not applied: ${JSON.stringify(applied.findings)}`)
   assert(await exists(target, 'src/main/java/com/example/newmod/Thing.java'), 'file did not move')
   assert(!(await exists(target, 'src/main/java/com/example/oldmod/Thing.java')), 'old package directory still holds the file')

@@ -53,7 +53,7 @@ async function check(name, fn) {
   }
 }
 
-const auditArgs = (raw) => parseAuditArgs({ mode: raw.mode, jarPath: raw.jarPath, iOwnTheRights: true, ...raw }, { cwd: base, enabled: true })
+  const auditArgs = (raw) => parseAuditArgs({ iOwnTheRights: true, ...raw }, { cwd: base, enabled: true })
 const forwardArgs = (raw) => parseForwardArgs({ ...raw }, { cwd: base, enabled: true })
 const bridgeArgs = (raw) => parseBridgeArgs({ ...raw }, { cwd: base, enabled: true })
 const workspaceArgs = (raw) => parseWorkspaceArgs({ ...raw }, { cwd: base, enabled: true })
@@ -74,7 +74,7 @@ async function writeTree(root, files) {
 process.stdout.write('\n[1] audit — dataflow, interpret, pipeline, mixin-trace, arch-map, semantic-rules\n')
 
 await check('dataflow traces a literal across methods and draws it', async () => {
-  const report = await runAudit(auditArgs({ mode: 'dataflow', jarPath: deepJar, value: 'demo' }))
+  const report = await runAudit(auditArgs({ mode: 'dataflow', target: deepJar, value: 'demo' }))
   assert(report.ok, `expected ok, got ${codes(report).join(',')}`)
   assert(report.data.chains >= 1, `expected at least one chain, got ${report.data.chains}`)
   assert(has(report, 'DATAFLOW_PATH'), 'DATAFLOW_PATH missing')
@@ -86,7 +86,7 @@ await check('dataflow traces a literal across methods and draws it', async () =>
 await check('dataflow without a seed is an argument error', async () => {
   let code
   try {
-    await runAudit(auditArgs({ mode: 'dataflow', jarPath: deepJar }))
+    await runAudit(auditArgs({ mode: 'dataflow', target: deepJar }))
   } catch (error) {
     code = error.code
   }
@@ -94,7 +94,7 @@ await check('dataflow without a seed is an argument error', async () => {
 })
 
 await check('interpret actually runs a static decryptor and recovers the plaintext', async () => {
-  const report = await runAudit(auditArgs({ mode: 'interpret', jarPath: deepJar }))
+  const report = await runAudit(auditArgs({ mode: 'interpret', target: deepJar }))
   assert(report.ok, 'expected ok')
   assert(report.data.candidates >= 1, `expected candidates, got ${report.data.candidates}`)
   assert(report.data.recovered >= 1, `expected a recovered literal, got ${report.data.recovered}`)
@@ -104,7 +104,7 @@ await check('interpret actually runs a static decryptor and recovers the plainte
 })
 
 await check('obfuscation-pipeline scores layers and hard points', async () => {
-  const report = await runAudit(auditArgs({ mode: 'obfuscation-pipeline', jarPath: deepJar }))
+  const report = await runAudit(auditArgs({ mode: 'obfuscation-pipeline', target: deepJar }))
   assert(report.ok, 'expected ok')
   assert(Array.isArray(report.data.layerIds), 'layerIds must be an array')
   assert(typeof report.data.difficulty === 'number' && report.data.difficulty >= 0 && report.data.difficulty <= 100, `difficulty was ${report.data.difficulty}`)
@@ -113,7 +113,7 @@ await check('obfuscation-pipeline scores layers and hard points', async () => {
 })
 
 await check('mixin-trace walks vanilla → injection → logic → external', async () => {
-  const report = await runAudit(auditArgs({ mode: 'mixin-trace', jarPath: mixinJar, depth: 3 }))
+  const report = await runAudit(auditArgs({ mode: 'mixin-trace', target: mixinJar, depth: 3 }))
   assert(report.ok, `expected ok, got ${codes(report).join(',')}`)
   assert(report.data.traces >= 1, `expected traces, got ${report.data.traces}`)
   assert(has(report, 'TRACE_CHAIN'), 'TRACE_CHAIN missing')
@@ -124,7 +124,7 @@ await check('mixin-trace walks vanilla → injection → logic → external', as
 })
 
 await check('arch-map groups packages and names entry points', async () => {
-  const report = await runAudit(auditArgs({ mode: 'arch-map', jarPath: forgeJar }))
+  const report = await runAudit(auditArgs({ mode: 'arch-map', target: forgeJar }))
   assert(report.ok, `expected ok, got ${codes(report).join(',')}`)
   assert(report.data.groups >= 1, 'no groups')
   assert(String(report.data.mermaid).includes('flowchart'), 'mermaid diagram missing')
@@ -132,7 +132,7 @@ await check('arch-map groups packages and names entry points', async () => {
 })
 
 await check('semantic-rules finds a tainted exec on its own', async () => {
-  const report = await runAudit(auditArgs({ mode: 'semantic-rules', jarPath: deepJar }))
+  const report = await runAudit(auditArgs({ mode: 'semantic-rules', target: deepJar }))
   assert(has(report, 'SEM_EXEC_TAINTED'), `expected SEM_EXEC_TAINTED, got ${codes(report).join(',')}`)
   assert(report.data.matches >= 1, 'no matches recorded')
   assert(report.data.source.includes('built-in'), `source was ${report.data.source}`)
@@ -141,7 +141,7 @@ await check('semantic-rules finds a tainted exec on its own', async () => {
 await check('semantic-rules accepts a custom ruleset', async () => {
   const rulesPath = path.join(base, 'semantic-rules.json')
   await writeFile(rulesPath, JSON.stringify({ version: 1, rules: [{ id: 'HOUSE_NO_PRINTLN', severity: 'warning', message: 'house style: no println', any: ['PrintStream.println'] }] }), 'utf8')
-  const report = await runAudit(auditArgs({ mode: 'semantic-rules', jarPath: deepJar, rulesPath }))
+  const report = await runAudit(auditArgs({ mode: 'semantic-rules', target: deepJar, rulesPath }))
   assert(report.ok, 'expected ok')
   assert(report.data.rules === 1, `expected 1 rule, got ${report.data.rules}`)
   assert(has(report, 'HOUSE_NO_PRINTLN'), `custom rule did not fire: ${codes(report).join(',')}`)
@@ -150,7 +150,7 @@ await check('semantic-rules accepts a custom ruleset', async () => {
 await check('semantic-rules exports its library', async () => {
   const outputDir = path.join(base, 'semantic-export')
   await mkdir(outputDir, { recursive: true })
-  await runAudit(auditArgs({ mode: 'semantic-rules', jarPath: deepJar, exportRules: true, outputDir }))
+  await runAudit(auditArgs({ mode: 'semantic-rules', target: deepJar, exportRules: true, outputDir }))
   const written = path.join(outputDir, 'mc-mod-semantic-rules.json')
   assert(existsSync(written), 'rule library was not written')
   const parsed = JSON.parse(await readFile(written, 'utf8'))
@@ -158,7 +158,7 @@ await check('semantic-rules exports its library', async () => {
 })
 
 await check('cfg draws a method as basic blocks', async () => {
-  const report = await runAudit(auditArgs({ mode: 'cfg', jarPath: deepJar, className: 'Secrets', method: 'decode' }))
+  const report = await runAudit(auditArgs({ mode: 'cfg', target: deepJar, className: 'Secrets', method: 'decode' }))
   assert(report.ok, `expected ok, got ${codes(report).join(',')}`)
   assert(has(report, 'CFG_METHOD'), 'CFG_METHOD missing')
   assert(String(report.data.mermaid).includes('flowchart TD'), 'mermaid flowchart missing')
@@ -166,21 +166,21 @@ await check('cfg draws a method as basic blocks', async () => {
 })
 
 await check('constants traces a literal to its use', async () => {
-  const report = await runAudit(auditArgs({ mode: 'constants', jarPath: deepJar, value: 'demo' }))
+  const report = await runAudit(auditArgs({ mode: 'constants', target: deepJar, value: 'demo' }))
   assert(report.ok, 'expected ok')
   assert(has(report, 'CONSTANT_HIT'), `expected CONSTANT_HIT, got ${codes(report).join(',')}`)
   assert(report.data.hits.length >= 1, 'no hits')
 })
 
 await check('callchain reports the jar boundary', async () => {
-  const report = await runAudit(auditArgs({ mode: 'callchain', jarPath: deepJar, fromClass: 'Secrets', depth: 3 }))
+  const report = await runAudit(auditArgs({ mode: 'callchain', target: deepJar, fromClass: 'Secrets', depth: 3 }))
   assert(report.ok, 'expected ok')
   assert(report.data.edges >= 1, 'no edges')
   assert(Array.isArray(report.data.boundary) && report.data.boundary.length >= 1, 'no boundary crossings')
 })
 
 await check('locate maps a stack trace back to a class', async () => {
-  const report = await runAudit(auditArgs({ mode: 'locate', jarPath: deepJar, sample: 'java.lang.NullPointerException\n\tat com.example.demo.deep.Secrets.decode(Secrets.java:8)' }))
+  const report = await runAudit(auditArgs({ mode: 'locate', target: deepJar, sample: 'java.lang.NullPointerException\n\tat com.example.demo.deep.Secrets.decode(Secrets.java:8)' }))
   assert(report.ok, 'expected ok')
   assert(has(report, 'LOCATE_CANDIDATE'), `expected LOCATE_CANDIDATE, got ${codes(report).join(',')}`)
   assert(report.data.candidates[0].className === 'com.example.demo.deep.Secrets', `top candidate was ${report.data.candidates[0].className}`)
@@ -189,7 +189,7 @@ await check('locate maps a stack trace back to a class', async () => {
 await check('deep modes still refuse a missing ownership confirmation', async () => {
   let code
   try {
-    parseAuditArgs({ mode: 'semantic-rules', jarPath: deepJar }, { cwd: base, enabled: true })
+    parseAuditArgs({ mode: 'semantic-rules', target: deepJar }, { cwd: base, enabled: true })
   } catch (error) {
     code = error.code
   }
@@ -208,7 +208,7 @@ await writeTree(project, {
 })
 
 await check('platform-wrapper writes the seam and both service files', async () => {
-  const report = await runForward(forwardArgs({ mode: 'platform-wrapper', root: project, loaders: ['forge', 'neoforge'], target: 'neoforge 1.21.1', dryRun: false }))
+  const report = await runForward(forwardArgs({ mode: 'platform-wrapper', root: project, loaders: ['forge', 'neoforge'], target: 'neoforge 1.21.1', write: true }))
   assert(has(report, 'PLATFORM_WRAPPER_GENERATED'), `expected PLATFORM_WRAPPER_GENERATED, got ${codes(report).join(',')}`)
   const platform = path.join(project, 'common/src/main/java/com/example/demo/platform/IPlatform.java')
   assert(existsSync(platform), 'IPlatform.java was not written')
@@ -238,7 +238,7 @@ await check('semantic-migrate exports a migration plan', async () => {
 })
 
 await check('branch-tests generates a parameterised JUnit test', async () => {
-  const report = await runForward(forwardArgs({ mode: 'branch-tests', root: project, className: 'DemoMod', dryRun: false }))
+  const report = await runForward(forwardArgs({ mode: 'branch-tests', root: project, className: 'DemoMod', write: true }))
   assert(has(report, 'BRANCH_TESTS_GENERATED'), `expected BRANCH_TESTS_GENERATED, got ${codes(report).join(',')}`)
   const testFile = path.join(project, 'src/test/java/com/example/demo/DemoModBranchTest.java')
   assert(existsSync(testFile), 'test file was not written')
@@ -314,7 +314,7 @@ await writeTree(newTree, {
 })
 
 await check('semantic-diff separates reformatting from a logic edit', async () => {
-  const report = await runBridge(bridgeArgs({ mode: 'semantic-diff', sourceDir: oldTree, libraryDir: newTree }))
+  const report = await runBridge(bridgeArgs({ mode: 'semantic-diff', sourceDir: oldTree, compareTarget: newTree }))
   assert(report.ok, `expected ok, got ${codes(report).join(',')}`)
   assert(typeof report.data.counts === 'object', 'counts missing')
   assert(report.data.counts.identical + report.data.counts.rewrite >= 1, `reformatting was not recognised: ${JSON.stringify(report.data.counts)}`)
@@ -412,7 +412,7 @@ await check('a second workspace does not inherit the first one\'s facts', async 
 })
 
 await check('switch and delete change the store, dry run does not', async () => {
-  const dry = await runWorkspace(workspaceArgs({ mode: 'workspace', action: 'create', name: 'third', root: workspaceProject, dryRun: true }))
+  const dry = await runWorkspace(workspaceArgs({ mode: 'workspace', action: 'create', name: 'third', root: workspaceProject, write: false }))
   assert(has(dry, 'WORKSPACE_CREATED'), 'dry run should still report the plan')
   let listed = await runWorkspace(workspaceArgs({ mode: 'workspace', action: 'list' }))
   assert(listed.data.workspaces.length === 2, 'dry run wrote to the store')
@@ -482,8 +482,8 @@ await check('the workspace report renders through the shared renderer', async ()
 
 await check('every new mode renders without throwing', async () => {
   const reports = [
-    await runAudit(auditArgs({ mode: 'arch-map', jarPath: forgeJar })),
-    await runAudit(auditArgs({ mode: 'obfuscation-pipeline', jarPath: deepJar })),
+    await runAudit(auditArgs({ mode: 'arch-map', target: forgeJar })),
+    await runAudit(auditArgs({ mode: 'obfuscation-pipeline', target: deepJar })),
     await runWorkspace(workspaceArgs({ mode: 'context' })),
   ]
   for (const report of reports) {

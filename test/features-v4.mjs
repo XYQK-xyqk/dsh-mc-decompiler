@@ -85,14 +85,14 @@ async function main() {
       { name: 'com/locked/Secret.class', data: fake },
     ])
 
-    const preflight = await run({ jarPath: encryptedJar, mode: 'preflight' })
+    const preflight = await run({ target: encryptedJar, mode: 'preflight' })
     check('preflight verdict encrypted', preflight.encryption?.verdict === 'encrypted', preflight.encryption?.verdict)
     check('preflight bad class magic counted', (preflight.encryption?.badClassMagic ?? 0) >= 1)
     check('preflight reports a risk', (preflight.preflight?.risks ?? []).some((risk) => risk.level === 'high'))
 
     let blocked
     try {
-      await run({ jarPath: encryptedJar, mode: 'decompile', outputDir: path.join(workDir, 'encrypted-out') })
+      await run({ target: encryptedJar, mode: 'decompile', outputDir: path.join(workDir, 'encrypted-out') })
     } catch (error) {
       blocked = error
     }
@@ -102,7 +102,7 @@ async function main() {
     // ---------------------------------------------------------------- [2] batch pause
     process.stdout.write('\n[2] batch pause/resume\n')
     const batch = await run({
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'batch',
       jobs: [fabricJar, forgeJar],
       batchConcurrency: 1,
@@ -126,13 +126,13 @@ async function main() {
 
     // ---------------------------------------------------------------- [3] dependencies
     process.stdout.write('\n[3] mod dependencies\n')
-    const fabricDeps = await run({ jarPath: fabricJar, mode: 'dependencies' })
+    const fabricDeps = await run({ target: fabricJar, mode: 'dependencies' })
     const fabricIds = (fabricDeps.dependencies?.entries ?? []).map((entry) => entry.id)
     check('fabric dependencies parsed', fabricDeps.dependencies?.total > 0, String(fabricDeps.dependencies?.total))
     check('fabric dependency includes minecraft', fabricIds.includes('minecraft'), fabricIds.join(','))
     check('fabric dependency includes fabricloader', fabricIds.includes('fabricloader'), fabricIds.join(','))
 
-    const forgeDeps = await run({ jarPath: forgeJar, mode: 'dependencies' })
+    const forgeDeps = await run({ target: forgeJar, mode: 'dependencies' })
     const forgeIds = (forgeDeps.dependencies?.entries ?? []).map((entry) => entry.id)
     check('forge dependencies parsed', forgeDeps.dependencies?.total > 0, String(forgeDeps.dependencies?.total))
     check('forge dependency includes minecraft', forgeIds.includes('minecraft'), forgeIds.join(','))
@@ -156,7 +156,7 @@ async function main() {
     const tinyFile = path.join(workDir, 'inline.tiny')
     await writeFile(tinyFile, 'v1\tofficial\tnamed\nCLASS\ta\tnet/minecraft/class_1\n')
     const tinyJar = await run({
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'inspect',
       mappingsSource: 'file',
       mappingsPath: tinyFile,
@@ -166,16 +166,16 @@ async function main() {
     // ---------------------------------------------------------------- [5] diff two jars
     process.stdout.write('\n[5] source diff\n')
     const tree = path.join(workDir, 'tree')
-    const decompiled = await run({ jarPath: fabricJar, mode: 'decompile', outputDir: tree, decompiler: 'vineflower' })
+    const decompiled = await run({ target: fabricJar, mode: 'decompile', outputDir: tree, decompiler: 'vineflower' })
     check('decompile produced sources', (decompiled.output?.filesWritten ?? 0) > 0)
     const rightTree = path.join(workDir, 'tree-right')
     await cp(tree, rightTree, { recursive: true })
     const demoFile = path.join(rightTree, 'com', 'example', 'demo', 'DemoMod.java')
     await writeFile(demoFile, `${await readFile(demoFile, 'utf8')}\n// edited for the diff test\n`)
     const diff = await run({
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'diff',
-      compareWith: rightTree,
+      compareTarget: rightTree,
       outputDir: tree,
     })
     check('diff compared files', (diff.diff?.filesCompared ?? 0) > 0, String(diff.diff?.filesCompared))
@@ -185,7 +185,7 @@ async function main() {
     // ---------------------------------------------------------------- [6] UML export
     process.stdout.write('\n[6] UML export\n')
     const umlDir = path.join(workDir, 'uml')
-    const uml = await run({ jarPath: fabricJar, mode: 'uml', outputDir: umlDir, umlFormat: 'both' })
+    const uml = await run({ target: fabricJar, mode: 'uml', outputDir: umlDir, umlFormat: 'both' })
     check('uml classes collected', (uml.uml?.classes ?? 0) > 0, String(uml.uml?.classes))
     check('uml plantuml written', uml.uml?.plantUmlPath !== undefined && (await exists(uml.uml.plantUmlPath)))
     check('uml markdown written', uml.uml?.markdownPath !== undefined && (await exists(uml.uml.markdownPath)))
@@ -195,17 +195,17 @@ async function main() {
 
     // ---------------------------------------------------------------- [7] keyword search
     process.stdout.write('\n[7] source search\n')
-    const hit = await run({ jarPath: fabricJar, mode: 'search', outputDir: tree, query: 'DemoMod' })
+    const hit = await run({ target: fabricJar, mode: 'search', outputDir: tree, query: 'DemoMod' })
     check('search finds the class name', (hit.search?.matches ?? 0) > 0, String(hit.search?.matches))
 
     // ---------------------------------------------------------------- [8] resources
     process.stdout.write('\n[8] resource extraction\n')
-    const res = await run({ jarPath: fabricJar, mode: 'resources', outputDir: path.join(workDir, 'res'), resourceTypes: ['lang', 'json'] })
+    const res = await run({ target: fabricJar, mode: 'resources', outputDir: path.join(workDir, 'res'), resourceTypes: ['lang', 'json'] })
     check('resources matched', (res.resources?.matched ?? 0) > 0, String(res.resources?.matched))
 
     // ---------------------------------------------------------------- [9] metadata viewer
     process.stdout.write('\n[9] metadata viewer\n')
-    const meta = await run({ jarPath: fabricJar, mode: 'metadata', outputDir: path.join(workDir, 'meta') })
+    const meta = await run({ target: fabricJar, mode: 'metadata', outputDir: path.join(workDir, 'meta') })
     check('metadata loader detected', meta.metadataView?.loader === 'fabric', String(meta.metadataView?.loader))
     check('metadata lists fields', (meta.metadataView?.fields ?? []).length > 0)
     check('metadata markdown written', meta.metadataView?.markdownPath !== undefined && (await exists(meta.metadataView.markdownPath)))
@@ -216,7 +216,7 @@ async function main() {
     process.stdout.write('\n[10] layered packaging\n')
     const zipPath = path.join(workDir, 'bundle.zip')
     const pack = await run({
-      jarPath: fabricJar,
+      target: fabricJar,
       mode: 'package',
       outputDir: tree,
       packagePath: zipPath,
@@ -237,7 +237,7 @@ async function main() {
       tool: 'decompile_mc_mod_jar',
       mode: 'inspect',
       ok: true,
-      jarPath: fabricJar,
+      target: fabricJar,
       durationMs: 12,
     })
     const hist = await readHistory(historyFile)

@@ -110,9 +110,9 @@ try {
   check('pass-through result carries no meta key', !('meta' in inspect), JSON.stringify(Object.keys(inspect)))
   const auditNative = await byName.mc_mod_audit.execute({ mode: 'native', target: fixtureJar, iOwnTheRights: true }, exec)
   check('audit native on a jar runs unchanged', auditNative.mode === 'native' && auditNative.ok === true && !('meta' in auditNative))
-  const passMissing = decideRouting('mc_mod_audit', { mode: 'strings', jarPath: path.join(tmp, 'nope.jar'), iOwnTheRights: true }, { cwd: tmp })
+  const passMissing = decideRouting('mc_mod_audit', { mode: 'strings', target: path.join(tmp, 'nope.jar'), iOwnTheRights: true }, { cwd: tmp })
   check('missing target passes to the tool parser', passMissing.kind === 'pass' && passMissing.targetKind === null)
-  const passUnknown = decideRouting('mc_mod_audit', { mode: 'bogus-mode', jarPath: newTree }, { cwd: tmp })
+  const passUnknown = decideRouting('mc_mod_audit', { mode: 'bogus-mode', target: newTree }, { cwd: tmp })
   check('unknown mode passes to the tool parser', passUnknown.kind === 'pass')
   const passOtherTool = decideRouting('author_mc_mod_code', { mode: 'check', root: fixtureJar }, { cwd: tmp })
   check('author modes are never kind-routed', passOtherTool.kind === 'pass')
@@ -148,28 +148,28 @@ try {
   /* [5] convergence: bridge.version-diff -> forward.api-compat ---------- */
   console.log('[5] convergence redirect: mc_mod_bridge/version-diff -> mc_mod_forward/api-compat')
   const compat = await byName.mc_mod_bridge.execute(
-    { mode: 'version-diff', root: newTree, sourceDir: oldTree, libraryDir: newTree },
+    { mode: 'version-diff', target: newTree, sourceDir: oldTree },
     exec,
   )
   const compatMeta = compat?.meta?.redirectedFrom
   check('version-diff runs as forward api-compat', compat.mode === 'api-compat' && typeof compat.ok === 'boolean', JSON.stringify(compat?.summary ?? compat?.error))
   check(
-    'sourceDir becomes compareWith and libraryDir becomes root',
+    'sourceDir becomes compareTarget and target becomes root',
     compatMeta?.from === 'mc_mod_bridge/version-diff' &&
       compatMeta?.to === 'mc_mod_forward/api-compat' &&
       compatMeta?.reason === 'convergence-redirect' &&
       compatMeta?.cluster === 'api-surface' &&
-      compatMeta?.parameterAlignment?.some((pair) => pair.from === 'sourceDir' && pair.to === 'compareWith') &&
-      compatMeta?.parameterAlignment?.some((pair) => pair.from === 'libraryDir' && pair.to === 'root'),
+      compatMeta?.parameterAlignment?.some((pair) => pair.from === 'sourceDir' && pair.to === 'compareTarget') &&
+      compatMeta?.parameterAlignment?.some((pair) => pair.from === 'target' && pair.to === 'root'),
     JSON.stringify(compatMeta),
   )
-  check('aligned-away arguments are listed as dropped', ['sourceDir', 'libraryDir'].every((key) => compatMeta?.droppedArgs?.includes(key)), JSON.stringify(compatMeta?.droppedArgs))
+  check('aligned-away arguments are listed as dropped', ['sourceDir', 'target'].every((key) => compatMeta?.droppedArgs?.includes(key)), JSON.stringify(compatMeta?.droppedArgs))
   check('the comparison actually saw the removed method', JSON.stringify(compat).includes('beta'), 'api-compat report does not mention beta')
 
   /* [6] convergence alias: toolkit.changelog -> decompile.diff ---------- */
   console.log('[6] toolkit.changelog routes to decompile.diff when the caller carries iOwnTheRights')
   const sourcedChangelog = await byName.mc_mod_toolkit.execute(
-    { mode: 'changelog', root: tmp, left: oldTree, right: newTree, iUnderstandOriginality: true, iOwnTheRights: true },
+    { mode: 'changelog', root: tmp, left: oldTree, compareTarget: newTree, iUnderstandOriginality: true, iOwnTheRights: true },
     exec,
   )
   const changelogMeta = sourcedChangelog?.meta?.redirectedFrom
@@ -189,14 +189,15 @@ try {
     JSON.stringify(changelogMeta),
   )
   check(
-    'left becomes target and right becomes compareTarget',
+    'left becomes target and compareTarget stays compareTarget',
     changelogMeta?.parameterAlignment?.some((pair) => pair.from === 'left' && pair.to === 'target') &&
-      changelogMeta?.parameterAlignment?.some((pair) => pair.from === 'right' && pair.to === 'compareTarget'),
+      !changelogMeta?.parameterAlignment?.some((pair) => pair.from === 'right') &&
+      sourcedChangelog.ok === true,
     JSON.stringify(changelogMeta?.parameterAlignment),
   )
   check(
     'toolkit-only arguments are listed as dropped',
-    ['root', 'left', 'right'].every((key) => changelogMeta?.droppedArgs?.includes(key)),
+    ['root', 'left'].every((key) => changelogMeta?.droppedArgs?.includes(key)),
     JSON.stringify(changelogMeta?.droppedArgs),
   )
   check(
@@ -220,7 +221,7 @@ try {
     JSON.stringify(sourcedChangelog.notes),
   )
   const legacyChangelog = await byName.mc_mod_toolkit.execute(
-    { mode: 'changelog', root: tmp, left: oldTree, right: newTree, iUnderstandOriginality: true },
+    { mode: 'changelog', root: tmp, left: oldTree, compareTarget: newTree, iUnderstandOriginality: true },
     exec,
   )
   check('toolkit changelog without iOwnTheRights stays on the legacy path', legacyChangelog.mode === 'changelog' && legacyChangelog.ok === true && !('meta' in legacyChangelog), JSON.stringify(Object.keys(legacyChangelog ?? {})))
@@ -283,7 +284,7 @@ try {
   /* [8] kind counterpart: audit.arch-map on a source directory ---------- */
   console.log('[8] kind mismatch: mc_mod_audit/arch-map handed a source directory')
   const archNoOriginality = await expectCode(
-    byName.mc_mod_audit.execute({ mode: 'arch-map', jarPath: newTree, iOwnTheRights: true }, exec),
+    byName.mc_mod_audit.execute({ mode: 'arch-map', target: newTree, iOwnTheRights: true }, exec),
   )
   check('routing into the toolkit does not fabricate iUnderstandOriginality', archNoOriginality.threw && archNoOriginality.code === 'E_TARGET_KIND_MISMATCH', `${archNoOriginality.code}: ${archNoOriginality.error?.message}`)
   check(
@@ -292,20 +293,20 @@ try {
     archNoOriginality.error?.hint,
   )
   const archFromAudit = await byName.mc_mod_audit.execute(
-    { mode: 'arch-map', jarPath: 'new-src', iOwnTheRights: true, iUnderstandOriginality: true },
+    { mode: 'arch-map', target: 'new-src', iOwnTheRights: true, iUnderstandOriginality: true },
     exec,
   )
   const archFromAuditMeta = archFromAudit?.meta?.redirectedFrom
   check('relative directory path is classified and routed to mc_mod_toolkit/arch', archFromAudit.mode === 'arch' && archFromAudit.ok === true, JSON.stringify(archFromAudit?.summary ?? archFromAudit?.error))
   check(
-    'meta records workspace target, jarPath -> root',
+    'meta records workspace target, target -> root',
     archFromAuditMeta?.from === 'mc_mod_audit/arch-map' &&
       archFromAuditMeta?.to === 'mc_mod_toolkit/arch' &&
       archFromAuditMeta?.reason === 'input-kind-mismatch' &&
       archFromAuditMeta?.targetKind === 'workspace' &&
       archFromAuditMeta?.declaredInputKind === 'jar' &&
-      archFromAuditMeta?.parameterAlignment?.some((pair) => pair.from === 'jarPath' && pair.to === 'root') &&
-      archFromAuditMeta?.droppedArgs?.includes('jarPath'),
+      archFromAuditMeta?.parameterAlignment?.some((pair) => pair.from === 'target' && pair.to === 'root') &&
+      archFromAuditMeta?.droppedArgs?.includes('target'),
     JSON.stringify(archFromAuditMeta),
   )
 
@@ -314,7 +315,7 @@ try {
   console.log('[9] kind mismatch: mc_mod_bridge/version-diff handed jars')
   const secondJar = path.join(here, 'fixtures', 'demo-forge.jar')
   const versionDiffNoConsent = await expectCode(
-    byName.mc_mod_bridge.execute({ mode: 'version-diff', sourceDir: fixtureJar, libraryDir: secondJar }, exec),
+    byName.mc_mod_bridge.execute({ mode: 'version-diff', sourceDir: fixtureJar, compareTarget: secondJar }, exec),
   )
   check('jar target without iOwnTheRights is refused', versionDiffNoConsent.threw && versionDiffNoConsent.code === 'E_TARGET_KIND_MISMATCH', `${versionDiffNoConsent.code}: ${versionDiffNoConsent.error?.message}`)
   check(
@@ -323,7 +324,7 @@ try {
     versionDiffNoConsent.error?.hint,
   )
   const bytecodeFromVersionDiff = await byName.mc_mod_bridge.execute(
-    { mode: 'version-diff', sourceDir: fixtureJar, libraryDir: secondJar, iOwnTheRights: true },
+    { mode: 'version-diff', sourceDir: fixtureJar, compareTarget: secondJar, iOwnTheRights: true },
     exec,
   )
   const bytecodeMeta = bytecodeFromVersionDiff?.meta?.redirectedFrom
@@ -336,14 +337,14 @@ try {
       bytecodeMeta?.cluster === 'compiled-diff' &&
       bytecodeMeta?.targetKind === 'jar' &&
       bytecodeMeta?.declaredInputKind === 'workspace' &&
-      bytecodeMeta?.parameterAlignment?.some((pair) => pair.from === 'sourceDir' && pair.to === 'compareJarPath') &&
-      bytecodeMeta?.parameterAlignment?.some((pair) => pair.from === 'libraryDir' && pair.to === 'target'),
+      bytecodeMeta?.parameterAlignment?.some((pair) => pair.from === 'sourceDir' && pair.to === 'compareTarget') &&
+      bytecodeMeta?.parameterAlignment?.some((pair) => pair.from === 'compareTarget' && pair.to === 'target'),
     JSON.stringify(bytecodeMeta),
   )
-  check('sourceDir and libraryDir are dropped from the routed call', ['sourceDir', 'libraryDir'].every((key) => bytecodeMeta?.droppedArgs?.includes(key)), JSON.stringify(bytecodeMeta?.droppedArgs))
+  check('sourceDir is dropped from the routed call', bytecodeMeta?.droppedArgs?.includes('sourceDir'), JSON.stringify(bytecodeMeta?.droppedArgs))
 
   const bytecodeOnDirs = await expectCode(
-    byName.mc_mod_audit.execute({ mode: 'bytecode-diff', jarPath: oldTree, compareJarPath: newTree, iOwnTheRights: true }, exec),
+    byName.mc_mod_audit.execute({ mode: 'bytecode-diff', target: oldTree, compareTarget: newTree, iOwnTheRights: true }, exec),
   )
   check('audit bytecode-diff handed source directories is refused', bytecodeOnDirs.threw && bytecodeOnDirs.code === 'E_TARGET_KIND_MISMATCH', String(bytecodeOnDirs.code))
   check('the hint says there is no automatic counterpart for that pair', /no automatic counterpart/.test(bytecodeOnDirs.error?.hint ?? ''), bytecodeOnDirs.error?.hint)
@@ -351,7 +352,7 @@ try {
   /* [10] mismatch with no counterpart ------------------------------------ */
   console.log('[10] mismatch with no automatic counterpart')
   const noCounterpart = await expectCode(
-    byName.mc_mod_audit.execute({ mode: 'reflection', jarPath: newTree, iOwnTheRights: true }, exec),
+    byName.mc_mod_audit.execute({ mode: 'reflection', target: newTree, iOwnTheRights: true }, exec),
   )
   check('audit reflection on a source directory is refused', noCounterpart.threw && noCounterpart.code === 'E_TARGET_KIND_MISMATCH')
   check(
@@ -361,7 +362,7 @@ try {
   )
   check('hint says no automatic counterpart', /no automatic counterpart/.test(noCounterpart.error?.hint ?? ''), noCounterpart.error?.hint)
   const workspaceDirAsJar = await expectCode(
-    byName.mc_mod_bridge.execute({ mode: 'guard', root: fixtureJar }, exec),
+    byName.mc_mod_bridge.execute({ mode: 'guard', target: fixtureJar }, exec),
   )
   check('bridge guard on a jar is refused', workspaceDirAsJar.threw && workspaceDirAsJar.code === 'E_TARGET_KIND_MISMATCH', String(workspaceDirAsJar.code))
 
@@ -375,7 +376,7 @@ try {
   check('the error hint names the enabling flag', /enableAudit/.test(unavailable.error?.hint ?? ''), unavailable.error?.hint)
   const auditOnly = createRoutedTools([definitions[3]])
   const unavailableToolkit = await expectCode(
-    auditOnly[0].execute({ mode: 'arch-map', jarPath: newTree, iOwnTheRights: true, iUnderstandOriginality: true }, exec),
+    auditOnly[0].execute({ mode: 'arch-map', target: newTree, iOwnTheRights: true, iUnderstandOriginality: true }, exec),
   )
   check('arch-map on a dir in an audit-only profile fails with E_TOOLKIT_DISABLED', unavailableToolkit.threw && unavailableToolkit.code === 'E_TOOLKIT_DISABLED', String(unavailableToolkit.code))
 

@@ -24,7 +24,6 @@ import { Config, normalizeConfig, type PluginConfig } from './config.js'
 import { COPYRIGHT_REMINDER, setCopyrightNotice } from './copyright.js'
 import { toDecompileError } from './core/errors.js'
 import { appendHistory, resolveHistoryPath } from './core/history.js'
-import { notesForRawArgs } from './common/coerce.js'
 import { envelopDecompileReport } from './common/envelope.js'
 import { createRoutedTools } from './registry/middleware.js'
 import { INTENT_ROUTING_PROMPT } from './registry/intent.js'
@@ -117,9 +116,9 @@ export function makeTool(config: PluginConfig, pluginRoot: string): ToolDefiniti
       const cwd = resolveExecutionCwd(exec, config)
       const historyFile = resolveHistoryPath(config.historyLogPath)
       const startedAt = Date.now()
-      const probe = rawArgs as { mode?: unknown; jarPath?: unknown } | null
+      const probe = rawArgs as { mode?: unknown; target?: unknown } | null
       const mode = typeof probe?.mode === 'string' ? probe.mode : 'decompile'
-      const jarPath = typeof probe?.jarPath === 'string' ? probe.jarPath : undefined
+      const jarPath = typeof probe?.target === 'string' ? probe.target : undefined
       try {
         const native = await executeDecompileTool(rawArgs, {
           cwd,
@@ -130,7 +129,7 @@ export function makeTool(config: PluginConfig, pluginRoot: string): ToolDefiniti
         // v3.0.0 envelope: the seven fields every tool reports, added at the edge
         // so the native sections stay where renderers and callers already read
         // them. History keeps the native report, which is what it summarizes.
-        const report = envelopDecompileReport(native, notesForRawArgs(rawArgs))
+        const report = envelopDecompileReport(native)
         if (mode !== 'history') {
           await recordRun(historyFile, native, { mode, jarPath, startedAt, ok: true })
         }

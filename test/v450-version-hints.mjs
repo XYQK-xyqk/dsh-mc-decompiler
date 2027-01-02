@@ -188,7 +188,7 @@ await check('preflight flags a bound it had to trust', async () => {
     },
   ])
   const report = await toolExecute.executeDecompileTool(
-    { jarPath, iOwnTheRights: true, mode: 'preflight' },
+    { target: jarPath, iOwnTheRights: true, mode: 'preflight' },
     {
       cwd: base,
       pluginRoot: path.join(here, '..'),

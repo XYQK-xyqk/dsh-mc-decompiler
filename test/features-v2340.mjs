@@ -86,25 +86,25 @@ async function main() {
 
   // All four calls share one key: neither `slim` nor `gradle` is part of it.
   const outGradle = path.join(workDir, 'out-gradle')
-  const first = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outGradle, gradle: true, overwrite: true })
+  const first = await run({ mode: 'decompile', target: fabricJar, outputDir: outGradle, gradle: true, overwrite: true })
   check('first run fills the cache', first.cache?.hit === false, JSON.stringify(first.cache))
   check('the gradle scaffold is still written on the fresh path', await exists(path.join(outGradle, 'build.gradle')))
   check('the fresh run reports the scaffold', first.gradle !== undefined, JSON.stringify(first.gradle ?? null))
 
   const outPlain = path.join(workDir, 'out-plain')
-  const second = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outPlain, gradle: false, overwrite: true })
+  const second = await run({ mode: 'decompile', target: fabricJar, outputDir: outPlain, gradle: false, overwrite: true })
   check('second run is a cache hit', second.cache?.hit === true, JSON.stringify(second.cache))
   check('the hit does not hand back the previous run\'s scaffold', !(await exists(path.join(outPlain, 'build.gradle'))))
   check('the hit still restores real sources', await exists(path.join(outPlain, 'com', 'example', 'demo', 'DemoMod.java')))
 
   const outSlim = path.join(workDir, 'out-slim')
-  const third = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outSlim, slim: true, overwrite: true })
+  const third = await run({ mode: 'decompile', target: fabricJar, outputDir: outSlim, slim: true, overwrite: true })
   check('slim run is a cache hit too', third.cache?.hit === true, JSON.stringify(third.cache))
   check('slim runs on the hit path', third.slim !== undefined, JSON.stringify(third.slim ?? null))
   check('slim scanned the restored tree', (third.slim?.scanned ?? 0) > 0, JSON.stringify(third.slim ?? null))
 
   const outFull = path.join(workDir, 'out-full')
-  const fourth = await run({ mode: 'decompile', jarPath: fabricJar, outputDir: outFull, slim: false, overwrite: true })
+  const fourth = await run({ mode: 'decompile', target: fabricJar, outputDir: outFull, slim: false, overwrite: true })
   check('plain run after a slim run is a cache hit', fourth.cache?.hit === true, JSON.stringify(fourth.cache))
   check('plain run reports no slim', fourth.slim === undefined)
 
