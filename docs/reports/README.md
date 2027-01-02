@@ -34,6 +34,7 @@ checks 一列是该版本全量 `npm test` 的合计；「复核」一列是 202
 | 2026-11-26 | [v110-feature-test-report](2026-11-26-v110-feature-test-report.md) | v1.1.0 | 675 | **已重跑复现**（tag `v1.1.0` worktree，675 / 0 + FULL-SOURCE 184 files / 55959 lines） |
 | 2026-12-18 | [v410-real-sample-regression](2026-12-18-v410-real-sample-regression.md) | v4.1.0 | 2358（73 套件） | 本轮实测：7 个开源 JAR + 3 个开源 Gradle 工程，记录 autoProbe / route / 三个预设的读数与误判；无产品代码改动 |
 | 2026-12-20 | [v420-real-sample-regression](2026-12-20-v420-real-sample-regression.md) | v4.2.0 | 2395（76 套件） | 本轮实测：同批 7 个开源 JAR + 3 个开源 Gradle 工程；autoProbe、route、reverse-inspect、security-audit、migration-check 逐项对照 v4.1.0，记录 SRG 成员引用等遗留 |
+| 2027-01-01 | [v450-real-sample-regression](2027-01-01-v450-real-sample-regression.md) | v4.5.0 | 2430（81 套件） | 本轮实测：IPN / Cloth Config / AppleSkin / Trinkets / KubeJS / Fabric API 综合复测，Cloth Config 与 JEI 多模块 dependency-check，checkpoint/resume、DAG、SARIF 回归；无产品代码改动 |
 
 v0.1.0 / v0.2.0 / v0.5.1 / v0.6.1 / v0.9.1 没有单独报告：它们是补丁版或附属在本目录相邻两版之间，改动记在 `CHANGELOG.md` 与 `docs/maintenance/` 里。v1.2.0 之后的各轮同样只有 `docs/maintenance/` 记录，没有新开功能测试报告。
 
@@ -51,7 +52,7 @@ v0.1.0 / v0.2.0 / v0.5.1 / v0.6.1 / v0.9.1 没有单独报告：它们是补丁�
 - **1.2.0 之后没有再开功能测试报告**，链上的 687 / 689 / 691 / 695 / 697 / 711 / 748 / 787 / 814 / 853 / 878 / 904 / 930 / 995 / 1031 / 1065 / 1094 / 1126 / 1156 是逐版的总数：数字来自每版的 `CHANGELOG.md`「计数」小节，由全量 `npm test` 实测；条目细节见 `docs/maintenance/` 对应日期的记录。
 - **v2.30.0 补回了三个漏掉的数**：1354（2.7.0）、1482（2.13.0）、1501（2.14.0）。此前这一行只有 60 个数，而下面那行有 63 个版本，于是从 2.15.0 起两行错位 3 —— 交叉验算时会拿 `1873` 去对 `2.27.0`。现在两行各 69 项一一对齐，并由 `test/regressions-v110.mjs` 盯着「两行项数相等」与「链尾等于 README 声明的总数」。（v2.35.0 补回 2.34.0 的 2001 —— 那一格在本轮编辑中一度被 2035 覆盖掉，正是这条断言报的 `67 numbers but 68 versions`。）
 - **2401 从 v4.2.1 起少了 11 项，v4.4.0 已校准**：`test/v422-string-noise.mjs`（4 项）与 `test/v430-gradle-deps.mjs`（7 项）进了 `scripts.test` 却没进那条求和式，于是 2401 一直偏低。4.2.2 / 4.3.0 / 4.4.0 三格是**按各自新增套件的实测项数累加**得出的（2401 + 4 → 2405 + 7 → 2412 + 10 → 2422），4.4.0 那一格另有全量 `npm test` 实测背书；中间两格当时没跑全量，别把它们当成实测总数。
-- **v4.5.0 的 2430 是全量实测**（81 套件）：2422 + `test/v450-version-hints.mjs` 的 8 项。`test/maintenance.mjs` 的 41 项保持不变（无类宿主的 decompile 断言换成 `E_NO_CLASSES`，仍是两条）。
+- **v4.5.0 的 2430 是全量实测**（81 套件）：2422 + `test/v450-version-hints.mjs` 的 8 项。`test/maintenance.mjs` 的 41 项保持不变（无类宿主的 decompile 断言换成 `E_NO_CLASSES`，仍是两条）。2027-01-01 的 `v450-real-sample-regression` 综合验收沿用同一 2430 / 81 套件读数，未新增套件。
 
 ## 4. 这份目录的纪律
 
